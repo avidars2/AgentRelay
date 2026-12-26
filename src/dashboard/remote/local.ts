@@ -23,7 +23,8 @@ const epoch = z.int().min(0);
 const addresses = z.strictObject({ page: z.string(), relayAddress: z.string(), way: z.enum(["alone", "apart"]) });
 const request = z.discriminatedUnion("do", [
   z.strictObject({ do: z.enum(["set_up", "change_addresses"]), addresses }),
-  z.strictObject({ do: z.enum(["on", "off", "revoke", "start_over", "remove_password", "start", "delete_old"]) }),
+  z.strictObject({ do: z.enum(["on", "off", "revoke", "remove_password", "start", "delete_old", "check"]) }),
+  z.strictObject({ do: z.literal("start_over"), addresses: addresses.optional() }),
   z.strictObject({ do: z.literal("set_password"), password: z.string() }),
   z.strictObject({ do: z.literal("let_back_in"), epoch, browsers: z.array(id).max(mostBrowsers) }),
   z.strictObject({ do: z.literal("let_back_one"), epoch, browser: id }),
@@ -63,8 +64,9 @@ export function createLocalRemote({ state, enrolments, link }: LocalRemoteOption
       return !started.ok || state.open ? started : { ok: false, why: mode() === "locked" ? "locked" : "changed" };
     },
     revoke: () => ended(state.revoke()),
-    start_over: () => state.startOver(),
+    start_over: wanted => state.startOver(wanted.addresses),
     delete_old: () => state.deleteOld(),
+    check: () => state.check(),
     set_password: ({ password }) => state.setPassword(password),
     remove_password: () => state.removePassword(),
     let_back_in: ({ epoch, browsers }) => seen(epoch) ? state.letBackIn(browsers) : { ok: false, why: "changed" },
@@ -103,8 +105,8 @@ export function createLocalRemote({ state, enrolments, link }: LocalRemoteOption
       unsaved: state.unsaved, folderSyncs: state.folderSyncs, undeleted: state.undeleted, deleting: state.deleting, store: state.hasStore,
       addresses: state.addresses, link: linkNow(), workspace: keys && publicOf(keys).workspace.toString("base64url"),
       password: { set: state.hasPassword, works: state.passwordWorks },
-      browsers: state.browsers().map(({ id, name, method, passkey, state, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
-        ({ id, name, method, synchronised: passkey?.eligible === true, state, enrolledAt, connectedAt, usedAt, removedAt, tries })),
+      browsers: state.browsers().map(({ id, name, method, passkey, state: standing, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
+        ({ id, name, method, synchronised: passkey?.eligible === true, state: standing, altered: state.altered(id), enrolledAt, connectedAt, usedAt, removedAt, tries })),
       mostBrowsers, events: events()
     };
   }

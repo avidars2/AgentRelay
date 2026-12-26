@@ -5,7 +5,8 @@ import { reloadPage } from "./reload";
 
 const signedOut = {
   link: "Sign in from the terminal", expired: "Your session has ended", operator: "You are signed out",
-  locked: "Your sign-in has ended", removed: "This browser was removed", revoked: "Remote access is revoked"
+  locked: "Your sign-in has ended", removed: "This browser was removed", revoked: "Remote access is revoked",
+  off: "Remote access is switched off", idle: "This page has waited too long", changed: "The view was changed"
 };
 // What went with the view: texts that were not sent, and actions that had no answer.
 export type Gone = { texts: boolean; actions: boolean };
@@ -24,19 +25,19 @@ function heading(connection: Connection) {
 
 // What a live page shows while it has no view that it may show: before the
 // first one, and after the session is gone. It never shows workspace data.
-export function LiveGate({ source, connection, gone }: { source: LiveSource; connection: Connection; gone?: Gone }) {
+export function LiveGate({ source, connection, gone, theme = "theme-plain" }: { source: LiveSource; connection: Connection; gone?: Gone; theme?: string }) {
   const title = heading(connection);
   const main = useRef<HTMLElement>(null);
   useEffect(() => { document.title = `${title} · AgentRelay`; }, [title]);
   // The control that had the focus is gone together with the workspace.
   useEffect(() => { if (document.activeElement === document.body) main.current?.focus(); }, []);
   const out = connection.state === "signed_out";
-  return <div className="theme-plain gate"><main ref={main} tabIndex={-1} className="live-gate">
+  return <div className={`${theme} gate`}><main ref={main} tabIndex={-1} className="live-gate">
     <h1>{title}</h1>
     <div role={"reason" in connection ? "alert" : "status"}>
       <p>{"reason" in connection ? connection.reason
         : connection.state === "connecting" && connection.signingIn ? "Checking the link from the terminal."
-        : "Connecting to the workspace service on this computer."}</p>
+        : source.remote ? "Connecting to the computer through the relay." : "Connecting to the workspace service on this computer."}</p>
       {out && gone?.texts && <p>Agents keep working. Texts that you had not sent are gone.</p>}
       {out && gone?.actions && <p>An action that you sent had no answer. It may have happened. Check it at the
         machine.</p>}

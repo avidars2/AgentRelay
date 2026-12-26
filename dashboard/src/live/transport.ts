@@ -1,5 +1,6 @@
 import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, WorkspaceView } from "../contracts";
 import type { LiveSource } from "../shared/live";
+import type { SendRemote } from "../shared/remote-access";
 import { ticking } from "./clock";
 import {
   eventsProtocol, paths, proofHeader, protocolVersion, type ClientFrame, type ServerFrame, type SessionReply
@@ -430,6 +431,16 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
       if (answer && answer.status === 200 && isPage(answer.body)) return answer.body;
       if (answer?.status === 401 || answer?.status === 403) recheck();
       throw Error(text.history);
+    },
+    // Only this path, and only from here. The proof of the session stays inside. An answer that did not
+    // come is null, and then nobody knows what happened.
+    async remoteAccess(wanted): ReturnType<SendRemote> {
+      if (!proof) return null;
+      const answer = await request(paths.remote, wanted === undefined ? { headers: { [proofHeader]: proof } } : {
+        method: "POST", headers: { "content-type": "application/json", [proofHeader]: proof }, body: JSON.stringify(wanted)
+      });
+      if (answer?.status === 401) recheck();
+      return answer;
     },
     async signOut() {
       const held = proof;

@@ -131,7 +131,7 @@ export function grant(state: State, body: Body<"grant">) {
   for (let count = 2; taken(id); count++) id = `${base}-${count}`;
   const remote = client.kind === "remote";
   const agent: Agent = {
-    id, name, machine: client.machine, role: body.role, primary: false, tier: body.tier, state: "waiting",
+    id, name, named: true, tierFromAfar: false, machine: client.machine, role: body.role, primary: false, tier: body.tier, state: "waiting",
     provider: null, model: null, usage: null, reportsTo: null,
     session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true },
     // A chat keeps saying who it is. It starts with the choice of the operator or the start values.

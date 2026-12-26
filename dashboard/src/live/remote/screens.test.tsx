@@ -1,0 +1,803 @@
+// The screens of a remote page as a whole: the real shell, source, account and enrolment. Only the sealed
+// channels, the sockets, the storage and the browser's prompts are doubles.
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fixture } from "../../fixtures";
+import { wasReloaded } from "../../shared/cover";
+import { plainSent } from "../../shared/remote-view";
+import { App } from "../../shell/app";
+import { linkDropped, notAddedText, signOutUnsaved } from "../../shell/remote-words";
+import type { ByeReason } from "../contracts/ends";
+import { protocolVersion } from "../contracts/wire";
+import { createViewStore } from "../state";
+import { accountText, openRemotePage } from "./account";
+import type { EnrolOutside } from "./enrol";
+import type { Outside } from "./source";
+
+// Made up, for these tests only.
+const right = "seven quiet herons at noon";
+const browser = "0123456789abcdef0123456789abcdef";
+const workspace = "A".repeat(43), knock = "B".repeat(43), lasting = "C".repeat(42) + "A", origin = "https://agents.example.com";
+const secret = Buffer.alloc(32, 0x5a);
+const code = Buffer.concat([Buffer.from([1]), Buffer.alloc(32), Buffer.alloc(32, 9), secret]).toString("base64url");
+const link = `${origin}/#enrol=${code}`;
+const user = userEvent.setup();
+const ends: (() => void)[] = [];
+let logs: { mock: { calls: unknown[][] } }[];
+beforeEach(() => {
+  location.hash = "#/A/tasks";
+  logs = (["log", "warn", "error", "info", "debug"] as const).map(name => vi.spyOn(console, name));
+});
+afterEach(() => {
+  cleanup();
+  for (const end of ends.splice(0)) end();
+  Reflect.deleteProperty(navigator, "wakeLock");
+  sessionStorage.clear();
+  vi.restoreAllMocks();
+});
+
+type Wire = { sent: { type: string; password?: string; ref?: string; value?: string; policyVersion?: number; body?: string }[]; options: Parameters<Outside["open"]>[0] };
+type Enrolling = { sent: Record<string, unknown>[]; left: boolean; options: Parameters<EnrolOutside["open"]>[0] };
+const part = (...data: number[]) => Uint8Array.from(data).buffer;
+const tags = () => ({ querySelectorAll: (name: string) => [{ getAttribute: () => name.includes("agentrelay-relay") ? "wss://agents.example.com" : workspace }] }) as never;
+const opening = () => {
+  const socket = { protocol: "", extensions: "", send() {}, close() {} } as unknown as WebSocket;
+  queueMicrotask(() => socket.onopen!({} as never));
+  return socket;
+};
+
+function open({ needs = "passkey" as "passkey" | "password", added = true, hash = "", write = async () => true, passkeys = true, scenario = "Normal day" as "Normal day" | "Approvals pending",
+  found: given = undefined as "unreadable" | { workspace: string } | undefined, offset = 0, wall = "goes on" as "goes on" | "stands still" | "goes back",
+  minding = { reloaded: () => false } as Parameters<typeof openRemotePage>[4] } = {}) {
+  const wires: Wire[] = [], runs: Enrolling[] = [], prompts: { touch(): void; refuse(): void }[] = [], made: { yes(): void; no(): void }[] = [];
+  const address = { origin, hostname: "agents.example.com", hash, pathname: "/", search: "" };
+  const written: object[] = [], reload = vi.fn();
+  let moved = () => {};
+  const record = typeof given === "string" ? given : added ? { keys: {}, servicePublic: new Uint8Array(32), workspace, knock, browser, ...given } as never : "none" as const;
+  // The clock of this browser, and what the test lets go by.
+  let gone = 0;
+  const begun = Date.now(), walls = { "goes on": () => Date.now() + offset + gone, "stands still": () => begun, "goes back": () => begun - gone };
+  const source = openRemotePage(createViewStore(), {
+    framed: () => false, able: () => true, random: () => 0, page: tags, record: () => Promise.resolve(record),
+    socket: () => Object.assign(opening(), { protocol: "agentrelay.channel.1" }) as never,
+    open(options) {
+      const wire: Wire = { sent: [], options };
+      wires.push(wire);
+      let ended = false, numbers = 0;
+      options.socket.send(new Uint8Array(1));
+      return {
+        get page() { return ended ? null : "live" as const; }, heard: -1, ending: null, receive() {}, look() {}, closed() {},
+        leave() {
+          if (ended) return;
+          ended = true;
+          options.onEnd({ by: "page" } as never);
+        },
+        say(text) {
+          let number: number | null = null;
+          queueMicrotask(() => { wire.sent.push(JSON.parse(text)); options.socket.send(new Uint8Array(1)); number = numbers++; });
+          return { seen: 0, get number() { return number; }, drop: () => false };
+        }
+      };
+    }
+  }, { clocks: { wall: walls[wall], steady: () => performance.now() + gone }, prompt: () => new Promise((yes, no) => { prompts.push({
+    touch: () => yes({ rawId: part(9), response: { authenticatorData: part(1), signature: part(2), userHandle: null, clientDataJSON: part(3) } }),
+    refuse: () => no(Object.assign(Error("no"), { name: "NotAllowedError" }))
+  }); }) }, {
+    framed: () => false, able: () => true, page: tags, address: () => address, reload,
+    history: () => ({ replaceState(_data, _title, url) { address.hash = new URL(String(url), origin).hash; } }),
+    onAddress(call) { moved = call; return () => {}; },
+    record: () => Promise.resolve(record), tryStorage: async () => true,
+    async write(_timers, record) { written.push(record); return write(); },
+    passkeys: () => passkeys ? {
+      create: () => new Promise((yes, no) => { made.push({ no: () => no(Error("no")), yes: () => yes({ rawId: part(9), response: {
+        clientDataJSON: part(3), getAuthenticatorData: () => part(1), getPublicKey: () => part(4, 4), getPublicKeyAlgorithm: () => -7 } } as never) }); }),
+      get: () => new Promise((yes, no) => { made.push({ no: () => no(Error("no")), yes: () => yes({ rawId: part(9), response: {
+        clientDataJSON: part(3), authenticatorData: part(1), signature: part(2), userHandle: null } } as never) }); })
+    } : null,
+    socket: () => Object.assign(opening(), { protocol: "agentrelay.enrol.1" }) as never,
+    open(options) {
+      const run: Enrolling = { sent: [], left: false, options };
+      runs.push(run);
+      options.onOpen(new Uint8Array(32).fill(3));
+      return { heard: -1, ending: null, receive() {}, look() {}, closed() {}, leave() { run.left = true; },
+        say(text: string) { run.sent.push(JSON.parse(text)); return { seen: 0, number: 0, drop: () => false }; } } as never;
+    }
+  }, minding);
+  ends.push(() => source.close());
+  const view = { ...plainSent.view(fixture(scenario)), name: "River Studio", mode: "live" as const };
+  let refs = 0, epoch = 0;
+  const kit = {
+    source, view, wires, runs, prompts, made, address, written, reload,
+    get wire() { return wires.at(-1)!; },
+    get run() { return runs.at(-1)!; },
+    say: (frame: object) => act(async () => { kit.wire.options.onText(JSON.stringify(frame)); }),
+    tell: (frame: object) => act(async () => { kit.run.options.onText(JSON.stringify(frame)); await new Promise(done => setTimeout(done, 20)); }),
+    bye: (reason: ByeReason) => act(async () => { kit.wire.options.onEnd({ by: "bye", reason } as never); }),
+    async connect(count: number) {
+      await waitFor(() => expect(wires).toHaveLength(count), { timeout: 6_000 });
+      await act(async () => { kit.wire.options.onOpen(new Uint8Array(32).fill(count)); });
+    },
+    account: (state: "signed_in" | "locked", why: string | null = null, window: object | null = null) => kit.say({ type: "account", now: view.now, epoch: ++epoch, state,
+      expires: state === "signed_in" ? view.now + 9_000_000 : null, why: state === "locked" ? why ?? "expired" : null, needs, window }),
+    snapshot: () => kit.say({ type: "snapshot", protocol: protocolVersion, now: view.now, view }),
+    async signedIn(count = 1) { await kit.connect(count); await kit.account("signed_in"); await kit.snapshot(); },
+    // Answers the page's request for a proof.
+    async request(minutes = 0) {
+      const asked = () => wires.flatMap(wire => wire.sent).filter(({ type }) => type === "prove_begin").length;
+      await waitFor(() => expect(asked()).toBe(refs + 1));
+      await kit.say({ type: "prove_with", ref: `r-${++refs}`, nonce: Buffer.alloc(32, refs).toString("base64url"), expires: 5_000, method: needs,
+        credential: needs === "passkey" ? "CQ" : null, minutes });
+    },
+    get proofs() { return wires.flatMap(wire => wire.sent).filter(({ type }) => type === "prove"); },
+    // As when the tab is looked at again after some time.
+    pass: (ms: number) => act(async () => { gone += ms; dispatchEvent(new Event("focus")); }),
+    goTo: (next: string) => act(async () => { address.hash = next; moved(); })
+  };
+  render(<App source={source} />);
+  return kit;
+}
+type Kit = ReturnType<typeof open>;
+const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const isOff = (name: string | RegExp) => button(name).getAttribute("aria-disabled") === "true";
+const everywhere = (kit?: Kit) => document.documentElement.outerHTML + document.title + JSON.stringify([kit?.source.page.screen(), kit?.address.hash,
+  { ...localStorage }, { ...sessionStorage }, history.state, location.href, logs.map(log => log.mock.calls.map(call => call.map(String)))])
+  + [...document.querySelectorAll("input")].map(input => input.value).join();
+const awake = (request: () => Promise<unknown>) => Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
+const ready = (more = {}) => ({ type: "enrol_ready", id: browser, user: Buffer.alloc(32, 7).toString("base64url"), password: true, nonce: Buffer.alloc(32, 8).toString("base64url"), expires: 5_000, ...more });
+const paste = async (text: string) => {
+  fireEvent.change(screen.getByLabelText(/^The link from the machine/), { target: { value: text } });
+  await user.click(button("Use this link"));
+};
+async function toCompare(kit: Kit) {
+  await user.click(button("Add this browser"));
+  await waitFor(() => expect(kit.runs).toHaveLength(1));
+  await kit.tell(ready());
+  await user.click(button("Use the password instead"));
+  await kit.tell({ type: "enrol_wait", knock: lasting });
+  await heading("Compare this at your machine");
+  return screen.getByRole("group", { name: "Five groups to compare" }).textContent!.trim().split(/\s+/);
+}
+
+// --- Nothing of the last view stays ---
+
+const lost: [string, string, (kit: Kit) => Promise<void>][] = [
+  ["locked", "Your sign-in has ended", kit => kit.account("locked")],
+  ["removed", "This browser was removed", kit => kit.bye("removed")],
+  ["revoked", "Remote access is revoked", kit => kit.bye("revoked")],
+  ["five wrong passwords", "Remote access is locked", kit => kit.bye("locked")],
+  ["off", "Remote access is switched off", kit => kit.bye("off")],
+  ["idle", "This page has waited too long", kit => kit.bye("idle")],
+  ["expired", "Your session has ended", kit => kit.bye("expired")],
+  ["signed out", "You are signed out", kit => kit.bye("signed_out")],
+  ["another view", "The view was changed", kit => kit.bye("view_changed")]
+];
+test.each(lost)("after %s nothing of the view is on the page or can be reached, and an open dialog goes too", async (_, title, end) => {
+  const kit = open();
+  await kit.signedIn();
+  const task = kit.view.tasks[0]!.title;
+  await user.click((await screen.findAllByRole("button", { name: task }))[0]!);
+  expect(document.title).toContain(kit.view.name);
+  await user.click(button("Freeze all"));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  const names = [kit.view.name, ...kit.view.tasks.map(item => item.title), ...kit.view.agents.map(item => item.name)];
+  await end(kit);
+  await heading(title);
+  const gone = () => {
+    for (const name of names) expect(everywhere(kit)).not.toContain(name);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(document.querySelector(".frame, #content")).toBeNull();
+    expect(document.title).toBe(`${title} · AgentRelay`);
+    expect(document.body.style.pointerEvents).not.toBe("none");
+    // The keyboard and a screen reader reach the new screen.
+    expect(screen.getByRole("main")).toHaveFocus();
+  };
+  gone();
+  const late: unknown[] = [];
+  await act(async () => {
+    location.hash = "#/B/approvals";
+    dispatchEvent(new PopStateEvent("popstate"));
+    dispatchEvent(new HashChangeEvent("hashchange"));
+    // A reader that asks now gets nothing of before.
+    kit.source.snapshot().then(view => { late.push(view); }, () => {});
+    await new Promise(done => setTimeout(done, 50));
+  });
+  expect(late).toEqual([]);
+  gone();
+  expect(document.body).toHaveTextContent("Texts that you had not sent are gone.");
+}, 20_000);
+
+// --- The sign-in ---
+
+test("the prompt opens only in the tap itself, and after the touch the workspace starts clean", async () => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("locked", "no_proof");
+  await heading("Sign in");
+  expect(isOff("Sign in with your passkey")).toBe(true);
+  fireEvent.submit(document.querySelector("form")!);
+  await kit.request();
+  await waitFor(() => expect(isOff("Sign in with your passkey")).toBe(false));
+  await act(async () => { await new Promise(done => setTimeout(done, 200)); });
+  expect(kit.prompts).toHaveLength(0);
+  act(() => {
+    button("Sign in with your passkey").click();
+    expect(kit.prompts).toHaveLength(1);
+  });
+  expect(button("Waiting for your passkey")).toHaveAttribute("aria-disabled", "true");
+  // Closed: it says so and needs another tap.
+  await act(async () => { kit.prompts[0]!.refuse(); });
+  expect(screen.getByRole("alert")).toHaveTextContent(accountText.dismissed);
+  await kit.request();
+  await waitFor(() => expect(isOff("Sign in with your passkey")).toBe(false));
+  expect(kit.prompts).toHaveLength(1);
+  await user.click(button("Sign in with your passkey"));
+  await act(async () => { kit.prompts[1]!.touch(); });
+  expect(kit.proofs).toHaveLength(1);
+  await kit.say({ type: "proved", ref: "r-2" });
+  await kit.account("signed_in");
+  await kit.snapshot();
+  expect(await screen.findByText(/^River Studio · live through your relay/)).toBeInTheDocument();
+});
+
+test("the password goes only when the request is there, and the field is empty after each try", async () => {
+  const kit = open({ needs: "password" });
+  await kit.connect(1);
+  await kit.account("locked");
+  await heading("Your sign-in has ended");
+  const field = screen.getByLabelText<HTMLInputElement>("Your password");
+  expect([field.type, field.autocomplete, field.name]).toEqual(["password", "new-password", ""]);
+  await user.type(field, `${right}{Enter}`);
+  expect([kit.proofs.length, field.value]).toEqual([0, right]);
+  await kit.request();
+  await waitFor(() => expect(isOff("Sign in")).toBe(false));
+  await user.type(field, "{Enter}");
+  expect(kit.proofs).toEqual([{ type: "prove", ref: "r-1", password: right }]);
+  expect(everywhere(kit)).not.toContain(right);
+  // The focus stays for the next try.
+  expect(field).toHaveFocus();
+  expect(field).toHaveAttribute("readonly");
+  await kit.say({ type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: "This was not proved." } });
+  expect(screen.getByRole("alert")).toHaveTextContent("This was not proved.");
+  await kit.request();
+  await waitFor(() => expect(document.getElementById(button("Sign in").getAttribute("aria-describedby")!)).toHaveTextContent("Type your password first."));
+  fireEvent.submit(field.form!);
+  expect(kit.proofs).toHaveLength(1);
+  expect(everywhere(kit)).not.toContain(right);
+});
+
+test("a typed password leaves the field when the request is refused", async () => {
+  const kit = open({ needs: "password" });
+  await kit.connect(1);
+  await kit.account("locked");
+  await waitFor(() => expect(kit.wire.sent).toHaveLength(1));
+  await user.type(await screen.findByLabelText("Your password"), right);
+  await kit.say({ type: "refused", status: 429, body: { status: "denied", code: "forbidden", message: "Too many requests." } });
+  expect(button("Try again")).toBeInTheDocument();
+  expect(screen.getByLabelText("Your password")).toHaveValue("");
+  expect(everywhere(kit)).not.toContain(right);
+});
+
+test("a refused request is asked for again only at the operator's tap", async () => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("locked");
+  const asked = () => kit.wire.sent.filter(({ type }) => type === "prove_begin").length;
+  await waitFor(() => expect(asked()).toBe(1));
+  await kit.say({ type: "refused", status: 429, body: { status: "denied", code: "forbidden", message: "Too many requests." } });
+  expect(screen.getByRole("alert")).toHaveTextContent("Too many requests.");
+  expect(asked()).toBe(1);
+  await user.click(button("Try again"));
+  await waitFor(() => expect(asked()).toBe(2));
+});
+
+// --- Ends ---
+
+test.each<[ByeReason, string | null, string[]]>([
+  ["removed", null, ["only at the machine"]],
+  ["revoked", "Try again", ["The machine shows whether this is saved.", "Let back in"]],
+  ["locked", "Try again", ["five wrong passwords", "Let back in"]],
+  ["off", "Try again", ["Switch it on again there"]],
+  ["idle", "Continue", ["Nobody signed in for ten minutes"]]
+])("%s says what he can do, and the page connects again only when he asks", async (reason, again, texts) => {
+  const kit = open();
+  await kit.signedIn();
+  await kit.bye(reason);
+  for (const text of texts) expect(screen.getByRole("main")).toHaveTextContent(text);
+  await act(async () => { await new Promise(done => setTimeout(done, 1_500)); });
+  expect(kit.wires).toHaveLength(1);
+  expect(screen.queryByLabelText(/^The link from the machine/) !== null).toBe(reason === "removed");
+  if (!again) return expect(screen.queryByRole("button", { name: /Try again|Continue/ })).toBeNull();
+  await user.click(button(again));
+  await kit.connect(2);
+  await kit.account("locked");
+  await heading("Your sign-in has ended");
+});
+
+async function signOut(kit: Kit) {
+  await kit.signedIn();
+  await user.click(await screen.findByRole("button", { name: "This browser" }));
+  expect(screen.getByRole("menu")).toHaveTextContent("To return you need your passkey or password. Agents keep working.");
+  await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  await waitFor(() => expect(kit.wire.sent.at(-1)?.type).toBe("sign_out"));
+}
+test.each([true, false])("a sign-out that was saved: %s", async saved => {
+  const kit = open();
+  await signOut(kit);
+  await kit.say({ type: "signed_out", saved });
+  await kit.bye("signed_out");
+  expect(document.body).not.toHaveTextContent(kit.view.name);
+  await kit.connect(2);
+  await kit.account("locked", "no_proof");
+  await heading("You are signed out");
+  expect(screen.queryByText(/or remove this browser at the machine/) === null).toBe(saved);
+});
+
+// The goodbye after the confirmation never comes: a relay can hold it back, or the line breaks before it.
+test.each([[true, "silence"], [true, "a broken line"], [false, "silence"], [false, "a broken line"]] as const)("a sign-out clears the page by itself: saved %s, then %s", async (saved, then) => {
+  const kit = minutes();
+  await kit.signedIn();
+  await prove(kit);
+  const names = [kit.view.name, ...kit.view.tasks.map(item => item.title), ...kit.view.agents.map(item => item.name), value];
+  await user.click(button("This browser"));
+  await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  await waitFor(() => expect(kit.wire.sent.at(-1)?.type).toBe("sign_out"));
+  // Asked for, and not confirmed yet.
+  expect(screen.queryByRole("heading", { name: "You are signed out" })).toBeNull();
+  await kit.say({ type: "signed_out", saved });
+  const cleared = () => {
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("You are signed out");
+    for (const name of names) expect(everywhere(kit)).not.toContain(name);
+    expect([strip(), document.querySelector(".frame"), kit.source.cover.state()]).toEqual([null, null, { time: null, held: false, end: "no" }]);
+    expect(screen.queryByText(signOutUnsaved) === null).toBe(saved);
+  };
+  cleared();
+  if (then === "a broken line") {
+    await act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+    cleared();
+  }
+  await act(async () => { await new Promise(done => setTimeout(done, 300)); });
+  cleared();
+  if (then === "silence") await act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+  await kit.connect(2);
+  await kit.account("locked", "no_proof");
+  await heading("You are signed out");
+  cleared();
+}, 15_000);
+
+test("a sign-out without an answer is not told as done", async () => {
+  const kit = open();
+  await signOut(kit);
+  await act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+  expect(await screen.findByText(accountText.sign_out)).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "You are signed out" })).toBeNull();
+});
+
+test("after another view was chosen at the machine the old one goes at once, and the new one comes by itself", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await user.click(await screen.findByRole("button", { name: "Freeze all" }));
+  await kit.bye("view_changed");
+  expect(screen.getByRole("main")).toHaveTextContent("Another view for remote browsers was chosen at the machine. The page gets it by itself.");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await kit.signedIn(2);
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const cut = (kit: Kit) => act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+const held: [ByeReason, string][] = [["expired", "Your session has ended"], ["signed_out", "You are signed out"], ["view_changed", "The view was changed"]];
+test.each(held)("%s stays through a broken connection, and ends with the next account", async (reason, title) => {
+  const kit = open();
+  await kit.signedIn();
+  await kit.bye(reason);
+  await kit.connect(2);
+  await heading(title);
+  await cut(kit);
+  await heading(title);
+  expect(everywhere(kit)).not.toContain("River Studio");
+  await kit.signedIn(3);
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(isOff("Freeze all")).toBe(false);
+}, 15_000);
+
+test.each<ByeReason>(["busy", "shutdown", "slow", "tabs"])("%s does not take away what the page says about a sign-out", async reason => {
+  const kit = open();
+  await signOut(kit);
+  await kit.say({ type: "signed_out", saved: false });
+  const says = () => {
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("You are signed out");
+    expect(screen.getByText(signOutUnsaved)).toBeInTheDocument();
+    expect(everywhere(kit)).not.toContain("River Studio");
+  };
+  // On the same connection, and again on the next one.
+  await kit.bye(reason);
+  says();
+  await kit.connect(2);
+  await kit.bye(reason);
+  says();
+  // One that ends more than the sign-in does take its place.
+  await kit.connect(3);
+  await kit.bye("removed");
+  await heading("This browser was removed");
+}, 20_000);
+
+test.each(held)("while %s is held, the page still says that too many tabs are open", async (reason, title) => {
+  const kit = open();
+  await kit.signedIn();
+  await kit.bye(reason);
+  await kit.connect(2);
+  await kit.bye("tabs");
+  await heading(title);
+  expect(screen.getByRole("main")).toHaveTextContent("Too many tabs of this browser are open.");
+});
+
+// --- The time of the sign-in without a connection ---
+
+test.each(["stands still", "goes back"] as const)("the sign-in runs out by the other clock when the one on the wall %s", async wall => {
+  const kit = open({ wall });
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  await cut(kit);
+  await kit.pass(8_960_000);
+  expect(screen.getByText(/^River Studio/)).toBeInTheDocument();
+  await kit.pass(60_000);
+  await heading("Your sign-in has ended");
+  expect(everywhere(kit)).not.toContain("River Studio");
+});
+
+test.each([-600_000, 0, 600_000])("without a connection the view goes when the sign-in has run out, with a clock that is off by %i", async offset => {
+  const kit = open({ offset });
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  // With a connection the service says it, so the page does not go ahead of it.
+  await kit.pass(100);
+  await cut(kit);
+  await kit.pass(8_960_000);
+  // Readable, and nothing can be sent.
+  expect(screen.getByText(/^River Studio/)).toBeInTheDocument();
+  expect(isOff("Freeze all")).toBe(true);
+  await kit.pass(60_000);
+  await heading("Your sign-in has ended");
+  expect(screen.getByRole("main")).toHaveTextContent("This page is not connected, and your sign-in has run out.");
+  for (const name of [kit.view.name, ...kit.view.tasks.map(item => item.title), ...kit.view.agents.map(item => item.name)]) expect(everywhere(kit)).not.toContain(name);
+  // Nobody who asks now gets it either.
+  const late: unknown[] = [];
+  await act(async () => {
+    kit.source.snapshot().then(view => { late.push(view); }, () => {});
+    await new Promise(done => setTimeout(done, 20));
+  });
+  expect(late).toEqual([]);
+  await kit.connect(2);
+  // The connection alone brings nothing back.
+  await heading("Your sign-in has ended");
+  await kit.account("signed_in");
+  await kit.snapshot();
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(isOff("Freeze all")).toBe(false);
+});
+
+test("the time runs out by itself, and never while the page is connected", async () => {
+  const kit = open();
+  await kit.signedIn();
+  const short = () => kit.say({ type: "account", now: kit.view.now, epoch: 9, state: "signed_in", expires: kit.view.now + 300, why: null, needs: "passkey", window: null });
+  const wait = () => act(async () => { await new Promise(done => setTimeout(done, 500)); });
+  await short();
+  await wait();
+  await kit.pass(10_000);
+  expect(screen.getByText(/^River Studio/)).toBeInTheDocument();
+  await short();
+  await cut(kit);
+  expect(screen.getByText(/^River Studio/)).toBeInTheDocument();
+  await wait();
+  await heading("Your sign-in has ended");
+});
+
+// --- The enrolment ---
+
+test.each([["none", {}], ["unreadable", { found: "unreadable" }], ["elsewhere", { found: { workspace: "B".repeat(42) + "A" } }]] as const)(
+  "a browser that is not added (%s) says so in the words of these screens", async (why, more) => {
+    open({ added: why !== "none", ...more });
+    expect(await screen.findByText(notAddedText[why])).toBeInTheDocument();
+    expect(document.body.textContent + document.title).not.toMatch(/enrol|computer/i);
+  });
+
+test("a second link that is opened during an enrolment leaves the address, and the page says that it was dropped", async () => {
+  const kit = open({ added: false, hash: `#enrol=${code}` });
+  await heading("Add this browser");
+  await user.click(button("Add this browser"));
+  await waitFor(() => expect(kit.runs).toHaveLength(1));
+  expect(screen.queryByText(linkDropped)).toBeNull();
+  await kit.goTo(`#enrol=${code}`);
+  expect(screen.getByText(linkDropped)).toHaveAttribute("role", "alert");
+  expect([kit.address.hash, kit.runs.length]).toEqual(["", 1]);
+  await kit.tell(ready());
+  await heading("Choose how you prove that it is you");
+  await user.click(button("Cancel"));
+  expect(screen.queryByText(linkDropped)).toBeNull();
+  await kit.goTo(`#enrol=${code}`);
+  await heading("Add this browser");
+  expect(screen.queryByText(linkDropped)).toBeNull();
+});
+
+test("a link in the address leads through every step, and nothing of it stays", async () => {
+  const release = vi.fn(async () => {});
+  awake(async () => ({ release, addEventListener() {} }));
+  const kit = open({ added: false, hash: `#enrol=${code}` });
+  await heading("Add this browser");
+  expect(screen.getByRole("main")).toHaveTextContent("Use only a link that you made yourself just now at your machine.");
+  expect([kit.address.hash, kit.runs.length]).toEqual(["", 0]);
+  await user.click(button("Add this browser"));
+  await waitFor(() => expect(kit.runs).toHaveLength(1));
+  await heading("Connecting");
+  await kit.tell(ready());
+  await heading("Choose how you prove that it is you");
+  expect(kit.made).toHaveLength(0);
+  act(() => { button("Make a passkey for this browser").click(); expect(kit.made).toHaveLength(1); });
+  await heading("Go on in the prompt");
+  await act(async () => { kit.made[0]!.no(); });
+  expect(await screen.findByText("No passkey was made. You can try again.")).toHaveAttribute("role", "alert");
+  await user.click(button("Make a passkey for this browser"));
+  await act(async () => { kit.made[1]!.yes(); });
+  await heading("Checking");
+  await kit.tell({ type: "enrol_check", credential: "CQ", nonce: Buffer.alloc(32, 6).toString("base64url"), expires: 5_000 });
+  await heading("Check the passkey");
+  expect(kit.made).toHaveLength(2);
+  await user.click(button("Use it once to check"));
+  await act(async () => { kit.made[2]!.yes(); });
+  expect(screen.queryByRole("group")).toBeNull();
+  await kit.tell({ type: "enrol_wait", knock: lasting });
+  await heading("Compare this at your machine");
+  expect(screen.getByRole("main")).toHaveFocus();
+  expect(screen.getByRole("main")).toHaveTextContent("Compare all five groups, not only the two that you type.");
+  const groups = screen.getByRole("group", { name: "Five groups to compare" }).textContent!.trim().split(/\s+/);
+  expect(groups).toHaveLength(5);
+  await kit.tell({ type: "enrol_done", name: "Studio Mac" });
+  await heading("This browser has been added");
+  expect([kit.written.length, kit.reload.mock.calls.length, release.mock.calls.length]).toEqual([1, 1, 1]);
+  for (const hidden of [code, lasting, knock, secret.toString("hex"), groups.join(" "), groups[4]!]) expect(everywhere(kit)).not.toContain(hidden);
+});
+
+test("a pasted link leaves the field at once, and a wrong one says why and offers the field again", async () => {
+  const kit = open({ added: false });
+  await heading("This browser has not been added yet");
+  expect(screen.getByText(notAddedText.none)).toBeInTheDocument();
+  expect(isOff("Use this link")).toBe(true);
+  await paste(link.slice(0, -4));
+  await heading("This browser was not added");
+  expect(screen.getByText(/^This is not a whole link/).closest("[role=alert]")).not.toBeNull();
+  expect(everywhere(kit)).not.toContain(code.slice(0, 40));
+  // The same screen again, so the same field.
+  await paste(link.slice(0, -8));
+  expect(screen.getByLabelText(/^The link from the machine/)).toHaveValue("");
+  expect(isOff("Use this link")).toBe(true);
+  await paste(link);
+  await heading("Add this browser");
+  expect(everywhere(kit)).not.toContain(code.slice(0, 40));
+  await user.click(button("Cancel"));
+  await heading("This browser has not been added yet");
+  expect(kit.runs).toHaveLength(0);
+});
+
+test("the fingerprint goes with the connection, and the page says that a new link is needed", async () => {
+  const kit = open({ added: false, hash: `#enrol=${code}` });
+  await heading("Add this browser");
+  const groups = await toCompare(kit);
+  expect(screen.getByRole("main")).toHaveTextContent("Do not lock this device");
+  await act(async () => { kit.run.options.onEnd({ by: "socket" } as never); });
+  await heading("This browser may have been added");
+  for (const text of ["The connection broke. This link cannot be used again. Make a new link at the machine.", "If this browser is there, remove it."]) expect(screen.getByRole("main")).toHaveTextContent(text);
+  expect(everywhere(kit)).not.toContain(groups[0]);
+  expect(kit.written).toHaveLength(0);
+});
+
+test("a link that is opened over a live view hides it, asks before it replaces the entry, and gives the view back", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  await kit.goTo(`#enrol=${code}`);
+  await heading("Add this browser");
+  expect(screen.queryByText(/River Studio/)).toBeNull();
+  await user.click(button("Add this browser"));
+  await heading("Add this browser again?");
+  expect(kit.runs).toHaveLength(0);
+  await user.click(button("Replace it"));
+  await waitFor(() => expect(kit.runs).toHaveLength(1));
+  await kit.tell({ type: "enrol_refused", reason: "used_twice" });
+  await heading("This browser was not added");
+  await user.click(button("Go back"));
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  // A lock that comes under the screen of the link still takes the view.
+  await kit.goTo(`#enrol=${code}`);
+  await kit.account("locked");
+  await user.click(button("Cancel"));
+  await heading("Your sign-in has ended");
+  expect(everywhere(kit)).not.toContain("River Studio");
+});
+
+// --- The screen stays on ---
+
+test("the screen is kept on at the fingerprint, again after the page was hidden, and let go on each way out", async () => {
+  const locks: { release: ReturnType<typeof vi.fn>; lose(): void }[] = [];
+  let hold: (() => void) | null = null, wait = false;
+  awake(() => new Promise(yes => {
+    const give = () => {
+      let lose = () => {};
+      const lock = { release: vi.fn(async () => {}), addEventListener: (_: string, call: () => void) => { lose = call; }, lose: () => lose() };
+      locks.push(lock);
+      yes(lock);
+    };
+    if (wait) hold = give; else give();
+  }));
+  const ways: ((kit: Kit) => Promise<unknown>)[] = [
+    () => user.click(button("Cancel")),
+    kit => act(async () => { kit.run.options.onEnd({ by: "socket" } as never); }),
+    kit => kit.tell({ type: "enrol_refused", reason: "cancelled" }),
+    async () => cleanup()
+  ];
+  for (const leave of ways) {
+    locks.length = 0;
+    const kit = open({ added: false, hash: `#enrol=${code}` });
+    await heading("Add this browser");
+    expect(locks).toHaveLength(0);
+    await toCompare(kit);
+    await screen.findByText(/^This page keeps the screen on/);
+    act(() => locks[0]!.lose());
+    expect(screen.getByText(/^Do not lock this device/)).toBeInTheDocument();
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(locks).toHaveLength(2);
+    await leave(kit);
+    expect(locks[1]!.release).toHaveBeenCalledTimes(1);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(locks).toHaveLength(2);
+    cleanup();
+  }
+  // It came only after he had left.
+  wait = true;
+  locks.length = 0;
+  const kit = open({ added: false, hash: `#enrol=${code}` });
+  await heading("Add this browser");
+  await toCompare(kit);
+  await user.click(button("Cancel"));
+  await act(async () => { hold!(); });
+  expect(locks[0]!.release).toHaveBeenCalledTimes(1);
+}, 30_000);
+
+// --- The minutes after a proof ---
+
+const value = "D".repeat(42) + "A", mark = { "agentrelay.window.here": "1" };
+const ended = (kit: Kit) => kit.wires.flatMap(wire => wire.sent).filter(({ type }) => type === "end_window").length;
+const strip = () => screen.queryByRole("group", { name: "Time of your last proof" });
+const timeOf = (kit: Kit, count = 0) => ({ until: kit.view.now + 300_000, count });
+const yes = /^(Approve|Confirm result)$/;
+async function ask(which: RegExp) {
+  await user.click(await screen.findByRole("button", { name: which }));
+  await user.click(button(yes));
+  fireEvent.change(within(await screen.findByRole("dialog")).getByRole("textbox"), { target: { value: "Seen" } });
+}
+const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: yes });
+// A proof with its minutes, in the order of the service.
+async function prove(kit: Kit) {
+  await ask(/Start merge work/);
+  await kit.request(5);
+  await waitFor(() => expect(confirm()).not.toHaveAttribute("aria-disabled", "true"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("After it, most actions need no touch here for up to 5 minutes.");
+  await user.click(confirm());
+  await act(async () => { kit.prompts.at(-1)!.touch(); });
+  await kit.say({ type: "window", value, until: kit.view.now + 300_000 });
+  await kit.account("signed_in", null, timeOf(kit));
+  await kit.say({ type: "outcome", ref: "r-1", status: 200, body: { status: "confirmed", duplicate: false, version: 2, summary: "Approved." } });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+const minutes = (minding: Parameters<typeof openRemotePage>[4] = {}) => {
+  location.hash = "#/A/approvals";
+  return open({ scenario: "Approvals pending", minding: { reloaded: () => false, ...minding } });
+};
+
+test("a proof covers the next action, which goes without a touch, and the time is the one of the service", async () => {
+  const told: unknown[] = [], scopes: string[] = [];
+  const kit = minutes({ tabs(scope) { scopes.push(scope); return { tell: what => { told.push(what); }, hear() {}, close() {} }; } });
+  await kit.signedIn();
+  expect(strip()).toBeNull();
+  await prove(kit);
+  // The clock of this browser is years away from the one in the frames.
+  expect(Math.abs(Date.now() - kit.view.now)).toBeGreaterThan(3_600_000);
+  expect(strip()).toHaveTextContent(/^No touch for most actions until \d\d:\d\d\. [45] min left\./);
+  expect([scopes, told]).toEqual([[workspace], [{ value }]]);
+  await ask(/Start build work/);
+  expect(screen.getByRole("dialog")).toHaveTextContent("No touch is needed.");
+  await user.click(confirm());
+  const sent = kit.wire.sent.at(-1)!;
+  expect(sent).toMatchObject({ type: "covered", value, policyVersion: kit.view.policyVersion });
+  expect(kit.prompts).toHaveLength(1);
+  await kit.account("signed_in", null, timeOf(kit, 1));
+  await kit.say({ type: "outcome", ref: sent.ref, status: 200, body: { status: "confirmed", duplicate: false, version: 3, summary: "Approved." } });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(strip()).toHaveTextContent("1 action so far.");
+  expect(everywhere(kit)).not.toContain(value);
+});
+
+test("an end counts only at an account without a time, and is asked for again after a lost connection", async () => {
+  const kit = minutes();
+  await kit.signedIn();
+  await prove(kit);
+  await user.click(button("End now"));
+  await waitFor(() => expect(ended(kit)).toBe(1));
+  // One that was on its way already.
+  await kit.account("signed_in", null, timeOf(kit, 1));
+  expect(strip()).toHaveTextContent("Ending the time of your last proof.");
+  await act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+  expect(strip()).toHaveTextContent("The end is not confirmed.");
+  await kit.connect(2);
+  await kit.account("signed_in", null, timeOf(kit, 1));
+  expect(ended(kit)).toBe(1);
+  await kit.snapshot();
+  await waitFor(() => expect(ended(kit)).toBe(2));
+  await kit.account("signed_in");
+  expect(strip()).toBeNull();
+});
+
+test("an end without any answer is told as not confirmed after its time", async () => {
+  const waits: (() => void)[] = [];
+  const kit = minutes({ timers: { set(run, ms) { expect(ms).toBe(20_000); waits.push(run); return waits.length; }, clear() {} } });
+  await kit.signedIn();
+  await prove(kit);
+  await user.click(button("End now"));
+  expect(strip()).toHaveTextContent("Ending the time of your last proof.");
+  await act(async () => { waits[0]!(); });
+  expect(strip()).toHaveTextContent("The end is not confirmed.");
+});
+
+test("a page that was loaded again ends the time as soon as its first view is there", async () => {
+  const kit = minutes({ reloaded: () => true });
+  await kit.connect(1);
+  await kit.account("signed_in", null, timeOf(kit));
+  expect(ended(kit)).toBe(0);
+  await kit.snapshot();
+  await waitFor(() => expect(ended(kit)).toBe(1));
+  await kit.account("signed_in");
+  expect(strip()).toBeNull();
+});
+
+test.each<ByeReason>(["expired", "signed_out"])("after %s the page has no value any more, also when the time still runs", async reason => {
+  const kit = minutes();
+  await kit.signedIn();
+  await prove(kit);
+  await kit.bye(reason);
+  await kit.connect(2);
+  await kit.account("signed_in", null, timeOf(kit));
+  await kit.snapshot();
+  await waitFor(() => expect(strip()).toHaveTextContent("This page asks for a touch."));
+});
+
+test("the storage of the tab holds one fixed mark and nothing else, whatever happens", async () => {
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "navigate" }] as never);
+  const stored = () => expect([{ ...sessionStorage }, { ...localStorage }]).toEqual([mark, {}]);
+  const reasons: ByeReason[] = ["expired", "shutdown", "slow", "tabs", "busy", "locked", "revoked", "removed", "signed_out", "off", "idle", "view_changed"];
+  for (const reason of reasons) {
+    sessionStorage.clear();
+    const kit = minutes({ reloaded: () => wasReloaded() });
+    await kit.signedIn();
+    stored();
+    await prove(kit);
+    stored();
+    await user.click(button("End now"));
+    await kit.account("signed_in");
+    stored();
+    await user.click(button("This browser"));
+    await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+    await kit.say({ type: "signed_out", saved: true });
+    stored();
+    await kit.bye(reason);
+    stored();
+    cleanup();
+    kit.source.close();
+  }
+  sessionStorage.clear();
+  open({ added: false, minding: {} });
+  await heading("This browser has not been added yet");
+  expect({ ...sessionStorage }).toEqual({});
+}, 40_000);

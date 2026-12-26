@@ -30,6 +30,10 @@ export type SessionFacts = {
   last?: { role: Role; tier: Tier } | null;
 };
 
+// The newest tier that the operator chose for an agent. tier: null for a record that is damaged.
+// afar: null when it does not say where he chose it.
+export type LastTiers = ReadonlyMap<string, { tier: Tier | null; afar: boolean | null }>;
+
 // An approval request is one task version waiting for the operator.
 export const approvalId = (taskId: string, taskVersion: number) => `gate-${taskId}-${taskVersion}`;
 
@@ -111,12 +115,14 @@ const label = (role: Role, session: string) =>
 export function people(
   sessions: Overview["sessions"], tasks: TaskView[], connected: Connected[], now: number,
   messaging: (agentId: string) => Capability,
-  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
+  // Absent: nobody knows more than the task service does.
+  known: ((agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>) | undefined,
   // Each part is absent when nobody reports it.
-  { waiting, fromOwn, lapsed, claims, shared, wakes, kindOf, isUnlisted, awaySince, own, ownClient }: { waiting?: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+  { waiting, fromOwn, lapsed, claims, shared, wakes, kindOf, isUnlisted, awaySince, own, lastTiers, ownClient }: { waiting?: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
     claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report;
     kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean;
     awaySince?: (fingerprint: string) => number | null; own?: (agent: string) => Pick<Agent, "home" | "keptHere">;
+    lastTiers?: (agents: readonly string[]) => LastTiers | null;
     ownClient?: (fingerprint: string, joined: string | undefined, remote: boolean) => Pick<Client, "keptBefore" | "pausedBefore"> } = {}
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
@@ -136,7 +142,16 @@ export function people(
   // A revoked session keeps its tasks until the operator moves them.
   const granted = new Set(sessions.map(grant => grant.session));
   const ended = [...held].filter(([session]) => !granted.has(session)).sort(([a], [b]) => a < b ? -1 : 1);
-  const facts = known([...granted, ...ended.map(([session]) => session)]);
+  const source = known?.([...granted, ...ended.map(([session]) => session)]), facts: ReadonlyMap<string, SessionFacts> = source ?? new Map();
+  // The same question as nameOf(), so the view never calls a label a name.
+  const named = (session: string) => source ? { named: typeof source.get(session)?.name === "string" } : {};
+  // Another computer of the operator can have changed the tier since, and then his choice here is over.
+  const chosen = lastTiers?.([...granted]);
+  const fromAfar = ({ session, tier }: { session: string; tier: Tier }) => {
+    if (chosen === undefined) return {};
+    const last = chosen?.get(session);
+    return { tierFromAfar: chosen === null || last?.tier === null || last?.afar === null ? null : !!last?.afar && last.tier === tier };
+  };
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
   const texts = (session: string) => ({ ...waiting && { textsWaiting: waiting.get(session) ?? 0 }, ...fromOwn?.has(session) && { textsFromOwn: fromOwn.get(session)! },
     ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
@@ -157,7 +172,7 @@ export function people(
     const known = facts.get(grant.session);
     const paused = known?.paused ?? false;
     return {
-      id: grant.session, name: nameOf(grant.role, grant.session), machine: link?.machine ?? known?.machine ?? null,
+      id: grant.session, name: nameOf(grant.role, grant.session), ...named(grant.session), ...fromAfar(grant), machine: link?.machine ?? known?.machine ?? null,
       role: grant.role, primary: grant.primary, tier: grant.tier,
       state: !link ? "offline" : grant.expires <= now ? "expired"
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
@@ -172,7 +187,7 @@ export function people(
     const known = facts.get(session);
     const { role, tier } = known?.last ?? { role: guess, tier: "A" as const };
     agents.push({
-      id: session, name: nameOf(role, session), machine: known?.machine ?? null, role, primary: false, tier,
+      id: session, name: nameOf(role, session), ...named(session), machine: known?.machine ?? null, role, primary: false, tier,
       state: "expired", ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(session)?.origin ?? null,
       session: null, messaging: messaging(session), ...kind(session), ...texts(session)
     });

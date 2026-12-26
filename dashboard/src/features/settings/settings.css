@@ -17,5 +17,13 @@
   .settings-inline { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
   .settings-control { display: grid; gap: .5rem; justify-items: start; max-width: 44rem; }
   .settings-choices { display: grid; gap: .75rem; padding: 0; border: 0; }
+  .settings-choices legend { font-weight: 600; margin-bottom: .5rem; }
+  .settings-browsers { display: grid; gap: .75rem; width: 100%; }
+  .settings-browser { display: grid; gap: .25rem; padding: .75rem; border: 1px solid var(--line); border-radius: var(--round); }
+  .settings-browser .settings-inline { margin-top: .25rem; }
+  @media (max-width: 40rem) { .facts > div:has(.settings-browsers) { grid-template-columns: 1fr; } }
+  .settings-events { display: grid; gap: .25rem; }
+  .settings-control summary { cursor: pointer; }
+  .settings-situation { max-width: 28rem; }
   .settings-choices small { display: block; font-weight: 400; color: var(--muted); }
 }

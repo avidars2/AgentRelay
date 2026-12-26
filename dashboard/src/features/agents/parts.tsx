@@ -67,3 +67,13 @@ export function Outdated({ seen, policy = true, tasks = [] }: {
     service refuses an action on the older state. Close this and open it again to decide on what is current.
   </p>;
 }
+
+// Only the page at the machine is told, because a tier is raised only there. Whatever is no plain
+// answer is not known, and that is said.
+export function TierOrigin({ agent }: { agent: Agent }) {
+  const { view } = useWorkspace();
+  if (view.remote || !agent.session || agent.tierFromAfar === false) return null;
+  return <span className="tier-origin">{agent.tierFromAfar === true
+    ? "Last set from a remote browser. If that was not you, look at the tasks of this agent" + (agent.tier === "C" ? "." : " before you raise it.")
+    : "It is not known whether this tier was last set from a remote browser."}</span>;
+}

@@ -151,8 +151,10 @@ export function openStore(db: DatabaseSync) {
     WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
   const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
+  // One rule for the action that lets them go and for the number in the view.
+  const isAfar = "d.copy = 0 AND m.sender = 'operator' AND m.operation GLOB 'send:relay:*'";
   const fromAfar = `FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message LEFT JOIN dash_let_go g ON g.message = d.message
-    WHERE ${queued} AND d.copy = 0 AND m.sender = 'operator' AND m.operation GLOB 'send:relay:*'`;
+    WHERE ${queued} AND ${isAfar}`;
   const letGo = prepare(`INSERT INTO dash_let_go SELECT DISTINCT d.message ${fromAfar} AND g.message IS NULL`);
   const waitsFromAfar = prepare<{ waiting: number; messages: number; chats: number }>(`SELECT COUNT(DISTINCT d.message) AS waiting,
     COUNT(DISTINCT d.message) FILTER (WHERE g.message IS NULL) AS messages, COUNT(DISTINCT d.agent) FILTER (WHERE g.message IS NULL) AS chats ${fromAfar}`);
@@ -177,7 +179,7 @@ export function openStore(db: DatabaseSync) {
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued} AND m.at < ?`);
   const expire = prepare(`UPDATE dash_deliveries AS d SET state = 'failed', reason = ?1, changed = ?2
     WHERE ${queued} AND (SELECT at FROM dash_messages WHERE seq = d.message) < ?3`);
-  const waitingRoutes = prepare<WaitingRoute>(`SELECT d.message, d.agent, d.copy, m.sender, m.at, ${roleOf} AS role, ${origin} FROM dash_deliveries d INDEXED BY dash_deliveries_open
+  const waitingRoutes = prepare<WaitingRoute & { afar: number }>(`SELECT d.message, d.agent, d.copy, m.sender, m.at, ${roleOf} AS role, ${origin}, ${isAfar} AS afar FROM dash_deliveries d INDEXED BY dash_deliveries_open
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued} ORDER BY d.message, d.position`);
   // Handed over and not confirmed, by age. A replaced text is not worth reading twice.
   const unread = "FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? " +

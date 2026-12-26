@@ -4,6 +4,7 @@ import {
   roles, sessionPresets, workKinds, type Intent
 } from "../../../dashboard/src/contracts.js";
 import type { ActionOrigin, Transport } from "../../../dashboard/src/live/contracts/service.js";
+import { mostNamed } from "../../../dashboard/src/shared/remote-parts.js";
 import { rolePromptBounds } from "../../../dashboard/src/shared/role-prompts.js";
 
 // Task and agent names follow the task service: opaque keys, never paths.
@@ -79,7 +80,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("inbox_hold", { minutes: z.int().min(1).max(1_000), ...policy }),
   intent("chain", { limit: amount, ...policy }),
   // Up to 50 may wait for one agent, so this is enough for 200 agents.
-  intent("chain_resume", { waiting: z.int().min(0).max(10_000).optional(), ...policy }),
+  intent("chain_resume", { waiting: z.int().min(0).max(mostNamed).optional(), ...policy }),
   intent("own_restarts", { perHour: z.int().min(1).max(1_000).nullable(), ...policy }),
   intent("unattended", { hours: amount.nullable(), ...policy }),
   intent("write_limit", { limit: amount, ...policy }),

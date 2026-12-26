@@ -341,7 +341,7 @@ test("the plain view is what the page at the machine shows, and the lists of the
   const places = (rule: AnyRule, at = ""): [string, string][] => typeof rule === "string" ? [[at, rule]]
     : "each" in rule ? places(rule.each, `${at}[]`) : Object.entries(rule.fields).flatMap(([name, of]) => places(of, at ? `${at}.${name}` : name));
   const [plain, stricter] = [new Map(places({ fields: sentPlainView })), new Map(places({ fields: sentView }))];
-  assert.deepEqual([...plain].filter(([, rule]) => rule === "leave out").map(([place]) => place).sort(), ["agents[].reach.yours", "capabilities", "remote"]);
+  assert.deepEqual([...plain].filter(([, rule]) => rule === "leave out").map(([place]) => place).sort(), ["agents[].reach.yours", "agents[].tierFromAfar", "capabilities", "remote"]);
   const differ = [...new Set([...plain.keys(), ...stricter.keys()])].filter(place => plain.get(place) !== stricter.get(place));
   assert.deepEqual([...new Set(differ.map(place => /^(?:agents\[\]\.wakeProgram|waking\.codex|runsFrom)/.exec(place)?.[0] ?? place))].sort(),
     ["agents[].claims.folder", "agents[].wakeProgram", "clients[].claims.folder", "runsFrom", "waking.codex"]);
@@ -378,6 +378,7 @@ test("the assembled service in both positions: a claim, a role prompt, an answer
       if (!stricter) {
         const { capabilities: _, ...whole } = json(machine);
         for (const agent of whole.agents) if (agent.reach) delete (agent.reach as { yours?: unknown }).yours;
+        for (const agent of whole.agents) delete agent.tierFromAfar;
         assert.deepEqual(rest, whole);
       }
       const texts: string[] = seen.messages.map(item => item.text);

@@ -26,11 +26,12 @@ async function type(user: ReturnType<typeof userEvent.setup>, text: string) {
   if (text) await user.type(field, text);
 }
 
-test("without remote access nothing about it is shown, although the places are always reported", async () => {
+test("without remote access the group says only that, although the places are always reported", async () => {
   const { remoteView: _, remoteMinutes: __, ...view } = seeded();
   expect(view.remotePlaces).toBeDefined();
   await open(view, <Settings />);
-  expect(screen.queryByRole("region", { name: "Remote access" })).toBeNull();
+  expect(panel()).toHaveTextContent(/^Remote accessNot part of this version yet\.$/);
+  expect(within(panel()).queryAllByRole("button")).toEqual([]);
 });
 
 test("the price of the minutes stands beside the number, for each number", async () => {

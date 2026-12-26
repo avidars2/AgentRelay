@@ -335,6 +335,138 @@ test("starting over leads out of damaged numbers, and all numbers begin anew at 
   }
 });
 
+test("starting over without a key set removes every browser, and neither a return nor an old copy brings one back", async t => {
+  const row = `; UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`;
+  // Each edited database, with access on, off and revoked before.
+  for (const change of ["keySet=0", "keySet=0, lastKeySet=0"]) for (const [count, damage] of [[2, ""], [2, row], [1, row], [0, ""]] as const) for (const from of ["on", "off", "revoked"] as const) {
+    const label = `${change}, ${count} browsers${damage && ", a damaged row"}, ${from}`, of = await ready(t, count);
+    of.abandon();
+    const copies = [file(of), of.permit].map(path => [path, fs.readFileSync(path)] as const);
+    of.open();
+    await of.state.start();
+    await inMode(of, from);
+    edit(of, change + damage);
+    await of.restart();
+    assert.equal(of.state.damaged, damage ? "rows" : null, label);
+    const { epoch } = of.state;
+    assert.deepEqual(await of.state.startOver(), ok, label);
+    await of.idle();
+    assert.deepEqual([of.state.damaged, of.state.mode, of.state.epoch > epoch, of.hasPermit(), of.inside()], [null, "off", true, false, []], label);
+    assert.deepEqual(of.rows(), Object.fromEntries(both.slice(damage ? 1 : 0, count).map(browser => [browser, "removed"])), label);
+    // Only the new ones: no pin, no old access secret and no old keys.
+    const set = Number(of.self().keySet);
+    assert.deepEqual(of.entries(), [names.access(of.state.epoch), names.key(set), names.room(set)], label);
+    assert.deepEqual([of.state.undeleted, of.self().leftovers], [[], ""], label);
+    // Nobody comes back with access, and nobody can be chosen after a revoke.
+    assert.deepEqual([await of.state.turnOn(), of.inside()], [ok, []], label);
+    await of.state.revoke().store;
+    assert.deepEqual(await of.state.letBackIn([id(2)]), no("not_now", id(2)), label);
+    assert.deepEqual([await openAll(of), of.inside()], [ok, []], label);
+    // The files from before, with their permit.
+    of.db.close();
+    for (const [path, bytes] of copies) fs.writeFileSync(path, bytes);
+    of.open();
+    assert.deepEqual(await of.restart(), no("revoked"), label);
+    closed(of, label);
+    assert.equal(of.state.mode, "revoked", label);
+  }
+});
+
+test("starting over deletes the old access secret whatever end somebody wrote into the database", async t => {
+  for (const count of [2, 0]) for (const mode of ["revoked", "locked"]) for (const more of ["", ", keySet=0", ", keySet=0, lastKeySet=0"]) {
+    const of = await ready(t, count), label = `${mode}${more}, ${count} browsers`, secret = of.vault.get(names.access(1))!;
+    of.abandon();
+    const copies = [file(of), of.permit].map(path => [path, fs.readFileSync(path)] as const);
+    of.open();
+    edit(of, `mode='${mode}'${more}`);
+    await of.restart();
+    assert.deepEqual(await of.state.startOver(), ok, label);
+    await of.idle();
+    const set = Number(of.self().keySet), { epoch } = of.state;
+    assert.deepEqual(of.entries(), [names.access(epoch), names.key(set), names.room(set)], label);
+    assert.deepEqual([epoch > 1, [...of.vault.values()].includes(secret), of.state.undeleted], [true, false, []], label);
+    // The files from before, with their permit.
+    of.db.close();
+    for (const [path, bytes] of copies) fs.writeFileSync(path, bytes);
+    of.open();
+    assert.deepEqual(await of.restart(), no("revoked"), label);
+    closed(of, label);
+  }
+});
+
+test("starting over deletes the access secret of the highest epoch, also where a lower one was written", async t => {
+  const of = await ready(t);
+  await of.state.revoke().store;
+  assert.deepEqual(await of.state.letBackIn(both), ok);
+  const { epoch } = of.state;
+  assert.ok(epoch > 1 && of.vault.has(names.access(epoch)));
+  edit(of, "mode='revoked', epoch=1");
+  await of.restart();
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.idle();
+  assert.deepEqual(of.entries("remote.access"), [names.access(of.state.epoch)]);
+  assert.ok(of.state.epoch > epoch);
+});
+
+test("starting over from access that is on asks the store once for each old entry", async t => {
+  const of = await ready(t);
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.idle();
+  assert.deepEqual(of.calls.filter(call => call.startsWith("delete")).sort(),
+    [names.access(1), names.key(1), names.room(1), ...both.map(names.pin)].map(name => "delete " + name).sort());
+});
+
+test("starting over deletes the keys of both numbers in an edited database", async t => {
+  for (const change of ["keySet=0", "page=NULL, keySet=0", "page=NULL, lastKeySet=3"]) {
+    const of = await ready(t);
+    if (change.endsWith("3")) for (const name of [names.key(3), names.room(3)]) of.vault.set(name, "ab".repeat(32));
+    edit(of, change);
+    await of.restart();
+    assert.deepEqual(await of.state.startOver(change.startsWith("page") ? moved : undefined), ok, change);
+    await of.idle();
+    const set = Number(of.self().keySet);
+    assert.deepEqual([of.entries("remote.key"), of.entries("remote.room"), of.state.undeleted], [[names.key(set)], [names.room(set)], []], change);
+  }
+});
+
+test("starting over without a store changes nothing", async t => {
+  for (const [change, given] of [["mode='on'", undefined], ["keySet=0", undefined], ["page=NULL", moved], ["epoch='x'", undefined], ["page=NULL, epoch='x'", moved]] as const) {
+    const of = await ready(t);
+    edit(of, change);
+    of.hasStore = false;
+    await of.restart();
+    const all = () => [of.dump(), [...of.vault], of.hasPermit(), of.state.mode, of.state.damaged, of.rows(), of.calls.length], before = all();
+    assert.deepEqual(await of.state.startOver(given), no("no_store"), change);
+    await of.idle();
+    assert.deepEqual(all(), before, change);
+    // What is wrong with the addresses is said first.
+    assert.deepEqual(await of.state.startOver({ ...moved, page: "http://new.example.com" }), no(given ? "address" : "not_now"), change);
+    of.hasStore = true;
+    assert.deepEqual(await of.state.startOver(given), ok, change);
+  }
+});
+
+test("after a revoke over damaged numbers and starting over, trying again is done", async t => {
+  for (const mode of ["off", "revoked", "locked"] as const) {
+    const of = await ready(t);
+    edit(of, "epoch='x'");
+    await of.restart();
+    // Over damage nothing is ever told as saved.
+    assert.equal((mode === "off" ? of.state.turnOff() : mode === "revoked" ? of.state.revoke() : of.state.lock()).database, false, mode);
+    await of.idle();
+    assert.deepEqual([await of.state.deleteOld(), of.state.unsaved], [no("damaged"), true], mode);
+    // One that is not written has settled nothing.
+    of.failing.add("database");
+    assert.deepEqual(await of.state.startOver(), no("database"), mode);
+    await of.idle();
+    assert.deepEqual([await of.state.deleteOld(), of.state.unsaved], [no("damaged"), true], mode);
+    of.failing.clear();
+    assert.deepEqual(await of.state.startOver(), ok, mode);
+    await of.idle();
+    assert.deepEqual([await of.state.deleteOld(), of.state.unsaved, of.state.undeleted], [ok, false, []], mode);
+  }
+});
+
 test("starting over from damaged numbers with a clock that is wrong or was set back gives no old name again", async t => {
   const of = await ready(t);
   edit(of, "revision='x'");
