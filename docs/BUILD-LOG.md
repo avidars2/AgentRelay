@@ -3379,6 +3379,31 @@ Not run: a browser, a phone, a real passkey, the real credential store, a real r
 
 Next permitted step: the merge into `epic/ar11`.
 
+## 2026-12-26 · AR11.4: no stop without a sign-in
+
+The owner decided that a remote browser whose sign-in has ended can neither freeze all work nor revoke all remote access.
+"Freeze all" already needed a sign-in. "Revoke all" did not, and that was in two places of the service:
+
+- A locked page could send it. Now it gets the fixed refusal of a failed proof, whatever else is in the request, and nothing is done.
+  The connection stays, because the page can hold a request from before the lock and the operator signs in on that connection. The
+  refusals count among the 32 texts before the first view, and the ten minutes of a locked page do not get longer.
+- A page whose 30 days ended while it was connected could still send it. Now it hears `expired`, as for everything else.
+
+A signed-in browser revokes as before, without a proof, also with a request that was refused on the locked page. "Revoke all" and
+"Freeze all" at the machine are not changed. The decision is noted in ADR 0003, the brief and `channel.md`.
+
+The review found an older fault, and it is fixed. When the time after a proof had just ended and the line of the page was full, a
+revoke was carried out and its page heard `slow` in place of the answer. The revoke now comes before the look at that time.
+
+What a lost sign-in costs: in an emergency the operator signs in first, or goes to the machine.
+
+Expectations of older tests changed where they stated that such a page may revoke. The pull request names each.
+
+Not changed here: the remote page. It still offers "Revoke all" on the page of the sign-in, and it takes the refusal there for a fault
+and connects again. Its own change belongs into `epic/ar11` together with this one.
+
+Next permitted step: the security review.
+
 ## 2026-12-26 · AR11.5 step 6: a remote page without a current view, and the goodbyes
 
 The owner decided today that a browser whose sign-in has ended has neither "Freeze all" nor "Revoke all". This turns his earlier answer
@@ -3402,7 +3427,7 @@ around, and step 6e with it.
   view hides. While the page is locked, an action whose answer is still awaited is told too.
 - "Agents keep working." is gone from the menu and the pages of the sign-in. They say only that this did not freeze the work.
 
-The refusal of the service for a stop from a locked page is a step of its own, on `feat/ar11-49-locked-no-stops`. It names no request, so
+The refusal of the service for a stop from a locked page is the step above. It names no request, so
 the page takes a refusal during a sign-in for the answer to that sign-in only.
 
 Not tried: a real service behind a real relay with this page, Safari, a phone and a screen reader. The counts of the runs on the merged

@@ -729,7 +729,7 @@ test("a page that ends in the turn after its good proof leaves no session, and t
   }
 });
 
-test("a page whose sign-in has just ended can still revoke all, and nothing else of it counts", async t => {
+test("nothing of a page whose sign-in has just ended counts, a revoke of all neither", async t => {
   const revoke = { type: "revoke_all", epoch: 1, id: "a", freeze: true };
   const others = [{ type: "intent", id: 1, body: freeze() }, signOut, { type: "prove_begin", purpose: "sign_in" }, { type: "prove_begin", purpose: "action", body: thaw() },
     { type: "prove", ref: "a", password: "x" }, { type: "beat" }, { type: "resync" }, { type: "history", id: 1, query: "" }, "rubbish",
@@ -744,12 +744,11 @@ test("a page whose sign-in has just ended can still revoke all, and nothing else
     page.page!.onText(typeof sent === "string" ? sent : JSON.stringify(sent));
     await turn();
     const where = JSON.stringify([viewed, late, sent]).slice(0, 90);
-    assert.deepEqual(kit.revokes.map(({ browser, frame }) => [browser, frame]), sent === revoke ? [[phoneId, revoke]] : [], where);
-    // Handing it on keeps nothing alive.
+    assert.deepEqual(kit.revokes, [], where);
     assert.deepEqual([page.ends, other.ends, kit.running(1), kit.acts.calls, kit.row(1).provenAt], [["expired"], ["expired"], false, [], provenAt], where);
     assert.deepEqual([page.last("reply"), page.last("prove_with"), kit.of.dump()], [undefined, undefined, dump], where);
   }
-  // The answer still leaves on a line that was taken away in time.
+  // Also with a revoke that would do it. It is never called.
   const kit: Kit = await signInKit(t, { more: { revokeAll({ loosen }) {
     const loose = loosen();
     kit.of.state.revoke();
@@ -759,7 +758,7 @@ test("a page whose sign-in has just ended can still revoke all, and nothing else
   const page = kit.tab(), other = kit.tab();
   kit.move(signInMs);
   page.send(revoke);
-  assert.deepEqual([page.last("revoked"), page.ends, other.ends, kit.of.state.mode], [{ type: "revoked", saved: true }, ["revoked"], ["revoked"], "revoked"]);
+  assert.deepEqual([page.last("revoked"), page.ends, other.ends, kit.of.state.mode], [undefined, ["expired"], ["expired"], "on"]);
   // A browser that is out is not asked any more.
   const out = await signInKit(t), stuck = out.tab(1, { stuck: true });
   await out.of.state.remove(phoneId);

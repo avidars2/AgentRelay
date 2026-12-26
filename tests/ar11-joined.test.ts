@@ -286,6 +286,31 @@ test("the page that revokes hears that it is done, no list follows, and the link
   assert.equal(back.last("account")!.state, "signed_in");
 });
 
+test("a locked browser can stop nothing of the service, and both stops at the machine work as before", async t => {
+  const it = await joinedKit(t), link = await it.on(), phone = await it.enrol("Phone"), tablet = await it.enrol("Tablet"), other = await it.visit(tablet);
+  const page = await it.visit(phone);
+  page.say({ type: "sign_out" });
+  await turn();
+  const before = await it.read(), version = it.app.state.snapshot().policyVersion;
+  for (const freeze of [false, true]) {
+    const locked = it.enter(phone);
+    assert.equal(locked.last("account")!.state, "locked");
+    assert.equal(await locked.revoke({ epoch: before.epoch, freeze }), undefined);
+    assert.deepEqual([locked.types(), locked.over], [["account", "refused"], false]);
+    // "Freeze all" is an action, and an action ends a locked page.
+    locked.say({ type: "intent", id: 1, body: action({ kind: "freeze", enabled: true, policyVersion: version }) });
+    await turn();
+    assert.deepEqual([locked.types(), locked.over], [["account", "refused"], true]);
+  }
+  const now = await it.read();
+  assert.deepEqual([stands(now), now.epoch, now.events], [stands(before), before.epoch, before.events]);
+  assert.deepEqual([it.app.state.snapshot().frozen, it.app.state.snapshot().policyVersion, other.over, link.at.finished], [false, version, false, false]);
+  assert.equal((await it.local({ kind: "freeze", enabled: true })).status, "confirmed");
+  assert.equal(it.app.state.snapshot().frozen, true);
+  assert.deepEqual(await it.ask({ do: "revoke" }), { ok: true, saved: true });
+  assert.deepEqual([other.bye(), (await it.read()).mode], ["revoked", "revoked"]);
+});
+
 test("a revoke that only the store can hold is answered before the link goes, however long the store takes", async t => {
   // Neither the permit nor the database can be written, so the page has to wait for the store.
   for (const wait of [3 * second, answerMs]) {
