@@ -280,6 +280,8 @@ for (const [lost, seconds] of [["the last word", 15], ["both words", 15], ["both
     const { page } = await addPhone({ programs, machine, phone });
     relay.from = relay.sockets;
     await signOut(page);
+    // The answer alone is enough. Without it the page knows only what the next connection says.
+    if (lost === "the last word") await expect(page.getByRole("heading", { name: "You are signed out" })).toBeVisible();
     await expect(button(page, "Sign in with your passkey")).toBeVisible({ timeout: seconds * 1_000 });
     await expect(page.getByText("Practice workspace")).toHaveCount(0);
     // The answer, and the goodbye.
