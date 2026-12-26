@@ -116,7 +116,8 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     // Whether anything can be sent from here. For the start of the service.
     available: (signal?: AbortSignal) => job<{ ok: true }>(signal, async () => ({ ok: true })),
     // Where the named places really are. It opens no file and lists no folder.
-    async look(ask: TransferAsk, signal?: AbortSignal): Promise<{ ok: true; seen: Seen[] } | TransferRefusal> {
+    // approved: the folders that a link in one of them may not lead out of.
+    async look(ask: TransferAsk, signal?: AbortSignal, approved: readonly string[] = []): Promise<{ ok: true; seen: Seen[] } | TransferRefusal> {
       if (off) return off;
       const paths = ask.kind === "files" ? ask.paths : [ask.path], wanted = ask.kind === "folder" ? "folder" : "file";
       const more = (at: number) => ask.kind === "files" ? { at } : {};
@@ -127,7 +128,7 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
       return job(signal, async step => {
         const seen: Seen[] = [];
         for (const [at, path] of paths.entries()) {
-          const found = await step<Seen>({ do: "see", path }, most.look, "slow");
+          const found = await step<Seen>({ do: "see", path, approved }, most.look, "slow");
           if (!found.ok) return { ...found, ...more(at) };
           if (found.kind !== wanted) return refusal("kind", more(at));
           seen.push(found);

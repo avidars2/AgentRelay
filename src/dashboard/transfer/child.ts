@@ -8,7 +8,7 @@ import { openDisk, type Disk, type DiskRules, type Hooks, type Piece } from "./d
 
 export type Ask =
   | { do: "start"; rules: DiskRules }
-  | { do: "see"; path: string }
+  | { do: "see"; path: string; approved?: readonly string[] }
   | { do: "list"; folder: string; secrets: boolean }
   | { do: "survey"; folder: string; time: number }
   | { do: "open"; file: DecidedFile }
@@ -26,7 +26,7 @@ export function serve(hooks?: Hooks) {
     }
     if (!disk) return refusal("failed");
     switch (ask.do) {
-      case "see": return disk.see(ask.path);
+      case "see": return disk.see(ask.path, ask.approved);
       case "list": return disk.list(ask.folder, ask.secrets);
       case "survey": return disk.survey(ask.folder, ask.time);
       case "open": return disk.open(ask.file);

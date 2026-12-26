@@ -545,3 +545,20 @@ test("small pieces are put together before they are checked", () => {
   assert.deepEqual(far(Buffer.alloc(overlap, " ")), []);
   assert.deepEqual(far(Buffer.from(madeUpToken.slice(12))), []);
 });
+
+test("what a link out of the approved folders leads to is not looked at", t => {
+  const { home, put, disk, game } = computer(t), art = join(home, "work", "art"), way = join(game, "way"), looked: string[] = [];
+  put("users/me/work/art/in/x");
+  const from = disk({ stat(stats, path) { if (path) looked.push(path); return stats; } });
+  for (const target of [join(art, "in", "x"), join(art, "nothing"), join("..", "art", "in"), join("..", "art", "nothing")]) {
+    symlinkSync(target, way);
+    looked.length = 0;
+    for (const path of [way, join(way, "x")]) assert.deepEqual(from.see(path, [game]), refusal("leads_out"), target);
+    assert.ok(looked.includes(way));
+    assert.deepEqual(looked.filter(path => path.startsWith(art)), []);
+    rmSync(way);
+  }
+  // Without a link nothing changes, and a path in no approved folder is looked at as before.
+  assert.ok(from.see(join(game, "rock.txt"), [game]).ok);
+  assert.equal(code(from.see(join(art, "nothing"), [game])), "missing");
+});

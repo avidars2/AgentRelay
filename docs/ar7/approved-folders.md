@@ -21,6 +21,11 @@ also when the name of its folder got another spelling. Closed places stay closed
 An entry holds the real path. When that path leads to another place later, the entry stops working
 and the page says so. AgentRelay does not follow it.
 
+A link in an approved folder is followed only while it stays in the approved folders of this chat. When it leads out,
+the answer is `leads_out`, and the chat has to name the real path. AgentRelay decides this from the text of the link and does not
+look at what it leads to. A file, a folder, a locked folder, a closed place and nothing at all get the same answer. A link to
+something in an approved folder that is not there is answered with `missing`. That tells about the approved folder only.
+
 Only a chat that joined on this computer can send. Guests and chats of other computers cannot, also
 when an entry is for every chat.
 
@@ -30,6 +35,7 @@ AgentRelay asks the operator when a file is in no approved folder, when it is on
 its approved folder, or when tier A applies. Before he answers, no outside file is opened. The other
 computer is told only how many files and bytes would come. A name that the secret check knows is
 refused without a question, and the content is checked when it is read.
+For a file that was shown as outside, the check stays on after the yes, also when an entry with its check off holds the file by then.
 
 The question shows each named file, so he never says yes to one that he did not see. A wish with more than 50
 named files is no question, and a chat has to send the folder or fewer files. For a folder the question shows its path,
@@ -56,6 +62,18 @@ A chat that asked too much, or was told to stop, gets that answer before AgentRe
 tell whether anything is at a place outside its approved folders. A chat that may still ask learns when nothing is there. After ten such
 looks in an hour that ended in a refusal, it cannot ask about places outside for a while.
 
+When several refusals apply, the first of this list is the answer:
+
+1. `silenced`: the chat was told to stop.
+2. `refused_before`: he refused this place.
+3. `too_large`: more than 50 named files, when one of the named paths is in no approved folder or tier A applies.
+4. `too_many_open` or `too_many_asked`: the chat has no question left.
+5. `leads_out`: a path goes through a link out of its approved folder.
+
+The first four are looked at before the disk when a named path is in no approved folder or tier A applies. For a path in an approved
+folder, 1, 2 and 4 are looked at once a link turns out to lead out. So a chat that may not ask gets its usual answer
+there too, and 51 files in approved folders with such a link among them are answered with `leads_out`.
+
 When a tier is lowered to A, a transfer that has not started asks. Raising a tier answers no
 question. A freeze holds a transfer back and blocks a yes, and he can still refuse.
 
@@ -75,7 +93,5 @@ afar, without the choice to refuse all further questions, because nothing takes 
 
 - A folder is known as a cloud folder by common names only.
 - The state of an entry is looked at when the service starts and when a chat uses it, not all the time.
-- A chat with an approved folder can put a link in it that leads outside. When it may not ask, it can still learn that
-  way whether something is at the other end. It needs a place where it can make links.
 - When another folder takes the place of an approved one later, the entry goes on working for the new one.
 - A refusal holds until the working session of the chat ends. The operator has no action to take it back.

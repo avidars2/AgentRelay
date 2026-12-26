@@ -1,6 +1,6 @@
 // Approved folders and the question to the operator (AR7, slice 2), against the disk and the store.
 import assert from "node:assert/strict";
-import { renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
@@ -99,9 +99,8 @@ test("an entry never follows a link that took the place of its folder", long, as
   await f.approve(f.game);
   renameSync(f.game, f.at("aside"));
   symlinkSync(join(f.home, "work", "game-keys"), f.game);
-  const asked = await f.ask(f.sable, rock);
-  assert.equal(state(asked), "asked");
-  assert.deepEqual([f.questions()[0]!.places[0]!.path, f.questions()[0]!.places[0]!.outside], [join(f.home, "work", "game-keys", "rock.txt"), "place"]);
+  assert.equal(state(await f.ask(f.sable, rock)), "leads_out");
+  assert.deepEqual(f.questions(), []);
   assert.equal(f.desk.view().approvedFolders[0]!.state, "moved");
   // The page knows it after a start too, without a wish of a chat.
   rmSync(f.game);
@@ -471,7 +470,9 @@ test("more than 50 files are sent without a question or not at all", long, async
   // A link in the approved folder that leads outside is seen only at the disk.
   f.control.tier = "B";
   symlinkSync(outside(f), join(f.game, "way.png"));
-  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [...many.slice(1), join(f.game, "way.png")] })), "too_large");
+  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [...many.slice(1), join(f.game, "way.png")] })), "leads_out");
+  // One plain file outside among 51 is too much for a question.
+  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [...many.slice(1), outside(f)] })), "too_large");
   assert.deepEqual([f.questions().length, f.sent.length], [0, 1]);
 });
 
@@ -784,4 +785,92 @@ test("places touch in every spelling, and folders that hold everything are known
   for (const path of ["/Users/me", "/Users", "/", "/Users/me/Documents", "/Users/me/DOWNLOADS", "/Users/me/OneDrive - Studio", "/Volumes/disk/Google Drive", "/Users/me/Desktop"]) assert.ok(broad(path, places, false), path);
   assert.ok(broad("/Volumes/disk", places, true));
   for (const path of ["/Users/me/work", "/Users/me/Documents/game", "/Users/me/boxes"]) assert.ok(!broad(path, places, false), path);
+});
+
+test("a real path outside still becomes a question with its place and reason", long, async t => {
+  const f = world(t), path = join(f.home, "work", "game-keys", "rock.txt");
+  await f.approve(f.game);
+  await question(f, path);
+  assert.deepEqual(f.questions()[0]!.places.map(place => [place.path, place.outside]), [[path, "place"]]);
+});
+
+test("a link that leads out of an approved folder gives one answer whatever is there", long, async t => {
+  const f = world(t), art = join(f.home, "work", "art"), locked = join(art, "locked"), way = join(f.game, "way");
+  outside(f, "x", "art/folder");
+  outside(f, "file");
+  mkdirSync(locked);
+  await f.approve(f.game);
+  const targets = [...["file", "folder", "nothing", "locked", "locked/x", "folder/x"].map(name => join(art, name)), join("..", "art", "file"), join("..", "art", "nothing"),
+    join(f.home, ".ssh", "id_made_up"), join(f.home, ".ssh", "nothing"), art, join(f.home, "work"), "/", ".."];
+  // As the last part and on the way, for one file, several and a folder.
+  const sweep = async (code: string, words: string, from = f.sable) => {
+    for (const target of targets) {
+      symlinkSync(target, way);
+      for (const what of [way, join(way, "x"), { kind: "files", paths: [way] }, { kind: "folder", path: way }, { kind: "folder", path: join(way, "x") }]) {
+        f.pass(20_000);
+        const { at: _, ...answer } = await f.ask(from, what) as { at?: number };
+        assert.deepEqual(answer, { ok: false, code, words }, `${target} ${JSON.stringify(what)}`);
+      }
+      rmSync(way);
+    }
+  };
+  chmodSync(locked, 0);
+  // The folder of the test could not be removed otherwise.
+  try {
+    await sweep("leads_out", transferRefusals.leads_out);
+    assert.equal(f.desk.view().approvedFolders[0]!.state, "works");
+    // It is no failed look at a place outside, and no question.
+    assert.deepEqual([f.questions(), Number(f.db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks").get()!.n)], [[], 0]);
+    // A chat with three open questions, and one that was told to stop.
+    const open = [];
+    for (const name of ["1", "2", "3"]) open.push(await question(f, outside(f, name, `open-${name}`)));
+    await sweep("too_many_open", askRefusals.too_many_open);
+    f.refuse(open[0]!, true);
+    await sweep("silenced", askRefusals.silenced);
+    // In the approved folder nothing changes for it.
+    symlinkSync("rock.txt", way);
+    assert.equal(state(await f.ask(f.sable, way)), "started");
+  } finally { chmodSync(locked, 0o700); }
+});
+
+test("a link may lead to another approved folder of the chat and to nothing in one", long, async t => {
+  const f = world(t), river = outside(f), way = join(f.game, "way");
+  await f.approve(f.game);
+  const art = await f.approve(join(f.home, "work", "art"), only("builder"));
+  const ask = async (target: string, from = f.sable) => {
+    symlinkSync(target, way);
+    try { return state(await f.ask(from, way, from === f.iris ? f.wren : f.heron)); } finally { rmSync(way); }
+  };
+  assert.deepEqual([await ask(river), await ask(join("..", "art", "river.png")), await ask("nothing"), await ask(join(f.home, "work", "art", "nothing"))], ["started", "started", "missing", "missing"]);
+  assert.equal(f.sent.at(-1)!.files[0]!.real, river);
+  // An entry for others lends nothing, and neither does one that is gone.
+  assert.equal(await ask(river, f.iris), "leads_out");
+  assert.equal(f.desk.actions.remove(art), null);
+  assert.equal(await ask(river), "leads_out");
+});
+
+test("a file that was outside at the yes keeps its secret check", long, async t => {
+  for (const [content, end] of [[`key ${madeUpToken}`, "secret"], ["a plain text", "ok"]] as const) {
+    const f = world(t), path = f.put("users/me/work/art/notes.txt", content), art = join(f.home, "work", "art");
+    const entry = await f.approve(art, every, false), place = f.db.prepare("UPDATE dash_approved_folders SET path=? WHERE id=?");
+    // The entry does not work when the chat asks, and works again before the start.
+    place.run(join(f.home, "work", "elsewhere"), entry);
+    f.control.ready = false;
+    const id = await question(f, path);
+    assert.equal(await f.allow(id), "waiting");
+    place.run(art, entry);
+    f.control.ready = true;
+    assert.equal(await f.desk.begin(id), "started");
+    const [made] = f.sent, pieces: string[] = [];
+    assert.deepEqual(made!.files.map(file => [file.within, file.secrets]), [[art, true]]);
+    const read = await f.read(made!.files, piece => { pieces.push(String(piece)); });
+    assert.equal(read.ok ? "ok" : read.code, end);
+    assert.deepEqual(pieces, end === "ok" ? [content] : []);
+    // The yes is used up.
+    assert.equal(await f.desk.begin(id), "over");
+    assert.deepEqual([f.questions(), f.sent.length], [[], 1]);
+    // A new wish is covered by the entry, and there its switch counts.
+    assert.equal(state(await f.ask(f.sable, path)), "started");
+    assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [false]);
+  }
 });
