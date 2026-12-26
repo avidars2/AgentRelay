@@ -6,6 +6,7 @@ import type { Connection } from "../../contracts";
 import type { LiveSource } from "../../shared/live";
 import { fixture } from "../../fixtures";
 import { App } from "../../shell/app";
+import { notAddedText } from "../../shell/remote-words";
 import { connectWorkspace } from "../transport";
 import { createViewStore } from "../state";
 import { openRemote, remoteText } from "./source";
@@ -66,8 +67,8 @@ test("with the tag it has the remote source, which asks no other tab, no page ad
   sessionStorage.setItem("agentrelay-proof", "proof");
   const source = await opened();
   render(<App source={source} />);
-  expect(await screen.findByText(remoteText.notEnrolled)).toBeInTheDocument();
-  expect(screen.getByRole("heading")).toHaveTextContent("Connection problem");
+  expect(await screen.findByText(notAddedText.none)).toBeInTheDocument();
+  expect(screen.getByRole("heading")).toHaveTextContent("This browser has not been added yet");
   expect(screen.queryByText(/terminal/)).not.toBeInTheDocument();
   expect([made, sessionStorage.length]).toEqual([["indexedDB agentrelay-remote"], 1]);
 });
