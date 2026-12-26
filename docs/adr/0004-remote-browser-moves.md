@@ -237,7 +237,7 @@ each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 25 December 2026. It has 63 kinds of action, of which 22 are free,
+`epic/ar11` on 26 December 2026. It has 63 kinds of action, of which 22 are free,
 11 need one proof and 30 are only at the machine. The code is the authority where it
 and this table differ. An action that no decision of the owner names is only at the
 machine.
