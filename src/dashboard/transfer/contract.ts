@@ -4,9 +4,10 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-  transferLimits, transferRefusals, type NameParts, type TransferListPart, type TransferRefusal, type TransferRefusalCode, type TransferRow
+  leftReasons, transferLimits, transferRefusals, type LeftOut, type NameParts, type TransferLeftPart, type TransferListPart, type TransferRefusal, type TransferRefusalCode, type TransferRow
 } from "../../../dashboard/src/shared/transfer.js";
 import { badName } from "./names.js";
+import { isGit } from "./places.js";
 
 // The rules for the text of a path depend on the system. badPath() has them.
 const path = z.string().min(1).max(transferLimits.pathLength);
@@ -42,7 +43,8 @@ export type Seen = { ok: true; given: string; real: string; kind: "file" | "fold
 export type SeenFile = { kind: "file"; parts: NameParts; print: Fingerprint };
 export type SeenRow = SeenFile | { kind: "folder"; parts: NameParts };
 // What a folder holds, sorted. A folder that is not empty is a row too. leftOut: files that the system made for itself.
-export type Listed = { ok: true; real: string; rows: SeenRow[]; bytes: bigint; leftOut: number };
+// left: what is not sent and named to everybody, sorted.
+export type Listed = { ok: true; real: string; rows: SeenRow[]; bytes: bigint; leftOut: number; left: LeftOut[] };
 // What a folder holds, for the operator before he approves it. Closed places are named here,
 // because only he sees them. whole: everything was looked at in the time that a look may take.
 // mark: the numbers of its drive and of the folder itself, so another one in its place is seen.
@@ -50,7 +52,8 @@ export type Survey = { ok: true; real: string; mark: string; volume: boolean; fi
 // One file that may be read, as the service decided it. within: a folder that must hold
 // it, on the same drive and with one name only. That is an approved folder or the sent one.
 // Null only for a named file that the operator allowed once. secrets: whether the check is on.
-export type DecidedFile = { real: string; print: Fingerprint; within: string | null; secrets: boolean };
+// git: within is a folder that is sent as a whole, and the file lies in a .git folder of it. Without this it is closed.
+export type DecidedFile = { real: string; print: Fingerprint; within: string | null; secrets: boolean; git?: true };
 export type SentFile = { bytes: number; sha256: string };
 
 // A closed place is never named, whatever the caller hands over.
@@ -69,9 +72,15 @@ const digest = (rows: Iterable<unknown>) => {
   for (const row of rows) hash.update(JSON.stringify(row) + "\n");
   return hash.digest("hex");
 };
+const leftFields = (left: readonly LeftOut[]) => [...left].sort(byParts).map(({ parts, reason }) => ["left", parts, reason]);
 // The fingerprint of a transfer. One file, several files and a folder have the same form.
-export const transferPrint = (rows: readonly SeenRow[]) =>
-  digest([...rows].sort(byParts).map(row => row.kind === "file" ? [row.kind, row.parts, printText(row.print)] : [row.kind, row.parts]));
+export const transferPrint = (rows: readonly SeenRow[], left: readonly LeftOut[] = []) =>
+  digest([...[...rows].sort(byParts).map(row => row.kind === "file" ? [row.kind, row.parts, printText(row.print)] : [row.kind, row.parts]), ...leftFields(left)]);
+// Whether a repository goes along. Each computer sees that in its own checked list, and none believes the other one.
+export const holdsGit = (rows: Iterable<{ kind: "file" | "folder"; parts: NameParts }>) => {
+  for (const { kind, parts } of rows) if (kind === "folder" && isGit(parts.at(-1)!)) return true;
+  return false;
+};
 
 export const rowShape = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("file"), parts: partsShape, bytes: z.int().nonnegative() }),
@@ -100,6 +109,29 @@ export function listParts(rows: readonly TransferRow[], most: number = transferL
       size = 0;
     }
     parts.at(-1)!.rows.push(row);
+    size += bytes;
+  });
+  return parts;
+}
+
+// What is left out, beside the list and in the same form of parts. The names come from another computer, so
+// they get the same checks as those of files, and nothing is ever made from them.
+export const leftShape = z.strictObject({ parts: partsShape, reason: z.enum(leftReasons) });
+export const leftPartShape = z.strictObject({
+  from: z.int().nonnegative(), total: z.int().nonnegative().max(transferLimits.left), digest: z.string().regex(/^[0-9a-f]{64}$/),
+  left: z.array(leftShape).max(transferLimits.left)
+});
+export const leftDigest = (left: readonly LeftOut[]) => digest(leftFields(left));
+// None when nothing was left out.
+export function leftParts(left: readonly LeftOut[], most: number = transferLimits.listPart): TransferLeftPart[] {
+  if (!left.length) return [];
+  const all = [...left].sort(byParts), whole = leftDigest(all), part = (from: number): TransferLeftPart => ({ from, total: all.length, digest: whole, left: [] });
+  const parts = [part(0)];
+  let size = 0;
+  all.forEach((one, at) => {
+    const bytes = Buffer.byteLength(JSON.stringify(one)) + 1;
+    if (size && size + bytes > most) { parts.push(part(at)); size = 0; }
+    parts.at(-1)!.left.push(one);
     size += bytes;
   });
   return parts;

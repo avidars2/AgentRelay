@@ -7,10 +7,11 @@ import { chmodSync, existsSync, linkSync, mkdirSync, realpathSync, renameSync, r
 import { join } from "node:path";
 import { test } from "node:test";
 import { transferLimits } from "../dashboard/src/shared/transfer.js";
-import { refusal } from "../src/dashboard/transfer/contract.js";
+import { holdsGit, refusal, type SeenFile } from "../src/dashboard/transfer/contract.js";
 import { noLinkAnywhere, openDisk, provesNoLinks } from "../src/dashboard/transfer/disk.js";
+import { isGit } from "../src/dashboard/transfer/places.js";
 import { overlap, secretCheck } from "../src/dashboard/transfer/secrets.js";
-import { code, computer, decided, inode, mac, madeUpToken, readAll, seen, tokenKind } from "./ar7-kit.js";
+import { code, computer, decided, inode, mac, madeUpToken, readAll, seen, system, tokenKind } from "./ar7-kit.js";
 
 const sha = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 const piece = transferLimits.piece;
@@ -215,12 +216,12 @@ test("one thing that cannot be sent refuses the whole folder", t => {
     assert.ok(disk().list(game, secrets).ok);
   };
   const inGame = (path: string, content?: string) => () => { put(`users/me/work/game/${path}`, content); };
-  refused("way", () => symlinkSync(at("outside"), join(game, "way")), refusal("link", { names: [["way"]] }));
+  refused("way:", () => symlinkSync(at("outside"), join(game, "way:")), refusal("name", { names: [["way:"]] }));
+  refused("tree", () => { mkdirSync(join(game, "tree")); symlinkSync(at("outside"), join(game, "tree", ".ssh")); }, refusal("closed"));
   refused("pipe", () => pipe(join(game, "pipe")), refusal("not_plain", { names: [["pipe"]] }));
   refused("a:b", inGame("a:b"), refusal("name", { names: [["a:b"]] }));
   refused("nul.txt", inGame("nul.txt"), refusal("name", { names: [["nul.txt"]] }));
-  refused("tree", inGame("tree/.git"), refusal("closed"));
-  refused("tree", inGame("tree/.git/config"), refusal("closed"));
+  refused("tree", inGame("tree/.git/x/.ssh/key"), refusal("closed"));
   refused("keys", inGame("keys/.ssh/x"), refusal("closed"));
   refused(".env", inGame(".env"), refusal("secret", { names: [[".env"]], secrets: ["a file with settings that are often secret"] }));
   refused("ID_RSA", inGame("ID_RSA"), refusal("secret", { names: [["ID_RSA"]], secrets: ["a private key file"] }));
@@ -561,4 +562,129 @@ test("what a link out of the approved folders leads to is not looked at", t => {
   // Without a link nothing changes, and a path in no approved folder is looked at as before.
   assert.ok(from.see(join(game, "rock.txt"), [game]).ok);
   assert.equal(code(from.see(join(art, "nothing"), [game])), "missing");
+});
+
+test("links in a folder are left out and named, and nothing behind them is looked at", t => {
+  const { home, at, put, disk, game } = computer(t), looked: string[] = [];
+  put("outside/secret.txt");
+  put("users/me/work/game/sub/a.txt", "12");
+  for (const [to, ...path] of [[at("outside", "secret.txt"), "file"], [at("outside"), "folder"], [at("nothing"), "gone"], [join(home, ".ssh"), "keys"], ["rock.txt", "inside"], ["..", "sub", "up"], [at("data"), "sub", ".git"], [game, "sub", "._way"]])
+    symlinkSync(to!, join(game, ...path));
+  const list = disk({ stat(stats, path) { if (path) looked.push(path); return stats; } }).list(game, true);
+  assert.ok(list.ok);
+  assert.deepEqual(list.rows.map(({ parts }) => parts.join("/")), ["rock.txt", "sub", "sub/a.txt"]);
+  assert.deepEqual(list.left, [["file"], ["folder"], ["gone"], ["inside"], ["keys"], ["sub", "._way"], ["sub", ".git"], ["sub", "up"]].map(parts => ({ parts, reason: "link" })));
+  assert.deepEqual([list.bytes, list.leftOut, holdsGit(list.rows)], [8n, 0, false]);
+  // Neither by the way through a link nor at the place where it leads.
+  assert.ok(looked.length > 5 && !looked.some(path => [at("outside"), join(home, ".ssh"), join(game, "folder") + "/"].some(start => path.startsWith(start))));
+  // The link itself, or one above, as before.
+  assert.equal(code(disk().list(join(game, "folder"), true)), "changed");
+  assert.equal(code(disk().see(join(game, "keys"))), "closed");
+});
+
+test("a folder with only links is an empty one, and more than can be named refuse it", t => {
+  const { home, disk } = computer(t), many = join(home, "work", "many");
+  mkdirSync(many);
+  assert.ok(disk().list(many, true).ok);
+  for (let at = 0; at < transferLimits.left; at++) symlinkSync("nothing", join(many, `l${at}`));
+  const list = disk().list(many, true);
+  assert.ok(list.ok);
+  assert.deepEqual([list.rows, list.bytes, list.left.length], [[], 0n, transferLimits.left]);
+  // They count like every other name.
+  assert.equal(code(disk({ entries: transferLimits.left - 1 }).list(many, true)), "too_many");
+  symlinkSync("nothing", join(many, "one-more"));
+  assert.deepEqual(disk().list(many, true), refusal("too_many_left"));
+});
+
+test("a file or folder that became a link after the list is not read", t => {
+  for (const what of ["file", "folder", "between"] as const) {
+    const { at, put, disk, game } = computer(t);
+    put("outside/a.txt", "12");
+    put("users/me/work/game/sub/a.txt", "12");
+    const list = disk().list(game, false);
+    assert.ok(list.ok);
+    const row = list.rows.find(({ parts }) => parts.length === 2) as SeenFile, file = { real: join(game, "sub", "a.txt"), print: row.print, within: game, secrets: false };
+    const swap = () => {
+      const path = what === "folder" ? join(game, "sub") : file.real;
+      renameSync(path, at("aside"));
+      symlinkSync(what === "folder" ? at("outside") : at("outside", "a.txt"), path);
+    };
+    if (what !== "between") swap();
+    const read = readAll(disk(what === "between" ? { beforeOpen: swap } : {}), file);
+    assert.deepEqual([read.ok, code(read), read.pieces], [false, "changed", []], what);
+  }
+});
+
+test("a .git folder goes with the folder around it, and only so", t => {
+  const { put, disk, game, home, root } = computer(t);
+  put("users/me/work/game/.git/config", "a config");
+  put("users/me/work/game/.git/hooks/pre-commit", "a hook");
+  put("users/me/work/game/sub/.GIT/HEAD", "a head");
+  put("users/me/work/game/.git/modules/x/.git/y", "deep");
+  const list = disk().list(game, true);
+  assert.ok(list.ok);
+  assert.deepEqual(list.rows.flatMap(row => row.kind === "file" ? [row.parts.join("/")] : []), [".git/config", ".git/hooks/pre-commit", ".git/modules/x/.git/y", "rock.txt", "sub/.GIT/HEAD"]);
+  assert.deepEqual([holdsGit(list.rows), list.left], [true, []]);
+  for (const row of list.rows) if (row.kind === "file") {
+    const file = { real: join(game, ...row.parts), print: row.print, within: game, secrets: true }, inGit = row.parts.some(isGit);
+    if (inGit) {
+      assert.equal(code(disk().open(file)), "closed", "without the mark");
+      for (const within of [null, join(home, "work", "game-keys"), join(game, ".git")]) if (!(within?.endsWith(".git") && row.parts[0] !== ".git")) assert.equal(code(disk().open({ ...file, within, git: true })), "closed", String(within));
+    }
+    assert.ok(readAll(disk(), { ...file, ...inGit && { git: true as const } }).ok, row.parts.join("/"));
+  }
+  // Named by itself it stays closed, with everything in it.
+  for (const path of [join(game, ".git"), join(game, ".git", "config"), join(game, ".git", "nothing"), join(game, "sub", ".git")]) assert.deepEqual(disk().see(path), refusal("closed"));
+  for (const path of [join(game, ".git"), join(game, ".git", "hooks")]) assert.deepEqual(disk().list(path, false), refusal("closed"));
+  // The mark opens nothing else.
+  put("users/me/work/game/.git/.ssh/key");
+  const print = seen(disk(), join(game, "rock.txt")).print;
+  for (const [real, within] of [[join(game, ".git", ".ssh", "key"), game], [join(home, ".ssh", "id_made_up"), home], [join(root, "data", "relay.txt"), root]] as const)
+    assert.equal(code(disk().open({ real, print, within, secrets: false, git: true })), "closed", real);
+});
+
+test("a .git that is a file is left out and named, and never read", t => {
+  const { put, disk, game } = computer(t);
+  put("users/me/work/game/tree/.git", "gitdir: x");
+  put("users/me/work/game/tree/a.txt", "12");
+  put("users/me/work/game/sub/.Git", "gitdir: y");
+  const list = disk().list(game, true);
+  assert.ok(list.ok);
+  assert.deepEqual(list.rows.map(({ parts }) => parts.join("/")), ["rock.txt", "sub", "tree", "tree/a.txt"]);
+  assert.deepEqual([list.left, list.bytes, holdsGit(list.rows)], [[{ parts: ["sub", ".Git"], reason: "git_pointer" }, { parts: ["tree", ".git"], reason: "git_pointer" }], 8n, false]);
+  const { print } = seen(disk(), join(game, "rock.txt"));
+  for (const git of [undefined, true] as const) assert.equal(code(disk().open({ real: join(game, "tree", ".git"), print, within: game, secrets: false, ...git && { git } })), "closed");
+  rmSync(join(game, "tree", ".git"));
+  pipe(join(game, "tree", ".git"));
+  assert.equal(code(disk().list(game, true)), "not_plain");
+});
+
+test("the secret check looks into a .git folder as anywhere", t => {
+  const { put, disk, game } = computer(t);
+  put("users/me/work/game/.git/config", `url = https://${madeUpToken}@example.com`);
+  const list = disk().list(game, true);
+  assert.ok(list.ok);
+  const row = list.rows.find(({ parts }) => parts.length === 2) as SeenFile, file = { real: join(game, ".git", "config"), print: row.print, within: game, git: true as const };
+  assert.deepEqual([code(readAll(disk(), { ...file, secrets: true })), code(readAll(disk(), { ...file, secrets: false }))], ["secret", "ok"]);
+  put("users/me/work/game/.git/.env");
+  assert.equal(code(disk().list(game, true)), "secret");
+  assert.ok(disk().list(game, false).ok);
+});
+
+test("a file with a second name still refuses a folder that has links too", t => {
+  const { at, disk, game } = computer(t);
+  linkSync(join(game, "rock.txt"), at("again.txt"));
+  symlinkSync(at("again.txt"), join(game, "way"));
+  assert.deepEqual(disk().list(game, true), refusal("second_name", { names: [["rock.txt"]] }));
+});
+
+// Not run on a Mac. A junction needs no rights on Windows.
+test("a junction in a folder on Windows is left out and named", { skip: system !== "win32" }, t => {
+  const { at, put, disk, game } = computer(t);
+  put("outside/a.txt");
+  symlinkSync(at("outside"), join(game, "way"), "junction");
+  symlinkSync(at("data"), join(game, "shut"), "junction");
+  const list = disk().list(game, true);
+  assert.ok(list.ok);
+  assert.deepEqual([list.rows.map(({ parts }) => parts), list.left.map(({ parts }) => parts)], [[["rock.txt"]], [["shut"], ["way"]]]);
 });

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
 import { createGate, gateLimits, tooFast } from "../src/dashboard/transfer/gate.js";
 import { broad, touches } from "../src/dashboard/transfer/places.js";
+import { openRecord } from "../src/dashboard/transfer/record.js";
 import { denied, every, minute, only, world, type World } from "./ar7-desk-kit.js";
 import { computer, madeUpToken, ownFolder } from "./ar7-kit.js";
 
@@ -1206,4 +1207,48 @@ test("many refusals do not make the service stand still", { timeout: 240_000 }, 
   assert.ok(many[3]!.asked <= 200, JSON.stringify({ few, many }));
   // At most 0.8 s each on a Mac. Before, one look took 1.5 s and a wish up to 5 s.
   for (const { ms } of many) assert.ok(ms < 3_000, JSON.stringify(many));
+});
+
+test("a sent folder tells what is left out of it and that a .git goes along", long, async t => {
+  const f = world(t), plug = join(f.home, "work", "plug");
+  f.put("users/me/work/plug/a.txt", "1234");
+  f.put("users/me/work/plug/.git/config", "12");
+  f.put("users/me/work/plug/sub/.git", "gitdir: x");
+  symlinkSync(join(f.home, ".ssh"), join(plug, "keys"));
+  symlinkSync("a.txt", join(plug, "b\u00a0.txt"));
+  const key = { machine: "studio", id: await question(f, { kind: "folder", path: plug }) }, [shown] = f.questions();
+  assert.deepEqual([shown!.files, shown!.bytes, shown!.notSent, shown!.git, shown!.leftOut], [2, 6, 3, true, 0]);
+  assert.deepEqual(f.offers, [{ files: 2, bytes: 6 }]);
+  const line = () => f.desk.record.page()[0]!;
+  assert.deepEqual([line().notSent, line().git, line().files, openRecord(f.db, () => "studio").left(key)], [3, true, 2, []]);
+  // Before it was offered, the chat hears nothing of it.
+  const chat = f.desk.record.ofChat(f.sable, key)!;
+  assert.ok(!("notSent" in chat.line || "git" in chat.line || "left" in chat));
+  assert.equal(await f.allow(key.id), "started");
+  const [sent] = f.sent, left = [{ parts: ["b\u00a0.txt"], reason: "link" }, { parts: ["keys"], reason: "link" }, { parts: ["sub", ".git"], reason: "git_pointer" }];
+  assert.deepEqual([sent!.left, sent!.git, sent!.rows.map(({ parts }) => parts.join("/"))], [left, true, [".git", ".git/config", "a.txt", "sub"]]);
+  assert.deepEqual(sent!.files.map(({ real, git }) => [real, git]), [[join(plug, ".git", "config"), true], [join(plug, "a.txt"), undefined]]);
+  assert.ok((await f.read(sent!.files, () => {})).ok);
+  // As it can be read.
+  assert.deepEqual(openRecord(f.db, () => "studio").left(key), [{ parts: ["b\\u{a0}.txt"], reason: "link" }, left[1], left[2]]);
+  // A transfer without either has no such field.
+  const plain = await question(f, outside(f));
+  assert.ok(!("notSent" in f.questions()[0]! || "git" in f.questions()[0]! || "notSent" in line() || "git" in line()));
+  f.refuse(plain);
+  // By itself it is closed as before, also in an approved folder.
+  await f.approve(plug);
+  for (const path of [join(plug, ".git", "config"), join(plug, ".git", "nothing"), join(plug, "sub", ".git")]) assert.equal(state(await f.ask(f.sable, path)), "closed");
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: join(plug, ".git") })), "closed");
+});
+
+test("a yes for a folder does not hold when a link in it comes, goes or gets another name", long, async t => {
+  for (const change of ["comes", "goes", "name"] as const) {
+    const f = world(t), plug = join(f.home, "work", "plug");
+    f.put("users/me/work/plug/a.txt");
+    symlinkSync("a.txt", join(plug, "b"));
+    const id = await question(f, { kind: "folder", path: plug });
+    if (change === "comes") symlinkSync("a.txt", join(plug, "c")); else if (change === "goes") rmSync(join(plug, "b")); else renameSync(join(plug, "b"), join(plug, "c"));
+    assert.equal(await f.allow(id), "over", change);
+    assert.equal(f.sent.length, 0);
+  }
 });

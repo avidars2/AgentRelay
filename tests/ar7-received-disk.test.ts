@@ -178,7 +178,7 @@ test("a file has to be new, and only a half one of an earlier try is replaced", 
 
 test("a name that was not checked reaches no path", slow, t => {
   const { disk, place, id, mark } = prepared(t);
-  for (const parts of [["..", "x"], ["a/b"], ["a\\b"], [""], ["."], [], ["x."], ["NUL"], [".git"], ["sub", ".git", "config"], [".ssh"]]) {
+  for (const parts of [["..", "x"], ["a/b"], ["a\\b"], [""], ["."], [], ["x."], ["NUL"], [".ssh"], [".git", ".ssh"], [".git", "a:b"]]) {
     assert.equal(code(disk.create(place, id, mark, parts, 1, false)), "list", JSON.stringify(parts));
     // The child gets each folder as its depth and its own name.
     assert.equal(code(disk.folders(place, id, mark, [[parts.length, parts.at(-1) ?? "", null]])), "list", JSON.stringify(parts));
@@ -479,4 +479,14 @@ test("a file that took the place of the open one gets no byte and is not counted
     assert.equal(code(last === "put" ? disk.put(Buffer.from("y")) : disk.end()), "changed");
     assert.deepEqual([readFileSync(join(part, "b"), "utf8"), readFileSync(at("aside"), "utf8")], ["other", "x"]);
   }
+});
+
+test("the child makes a .git only as a folder", slow, t => {
+  const { disk, place, id, mark, part, write } = prepared(t);
+  assert.equal(code(disk.folders(place, id, mark, [[1, ".git", null], [2, "hooks", null], [1, "sub", null], [2, ".GIT", null]])), "ok");
+  write(".git", "hooks", "pre-commit");
+  write("sub", ".GIT", "x");
+  assert.equal(mode(join(part, ".git", "hooks", "pre-commit")), "600");
+  for (const parts of [["sub", ".git"], [".git", ".GIT"], [".git"]]) assert.equal(code(disk.create(place, id, mark, parts, 1, false)), "list", JSON.stringify(parts));
+  assert.equal(code(disk.finish(place, id, mark, ".git", [])), "name");
 });

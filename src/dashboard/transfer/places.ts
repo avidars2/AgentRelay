@@ -64,12 +64,21 @@ function awayHome(names: string[], system: System): "home" | "in" | null {
   return names.length > 4 ? "in" : "home";
 }
 
+// The data of a repository. As a folder it goes along in a folder that is sent or arrives, and stays closed by itself.
+export const isGit = (name: string) => loose(name) === ".git";
+// Whether an entry of a folder is a link. The type in the list of a folder on Windows shows each kind of
+// reparse point, and lstat() of Node only a link and a junction.
+export const isLink = (system: System, stats: { isSymbolicLink(): boolean }, entry: { isSymbolicLink(): boolean }) =>
+  stats.isSymbolicLink() || system === "win32" && entry.isSymbolicLink();
+
 // Step 2. Whether a path is in a closed place, by its text alone. disk.ts compares the
 // numbers of the folders as well, because one folder can have several names.
-export function isClosed(path: string, places: Places): boolean {
+// sent: the folder that is sent as a whole, or in which one arrives. Below it, and nowhere else, the name .git closes nothing.
+export function isClosed(path: string, places: Places, sent: string | null = null): boolean {
   const { system } = places, parts = partsOf(path, system), home = partsOf(places.home, system);
   const names = parts.slice(1), inHome = looselyIn(parts, home);
-  if (names.some(name => closedNames.has(loose(name)) || system === "linux" && /^\.trash-/i.test(name))) return true;
+  const below = sent !== null && holds(sent, path, system) ? partsOf(sent, system).length - 1 : Infinity;
+  if (names.some((name, at) => closedNames.has(loose(name)) && !(at >= below && isGit(name)) || system === "linux" && /^\.trash-/i.test(name))) return true;
   if (system === "win32" && windowsFolders.has(loose(names[0] ?? ""))) return true;
   // A home can lie in a folder of the system, such as /var/home. That does not close the home.
   const around = (folder: string) => inHome && systemFolders[system].includes(folder) && isIn(places.home, folder, system);

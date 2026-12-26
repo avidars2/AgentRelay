@@ -2,13 +2,14 @@
 import { transferLimits, type TransferRow } from "../../../dashboard/src/shared/transfer.js";
 import { byParts, transferIdShape } from "./contract.js";
 import { badName } from "./names.js";
-import { isClosed, loose, type Places } from "./places.js";
+import { isClosed, isGit, loose, type Places } from "./places.js";
 
 // What the sending computer offered. rows: the whole list, put together from its parts.
 // first: the name of the sent folder, or of the first file.
 export type Offer = { machine: string; transfer: string; kind: "file" | "folder"; first: string; rows: TransferRow[] };
 
-// Such as a .git. An honest computer never sends one, because it is closed there.
+// Such as an .ssh. An honest computer never sends one, because it is closed there. Only a folder below the sent one may be
+// named .git, and what is in it has to pass the same checks.
 const closedName = (name: string, { system, ...places }: Places) => isClosed((system === "win32" ? "C:\\x\\" : "/x/") + name, { ...places, system, homes: [], closed: [] });
 const goodName = (name: unknown, places: Places) => typeof name === "string" && !badName([name]) && !closedName(name, places);
 // A row as the contract has it, and nothing more. It comes from the other computer, so its type says nothing.
@@ -28,7 +29,7 @@ export function badOffer({ machine, transfer, kind, first, rows }: Offer, places
   for (const row of rows) {
     if (!isRow(row)) return true;
     const { parts } = row, name = parts.at(-1);
-    if (name === undefined || parts.length > transferLimits.nameParts || !goodName(name, places) || before && byParts(before, row) >= 0) return true;
+    if (name === undefined || parts.length > transferLimits.nameParts || !goodName(name, places) && !(row.kind === "folder" && isGit(name)) || before && byParts(before, row) >= 0) return true;
     if (parts.length - 1 > way.length || parts.some((part, at) => at < parts.length - 1 && part !== way[at])) return true;
     way.length = parts.length - 1;
     names.length = parts.length;

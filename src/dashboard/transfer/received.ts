@@ -8,7 +8,7 @@ import {
   asReceived, receivedLimits, receivedRefusal, stateOfRefusal, type ReceivedRefusal, type ReceivedState
 } from "../../../dashboard/src/shared/received.js";
 import { transferLimits, type NameParts, type TransferRefusal, type TransferRow } from "../../../dashboard/src/shared/transfer.js";
-import { listDigest, type SentFile } from "./contract.js";
+import { holdsGit, listDigest, type SentFile } from "./contract.js";
 import { finishedName, markArrivals, partFolder, tooLong, twigs, type Nearby, type Place, type Tidied, type Weight } from "./place.js";
 import type { Places } from "./places.js";
 import { badOffer, type Offer } from "./received-list.js";
@@ -213,9 +213,10 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       return said.ok ? state(room(said.free), { ...seen, free: Number(said.free) }) : state(said, seen);
     }),
     // Takes an offered transfer: the list, the folder, the space, and a folder for its parts.
-    accept: answered(async (offer: Offer, signal?: AbortSignal): Answer<{ ok: true; id: string }> => {
-      const begun = await inTurn(() => begin(offer, signal))();
-      return begun.ok ? begun.going : begun;
+    // git: the checked list holds a .git folder. The word of the other computer does not count for that.
+    accept: answered(async (offer: Offer, signal?: AbortSignal): Answer<{ ok: true; id: string; git?: true }> => {
+      const begun = await inTurn(() => begin(offer, signal))(), made = begun.ok ? await begun.going : begun;
+      return made.ok && holdsGit(offer.rows) ? { ...made, git: true } : made;
     }),
     // Writes the files that are missing, one after another. After a stop it goes on with the first
     // file that is not complete, from its beginning. rows has to be the accepted list.

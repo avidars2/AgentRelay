@@ -18,6 +18,8 @@ export const transferLimits = {
   nameLength: 255, nameParts: 64, treeLength: 1_024,
   // Named files in one transfer, and files and folders of one sent folder.
   files: 100, entries: 20_000,
+  // Entries of one sent folder that are left out and named.
+  left: 1_000,
   // Bytes in one piece, and of one part of the list for the other computer.
   piece: 4_194_304, listPart: 24_576
 } as const;
@@ -46,7 +48,7 @@ export const transferRefusals = {
   away: "The content of this file is not on this computer yet.",
   slow: "This took too long. The place did not answer, or its content could not be checked for secrets in time.",
   changed: "The file or folder changed while AgentRelay looked at it. Try again when nothing writes to it.",
-  link: "The folder holds a link. AgentRelay sends a folder complete or not at all.",
+  too_many_left: "The folder holds more than 1,000 things that AgentRelay leaves out and names, such as links. These are too many to name.",
   second_name: "A file here has a second name elsewhere on the disk, so it is not sent. A copy of the file has one name only.",
   other_device: "Something here is on another drive than its folder.",
   name: "This name cannot be stored on every computer. It holds a character that is not allowed, or it is too long or too deep.",
@@ -81,6 +83,12 @@ export type TransferRow = { kind: "file"; parts: NameParts; bytes: number } | { 
 // One part of the list. from: the place of its first row. rows of all parts together have
 // one digest, so that a part that is missing or changed is seen.
 export type TransferListPart = { from: number; total: number; digest: string; rows: TransferRow[] };
+// Why something in a sent folder is not sent. The names are data from a disk, like those of the files.
+// link: what it leads to is not looked at. git_pointer: a file named .git, which only says where the repository lies on that computer.
+export const leftReasons = ["link", "git_pointer"] as const;
+export type LeftOut = { parts: NameParts; reason: typeof leftReasons[number] };
+// One part of what was left out.
+export type TransferLeftPart = { from: number; total: number; digest: string; left: LeftOut[] };
 
 // Why the folder of a file cannot be approved together with the yes.
 export const addBars = {

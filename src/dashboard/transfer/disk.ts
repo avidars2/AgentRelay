@@ -15,10 +15,10 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { mkdirSync, renameSync, rmdirSync, statfsSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { basename, dirname, join, parse } from "node:path";
-import { transferLimits, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
+import { transferLimits, type LeftOut, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
 import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile, type Survey } from "./contract.js";
 import { badName, leftOut, sameName } from "./names.js";
-import { badPath, hidden, holds, isClosed, isIn, loose, partsOf, tooWide, type Places, type System } from "./places.js";
+import { badPath, hidden, holds, isClosed, isGit, isIn, isLink, loose, partsOf, tooWide, type Places, type System } from "./places.js";
 import { inName, secretCheck } from "./secrets.js";
 import { asReceived, receivedRefusal, type NearCode, type ReceivedRefusal, type ReceivedRefusalCode } from "../../../dashboard/src/shared/received.js";
 import { cloudMark, inCloud, incoming, isPartId, markArrivals, partFolder, partIdOf, projectMark, systemFile, windowsMark, type Nearby, type Place, type Tidied, type Twig, type Weight } from "./place.js";
@@ -77,9 +77,10 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
 
   // A home can have two forms, when a link leads to it. What lies in one of them is judged by that
   // one alone. For the other form it would lie in the home of somebody else.
-  function closedText(path: string) {
+  // sent: see isClosed().
+  function closedText(path: string, sent: string | null = null) {
     const mine = all.filter(({ home }) => isIn(path, home, system));
-    return (mine.length ? mine : all).some(one => isClosed(path, one));
+    return (mine.length ? mine : all).some(one => isClosed(path, one, sent));
   }
   // above: the number of the folder that holds it.
   const closedNumber = (above: string | null, name: string, here: string) => closedNumbers.has(here) ||
@@ -185,9 +186,9 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     return seen.some((stats, at) => closedNumber(at ? number(seen[at - 1]!) : null, names[at]!, number(stats)));
   }
   // Steps 1 to 3 for a path that is known to be real.
-  function found(path: string): BigIntStats[] | TransferRefusalCode {
+  function found(path: string, sent: string | null = null): BigIntStats[] | TransferRefusalCode {
     if (badPath(path, system)) return windows && /^[\\/]{2}/.test(path) ? "not_local" : "path";
-    if (closedText(path)) return "closed";
+    if (closedText(path, sent)) return "closed";
     const seen = steps(path);
     if (!seen) return "changed";
     return closedSteps(path, seen) ? "closed" : elsewhere(seen.at(-1)!) ? "not_local" : seen;
@@ -217,7 +218,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
 
   // Does something with each name in a folder while this process stands in it. mark: the number
   // that the folder had when it was found. Null: it is not that one, or it changed meanwhile.
-  function standIn<T>(path: string, mark: string, each: (name: string, stats: () => BigIntStats) => T | undefined): T | null | undefined {
+  function standIn<T>(path: string, mark: string, each: (name: string, stats: () => BigIntStats, entry: { isSymbolicLink(): boolean }) => T | undefined): T | null | undefined {
     hooks.folder?.(path);
     goTo(path);
     const before = lookHere("", path);
@@ -227,34 +228,39 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     try {
       for (let entry = open.readSync(); entry && end === undefined; entry = open.readSync()) {
         const { name } = entry;
-        end = each(name, () => lookHere(name, join(path, name)));
+        end = each(name, () => lookHere(name, join(path, name)), entry);
       }
     } finally { open.closeSync(); }
     return samePrint(printOf(before), printOf(lookHere("", path))) && standing() === path ? end : null;
   }
 
-  // The names, sizes and times in a folder. It opens no file. A folder is sent whole or not
-  // at all, so each thing that cannot be sent refuses all of it.
+  // The names, sizes and times in a folder. It opens no file. A link and a .git that is a file are left out and named, and no link is followed.
+  // Everything else that cannot be sent refuses the whole folder.
   function list(folder: string, secrets: boolean): Listed | TransferRefusal {
     const top = see(folder);
     if (!top.ok) return top;
     if (top.kind !== "folder") return refusal("kind");
     if (top.real !== folder) return refusal("changed");
     if (all.some(one => tooWide(folder, one, top.volume))) return refusal("closed");
-    const rows: SeenRow[] = [], problems: { code: TransferRefusalCode; parts: NameParts; secrets: string[] }[] = [];
+    const rows: SeenRow[] = [], notSent: LeftOut[] = [], problems: { code: TransferRefusalCode; parts: NameParts; secrets: string[] }[] = [];
     const todo: { path: string; parts: NameParts; mark: string }[] = [{ path: folder, parts: [], mark: `${top.print.device}:${top.print.file}` }];
     let bytes = 0n, count = 0, left = 0;
     const problem = (code: TransferRefusalCode, parts: NameParts, kinds: string[] = []) => { problems.push({ code, parts, secrets: kinds }); };
     try {
       for (let here = todo.pop(); here; here = todo.pop()) {
         const folder = here;
-        const end = standIn(folder.path, folder.mark, (name, stand): TransferRefusal | undefined => {
+        const end = standIn(folder.path, folder.mark, (name, stand, entry): TransferRefusal | undefined => {
           if (++count > (hooks.entries ?? transferLimits.entries)) return refusal("too_many");
           const path = join(folder.path, name), parts = [...folder.parts, name];
-          if (closedText(path)) return refusal("closed");
-          const stats = stand(), mark = number(stats);
+          if (closedText(path, top.real)) return refusal("closed");
+          const stats = stand(), mark = number(stats), link = isLink(system, stats, entry);
           if (closedNumber(folder.mark, name, mark) || homeNumbers.has(mark) || homesNumbers.has(mark)) return refusal("closed");
-          if (stats.isSymbolicLink()) problem("link", parts);
+          // A .git of a worktree or a submodule is a file. To refuse the folder instead, return refusal("closed") for it here.
+          const reason = link ? "link" : isGit(name) && stats.isFile() ? "git_pointer" : null;
+          if (reason) {
+            if (badName(parts) || badPath(path, system)) problem("name", parts);
+            else if (notSent.push({ parts, reason }) > transferLimits.left) return refusal("too_many_left");
+          }
           else if (stats.isFile() && leftOut(name)) left++;
           else if (!stats.isFile() && !stats.isDirectory()) problem("not_plain", parts);
           else if (stats.dev !== top.print.device) problem("other_device", parts);
@@ -284,7 +290,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     }
     rows.sort(byParts);
     const twice = sameName(rows);
-    return twice ? refusal("same_name", { names: twice }) : { ok: true, real: folder, rows, bytes, leftOut: left };
+    return twice ? refusal("same_name", { names: twice }) : { ok: true, real: folder, rows, bytes, leftOut: left, left: notSent.sort(byParts) };
   }
 
   // A short look at a folder that may be approved. It opens no file, follows no link, goes into
@@ -354,12 +360,12 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   function open(decided: DecidedFile): { ok: true } | TransferRefusal {
     close();
     if (!guard) return refusal("no_guard");
-    const { real: path, within, secrets, print } = decided;
+    const { real: path, within, secrets, print } = decided, sent = decided.git ? within : null;
     if (badPath(path, system)) return refusal("path");
-    if (closedText(path)) return refusal("closed");
+    if (closedText(path, sent) || isGit(basename(path))) return refusal("closed");
     try {
       if (real(path) !== path) return refusal("changed");
-      const seen = attempt(() => found(path)) ?? "changed";
+      const seen = attempt(() => found(path, sent)) ?? "changed";
       if (typeof seen === "string") return refusal(seen);
       let device = null;
       if (within !== null) {
@@ -610,7 +616,7 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
     const way = [{ at: top, number: `${dev}:${mark}` }];
     let last: string | null = null;
     for (const [depth, name] of folders) {
-      if (badName([name]) || closedText(join(top, name)) || !(depth >= 1 && depth <= way.length + (last === null ? 0 : 1))) throw new Stop("list");
+      if (badName([name]) || closedText(join(top, name), top) || !(depth >= 1 && depth <= way.length + (last === null ? 0 : 1))) throw new Stop("list");
       if (depth > way.length) {
         const at = join(way.at(-1)!.at, last!);
         way.push({ at, number: number(into(last!, at, dev)) });
@@ -631,7 +637,8 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
   function create(place: string, id: string, mark: string, parts: NameParts, bytes: number, again: boolean): { ok: true; free: bigint } {
     shut();
     const top = join(place, partFolder(id)), full = join(top, ...parts), name = "./" + parts.at(-1)!;
-    if (badName(parts) || closedText(full)) throw new Stop("list");
+    // A .git is only let in as a folder.
+    if (badName(parts) || closedText(full, top) || isGit(parts.at(-1)!)) throw new Stop("list");
     const { dev } = standPart(place, id, mark);
     parts.slice(0, -1).forEach((name, at) => into(name, join(top, ...parts.slice(0, at + 1)), dev));
     if (again && there(parts.at(-1)!, full)?.isFile()) unlinkSync(name);
