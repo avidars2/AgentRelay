@@ -7,6 +7,8 @@ import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions } from "./actions";
 import { AgentCard, useDrop, useUnconfirmed } from "./card";
+import { AtMachine } from "../../components/at-machine";
+import { isAtMachine } from "../../shared/from-afar";
 import { ClaimFacts, Elsewhere } from "./chats";
 import { RolePromptLink } from "./role-prompts";
 import { byRank, capital, findAgent, firstBlock, hierarchy, mayLead, position, whoDirects, type Branch } from "./model";
@@ -31,6 +33,8 @@ function Position({ role, primary }: { role: Role; primary: boolean }) {
 
 // Who holds each role. Also the places to drop an agent on.
 export const AgentRoles = standalone(function AgentRoles() {
+  const { can } = useWorkspace();
+  const role = can("role");
   return <section className="agent-panel" aria-label="Roles">
     <h2>Roles</h2>
     <div className="agent-roles">
@@ -41,9 +45,9 @@ export const AgentRoles = standalone(function AgentRoles() {
         <RolePromptLink role={role} />
       </div>)}
     </div>
-    <p className="agent-hint">Drag an agent onto a position to change its role, or onto another agent of
+    {isAtMachine(role) ? <AtMachine what="Changing roles" gates={[role]} /> : <p className="agent-hint">Drag an agent onto a position to change its role, or onto another agent of
       the same role to replace that one. The actions menu of each agent does the same without dragging.
-      Nothing changes before you confirm the preview.</p>
+      Nothing changes before you confirm the preview.</p>}
   </section>;
 });
 
@@ -114,7 +118,7 @@ function Waiting({ client }: { client: Client }) {
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
     <ReturnOffer client={client} />
     <ReturnButton client={client} gate={firstBlock(can("grant"), trusted)} />
-    <Button gate={firstBlock(can("grant"), trusted)} aria-haspopup="dialog"
+    <Button gate={firstBlock(can("grant"), trusted)} told="group" aria-haspopup="dialog"
       aria-label={`Start a working session for client ${client.fingerprint}`}
       onClick={() => start({ kind: "grant", clientId: client.id })}>Start a working session</Button>
   </li>;
@@ -122,9 +126,10 @@ function Waiting({ client }: { client: Client }) {
 
 // Connected programs that may not do anything yet.
 export const AgentClients = standalone(function AgentClients() {
-  const { view } = useWorkspace();
+  const { view, can } = useWorkspace();
   return <section className="agent-panel" aria-label="Clients without a working session">
     <h2>Connected without a working session</h2>
+    {view.clients.length > 0 && <AtMachine what="Starting a working session" gates={[can("grant")]} />}
     {view.clients.length
       ? <><p className="agent-hint">These clients are connected but have no role, tier or work until
           you start a working session for them.</p>

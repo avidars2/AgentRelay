@@ -3,6 +3,7 @@ import type { DifferingSetting, Machine, WorkspaceView } from "../../contracts";
 import { identityOpen } from "../../shared/attention";
 import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
+import { AtMachine } from "../../components/at-machine";
 import { GatedAction, Reasons } from "./gated";
 import { EndedWork } from "./sessions";
 import { agentsOn, closedOff, identityCase, trustStop, type IdentityCase } from "./status";
@@ -121,7 +122,7 @@ function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof 
   const current = differing !== undefined && chosen === differing.version;
   // The provider approves only the key that the machine shows now.
   const hidden = machine.identityWarning && machine.presentedFingerprint !== machine.identityWarning.fingerprint;
-  return <GatedAction kind="device" triggerTone={change ? "plain" : "primary"} offered={offered} onOpen={() => setChosen(null)}
+  return <GatedAction kind="device" told="group" triggerTone={change ? "plain" : "primary"} offered={offered} onOpen={() => setChosen(null)}
     label={change ? `Review the new identity of ${name}` : as === "again" ? `Approve ${name} again` : `Trust ${name}`}
     gate={hidden ? { available: false, reason: `${name} does not show the other key now. It can be accepted only while it is shown.` }
       : machine.presentedFingerprint ? undefined
@@ -172,7 +173,7 @@ function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof 
 // The safe answer to a warning. It approves nothing, so it needs no comparison.
 function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean }) {
   // It approves nothing, so the service takes it also while pairing is off.
-  return <GatedAction kind="device" always triggerTone="primary" offered={offered}
+  return <GatedAction kind="device" told="group" always triggerTone="primary" offered={offered}
     label="Keep current identity" title={`Keep the current identity of ${machine.name}`} confirm="Keep current identity" leave="Decide later"
     gate={machine.fingerprint ? undefined
       : { available: false, reason: `No trusted fingerprint of ${machine.name} is reported, so there is none to keep.` }}
@@ -207,7 +208,7 @@ const Secret = ({ name }: { name: string }) => <li>AgentRelay also deletes the s
 
 function RemoveTrust({ machine }: { machine: Machine }) {
   // It only takes trust away, so the service takes it also while pairing is off.
-  return <GatedAction kind="device" always triggerTone="danger" tone="danger"
+  return <GatedAction kind="device" told="group" always triggerTone="danger" tone="danger"
     label={`Remove trust in ${machine.name}`} title={`Remove trust in ${machine.name}`} confirm="Remove trust"
     impact={seen => {
       const closed = closedOff(seen, find(seen, machine) ?? machine);
@@ -229,7 +230,7 @@ function RemoveTrust({ machine }: { machine: Machine }) {
 
 function Forget({ machine }: { machine: Machine }) {
   const trusted = machine.trust === "paired" || machine.trust === "changed";
-  return <GatedAction kind="device" always triggerTone="danger" tone="danger"
+  return <GatedAction kind="device" told="group" always triggerTone="danger" tone="danger"
     label={`Forget ${machine.name}`} title={`Forget ${machine.name}`} confirm="Forget machine"
     gate={trusted ? { available: false, reason: `Remove trust in ${machine.name} before you forget it.` } : undefined}
     impact={seen => {
@@ -253,23 +254,26 @@ function Forget({ machine }: { machine: Machine }) {
 }
 
 export function DeviceActions({ machine }: { machine: Machine }) {
-  const { connection, view } = useWorkspace();
+  const { connection, view, may } = useWorkspace();
   if (machine.host) {
     // Also said here, because no other machine may be listed that could show it.
     const reason = trustStop(view);
     return <>
       <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>
       {reason !== null && <p className="callout" data-tone="warn"><strong>You cannot trust other machines
-        now.</strong> {reason} You can still remove trust in a machine and forget it.</p>}
+        now.</strong> {reason} You can still remove trust in a machine{view.remote ? "" : " and forget it"}.</p>}
     </>;
   }
   const trusted = machine.trust === "paired" || machine.trust === "changed";
   const is = (...cases: IdentityCase[]) => cases.includes(identityCase(machine));
   return <div className="device-actions">
     <Reasons kinds={["device"]} except={connection.state !== "online" ? undefined
+      : view.remote ? trusted ? "You can still remove trust." : undefined
       : !trusted ? "You can still forget this machine."
       : machine.identityWarning ? "You can still keep the current identity, or remove trust and then forget this machine."
       : "You can still remove trust and then forget this machine."} />
+    <AtMachine what={trusted ? "Everything except “Remove trust”" : "What is greyed out"}
+      gates={[may({ kind: "device", machineId: machine.id, action: "forget", fingerprint: null }, { always: true })]} />
     <div className="session-actions">
       {machine.trust === "unpaired" && <Approve machine={machine} as="trust" offered />}
       {trusted && <KeepIdentity machine={machine} offered={is("new", "returned")} />}

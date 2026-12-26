@@ -57,6 +57,8 @@ function ResumeImpact({ seen }: { seen: WorkspaceView }) {
           : "This page knows of no message that waits."}
         {seen.waking && (seen.waking.enabled ? " Chats can be woken for them again."
           : " Waking stays off for the whole workspace.")}</li>
+      {seen.remote && seen.chains && <li><strong>Agents that a limit has stopped stay stopped.</strong> A resume from a remote browser does not
+        let them go on.</li>}
       <li>A task that is on hold or needs your approval still waits for your decision.</li>
       <li>{inFlight.length ? `The freeze did not stop ${count(inFlight.length, "task")} in flight.`
         : "Nothing is in flight now."}</li>

@@ -113,7 +113,8 @@ function setRemote(state: State, body: Extract<IntentBody, { kind: "remote_place
     : `In a remote browser one proof counts for most actions for ${asked} ${asked === 1 ? "minute" : "minutes"}.`, null);
 }
 
-function perform(state: State, body: IntentBody): string {
+// afar: from a remote browser. Then a message or a resume starts no chain that a limit has stopped.
+function perform(state: State, body: IntentBody, afar: boolean): string {
   const { view } = state;
   // A decision checks its task first, so a closed task is called closed.
   if ("policyVersion" in body && body.kind !== "decide" && !protective(body)) checkPolicy(state, body.policyVersion);
@@ -121,7 +122,7 @@ function perform(state: State, body: IntentBody): string {
     case "freeze": {
       const summary = people.freeze(state, body);
       if (body.enabled) chats.endWindow(state);
-      if (!body.enabled) chats.letGoOn(state);
+      if (!body.enabled && !afar) chats.letGoOn(state);
       return summary;
     }
     case "decide": return decide(state, body);
@@ -129,11 +130,11 @@ function perform(state: State, body: IntentBody): string {
       const { kind: _, secretConfirmedFor, ...message } = body;
       const secret = secretsIn(body.text).length > 0;
       need(!secret || secretConfirmedFor, "invalid", credentialRefusal);
-      const summary = send(state, "operator", { ...message, kind: "instruction", ...secret && { secretConfirmed: true as const } }, {}, secretConfirmedFor);
+      const summary = send(state, "operator", { ...message, kind: "instruction", ...secret && { secretConfirmed: true as const } }, {}, secretConfirmedFor, afar);
       const sent = view.messages.at(-1)!;
       state.moving.push(sent.id);
       // A role that nobody holds is no agent yet.
-      if (sent.deliveries.some(item => findAgent(view, item.agent))) chats.letGoOn(state);
+      if (!afar && sent.deliveries.some(item => findAgent(view, item.agent))) chats.letGoOn(state);
       return summary;
     }
     case "create": return createTask(state, "operator", body.task);
@@ -149,7 +150,7 @@ function perform(state: State, body: IntentBody): string {
     }
     case "pause": {
       const summary = people.pause(state, body);
-      if (!body.paused) chats.letGoOn(state);
+      if (!body.paused && !afar) chats.letGoOn(state);
       return summary;
     }
     case "session": return people.extend(state, body);
@@ -192,7 +193,7 @@ const touched = (body: IntentBody) => body.kind === "replace" ? body.tasks.map(i
   : "taskVersion" in body ? [body.taskId] : [];
 
 // Never changes its input. A refusal returns the same state.
-export function apply(before: State, intent: Intent): { state: State; outcome: Outcome } {
+export function apply(before: State, intent: Intent, afar = false): { state: State; outcome: Outcome } {
   const { operationId, expectedVersion: _, ...body } = intent;
   const denied = (code: DenialCode, message: string) => ({ state: before, outcome: { status: "denied", code, message } as const });
   if (typeof operationId !== "string" || !operationId || operationId.length > 100) return denied("invalid", "This action has no valid identity.");
@@ -212,7 +213,7 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
     // Keeping an identity, removing a mark or trust, and forgetting need no pairing. people.device refuses the rest.
     const answers = body.kind === "device" && (["disown", "revoke", "forget"].includes(body.action) || (body.action === "accept_change" && !!body.warning));
     need(able.available || answers, "unavailable", able.available ? "" : able.reason);
-    const summary = perform(state, validate(body as IntentBody));
+    const summary = perform(state, validate(body as IntentBody), afar);
     // Closing a task can also trim it out of the view. Then nothing is left to follow.
     for (const id of touched(body as IntentBody)) {
       if (!state.following.includes(id) && state.view.tasks.some(task => task.id === id)) state.following.push(id);

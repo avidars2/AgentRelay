@@ -25,7 +25,11 @@ export interface PreviewSource extends WorkspaceSource {
   // What still waits for an action, so the shell can show that it is armed.
   readonly failure: "lost_reply" | "version_conflict" | null;
   setService(online: boolean): void;
+  // Shown as a remote browser gets it. null: as at the machine.
+  readonly remote: RemoteShow | null;
+  setRemote(next: RemoteShow | null): void;
 }
+export type RemoteShow = "full" | "stricter";
 
 // What the real service keeps privately about a task.
 export type Meta = {
@@ -78,6 +82,8 @@ export type State = {
   answered: Record<string, number>;
   // Unread copies of texts between other agents that wait for this agent.
   copies: Record<string, number>;
+  // Messages that the operator wrote in a remote browser. They pass no limit on wake-ups.
+  afar: string[];
   // Messages whose simulated answers are still to come.
   moving: string[];
   // Tasks the operator touched. Only these move by themselves, so a seed is still.

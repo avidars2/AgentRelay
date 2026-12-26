@@ -3,8 +3,10 @@ import { seed } from "../fixtures";
 import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
+import { mayFromAfar } from "../shared/from-afar";
+import { plainSent, stricterSent } from "../shared/remote-view";
 import { comeBack, presentOtherKey, setConnected } from "./people";
-import type { PreviewSource, State } from "./types";
+import type { PreviewSource, RemoteShow, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
 // moves by fixed steps, so the same actions always give the same view.
@@ -12,7 +14,7 @@ export const delays = { message: 600, work: 2_500 } as const;
 const offline: Connection = { state: "offline", reason: "The workspace service is stopped. This view may be old." };
 const noAnswer = "Check what the current view shows, then retry this same action.";
 
-export function previewSource(first: Scenario): PreviewSource {
+export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null = null): PreviewSource {
   let scenario = first;
   let state = seed(first);
   let online = true;
@@ -21,7 +23,13 @@ export function previewSource(first: Scenario): PreviewSource {
   const views = new Set<(view: WorkspaceView) => void>();
   const connections = new Set<(connection: Connection) => void>();
   // The last view that reached the browser stays visible while offline.
-  let shown = structuredClone(state.view);
+  let remote = remoteAtFirst;
+  // What the service sends to a remote browser. The choice at the machine can only make it stricter here.
+  const isStricter = () => remote === "stricter" || !!state.view.remoteView?.stricter;
+  const sent = () => isStricter() ? stricterSent : plainSent;
+  const copyOf = (view: WorkspaceView) => structuredClone(remote === null ? view
+    : sent().view({ ...view, remoteView: { ...view.remoteView, stricter: isStricter() } }));
+  let shown = copyOf(state.view);
 
   function schedule() {
     clearTimeout(timer);
@@ -31,7 +39,7 @@ export function previewSource(first: Scenario): PreviewSource {
   }
   function show() {
     if (!online) return;
-    shown = structuredClone(state.view);
+    shown = copyOf(state.view);
     for (const call of [...views]) call(structuredClone(shown));
   }
   function commit(next: State) {
@@ -76,6 +84,8 @@ export function previewSource(first: Scenario): PreviewSource {
     comeBack: agentId => happen(next => comeBack(next, agentId)),
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
     failNext(next) { failure = next; },
+    get remote() { return remote; },
+    setRemote(next) { remote = next; show(); },
     get failure() { return failure; },
     setService(next) {
       if (next === online) return;
@@ -96,19 +106,28 @@ export function previewSource(first: Scenario): PreviewSource {
     },
     async submit(intent: Intent): Promise<Outcome> {
       if (!online) return { status: "unknown", message: `The workspace service did not answer. ${noAnswer}` };
+      const afar = remote !== null;
+      if (afar) {
+        // The rule of the service, asked before anything else. A proof is only simulated: each one holds.
+        const { operationId: _, expectedVersion: __, ...body } = intent;
+        const view = copyOf(state.view), rule = mayFromAfar({ available: true }, body, view, view.now);
+        if (!rule.available) return { status: "denied", code: "forbidden", message: `${rule.reason} This attempt did nothing.` };
+      }
       // A conflict needs an action whose version is still to be checked.
       const waits = failure === "version_conflict" &&
         (!namesVersion(intent) || Object.hasOwn(state.receipts, intent.operationId));
       const planned = waits ? null : failure;
       if (!waits) failure = null;
       const current = planned === "version_conflict" ? changeTarget(state, intent) : state;
-      const { state: next, outcome } = apply(current, intent);
+      const { state: next, outcome } = apply(current, intent, afar);
       commit(next);
-      return planned === "lost_reply" ? { status: "unknown", message: `The answer was lost. ${noAnswer}` } : outcome;
+      return planned === "lost_reply" ? { status: "unknown", message: `The answer was lost. ${noAnswer}` } : afar ? sent().answer(outcome) : outcome;
     },
     async history(query: HistoryQuery): Promise<HistoryPage> {
       if (!online) throw Error("The workspace service is stopped. History is not available.");
-      return page(state.history, query);
+      if (remote === null) return page(state.history, query);
+      if (query.search && !sent().search) throw Error("A remote browser cannot search the history in the stricter view.");
+      return sent().page(page(state.history, query));
     },
     close() {
       clearTimeout(timer);

@@ -72,7 +72,7 @@ const waits = (reason: string): Stop => ({ state: "queued", reason });
 
 // Why a new text to this agent cannot leave now, in the order of the service.
 // Null means it can.
-export function deliveryBarrier(view: WorkspaceView, agent: Agent, sender?: string): Stop | null {
+export function deliveryBarrier(view: WorkspaceView, agent: Agent, sender?: string | null): Stop | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
   if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
   if (!isActive(view, agent)) return { state: "unsupported", reason: endedOf(agent) };

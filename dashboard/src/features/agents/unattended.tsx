@@ -27,6 +27,7 @@ export function Unattended() {
     <span>{until === null ? `Off. A chain stops after ${count(chains.limit, "message")}.`
       : `On until ${clockOn(view, until)}, ${left(view, until)}. No chain is stopped.`}</span>
     <ActionDialog kind="unattended" title="Let agents work without you" trigger={until === null ? "Let them work until …" : "Change the end"} triggerTone="quiet"
+      like={{ kind: "unattended", hours: 1, policyVersion: view.policyVersion }}
       blocked={view.frozen ? "Everything is frozen. Resume before you let agents work without you." : null}
       confirm={hours === null || hours > mostHours ? "Let them work" : `Let them work until ${clockOn(view, view.now + hours * 3_600_000)}`}
       impact={seen => <>

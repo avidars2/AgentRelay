@@ -5,6 +5,7 @@ import { Button, Chip, Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, notKnown, unlistedText, unsure } from "../../shared/elsewhere";
 import { ago, clockFrom, clockOn, waitLimit } from "../../shared/format";
 import { onOwn } from "../../shared/own";
+import { highest, untilYou, yourMessage } from "../../shared/from-afar";
 import { whyYoursWaits, yoursAtLimit } from "../../shared/own-text";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
@@ -107,8 +108,10 @@ export const settingOf = ({ enabled, perHour }: WakeDraft, stored: number): Wake
 };
 // Two numbers that seem to contradict each other: the lower one counts.
 const totalFirst = (total: number) => `the workspace total of ${total} is reached first`;
-export function WakeFields({ draft, change, most, claims, total }: {
+export function WakeFields({ draft, change, most, claims, total, limit }: {
   draft: WakeDraft; change: (next: WakeDraft) => void; most: number | null; claims: Agent["claims"]; total: number | null;
+  // In place of the highest number of the service.
+  limit?: string;
 }) {
   const hint = unwakeable(claims);
   return <div className="agent-wake-fields">
@@ -118,7 +121,7 @@ export function WakeFields({ draft, change, most, claims, total }: {
     {draft.enabled && claims?.wake === "claude-code" && (wholeNumber(draft.perHour) ?? 0) > 60 &&
       <p className="agent-why">The Claude Code plugin sends at most one notice a minute, so this chat is woken about 60 times an hour at most.</p>}
     {draft.enabled && <Field label="Most wake-ups in one hour" hint={"Each wake-up costs a few model calls of that chat. One notice also pays for the first look at the inbox after it. Messages that it takes with the tool wait, or by looking without a notice, count as a wake-up too." +
-      (most === null ? "" : ` The service accepts up to ${most}.`)}>
+      (limit !== undefined ? ` ${limit}` : most === null ? "" : ` The service accepts up to ${most}.`)}>
       <input inputMode="numeric" value={draft.perHour} maxLength={5} required autoComplete="off"
         onChange={event => change({ ...draft, perHour: event.target.value })} /></Field>}
     {draft.enabled && total !== null && (wholeNumber(draft.perHour) ?? 0) > total &&
@@ -138,13 +141,14 @@ export function WakeFlow({ action, ...flow }: FlowOf<"wake">) {
       if (!agent.wake) return <p className="callout" data-tone="warn">Waking does not apply to {agent.name} now.</p>;
       const setting = settingOf(draft, agent.wake.perHour);
       return <>
-        <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={agent.claims} total={seen.waking?.total.perHour ?? null} />
+        <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={agent.claims} total={seen.waking?.total.perHour ?? null}
+          {...seen.remote && { limit: highest(seen, agent.wake.perHour, "") }} />
         <section className="agent-preview" aria-label="What changes">
           <p><strong>{!setting ? "Enter a whole number of wake-ups." : !draft.enabled ? `${agent.name} is not woken any more.`
             : `${unwakeable(agent.claims) ? `Once it can be woken, ${agent.name}` : agent.name} may be woken up to ` +
               `${count(setting.perHour, "time")} an hour.`}</strong></p>
           <ul>
-            <li>{draft.enabled ? "When a limit is reached, messages of agents stay stored and wait. Your own message still wakes it, and counts." : "Its messages wait until the chat looks."}</li>
+            <li>{draft.enabled ? "When a limit is reached, messages of agents stay stored and wait. " + yourMessage(seen) + " still wakes it, and counts." : "Its messages wait until the chat looks."}</li>
             <li>A message that nobody reads fails after {waitLimit(seen)}.</li>
             {draft.enabled && agent.wakeShared && <li>{sharedNote}</li>}
             {draft.enabled && seen.waking && !seen.waking.enabled && <li>Waking is off for the whole workspace, so it is not woken before you turn that on.</li>}
@@ -179,6 +183,9 @@ function StoppedList({ rows, why, open }: { rows: Stopped[]; why: (row: Stopped)
   </>;
 }
 
+// From afar the service wants to be told how many waiting messages this lets through.
+const noNumber = "Only at the machine. This page does not know yet how many of your waiting messages it would let through.";
+
 // Texts of agents that a limit stopped, and the only button that lets them go
 // on. Unread copies of the orchestrator are another matter: only reading helps.
 export function EndedChains({ open = true }: { open?: boolean }) {
@@ -190,10 +197,11 @@ export function EndedChains({ open = true }: { open?: boolean }) {
   return <>
     <WorkNote />
     {ended.length > 0 && <div className="callout agent-ended" data-tone="warn">
-      <p><strong>A limit stopped messages of agents.</strong> They go on when you write to an agent, when you resume an
-        agent or the workspace, or with this button.</p>
+      <p><strong>A limit stopped messages of agents.</strong> {view.remote ? "They go on when you write to an agent or resume one at the machine. A message or a resume from a remote browser does not let them go on."
+        : "They go on when you write to an agent, when you resume an agent or the workspace, or with this button."}</p>
       <StoppedList rows={ended} why={row => whyEnded(row, chains)} open={open} />
       <ActionDialog kind="chain_resume" title="Let agents go on writing" confirm="Let them go on" trigger="Let them go on"
+        blocked={view.remote ? noNumber : null}
         impact={seen => <>
           <p>Every agent may write again where a role communication limit allows it. All chains and counts of the whole workspace start at 0.</p>
           <p>A message that was refused was not stored, so it is not sent now. The agent has to write it again.</p>
@@ -219,10 +227,9 @@ function ChainLimit() {
     <span>{count(chains.limit, "message")} in a row{until !== null && `, again from ${clockOn(view, until)}`}</span>
     <ActionDialog kind="chain" title="Change the limit of a chain" confirm="Save the limit" trigger="Change the limit" triggerTone="quiet"
       impact={seen => <>
-        <p>Agents may write this many messages to each other in a row. Then they stop until you write to an agent, resume
-          one, or let them go on. Now it is {seen.chains?.limit}. This holds only while they take turns. Agents that write several
+        <p>Agents may write this many messages to each other in a row. Then they stop {untilYou(seen)}. Now it is {seen.chains?.limit}. This holds only while they take turns. Agents that write several
           messages before they read are stopped only by the number for each agent, so two agents can exchange twice that number.</p>
-        <Field label="Most messages in a row" hint={`The service accepts up to ${seen.chains?.mostLimit}.`}>
+        <Field label="Most messages in a row" hint={highest(seen, chains.limit, `The service accepts up to ${seen.chains?.mostLimit}.`)}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>
         {limit !== null && limit > chains.mostLimit && <TooHigh most={chains.mostLimit} />}
@@ -252,10 +259,9 @@ function AgentTexts() {
     <ActionDialog kind="write_limit" title="Change how many messages one agent may write" confirm="Save the number" trigger="Change the number"
       triggerTone="quiet"
       impact={seen => <>
-        <p>Each agent may write this many messages to agents, and as many to you, until you write to an agent, resume one, or
-          let them go on. Now it is {seen.chains?.perAgent}.</p>
+        <p>Each agent may write this many messages to agents, and as many to you, {untilYou(seen)}. Now it is {seen.chains?.perAgent}.</p>
         <Field label="Most messages of one agent" hint={seen.chains?.mostPerAgent === undefined ? undefined
-          : `The service accepts up to ${seen.chains.mostPerAgent}.`}>
+          : highest(seen, seen.chains.perAgent ?? 0, `The service accepts up to ${seen.chains.mostPerAgent}.`)}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>
         {limit !== null && limit > mostPerAgent && <TooHigh most={mostPerAgent} />}
@@ -270,7 +276,7 @@ function AgentTexts() {
 }
 
 function WakeAll() {
-  const { view, can } = useWorkspace();
+  const { view, may } = useWorkspace();
   const now = !!view.waking?.enabled;
   // Fixed when the dialog opens. Another tab can switch it meanwhile, and then a
   // confirm must still do what the button said.
@@ -279,7 +285,7 @@ function WakeAll() {
   const words = (to: boolean) => `Turn waking ${to ? "on" : "off"}`;
   return <span className="agent-stack">
     <span>{now ? "On for the whole workspace" : "Off for the whole workspace"}</span>
-    <Button tone="quiet" gate={can("wake_all")} aria-haspopup="dialog"
+    <Button tone="quiet" gate={may({ kind: "wake_all", enabled: !now, policyVersion: view.policyVersion })} aria-haspopup="dialog"
       onClick={() => { setEnable(!now); setOpen(true); }}>{words(!now)} for all</Button>
     <ActionDialog kind="wake_all" title={`${words(enable)} for all`} confirm={words(enable)} open={open} onOpenChange={setOpen}
       impact={seen => seen.waking?.enabled === enable ? <p>Waking is already {enable ? "on" : "off"}. Nothing would change.</p> : <>
@@ -313,7 +319,7 @@ function WakeTotalRow() {
   return <span className="agent-stack">
     <span>{spentText(total)}</span>
     {total.roomAt !== null && <span className="agent-why"><strong>The workspace reached its total of wake-ups for this hour.</strong> Messages of
-      agents wait. There is room again at {clockFrom(total.roomAt)}. Your own message still wakes its chat, and counts.{chats > 0 &&
+      agents wait. There is room again at {clockFrom(total.roomAt)}. {yourMessage(view)} still wakes its chat, and counts.{chats > 0 &&
         ` Messages wait for ${count(chats, "chat")} now. Those with the fewest wake-ups go first.`}</span>}
     {/* A revoked agent leaves its wakes in the count and its limit out of the sum. */}
     {total.roomAt === null && idle && <span className="text-muted">{idle}</span>}
@@ -325,13 +331,13 @@ function WakeTotalRow() {
         return <>
           <p>All chats of this workspace together may be woken this many times in an hour. The wake limit of each agent stays.
             Now it is {now.perHour}, and {now.lastHour} {now.lastHour === 1 ? "was" : "were"} spent in the last hour.</p>
-          <Field label="Most wake-ups in one hour, all agents together" hint={`Each wake-up is a turn of that chat and costs a few model calls. One notice also pays for the first look at the inbox after it. Messages that a chat takes with the tool wait, or by looking without a notice, count as a wake-up too. The service accepts up to ${now.most}.`}>
+          <Field label="Most wake-ups in one hour, all agents together" hint={`Each wake-up is a turn of that chat and costs a few model calls. One notice also pays for the first look at the inbox after it. Messages that a chat takes with the tool wait, or by looking without a notice, count as a wake-up too. ${highest(seen, now.perHour, `The service accepts up to ${now.most}.`)}`}>
             <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>
           <section className="agent-preview" aria-label="What changes">
             <p><strong>{next === null ? "Enter a whole number of wake-ups." : `Up to ${count(next, "turn")} an hour may start without you.`}</strong></p>
             <ul>
-              <li>When the total is reached, messages of agents wait until there is room. Your own message still wakes its chat, and counts.</li>
+              <li>When the total is reached, messages of agents wait until there is room. {yourMessage(seen)} still wakes its chat, and counts.</li>
               {next !== null && next <= now.lastHour && <li>That many are spent already, so messages of agents wake no chat at first.</li>}
               {next !== null && above.length > 0 && <li><strong>{above.map(agent => agent.name).join(", ")} {above.length === 1 ? "has" : "have"} a wake limit
                 above this: {totalFirst(next)}.</strong></li>}
@@ -371,7 +377,7 @@ function InboxHold() {
               ? `Choose ${now.least} to ${now.most} minutes.` : tradeOf(next)}</strong></p>
             <ul>
               <li>Each such look counts as a wake-up. The first look after a notice gets all that waits, and counts nothing more.</li>
-              <li>Your own message is not held back.</li>
+              <li>{yourMessage(seen)} is not held back.</li>
               {next !== null && next <= now.most && seen.textWait && next >= seen.textWait.hours * 60 && <li>With {next} minutes here and
                 one hour of waiting, a message can fail before the chat looks again.</li>}
             </ul>
