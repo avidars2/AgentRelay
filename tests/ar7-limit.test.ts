@@ -98,8 +98,11 @@ test("a transfer counts when it first runs, and going on after a break counts no
   assert.deepEqual([run(f, one), run(f, two), f.limit.view().count], ["running", "limit", 1]);
   assert.equal(run(f, "00000000-0000-4000-8000-000000000000"), "unknown");
   assert.equal(f.db.prepare("SELECT state FROM dash_transfer_record WHERE id=?").get(two)!.state, "offered");
-  // Undone together with its line.
+  // With room left, going on still counts nothing.
   f.limit.set(2);
+  f.tasks.batch(() => { other(f.db).move({ machine: "studio", id: one }, "paused", f.now); });
+  assert.deepEqual([run(f, one), f.limit.view().count], ["running", 1]);
+  // Undone together with its line.
   assert.throws(() => f.tasks.batch(() => { f.desk.run({ machine: "studio", id: two }, f.now); throw Error("undone"); }), /undone/);
   assert.deepEqual([f.limit.view().count, run(f, two), f.limit.view().count], [1, "running", 2]);
   // Clearing the record takes nothing from the count.

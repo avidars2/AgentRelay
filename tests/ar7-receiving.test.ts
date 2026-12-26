@@ -54,8 +54,11 @@ test("receiving is off for each computer, and nothing looks at the disk before h
 test("each way off works, and only he switches it on again", slow, async t => {
   const f = await receiving(t), { away, host, hostId, awayId } = f, isOn = () => away.app.receives.isOn(hostId);
   const both = () => meanwhile([host, away], () => ownOf(away, hostId).counts && ownOf(host, awayId).counts, "both marks");
+  const db = new DatabaseSync(join(away.stateDirectory, "tasks.sqlite")), rows = () => db.prepare("SELECT * FROM dash_receives").all().length;
+  t.after(() => db.close());
   // What does not switch it off.
   await f.on();
+  assert.equal(rows(), 1);
   for (const enabled of [true, false]) confirmed(await away.submit({ kind: "freeze", enabled }));
   await away.restart();
   assert.equal(isOn(), true, "while the link is down");
@@ -75,6 +78,8 @@ test("each way off works, and only he switches it on again", slow, async t => {
     confirmed(await off());
     await until(() => !isOn(), what);
     assert.deepEqual([f.from().on, f.from().bar], [false, "not_own"], what);
+    // Not only passed over: nothing of it is left.
+    await until(() => rows() === 0, `the end of the row, ${what}`);
     refused(await f.flip(true), "unavailable");
     await meanwhile([host, away], () => !ownOf(away, hostId).here && !ownOf(host, awayId).here, "the end of the old marks");
     confirmed(await mark(away, hostId));
