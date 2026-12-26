@@ -666,6 +666,28 @@ test.each<ByeReason>(["idle", "revoked", "locked"])("after %s and â€œTry againâ€
   await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
 }, 10_000);
 
+test("a tab of a suspended browser says so also when another one asks for the sign-out, and a sign-in after the return stays", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  await kit.bye("locked");
+  await heading("This browser is suspended");
+  localStorage.setItem("agentrelay.sign_out", JSON.stringify({ workspace, browser }));
+  await told();
+  await heading("This browser is suspended");
+  nothingOf(kit);
+  // Let back in at the machine. It still has to sign in.
+  await user.click(button("Try again"));
+  await kit.connect(2);
+  await kit.account("locked", "no_proof");
+  await heading("You are signed out");
+  expect(keptSignOut()).toBeNull();
+  await kit.account("signed_in");
+  await kit.snapshot();
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(signOuts(kit)).toEqual([0, 0]);
+}, 10_000);
+
 // The mark is looked at with each account too, also when the browser has told nothing of the storage.
 test.each(["signed_in", "locked"] as const)("an account that says %s finds the mark of another tab without a word of the storage", async state => {
   const kit = open();
