@@ -368,13 +368,13 @@ test("an enrolment has no door, no goodbye and no large action", () => {
 const kindsOf = [["enrolment", enrol, enrol.psk], ["channel", shake, null]] as const;
 const gone = /once and in order/, dropped = /was dropped/;
 // Web Crypto with the ephemeral key of the vectors. during is called at the start and at the end of each operation.
-async function initiatorOf([, of, psk]: typeof kindsOf[number], during: (moment: number, name: string) => void = () => {}) {
+async function initiatorOf([, of, psk]: typeof kindsOf[number], during: (moment: number, name: string) => void | Promise<void> = () => {}) {
   let moment = 0;
   const subtle = new Proxy(crypto.subtle, { get: (target, name) => async (...args: unknown[]) => {
-    during(moment++, String(name));
+    await during(moment++, String(name));
     const result = name === "generateKey" ? await keyPair(of.scalars.browserEphemeral, null, of.points.browserEphemeral)
       : await (Reflect.get(target, name) as (...given: unknown[]) => Promise<unknown>).apply(target, args);
-    during(moment++, String(name));
+    await during(moment++, String(name));
     return result;
   } });
   const { privateKey } = await keyPair(of.scalars.browserStatic, null, of.points.browserStatic);
@@ -444,11 +444,46 @@ test("a call out of order is refused before it begins and changes nothing, and o
     const failed = make();
     assert.throws(() => failed.first(spoiled(hex(of.messages[0]!.bytes))), { message: "tag" });
     assert.throws(() => failed.second(fresh), gone);
-    // A call that begins while the one before is at work ends both.
-    const both = await initiatorOf(kind);
-    const results = await Promise.allSettled([both.calls[0]!(), both.calls[1]!()]);
-    assert.deepEqual(results.map(result => result.status), ["rejected", "rejected"]);
-    for (const again of both.calls) await assert.rejects(again(), gone);
+  }
+});
+
+test("a call that comes while another is at work is refused, however slow that one is, and does not touch it", async () => {
+  for (const kind of kindsOf) for (const number of [0, 1, 2]) {
+    const [name, of] = kind;
+    // The first operation of this call waits, so that a call beside it could overtake it.
+    let hold = false, go = () => {};
+    const { it, calls } = await initiatorOf(kind, () => {
+      if (!hold) return;
+      hold = false;
+      return new Promise<void>(done => { go = done; });
+    });
+    for (const before of calls.slice(0, number)) await before();
+    hold = true;
+    const slow = calls[number]!();
+    for (const beside of calls) await assert.rejects(beside(), gone, `${name}, call ${number + 1}`);
+    go();
+    const given = await slow;
+    if (number === 0) assert.equal(shown(given as Bytes), of.messages[0]!.bytes);
+    if (number === 2) assert.equal(shown((given as { message: Bytes }).message), of.messages[2]!.bytes);
+    // The handshake goes on where it was.
+    if (number < 2) await calls[number + 1]!();
+    else await assert.rejects(it.third(), gone);
+
+    // The same when the slow one fails: none of them gives anything, and the handshake is over.
+    if (number !== 1) continue;
+    let late = false;
+    const bad = await initiatorOf(kind, () => {
+      if (!late) return;
+      late = false;
+      return new Promise<void>(done => { go = done; });
+    });
+    await bad.it.first();
+    late = true;
+    const failing = bad.it.second(spoiled(hex(of.messages[1]!.bytes)));
+    await assert.rejects(bad.it.third(), gone);
+    go();
+    await assert.rejects(failing, { message: "tag" });
+    for (const again of bad.calls) await assert.rejects(again(), gone);
   }
 });
 
