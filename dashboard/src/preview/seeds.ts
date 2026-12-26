@@ -49,6 +49,8 @@ export type Story = {
   away?: Record<string, Claims & { machine: string; unlisted?: true }>;
   // Added to the routes that every scenario has.
   routes?: RouteRule[];
+  // Whether this computer has approved folders and a transfer question.
+  files?: true;
   unavailable?: Partial<Record<IntentKind, Capability>>;
 };
 
@@ -446,7 +448,7 @@ export const stories: Record<Scenario, Story> = {
   // is marked there, and this computer has no mark for it. Flint is also the primary
   // builder of the Build laptop.
   "Your own computers": {
-    ...pairedComputers, client: "client-maple", without: pairedComputers.without?.filter(id => id !== "compass-icons"),
+    ...pairedComputers, files: true, client: "client-maple", without: pairedComputers.without?.filter(id => id !== "compass-icons"),
     own: { settings: { ...startLimit, routes: [{ machine: "mobile", from: "reviewer", to: "builder", tier: "B" }] },
       here: ["mobile"], marked: ["mobile", "remote"], kept: ["wren"] },
     homes: { "client-maple": { name: "Linden", role: "builder", tier: "B", leftMs: 200 * minute } },
