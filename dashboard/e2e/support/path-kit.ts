@@ -102,8 +102,9 @@ export type Kit = {
   programs: Programs; problems: string[];
   machine: Machine;
   // The phone opens the address that the relay serves.
-  phone: { context: BrowserContext; open(hash?: string): Promise<Page> };
+  phone: Phone & { another(): Promise<Phone> };
 };
+type Phone = { context: BrowserContext; open(hash?: string): Promise<Page> };
 
 export const connection = (page: Page) => page.locator(".connection").first();
 export const goTo = (page: Page, section: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: new RegExp(`^${section}`) }).click();
@@ -197,14 +198,20 @@ export const test = base.extend<Kit>({
     await context.close();
   },
   phone: async ({ browser, programs, problems }, use) => {
-    const context = await watched(browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), problems, layer.phone,
-      () => [programs.at.page, programs.at.relayAddress]);
-    await use({ context, async open(hash = "") {
-      const page = await context.newPage();
-      await page.goto(`${programs.at.page}/${hash}`);
-      return page;
-    } });
-    await context.close();
+    const contexts: BrowserContext[] = [];
+    // Each with a storage of its own, so the service has never seen it.
+    async function another(): Promise<Phone> {
+      const context = await watched(browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), problems, layer.phone,
+        () => [programs.at.page, programs.at.relayAddress]);
+      contexts.push(context);
+      return { context, async open(hash = "") {
+        const page = await context.newPage();
+        await page.goto(`${programs.at.page}/${hash}`);
+        return page;
+      } };
+    }
+    await use({ ...await another(), another });
+    for (const context of contexts) await context.close();
   }
 });
 async function watched(made: Promise<BrowserContext>, problems: string[], opened: string, own: () => string[]) {

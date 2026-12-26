@@ -138,6 +138,8 @@ in `AGENTRELAY_E2E_PORT`. More is in [verification](../docs/ar4/verification.md)
 `npx playwright test -c e2e/path.config.ts` runs the path of remote access in the same way: the page
 at the machine, the service, the real relay and a second browser with a virtual passkey. It uses the
 practice workspace of `try/`, which is for a try by hand on one computer and no part of the program.
+`npx playwright test -c e2e/remote.config.ts` checks the built page of a remote browser under the policy of the
+relay. A double stands for the relay and the service there, so it needs only the build of the dashboard.
 
 ## For contributors
 

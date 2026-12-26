@@ -8,6 +8,11 @@ export const sizeName = (size: Size) => `${size.width}x${size.height}`;
 export const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
 export const address = (design: Variation, section: Section, scenario: Scenario) =>
   `/#/${design}/${slug(section)}/${slug(scenario)}`;
+// Whose page the preview shows: the one at the machine, or the one of a remote browser, also with the stricter view.
+export type Role = "machine" | "remote" | "stricter";
+const asRole = (role: Role) => role === "machine" ? "/" : role === "remote" ? "/?remote" : "/?remote=stricter";
+// The bar says it in every design.
+export const afar = (page: Page) => page.locator(".synthetic", { hasText: "as in a remote browser" });
 
 // Everything the page does that a clean preview must not do.
 export type Watch = { problems: string[]; outside: string[] };
@@ -36,9 +41,10 @@ export async function ready(page: Page, design: Variation, section: Section, sce
   // History and the briefing of design D are read after the first drawing.
   await expect(page.getByText(/^(Reading|Loading)\b/)).toHaveCount(0);
 }
-export async function open(page: Page, design: Variation, section: Section, scenario: Scenario) {
-  await page.goto(address(design, section, scenario));
+export async function open(page: Page, design: Variation, section: Section, scenario: Scenario, role: Role = "machine") {
+  await page.goto(asRole(role) + address(design, section, scenario).slice(1));
   await ready(page, design, section, scenario);
+  await expect(afar(page)).toHaveCount(role === "machine" ? 0 : 1);
 }
 export async function goTo(page: Page, section: Section) {
   const nav = page.getByRole("navigation", { name: "Sections" });

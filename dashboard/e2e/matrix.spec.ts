@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { contrast, cut, sideways, walk } from "./support/audit";
-import { goTo, open, ready, scenarios, sections, sizeName, sizes, slug, variations, watch, type Scenario, type Section } from "./support/cells";
+import { goTo, open, ready, scenarios, sections, sizeName, sizes, slug, variations, watch, type Scenario, type Section, type Variation } from "./support/cells";
 import { record, shot } from "./support/evidence";
 
 // A selection, so that the files stay small. README.md of the evidence names it.
@@ -8,6 +8,30 @@ const large: Scenario[] = ["Normal day", "Laptop offline"];
 const pictured: Section[] = ["Agents", "Tasks", "Approvals"];
 // Design B also has to be pictured with blocked work. Here every task that needs attention is blocked, and all are in sight.
 const blocked: Scenario = "Quota exhausted";
+
+// What holds for each section, whatever the size and whoever looks at it.
+async function everySection(page: Page, design: Variation, scenario: Scenario, only: readonly Section[] = sections) {
+  let stops = 0, texts = 0, lowest = Infinity;
+  for (const section of only) await test.step(section, async () => {
+    if (section !== "Overview") await goTo(page, section);
+    await ready(page, design, section, scenario);
+    // A section that failed to draw keeps its name but shows the text of its boundary.
+    await expect(page.getByText("failed to draw")).toHaveCount(0);
+    expect.soft(await sideways(page), "the page scrolls sideways").toBeLessThanOrEqual(0);
+    expect.soft(await cut(page), "text is cut without a sign").toEqual([]);
+    const colours = await contrast(page);
+    texts += colours.measured;
+    expect.soft(colours.failing, "text below WCAG AA").toEqual([]);
+    if (colours.lowest) lowest = Math.min(lowest, colours.lowest.ratio);
+    const keyboard = await walk(page);
+    stops += keyboard.stops;
+    expect.soft(keyboard.stops, "Tab stops").toBeGreaterThan(sections.length);
+    expect.soft(keyboard.missed, "not reachable with the keyboard").toEqual([]);
+    expect.soft(keyboard.hidden, "focus outside the window").toEqual([]);
+    expect.soft(keyboard.unmarked, "focus is not visible").toEqual([]);
+  });
+  return { stops, texts, lowest };
+}
 
 // One cell is one design in one scenario at one size, with all eight sections.
 for (const size of sizes) for (const design of variations) for (const scenario of scenarios) {
@@ -30,27 +54,36 @@ for (const size of sizes) for (const design of variations) for (const scenario o
       await shot(page, `tasks-${design}-${slug(scenario)}-${sizeName(size)}`);
     }
     await goTo(page, "Overview");
-    let stops = 0, texts = 0, lowest = Infinity;
-    for (const section of sections) await test.step(section, async () => {
-      if (section !== "Overview") await goTo(page, section);
-      await ready(page, design, section, scenario);
-      // A section that failed to draw keeps its name but shows the text of its boundary.
-      await expect(page.getByText("failed to draw")).toHaveCount(0);
-      expect.soft(await sideways(page), "the page scrolls sideways").toBeLessThanOrEqual(0);
-      expect.soft(await cut(page), "text is cut without a sign").toEqual([]);
-      const colours = await contrast(page);
-      texts += colours.measured;
-      expect.soft(colours.failing, "text below WCAG AA").toEqual([]);
-      if (colours.lowest) lowest = Math.min(lowest, colours.lowest.ratio);
-      const keyboard = await walk(page);
-      stops += keyboard.stops;
-      expect.soft(keyboard.stops, "Tab stops").toBeGreaterThan(sections.length);
-      expect.soft(keyboard.missed, "not reachable with the keyboard").toEqual([]);
-      expect.soft(keyboard.hidden, "focus outside the window").toEqual([]);
-      expect.soft(keyboard.unmarked, "focus is not visible").toEqual([]);
-    });
+    const { stops, texts, lowest } = await everySection(page, design, scenario);
     expect(seen).toEqual({ problems: [], outside: [] });
     test.info().annotations.push({ type: "browser", description: `Chromium ${browser.version()}` });
     record("cell", { design, scenario, size: sizeName(size), texts, lowest, stops });
+  });
+}
+
+// The same page in a remote browser. It has other words, controls that are off with a reason, and the
+// count of waiting messages. The evidence is about the page at the machine, so these cells write none.
+for (const design of variations) for (const scenario of scenarios) for (const role of ["remote", "stricter"] as const) {
+  // What the stricter view leaves out is the same in every scenario.
+  if (role === "stricter" && scenario !== "Normal day") continue;
+  test(`${design} · ${scenario} · in a remote browser${role === "stricter" ? " with the stricter view" : ""}`, { tag: role === "remote" && scenario === "Normal day" ? "@smoke" : [] }, async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Overview", scenario, role);
+    await everySection(page, design, scenario);
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+}
+
+// A phone. Only what fits one today: design D and the page Overview of A are wider, and so is B with the
+// two controls that only the preview has in its bar. The built page of B is measured in remote.live.ts.
+// Overview of C fits, but on its map the focus lies outside the window in some runs and not in others.
+const phone = { width: 390, height: 844 };
+for (const design of ["A", "C"] as const) for (const scenario of scenarios) {
+  test(`${design} · ${scenario} · in a remote browser on a phone`, async ({ page }) => {
+    const seen = watch(page);
+    await page.setViewportSize(phone);
+    await open(page, design, "Overview", scenario, "remote");
+    await everySection(page, design, scenario, sections.filter(section => section !== "Overview"));
+    expect(seen).toEqual({ problems: [], outside: [] });
   });
 }
