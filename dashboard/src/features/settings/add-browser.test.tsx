@@ -77,6 +77,7 @@ test("a browser is added: link, browser, fingerprint, and then its name in the c
   expect(document.body).not.toHaveTextContent("3f2a");
   await pass(4);
   expect(dialog()).toHaveTextContent("3f2a 91c4 07de");
+  expect(typed()).toHaveFocus();
   expect(dialog()).toHaveTextContent("May be on your other devices too.");
   const add = button("Add");
   for (const wrong of ["", "b85e", "b85e 4d1", "b85e 4d1g", "b85e 4d19 0"]) {
@@ -164,6 +165,10 @@ test("a copy is said only after the browser allowed it", async () => {
   await press(button("Copy the link"));
   expect(dialog()).toHaveTextContent("Copied.");
   expect(write).toHaveBeenLastCalledWith(linkNow());
+  // A browser that gives the page no clipboard at all.
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: undefined } }));
+  await press(button("Copy the link"));
+  expect(dialog()).toHaveTextContent("The browser did not allow copying.");
   vi.unstubAllGlobals();
 });
 
@@ -256,4 +261,21 @@ test("a replacement names the old browser, and says when its removal may not las
   await press(button("Add"));
   expect(dialog()).toHaveTextContent("Safari on iPhone is added. Pocket phone is removed.");
   expect(dialog()).toHaveTextContent("no remote browser gets in until you let it back in");
+});
+
+test("nothing is added while the service is silent", async () => {
+  let isSilent = false;
+  const { sent } = await show(undefined, wanted => isSilent && wanted?.do === "enrol_show" ? Promise.resolve(null) : null);
+  await open();
+  await pass(16);
+  await type(typed(), "b85e4d19");
+  expect(isOff(button("Add"))).toBe(false);
+  isSilent = true;
+  await pass(1);
+  expect(isOff(button("Add"))).toBe(true);
+  await press(button("Add"));
+  expect(sent.some(item => item.do === "enrol_confirm")).toBe(false);
+  isSilent = false;
+  await pass(1);
+  expect(isOff(button("Add"))).toBe(false);
 });

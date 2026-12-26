@@ -110,14 +110,22 @@ function LinkStep({ link, now }: { link: string | null; now: Known }) {
   // Said only after the browser confirms. A refusal leaves the text to select.
   const [copied, setCopied] = useState<"yes" | "no">();
   if (!link) return <p>The time of this link is over.</p>;
-  const copy = () => navigator.clipboard.writeText(link).then(() => setCopied("yes"), () => setCopied("no"));
+  async function copy(text: string) {
+    try {
+      // Missing where the browser does not count the page as secure.
+      await navigator.clipboard.writeText(text);
+      setCopied("yes");
+    } catch {
+      setCopied("no");
+    }
+  }
   return <>
     {now.link !== "connected" && <p className="callout" data-tone="warn">{linkText[now.link]} The link works only while the relay is connected.</p>}
     <p>Scan the code with the phone, or open the link in the browser that you want to add. It works once, and it is gone when you close this.</p>
     <QrCode text={link} />
     <code className="add-browser-link">{link}</code>
-    <div className="settings-inline"><Button onClick={() => void copy()}>Copy the link</Button>
+    <div className="settings-inline"><Button onClick={() => void copy(link)}>Copy the link</Button>
       <span role="status" className="text-muted">{copied === "yes" ? "Copied. Whoever gets it before you use it can take its place."
-        : copied === "no" ? "The browser did not allow copying. Select the text and copy it yourself." : ""}</span></div>
+        : copied === "no" ? "The browser did not allow copying. Select the text and copy it yourself." : "A copy stays in the clipboard, where other programs can read it."}</span></div>
   </>;
 }

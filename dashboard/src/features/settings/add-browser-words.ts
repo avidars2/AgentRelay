@@ -1,7 +1,7 @@
 // What "Add a browser" says, in one place.
 import type { RemoteAnswer, RemoteWhy, ShownEnrolment } from "../../live/contracts/remote";
 import type { Told } from "../../shared/remote-access";
-import { saidOf, unknown, type Said } from "./remote-words";
+import { saidOf, type Said } from "./remote-words";
 
 type Ended = Extract<ShownEnrolment, { step: "ended" }>;
 const removeFirst = "The browser that this one should replace has changed meanwhile, so this one was not added. Remove it first, and then add this one as a new browser.";
@@ -23,17 +23,20 @@ const wrong = (left: number | undefined) => `These are not the last two groups. 
 
 // Why there is no link.
 export function saidOfLink(told: Told<"enrol">, replaces: boolean): Said {
-  if (told.kind !== "answer") return { tone: "unknown", text: told.kind === "nothing" ? saidOf("enrol", told)!.text
+  // Also an answer without a link that can be used.
+  if (told.kind !== "answer" || told.answer.ok) return { tone: "unknown", text: told.kind === "nothing" ? saidOf("enrol", told)!.text
     : "No answer. A link may have been made, but this page does not have it. The page has looked again. A new link ends the old one." };
-  const why = told.answer.ok ? null : told.answer.why;
+  const { why } = told.answer;
   return why === "not_now" ? { tone: "warn", text: replaces ? "No link was made. Access may be closed, or the browser that you want to replace is gone." : "No link was made. Access may be closed." }
-    : { tone: "danger", text: (why && whys[why]) ?? saidOf("enrol", told)?.text ?? unknown };
+    : { tone: "danger", text: whys[why] ?? saidOf("enrol", told)!.text };
 }
 // Why the browser is not added after "Add". Null when it is.
-export function saidOfAdd(told: Told<"enrol_confirm">, replaces: boolean): Said | null {
+// uncertain: an answer before this one never came.
+export function saidOfAdd(told: Told<"enrol_confirm">, replaces: boolean, uncertain = false): Said | null {
   if (told.kind !== "answer") return saidOf("enrol_confirm", told);
   const answer: RemoteAnswer<"enrol_confirm"> = told.answer;
   if (answer.ok) return null;
+  if (uncertain && answer.why === "not_now") return gone(true);
   return { tone: "danger", text: answer.why === "fingerprint" ? wrong(answer.left) : answer.why === "changed" && replaces ? removeFirst
     : answer.why === "not_now" ? "The service does not wait for this any more, so the browser was not added." : whys[answer.why] ?? saidOf("enrol_confirm", told)!.text };
 }
@@ -70,4 +73,9 @@ export const permitText = {
   failed: "The removal of the old browser may not outlast a restart, and the file that allows access could not be deleted. After a restart, check that the old one is still removed."
 } as const;
 export const permitUnknown = "The answer to “Add” did not come. So it is not known whether the removal of the old browser outlasts a restart.";
-export const notClosed = "The service did not answer when the link was closed. It ends the link by itself after 90 seconds.";
+const notClosed = "The service did not answer when the link was closed. It ends the link by itself after 90 seconds.";
+// What the operator has to hear after the dialog was closed. Null: nothing.
+export function saidOfClose(answer: RemoteAnswer<"enrol_cancel"> | null, uncertain: boolean): string | null {
+  if (!answer) return uncertain ? `${notClosed} It is not known whether the browser was added.` : notClosed;
+  return !uncertain ? null : answer.ok ? ends.cancelled : gone(true).text;
+}

@@ -254,3 +254,84 @@ test("what comes of a confirmation is told also when the dialog was closed", asy
     expect(at.later).toEqual([expect.stringMatching(words)]);
   }
 });
+
+// Until here nobody knows whether the first try added it.
+async function lost() {
+  const at = world();
+  await at.link();
+  await at.show(confirm());
+  void at.adding.add("b85e4d19", "Phone");
+  await at.last("enrol_confirm").done(500, null);
+  await at.calls.at(-1)!.done(200, now());
+  return at;
+}
+
+test("a second try after a lost answer does not claim that nothing was added", async () => {
+  const at = await lost();
+  void at.adding.add("b85e4d19", "Phone");
+  await at.last("enrol_confirm").say({ ok: false, why: "not_now" });
+  expect(said(at.state())).toMatch(/may have been added/);
+  expect(said(at.state())).not.toMatch(/was not added|no browser/i);
+  // The same as a notice, and still in full where the first answer did come.
+  const closed = await lost();
+  void closed.adding.add("b85e4d19", "Phone");
+  closed.adding.close();
+  await closed.last("enrol_cancel").say({ ok: false, why: "not_now" });
+  await closed.last("enrol_confirm").say({ ok: false, why: "not_now" });
+  expect(closed.later).toEqual([expect.stringMatching(/may have been added/), expect.stringMatching(/may have been added/)]);
+  const known = world();
+  await known.link();
+  await known.show(confirm());
+  void known.adding.add("b85e4d19", "Phone");
+  await known.last("enrol_confirm").say({ ok: false, why: "not_now" });
+  expect(said(known.state())).toMatch(/was not added/);
+});
+
+test("closing after a lost answer says what is known", async () => {
+  for (const [answer, words] of [[{ ok: false, why: "not_now" }, /may have been added/], [null, /90 seconds\. It is not known whether the browser was added\./],
+    // It was still open, so it had added nobody.
+    [{ ok: true }, /^The link was closed\. No browser was added\.$/]] as const) {
+    const at = await lost();
+    at.adding.close();
+    if (answer) await at.last("enrol_cancel").say(answer);
+    else await at.last("enrol_cancel").done(500, null);
+    expect(at.later).toEqual([expect.stringMatching(words)]);
+  }
+});
+
+test("a late answer does not open a closed dialog again", async () => {
+  const at = world();
+  await at.link();
+  await vi.advanceTimersByTimeAsync(askAgainMs);
+  at.adding.close();
+  const drawn = vi.fn();
+  at.adding.subscribe(drawn);
+  await at.last("enrol_show").say({ ok: true, shown: { id, replaces: null, ...confirm() } });
+  await at.last("enrol_cancel").say({ ok: true });
+  expect(at.state()).toEqual({ at: "making" });
+  expect(drawn).not.toHaveBeenCalled();
+  // The same for one that says that it is over.
+  const other = world();
+  await other.link();
+  await vi.advanceTimersByTimeAsync(askAgainMs);
+  other.adding.close();
+  await other.last("enrol_show").say({ ok: true, shown: { id, replaces: null, ...over("cancelled") } });
+  expect(other.state()).toEqual({ at: "making" });
+});
+
+test("only an answer with status 200 counts, whatever it says", async () => {
+  const at = world();
+  await at.link();
+  for (const status of [201, 401, 500]) {
+    await vi.advanceTimersByTimeAsync(askAgainMs);
+    await at.last("enrol_show").done(status, { answer: { ok: true, shown: { id, replaces: null, ...confirm() } }, now: now() });
+    expect(at.state(), String(status)).toMatchObject({ at: "open", heard: false, shown: { step: "link" } });
+  }
+});
+
+test("a link in a form that cannot be right is not shown, and its enrolment is ended", async () => {
+  const at = world();
+  await at.last("enrol").say({ ok: true, enrolment: id, expires: Date.now() + minutes });
+  expect(at.state()).toMatchObject({ at: "over", said: { tone: "unknown" } });
+  expect(at.named("enrol_cancel").map(call => call.wanted)).toEqual([{ do: "enrol_cancel", enrolment: id }]);
+});

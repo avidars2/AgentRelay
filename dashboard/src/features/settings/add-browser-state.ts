@@ -3,7 +3,7 @@
 import type { ShownEnrolment } from "../../live/contracts/remote";
 import { plainLine } from "../../shared/plain-text";
 import type { RemoteStore } from "../../shared/remote-access";
-import { gone, notClosed, saidOfAdd, saidOfEnd, saidOfLink } from "./add-browser-words";
+import { gone, saidOfAdd, saidOfClose, saidOfEnd, saidOfLink } from "./add-browser-words";
 import type { Said } from "./remote-words";
 
 type Open = Exclude<ShownEnrolment, { step: "ended" }>;
@@ -69,11 +69,15 @@ export function createAdding(store: Pick<RemoteStore, "ask" | "aside">, replaces
     draw(state.shown, asking && ++silent >= quiet ? { heard: false } : {});
     void look();
   }
-  const cancel = async () => { if (!await store.aside({ do: "enrol_cancel", enrolment: id! })) later(notClosed); };
+  const cancel = async () => {
+    const said = saidOfClose(await store.aside({ do: "enrol_cancel", enrolment: id! }), isUncertain);
+    if (said) later(said);
+  };
 
   void (async () => {
     const told = await store.ask({ do: "enrol", replaces }), answer = told.kind === "answer" && told.answer.ok ? told.answer : null;
     if (!answer || typeof answer.link !== "string" || typeof answer.enrolment !== "string" || typeof answer.expires !== "number") {
+      if (typeof answer?.enrolment === "string") void store.aside({ do: "enrol_cancel", enrolment: answer.enrolment });
       return isClosed ? undefined : stop({ at: "over", said: saidOfLink(told, replaces !== null) });
     }
     id = answer.enrolment;
@@ -92,7 +96,7 @@ export function createAdding(store: Pick<RemoteStore, "ask" | "aside">, replaces
       if (state.at !== "open" || state.sending || state.shown.step !== "confirm") return;
       name = wanted;
       set({ ...state, sending: true, said: null });
-      const told = await store.ask({ do: "enrol_confirm", enrolment: id!, typed, name }), said = saidOfAdd(told, replaces !== null);
+      const told = await store.ask({ do: "enrol_confirm", enrolment: id!, typed, name }), said = saidOfAdd(told, replaces !== null, isUncertain);
       if (isClosed) return later(said?.text ?? "The browser was added before the dialog closed.");
       if (state.at !== "open") return;
       if (told.kind === "answer" && told.answer.ok) return stop({ at: "added", name, permit: told.answer.permit ?? null, lost: false });
