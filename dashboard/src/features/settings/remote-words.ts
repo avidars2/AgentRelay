@@ -75,7 +75,7 @@ const whys: Record<RemoteWhy, string> = {
   store_locked: "The credential store did not do it. It may be locked, or a question of the system is still open.",
   damaged: "Something stored is damaged, so nothing was done.",
   database: "It could not be saved. Access may have ended all the same, so check what the page says now.",
-  removal: "A removal is not finished, so access stays closed. It is not saved for sure, and the credential store still has the key of that browser. A restart or a power cut could let it in again. The store may be locked, or a question of the system is still open. See to that, then try again.",
+  removal: "The credential store still has the key of a browser that was removed or never fully added. The machine cannot be sure that this browser stays out after a restart or a power cut, so access stays closed. The store may be locked, or a question of the system is still open. See to that, then try again.",
   permit: "The file that allows access could not be written, so access is off.",
   address: "The address of the page cannot be used. It needs https:// and a name, and nothing after the name. Nothing was changed.",
   relay: "The address of the relay cannot be used. It needs wss:// and a name, and nothing after the name. Nothing was changed.",

@@ -310,7 +310,7 @@ test("a return that waits for a removal says why access stays closed and what to
     await user.click(button(open));
     if (situation === "Revoked") await user.click(nobody());
     await user.click(button(press, dialog()));
-    expect(within(dialog()).getByRole("alert")).toHaveTextContent("A removal is not finished, so access stays closed. It is not saved for sure, and the credential store still has the key of that browser. A restart or a power cut could let it in again. The store may be locked, or a question of the system is still open. See to that, then try again.");
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent("The credential store still has the key of a browser that was removed or never fully added. The machine cannot be sure that this browser stays out after a restart or a power cut, so access stays closed. The store may be locked, or a question of the system is still open. See to that, then try again.");
     cleanup();
     source.close();
   }

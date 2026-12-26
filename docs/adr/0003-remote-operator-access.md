@@ -188,8 +188,8 @@ machine.
 - **As built.** When the machine can neither confirm that a removal reached the disk nor delete the key
   of that browser, "On" and "Let back in" open nothing until one of the two is done. Otherwise a power cut could
   let the removed browser in again. One limit is known. Access is off, the removal reaches neither the disk
-  nor the credential store, and then the power fails: these have to come together. Until the cut the machine
-  says "not saved". Afterwards nothing records the removal, so the next "On" lets that browser in.
+  nor the credential store, and then the power fails, or the service restarts when the database could not be
+  written: these have to come together. Until then the machine says "not saved". Afterwards nothing records the removal, so the next "On" lets that browser in.
 - **Confirmed by the owner, 26 December 2026.** After a changed page address or relay
   address, remote access is revoked and no longer only off. The operator then uses "Let back
   in" at the machine where he would have switched it on. A security review found that an

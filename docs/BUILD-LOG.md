@@ -3530,7 +3530,8 @@ a new run cannot know whether its removals were synced. A removal after the retu
 What it costs: where the folder can never be synced and the store never deletes that key, access cannot be opened again. Where only
 the folder fails, nothing is refused.
 
-One limit stays. When access was off before the removal, neither the disk nor the store took it, and the power then fails, nothing is left that knows of it. That
-browser is in the list again, and the next "On" lets it in. Until the cut the machine says that the removal is not saved.
+One limit stays, and it is older than this step. Access was off before the removal, neither the disk nor the store took it, and then the power
+fails, or the service restarts when the database could not be written. Nothing is left that knows of the removal. That browser is in the
+list again, and the next "On" lets it in. Until then the machine says that the removal is not saved.
 
 Next permitted step: the security review.

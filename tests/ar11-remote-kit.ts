@@ -129,7 +129,7 @@ export function world(t: TestContext, home = temporaryHome()) {
       const folder = folders.has(file);
       step(folder ? "folder" : "permit");
       trace.push(folder ? "folder" : "fsyncSync");
-      fs.fsyncSync(file);
+      if (made.syncs) fs.fsyncSync(file);
     }, renameSync: guarded("renameSync"),
     unlinkSync: guarded("unlinkSync"), writeFileSync: guarded("writeFileSync"),
     readSync: fs.readSync, lstatSync: fs.lstatSync, fstatSync: fs.fstatSync, closeSync(file) { folders.delete(file); fs.closeSync(file); },
@@ -149,6 +149,8 @@ export function world(t: TestContext, home = temporaryHome()) {
     // before: the commit fails. after: it works and reports an error all the same.
     commitFails: null as "before" | "after" | null,
     hasStore: true,
+    // False: a sync is a step that can fail, and no more. For a test of many worlds that makes its power cuts itself.
+    syncs: true,
     // What a holder of sessions does besides, when a test has one.
     onLost: null as ((browser: string) => void) | null,
     onProven: null as ((browser: string) => void) | null,
@@ -256,8 +258,9 @@ export function enrol(of: World, count: number, passkeyOf?: (number: number) => 
 }
 
 // Remote access that is on, with this many browsers. on = false leaves it switched off.
-export async function ready(t: TestContext, count = 2, on = true, more: { password?: string; passkeyOf?: (number: number) => Passkey; tries?: number; bare?: boolean; key?: (number: number) => string } = {}) {
+export async function ready(t: TestContext, count = 2, on = true, more: { password?: string; passkeyOf?: (number: number) => Passkey; tries?: number; bare?: boolean; key?: (number: number) => string; syncs?: boolean } = {}) {
   const made = world(t);
+  made.syncs = more.syncs ?? true;
   assert.deepEqual(await made.open().setUp(addresses), { ok: true });
   if (more.password) assert.deepEqual(await made.state.setPassword(more.password), { ok: true });
   made.abandon();

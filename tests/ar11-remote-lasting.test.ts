@@ -248,41 +248,45 @@ test("a removal during a return stops it when it is not finished, and not when i
   }
 });
 
+// Every step that has a part in it, each once and in every order. The first returns from the second.
+const steps: Record<string, (of: World) => Promise<unknown>> = {
+  folder: async of => of.failing.add("folder"),
+  store: async of => keepsPin(of),
+  database: async of => of.failing.add("database"),
+  repaired: async of => of.failing.delete("database"),
+  remove: of => of.state.remove(id(1)),
+  off: async of => { of.state.turnOff(); await of.idle(); },
+  on: of => of.state.turnOn(),
+  revoke: async of => { of.state.revoke(); await of.idle(); },
+  back: of => of.state.letBackIn([id(2)]),
+  again: async of => { of.abandon(); of.open(); await of.state.start(); await of.idle(); }
+};
+const ends = [["off", "on"], ["revoke", "back"]] as const;
+const mixed = (left: string[]): string[][] => left.length ? left.flatMap((first, at) => mixed(left.filter((_, other) => other !== at)).map(rest => [first, ...rest])) : [[]];
+const ordersOf = ([end, back]: readonly [string, string]) => mixed(["folder", "store", "remove", end, back, "again"]).filter(order => order.indexOf(end) < order.indexOf(back));
+
 test("in no order of an unsynced folder, a store that deletes nothing, off and on, and a power cut is a removed browser in again", async t => {
-  const steps: Record<string, (of: World) => Promise<unknown>> = {
-    folder: async of => of.failing.add("folder"),
-    store: async of => keepsPin(of),
-    remove: of => of.state.remove(id(1)),
-    off: async of => { of.state.turnOff(); },
-    on: of => of.state.turnOn(),
-    revoke: async of => { of.state.revoke(); await of.idle(); },
-    back: of => of.state.letBackIn([id(2)]),
-    again: async of => { of.abandon(); of.open(); await of.state.start(); await of.idle(); }
-  };
-  const orders = (left: string[]): string[][] => left.length ? left.flatMap((first, at) => orders(left.filter((_, other) => other !== at)).map(rest => [first, ...rest])) : [[]];
-  const synced = new Set(["remove folder store off on again", "store remove folder off on again", "store remove folder off again on", "store off remove folder on again",
-    "store off on remove folder again", "store remove folder revoke back again", "store revoke remove folder back again", "store revoke remove folder again back"]);
   let cuts = 0, refused = 0, opened = 0, lostWithTheCut = 0;
-  for (const last of [["off", "on"], ["revoke", "back"]]) for (const order of orders(["folder", "store", "remove", ...last, "again"])) {
-    // The return comes after what it returns from. A removal before the folder fails lasts, so of those only some are here.
-    const lasts = order.indexOf("remove") < order.indexOf("folder");
-    if (order.indexOf(last[0]!) > order.indexOf(last[1]!) || (lasts && !synced.has(order.join(" ")))) continue;
-    const of = await ready(t), label = order.join(", ");
+  for (const last of ends) for (const order of ordersOf(last)) {
+    const of = await ready(t, 2, true, { syncs: false }), label = order.join(", "), at = (step: string) => order.indexOf(step);
+    // A removal before the folder fails lasts.
+    const lasts = at("remove") < at("folder");
     // The disk has what was there at the last commit that was synced. The folder tells when one was.
     let disk = fs.readFileSync(file(of)), isOut = false;
     for (const step of order) {
       const answer = await steps[step]!(of) as { ok?: boolean; why?: string } | undefined;
       if (step === "remove") isOut = true;
       if (!of.failing.has("folder")) disk = fs.readFileSync(file(of));
-      if (step === last[1]) { if (answer?.ok) opened++; else if (answer?.why === "removal") refused++; }
       if (isOut) assert.ok(!of.inside().includes(id(1)), label);
-      // Without a permit while access is open, the removal has said so. A return that wrote one keeps it.
-      if (step === last[1] && answer?.ok) {
+      if (step !== last[1]) continue;
+      if (answer?.ok) {
+        opened++;
+        // A return that wrote a permit keeps it.
         await of.pass();
         assert.equal(of.hasPermit(), true, label);
-      }
-      // A removal that lasts refuses nothing, except after a restart, which cannot know that it lasts.
-      if (lasts && step === last[1]) assert.deepEqual(answer, order.indexOf("again") < order.indexOf(step) ? no("removal") : ok, label);
+      } else if (answer?.why === "removal") refused++;
+      // One that lasts refuses nothing, except after a restart with that folder, which cannot know that it lasts.
+      if (lasts) assert.deepEqual(answer, at("store") < at("remove") && at("folder") < at("again") && at("again") < at(step) ? no("removal") : ok, label);
     }
     const told = of.state.unsaved;
     await powerCut(of, disk);
@@ -293,11 +297,79 @@ test("in no order of an unsynced folder, a store that deletes nothing, off and o
     // lets that browser in. The machine had said until the cut that the removal is not saved.
     if (of.state.mode === "off") {
       await of.state.turnOn();
-      if (isOut && of.inside().includes(id(1))) { assert.ok(told && !lasts, label); lostWithTheCut++; }
+      if (of.inside().includes(id(1))) { assert.ok(told && !lasts, label); lostWithTheCut++; }
     }
     of.db.close();
   }
-  assert.ok(cuts === 368 && refused > 50 && opened > 100 && lostWithTheCut > 0, [cuts, refused, opened, lostWithTheCut].join());
+  assert.ok(cuts === 720 && refused > 50 && opened > 100 && lostWithTheCut > 0, [cuts, refused, opened, lostWithTheCut].join());
+});
+
+test("the same with a database that fails for a while and a second return: whoever is in again was told as not saved before", async t => {
+  let runs = 0, lost = 0, back = 0;
+  // All orders of the two would be thousands, so each order above gets them at one place that moves on.
+  for (const last of ends) for (const [number, order] of ordersOf(last).entries()) {
+    const from = number % 6, all = [...order.slice(0, from), "database", ...order.slice(from, from + 1 + number % 3), "repaired", ...order.slice(from + 1 + number % 3), ...last];
+    const of = await ready(t, 2, true, { syncs: false }), label = all.join(", ");
+    let disk = fs.readFileSync(file(of)), isOut = false, permit = true;
+    // A restart or a power cut that finds the browser as it was has lost the removal. That may be only one that was told.
+    const after = (told: boolean) => {
+      if (!isOut) return;
+      assert.ok(!of.inside().includes(id(1)), label + ": in at the start itself");
+      // Without its key the old row lets nobody in, so then it holds too.
+      if (of.rows()[id(1)] === "removed" || !of.vault.has(names.pin(id(1)))) return;
+      assert.ok(told, label + ": lost without a word");
+      isOut = false;
+      lost++;
+    };
+    for (const step of all) {
+      const told = of.state.unsaved, answer = await steps[step]!(of) as { ok?: boolean; permit?: string } | undefined;
+      if (step === "again") after(told);
+      if (step === "remove") isOut = true;
+      if (!of.failing.has("folder")) disk = fs.readFileSync(file(of));
+      if (isOut) assert.ok(!of.inside().includes(id(1)), label);
+      if (step === last[1] && answer?.ok) permit = true;
+      if (step === last[0] || (step === "remove" && answer?.permit !== "kept")) permit = false;
+      await of.pass();
+      if (of.state.open && permit) assert.equal(of.hasPermit(), true, label + ": the permit went without a word");
+    }
+    const told = of.state.unsaved;
+    await powerCut(of, disk);
+    after(told);
+    if (of.state.mode === "off") {
+      await of.state.turnOn();
+      if (isOut) assert.ok(!of.inside().includes(id(1)), label);
+      else if (of.inside().includes(id(1))) back++;
+    }
+    runs++;
+    of.db.close();
+  }
+  assert.ok(runs === 720 && lost > 0 && back > 0, [runs, lost, back].join());
+});
+
+test("what an earlier run left closes no permit that is there, and only the key of a browser refuses a return", async t => {
+  const of = await ready(t);
+  keepsPin(of);
+  // It lasts, and only its key stays.
+  assert.deepEqual(await of.state.remove(id(1)), { saved: true, database: true, store: false, permit: "kept" });
+  of.abandon();
+  of.failing.add("folder");
+  of.open();
+  assert.deepEqual(await of.state.start(), ok);
+  for (let minutes = 0; minutes < 2; minutes++) {
+    await of.pass();
+    assert.deepEqual([of.hasPermit(), of.state.open, of.inside()], [true, true, [id(2)]]);
+  }
+  assert.deepEqual(await of.restart(), ok);
+  // The old key of a revoke is still there in the same way.
+  const other = await ready(t), real = other.store.delete;
+  other.store.delete = async name => { if (name.startsWith("remote.access.")) throw Error("Simulated failure"); return real(name); };
+  other.state.revoke();
+  await other.idle();
+  other.abandon();
+  other.failing.add("folder");
+  other.open();
+  await other.state.start();
+  assert.deepEqual([other.state.undeleted, await other.state.letBackIn([id(2)])], [["access"], ok]);
 });
 
 test("what an earlier run left beside a damaged row waits for the operator", async t => {
