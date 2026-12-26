@@ -1,5 +1,6 @@
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+import { openDatabase } from "./database.js";
 import { Denied, workspace, type Role, type Operation, type Result } from "./protocol.js";
 
 type Session = { role: Role; fingerprint: string; policy: string; expires: number };
@@ -16,9 +17,8 @@ export class Store {
   private db: DatabaseSync;
   sql = 0;
   constructor(path: string) {
-    this.db = new DatabaseSync(path, { timeout: 1000 });
+    this.db = openDatabase(path, 1000);
     for (const statement of [
-      "PRAGMA synchronous=FULL",
       `CREATE TABLE IF NOT EXISTS sessions (
         role TEXT PRIMARY KEY CHECK(role IN ('game','unreal')),
         fingerprint TEXT UNIQUE NOT NULL, policy TEXT NOT NULL, expires INTEGER NOT NULL)`,
