@@ -170,6 +170,7 @@ What was tried is in the [evidence](ar12/evidence.md).
 ## AR11 · Remote operator access · open for parts 3 to 5
 
 [Brief](milestones/AR11.md) · [Decision record](adr/0003-remote-operator-access.md) ·
+[What a remote browser may do](adr/0004-remote-browser-moves.md) ·
 [Epic #45](https://github.com/avidars2/AgentRelay/issues/45). After AR12, before
 AR7. The operator reaches the dashboard from a browser outside the home network,
 through a relay that he runs. An enrolled browser stays signed in, and working
