@@ -1,15 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import type { Role, Tier, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import { partsOf, textsOf } from "../../../dashboard/src/shared/remote-parts.js";
 import type { Facts } from "../../../dashboard/src/shared/remote-role.js";
-import { isHidden } from "../../../dashboard/src/shared/secret.js";
+import type { Shown } from "./shown.js";
 
 // The stored facts that the rule for a remote browser asks for. They are read from the shared
 // database at each question, without a transaction, and nothing is kept. Null means not known,
 // and the rule then takes the stricter move. Whoever creates this has opened the tables of the
 // task service, the working sessions, the operator's own computers and the kinds of agents
 // before.
-export function createRoleFacts({ db, clock, trusted, frozenAt, wakeOf, numberOf, restarts }: {
+export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wakeOf, numberOf, restarts }: {
   db: DatabaseSync;
+  // The view of the workspace as it is now, and what of it a remote browser gets.
+  view(): WorkspaceView; shown: Pick<Shown, "sent">;
   // The clock of the working sessions, which never goes back.
   clock: () => number;
   // Whether that machine has trust now. True for the machine of the service.
@@ -30,9 +33,6 @@ export function createRoleFacts({ db, clock, trusted, frozenAt, wakeOf, numberOf
       WHERE e.task_id = h.task_id AND e.action <> 'report' AND json_extract(e.snapshot, '$.evidence') IS NOT NULL
       ORDER BY e.version DESC LIMIT 1) AS evidence
     FROM task_history AS h WHERE h.task_id = ? ORDER BY h.version DESC LIMIT 1`);
-  // Whom an approval page can name: who asks and who gets the task. A name stays when the access goes.
-  const names = db.prepare(`SELECT asked.value AS id, s.name FROM json_each(?) AS asked LEFT JOIN dash_sessions AS s ON s.session = asked.value
-    UNION ALL SELECT p.session, s.name FROM task_primaries AS p LEFT JOIN dash_sessions AS s ON s.session = p.session WHERE p.role = 'builder'`);
   // A client joined on this computer, and a guest gets its messages from this service. Any other
   // agent is a chat on another computer, or nobody knows.
   const kind = db.prepare("SELECT k.kind FROM task_grants AS g JOIN dash_text_kinds AS k ON k.session = g.session WHERE g.session = ?");
@@ -42,6 +42,19 @@ export function createRoleFacts({ db, clock, trusted, frozenAt, wakeOf, numberOf
   const holder = db.prepare(`SELECT p.session FROM task_primaries AS p JOIN task_grants AS g ON g.session = p.session
     WHERE p.role = ? AND g.role = p.role AND g.expires > ?`);
   const version = db.prepare("SELECT version FROM task_policy WHERE singleton = 1");
+
+  // Whether a remote browser gets every text whole that is stored for this version of the task.
+  // The door sends the same view, so what was masked, cut or left out there counts as hidden
+  // here. Without a view nobody has read anything. The rest of what is known of the task stays,
+  // so whatever does not hang on its texts goes on.
+  function partsFor(id: string, version: number, stored: (string | null)[]): { hidden: boolean; cut?: true } {
+    try {
+      const sent = shown.sent.view(view()), row = sent.tasks.find(item => item.id === id);
+      if (!row || row.version !== version) return { hidden: true };
+      const parts = partsOf(sent, row), texts = textsOf(row);
+      return texts.length === stored.length && texts.every((text, place) => text === stored[place]) ? parts : { ...parts, hidden: true };
+    } catch { return { hidden: true }; }
+  }
 
   return {
     policy: () => Number(version.get()!.version),
@@ -73,12 +86,11 @@ export function createRoleFacts({ db, clock, trusted, frozenAt, wakeOf, numberOf
         taskOf(id) {
           const row = task.get(id);
           if (!row) return null;
-          const { version, owner, origin, title, instruction, alternative, report, repository, milestone, resources } =
-            JSON.parse(String(row.snapshot)) as { version: number; owner: string | null; origin: string | null; resources: string[] } & Record<string, string | null | undefined>;
-          // A task without a title is called by its id.
-          const texts = [title ?? id, instruction, alternative, report, row.evidence as string | null, repository, milestone, ...resources,
-            ...names.all(JSON.stringify([origin, owner])).map(row => (row.name ?? row.id) as string | null)];
-          return { version, owner, hidden: texts.some(text => isHidden(text ?? null)) };
+          const { version, owner, title, instruction, alternative = null, report = null, repository = null, milestone = null, resources } =
+            JSON.parse(String(row.snapshot)) as { version: number; owner: string | null; instruction: string; resources: string[] } & Record<"title" | "alternative" | "report" | "repository" | "milestone", string | null | undefined>;
+          // A task without a title is called by its id, as in the view.
+          return { version, owner, ...partsFor(id, version, textsOf({ title: title ?? id, instruction, alternative, report,
+            evidence: row.evidence as string | null, repository, milestone, resources })) };
         }
       };
     }

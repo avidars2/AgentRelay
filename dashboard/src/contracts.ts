@@ -470,8 +470,13 @@ export type WorkspaceView = {
   // most characters of a prompt and of a reminder, and the highest value of every.
   rolePrompts?: { prompts: RolePrompt[]; bounds: { prompt: number; reminder: number; mostEvery: number } };
   // The Node and the checkout that the service runs from, for the setup steps.
-  // Only this page gets them: no chat, no other machine, no history and no log.
+  // Only this page gets them, and a remote browser unless remoteView is stricter: no chat, no
+  // other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
+  // What a remote browser gets. false: what this page shows. true: the stricter view of
+  // shared/remote-view.ts. damaged: what was stored about it could not be read, so the stricter
+  // one holds. Absent: this service has no remote access.
+  remoteView?: { stricter: boolean; damaged?: true };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
   // Only for a remote browser: what each move needs there. A move that is missing is only at
@@ -485,7 +490,8 @@ export type WorkspaceView = {
 // Task intents name the exact version that the operator saw. Authority intents
 // name the policy version. Turning freeze on, turning pause on and revoke are
 // protective. They only take authority away, so they are never refused as stale.
-// The same holds for turning waking off, for one agent and for all.
+// The same holds for turning waking off, for one agent and for all, and for turning the stricter
+// view of a remote browser on.
 type TaskTarget = { taskId: string; taskVersion: number };
 type PolicyTarget = { policyVersion: number };
 export type NewTask = {
@@ -571,6 +577,8 @@ export type IntentBody =
   // The reminder of one role and how often it is repeated, always both. A null reminder
   // restores its default text. A null every turns the reminder off.
   | ({ kind: "role_reminder"; role: Role; promptVersion: number; reminder: string | null; every: number | null } & PolicyTarget)
+  // What a remote browser gets, see remoteView. Only at the machine, in both directions.
+  | ({ kind: "remote_view"; stricter: boolean } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

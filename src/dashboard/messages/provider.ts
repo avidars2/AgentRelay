@@ -12,7 +12,7 @@ import {
 } from "./input.js";
 import { mostWindowHours, none, openChains, textLimits, TextRefused, type Depth, type LimitName } from "./chain.js";
 import {
-  credentialRefusal, sameReaders, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits
+  credentialRefusal, sameReaders, secretMoved, secretNeedsReader, secretOtherReaders, secretAtTheMachine, secretStaysHere, secretWaits
 } from "../../../dashboard/src/shared/secret.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, originOf, ownOperation, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
@@ -572,6 +572,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if (message.kind === "correction" && message.taskId === null) {
       throw new MessageRefused("invalid", "A correction names the task that it corrects.");
     }
+    // Not from a remote browser, whatever the rule there says. A confirmed text is shown in full.
+    if (named && isFromAfar(operation)) throw new MessageRefused("forbidden", secretAtTheMachine);
     // The operator can confirm his text, never a name that is stored next to it.
     const kept = !!named && sender === "operator" && hasCredential(message.text);
     if ([kept ? "" : message.text, message.taskId ?? "", message.operationId].some(hasCredential)) {

@@ -1,3 +1,4 @@
+import { remoteViewSummary } from "../shared/remote-parts";
 import { credentialRefusal, secretsIn } from "../shared/secret";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
@@ -95,7 +96,7 @@ const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", inter
 // These only take authority away, so old rules never stop them.
 const protective = (body: IntentBody) => body.kind === "revoke" ||
   (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused) ||
-  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled);
+  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled) || (body.kind === "remote_view" && body.stricter);
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
@@ -151,6 +152,9 @@ function perform(state: State, body: IntentBody): string {
     case "text_wait": return chats.setTextWait(state, body);
     case "role_prompt": return setRolePrompt(state, body);
     case "role_reminder": return setRoleReminder(state, body);
+    case "remote_view":
+      view.remoteView = { stricter: body.stricter };
+      return people.recordAuthority(state, "remote_view", remoteViewSummary(body.stricter, false), null);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

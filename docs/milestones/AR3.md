@@ -116,7 +116,9 @@ are attestations. The reviewer must inspect the actual evidence.
 ## Storage and limits
 
 One opt-in AR3 workspace has a private socket, up to 16 peers and one
-SQLite handle separate from AR1. One local request and reply per command.
+SQLite handle separate from AR1. Its journal file is kept and emptied at
+each commit ([details](../ARCHITECTURE.md#ar1-implementation-notes)).
+One local request and reply per command.
 No HTTP, provider calls in the service, refresh loop or cache. One
 immediate transaction binds authorization, history, reservations and
 receipts. The SQL budget test measures a tier B edit with one resource,

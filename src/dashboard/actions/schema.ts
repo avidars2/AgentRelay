@@ -88,6 +88,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("role_prompt", { role, promptVersion: version, prompt: z.string().max(rolePromptBounds.prompt + 4_000).nullable(), ...policy }),
   intent("role_reminder", { role, promptVersion: version, reminder: z.string().max(6_000).nullable(),
     every: z.int().min(1).max(rolePromptBounds.mostEvery).nullable(), ...policy }),
+  intent("remote_view", { stricter: z.boolean(), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
     currentSettings: z.string().regex(/^[0-9a-f]{64}$/).optional(),

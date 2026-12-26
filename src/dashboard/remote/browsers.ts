@@ -1,12 +1,12 @@
 import { beatMs } from "../../../dashboard/src/live/contracts/channel.js";
 import type { ByeReason } from "../../../dashboard/src/live/contracts/ends.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
-import { remoteSent } from "../../../dashboard/src/shared/remote-view.js";
 import type { DoorOptions, RelayDoor } from "../host/access.js";
 import type { Ending } from "../host/channels.js";
 import type { Timers } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
 import { createProofs, lifeFrom, refusedFrame, type ProofChannel, type ProofOptions, type ProofResult } from "./proofs.js";
+import type { Shown } from "./shown.js";
 import type { RemoteState } from "./state.js";
 import { createStanding, type Standing } from "./standing.js";
 import { accountOf, mayWait, ownFrame, waitingMs } from "./waiting.js";
@@ -45,6 +45,8 @@ export type Loose = { say(frame: object): void; goodbye(reason: ByeReason): void
 export type BrowsersOptions = ProofOptions & {
   state: RemoteState;
   timers: Timers;
+  // What a signed-in browser gets to see now.
+  shown: Pick<Shown, "sent" | "onChange">;
   // Takes the door of this transport, once.
   takeDoor(options: DoorOptions): RelayDoor;
   // "Revoke all", from a signed-in or a locked page. frame is not checked yet. loosen() takes
@@ -75,7 +77,7 @@ type Tab = {
 export function createBrowsers(options: BrowsersOptions) {
   const { state, clock, timers } = options;
   const proofs = createProofs(options);
-  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: remoteSent, history: true, heartbeatMs: beatMs });
+  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });
   const standing = createStanding(options);
   // From the first moment on, so that a clock set back before the first connection adds nothing.
   for (const row of state.browsers()) standing(row);
@@ -151,6 +153,15 @@ export function createBrowsers(options: BrowsersOptions) {
   const endQuietly = (browser: string, reason: ByeReason) => {
     try { endAll(browser, reason); } catch { /* every page is over */ }
   };
+
+  // Every signed-in browser, because its pages were made for another view. A reason of its own, so
+  // that they forget what they show and connect again. The sign-in stays, and nobody has to give a
+  // proof again. An open request and a proof that was given end with the page and the session.
+  options.shown.onChange(() => {
+    let failed = false;
+    for (const browser of [...sessions.keys()]) try { endAll(browser, "view_changed"); } catch { failed = true; }
+    if (failed) throw Error("A page could not be ended.");
+  }, () => [...tabs].some(tab => tab.session !== null && !tab.over));
 
   // The state says whom and not why. It is written by now, so it can be asked. A suspended
   // browser hears "signed_out", because the page takes "revoked" as the answer to its own

@@ -10,8 +10,8 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { roles, sessionPresets, type IntentBody, type Outcome, type Role, type Tier } from "../dashboard/src/contracts.js";
 import { changedMeanwhile, factsOfView, moveOf, remoteRefusalOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
-import { forRemote, remoteSent } from "../dashboard/src/shared/remote-view.js";
-import { isHidden, masked, maskMark, secretShapes } from "../dashboard/src/shared/secret.js";
+import { plainSent, stricterSent } from "../dashboard/src/shared/remote-view.js";
+import { hasMark, masked, maskMark, secretShapes } from "../dashboard/src/shared/secret.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
@@ -72,7 +72,7 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   };
   const page = () => factsOfView(seen(), clock());
   // As the page of a remote browser has them.
-  const pageAfar = () => factsOfView(forRemote(seen()), clock());
+  const pageAfar = () => factsOfView(stricterSent.view(seen()), clock());
   const trusted = more.trusted ?? ((machine: string) => f.machine(machine)?.host === true || f.app.devices.proven(machine));
   // What the other computers say about their freeze from now on. It is forgotten with the link,
   // as in the service, which gives nobody this fact yet.
@@ -85,12 +85,15 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
     const row = f.machine(machine);
     return row?.host ? false : row?.connected === true ? freezes.get(machine) ?? false : null;
   });
-  const role = createRoleFacts({ db, clock, trusted, frozenAt,
+  const roleWith = (sent: typeof stricterSent) => createRoleFacts({ db, clock, view: f.view, shown: { sent }, trusted, frozenAt,
     wakeOf: agent => page().wakeOf(agent), numberOf: name => page().numberOf(name), restarts: () => page().restarts() });
+  const role = roleWith(stricterSent);
+  // What the page and the service know when this set is the one that is sent.
+  const both = (sent: typeof stricterSent): [Facts, Facts] => [factsOfView(sent.view(seen()), clock()), roleWith(sent).facts()];
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady, ...more });
   const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
   t.after(() => access.stop());
-  const door = access.relay({ mayAct: proofs.allows, why: () => null, sent: remoteSent, history: true });
+  const door = access.relay({ mayAct: proofs.allows, why: () => null, sent: stricterSent, history: true });
   const session = door.begin({ id: id(1), expires: f.time.clock() + 30 * 24 * hour })!;
   assert.ok(session);
 
@@ -138,8 +141,8 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   const dump = () => JSON.stringify(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name<>'dash_clock' ORDER BY name").all()
     .map(({ name }) => [name, db.prepare(`SELECT * FROM "${String(name)}"`).all()]));
   const { facts } = role;
-  return { of, db, role, frozenAt, proofs, page, pageAfar, text, plain, begin, touch, act, proven, prove, dump, session, facts,
-    move: (body: Body) => moveIn(facts(), text(body)), moveOfPage: (body: Body) => moveIn(page(), text(body)) };
+  return { of, db, role, frozenAt, proofs, page, both, text, plain, begin, touch, act, proven, prove, dump, session, facts,
+    move: (body: Body) => moveIn(facts(), text(body)), moveOfPage: (body: Body) => moveIn(pageAfar(), text(body)) };
 }
 type Remote = Awaited<ReturnType<typeof remote>>;
 const ran = (answer: { status: number; body: object } | undefined, what: string) => {
@@ -162,12 +165,12 @@ const nothingKnown: Facts = { now: 1_000, endOf: () => null, agentOf: () => null
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
 const judged = (body: object, facts: Partial<Facts> = {}) => moveOf(body as IntentBody, { ...nothingKnown, ...facts });
 
-test("there are 63 moves, and each one has the need that was decided", () => {
-  assert.equal(moves.length, 63);
+test("there are 64 moves, and each one has the need that was decided", () => {
+  assert.equal(moves.length, 64);
   assert.deepEqual(needing("nothing").sort(), ["cancel", "chain_shorter", "correct", "create", "deliver", "deny", "earlier_end", "freeze_on", "handoff_same", "interrupt", "message",
     "own_restarts_less", "pause_on", "retire", "revoke", "route_stricter", "tier_lower", "unattended_off", "wake_all_off", "wake_less", "wake_total_less", "write_limit_less"]);
   assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "pause_off", "reconcile", "resolve", "verify"]);
-  assert.equal(needing("machine").length, 30);
+  assert.equal(needing("machine").length, 31);
   assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), []);
   assert.deepEqual(Object.keys(whyMachine).filter(move => remoteNeeds[move as Move] !== "machine"), []);
 });
@@ -176,11 +179,11 @@ test("a text is masked for a remote browser as the service masks a message", () 
   for (const { name, shape } of secretShapes) assert.ok(samples.some(sample => sample.search(shape) >= 0), `a sample of ${name}`);
   for (const sample of samples) for (const text of [sample, `Take ${sample} now`, `${sample} and ${samples[0]}`, `x${sample}`, sample.slice(0, 12)]) {
     assert.equal(masked(text), redact(text));
-    assert.equal(isHidden(text), redact(text) !== text);
+    assert.equal(hasMark(masked(text)), redact(text) !== text);
   }
-  for (const sample of samples) assert.equal(isHidden(`Take ${sample} now`), true);
+  for (const sample of samples) assert.equal(hasMark(masked(`Take ${sample} now`)), true);
   assert.equal(masked(`Take ${samples[2]} now`), `Take ${maskMark} now`);
-  assert.deepEqual([isHidden(null), isHidden(""), isHidden("A plain text"), isHidden("Say [redacted] here")], [false, false, false, true]);
+  assert.deepEqual([hasMark(null), hasMark(""), hasMark("A plain text"), hasMark("Say [redacted] here")], [false, false, false, true]);
 });
 
 // One agent of each sort and a task for each action that needs one.
@@ -240,17 +243,18 @@ async function busy(t: TestContext) {
     forget_folder: () => ({ kind: "forget_folder", folder: "/work/Iris" }),
     role_prompt: () => ({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Do all of it." }),
     role_reminder: () => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: "Do it.", every: 1 }),
+    remote_view: () => ({ kind: "remote_view", stricter: false }),
     device_revoke: () => machine("revoke"), device_trust: () => machine("trust"), device_forget: () => machine("forget", null),
     device_accept_change: () => machine("accept_change"), device_own: () => machine("own"), device_disown: () => machine("disown", null)
   };
   return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, reported, fresh, old } };
 }
 
-test("each of the 63 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
+test("each of the 64 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
   const { f, bodies, ids } = await busy(t), far = await remote(t, f);
   // The kinds as the action layer has them.
   const kinds = [...readFileSync("src/dashboard/actions/schema.ts", "utf8").matchAll(/^ {2}intent\("(\w+)"/gm)].map(match => match[1]!);
-  assert.equal(kinds.length, 35);
+  assert.equal(kinds.length, 36);
   assert.deepEqual([...new Set(Object.values(bodies).map(body => body().kind))].sort(), kinds.sort());
   for (const move of moves) assert.deepEqual([far.move(bodies[move]()), far.moveOfPage(bodies[move]())], [move, move]);
 
@@ -567,7 +571,7 @@ test("a missing fact makes no move free", slow, async t => {
   await closed(far, { kind: "handoff", taskId: "x", target: builderId, evidence: "x", taskVersion: 1 }, "an unknown task");
   await closed(far, handoff(f, open, builderId), "a task without an owner");
   // A wake setting that was kept is none of an agent whose access was revoked, as in the view.
-  const wakeOf = () => ({ enabled: true, perHour: 5 }), kept = createRoleFacts({ db: far.db, clock: f.app.sessions.clock, trusted: () => true, frozenAt: () => false,
+  const wakeOf = () => ({ enabled: true, perHour: 5 }), kept = createRoleFacts({ db: far.db, clock: f.app.sessions.clock, view: f.view, shown: { sent: stricterSent }, trusted: () => true, frozenAt: () => false,
     wakeOf, numberOf: () => null, restarts: () => undefined });
   const gone = (await joins(f, "Gone", "builder")).id;
   assert.deepEqual([kept.facts().wakeOf(gone), kept.facts().wakeOf("x")], [wakeOf(), null]);
@@ -702,10 +706,10 @@ test("a result with a hidden part is confirmed only at the machine, also by the 
 
 // Every move that reads an agent, a task or a limit, from the view and from the store.
 function agree(f: Service, far: Remote) {
-  return agreeOn(f, far, far.page()) + agreeOn(f, far, far.pageAfar());
+  return agreeOn(f, ...far.both(stricterSent)) + agreeOn(f, ...far.both(plainSent));
 }
-function agreeOn(f: Service, far: Remote, page: Facts) {
-  const view = f.view(), stored = far.facts();
+function agreeOn(f: Service, page: Facts, stored: Facts) {
+  const view = f.view();
   let asked = 0;
   const same = (body: object) => {
     asked++;

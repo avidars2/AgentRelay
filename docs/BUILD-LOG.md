@@ -2224,3 +2224,94 @@ test fails for each. Both typechecks passed, the full root suite passed with 2,0
 the dashboard's 1,241 unit tests passed. Not run: a real power cut, a browser, a phone, the real credential store and Windows.
 
 Next permitted step: a look at these fixes.
+
+## 2026-12-25 · AR11.5, question 8: two views for a remote browser and the switch between them
+
+Scope: decisions 8 and 14 of [ADR 0004](adr/0004-remote-browser-moves.md). By default a remote browser gets what
+the page at the machine shows, with full folder paths and the search in the history. The stricter view from
+before is still there, and a switch at the machine chooses it.
+
+- `remote-view.ts` holds the two views as finished sets of view, history page, answer and search.
+  `src/dashboard/remote/shown.ts` stores which one counts in a table of its own, `dash_remote_shown`, and hands
+  out that one. When the value is missing or damaged, the stricter view applies. Only a new store in which
+  remote access was never set up starts with the full view.
+- `remote_view` is a new action and only at the machine, in both directions. The rule has 64 moves now: 22 free, 11 with one
+  proof and 31 at the machine. The stricter view can also be turned on from a page that is out of date.
+- A change ends every signed-in remote page with a reason of its own, `view_changed`. The page connects again
+  without a new proof and starts with a whole view. A proof given before the change carries out nothing after it.
+- "Hidden" means that the browser did not get the text whole. A text that was cut, because the workspace is too
+  full, counts too. Until now one proof could approve a task whose last part the browser never got. The refusal
+  has its own sentence.
+- The search finds a message only by the text that is shown of it, on every page. At the machine a message is no
+  longer found by a part that is hidden there.
+- The message service itself refuses a confirmed secret from a remote browser.
+
+`assembly.ts` does not join the switch yet, so the action is not available in the program and the page at the
+machine has no control for it.
+
+Checks: both typechecks pass, all 1,242 unit tests of the dashboard and all 2,051 tests of the full root suite, 806
+of them `ar11`, none skipped. 55 files of AR4 and AR12, run one at a time, pass with 1,029 of 1,029, one of them after
+its list of unavailable actions got the new one. 40 planted faults, one at a time in a copy of the built files, were each
+caught by a failed assertion, two of them only after assertions were added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the switch in the assembled program.
+
+Next permitted step: the review of this revision.
+
+## 2026-12-25 · AR11.5, question 8: the fixes after the review
+
+Scope: the security review of `86de0b5`, which found one thing to fix before the merge, and a second reading by
+another model. `epic/ar11` with the quieter test stores and decisions 15 to 21 is merged into the branch.
+
+- The search no longer asks the stored text of a message that nobody confirmed. Before, a piece of the word
+  "redacted" found a masked message only when the hidden part had that piece too. The time of a search depends on
+  the hidden text no more either. The entries about tasks, the operator's actions, paired machines and wake-ups
+  mask nothing at the machine, so their search has nothing to give away.
+- The action service itself refuses the switch from a remote browser, in both directions.
+- Only one place can hold the remote pages for the switch, and a second one is an error. The receipt says that open
+  pages connect again only when one is open.
+- A stored table without the right columns is made anew by the switch. When the value still cannot be stored, the
+  refusal says so.
+- New tests: a name that was cut, two pages of one browser of which one cannot be ended, and a refusal that was
+  assumed before and is now asked for.
+
+Checks: both typechecks pass, all 1,242 unit tests of the dashboard and all 2,067 tests of the full root suite, 810
+of them `ar11`, none skipped. 55 files of AR4 and AR12, run one at a time, pass with 1,030 of 1,030. 15 planted faults,
+one at a time in a copy of the built files, were each caught by a failed assertion, one of them only after a case was
+added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the switch in the assembled program.
+
+Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-25 · The stores keep one journal file
+
+SQLite made a journal file for every write of the services and deleted it again. On a Mac,
+the system service that reports file changes had grown to many gigabytes. The many files
+that the tests made were a suspected cause. Avi decided to change the setting in the product too.
+
+- **The change.** `src/database.ts` now opens both stores. It sets `journal_mode=TRUNCATE`,
+  which empties the journal at a commit and keeps the file, and `synchronous=FULL`, which was
+  the default before. The mode is not stored in the database.
+- **Measured.** A hundred writes of the task service, with its start and end, made 116 journal
+  files before and make one now. On this Mac a write took 1.17 ms where it had taken 1.69.
+- **Why not another mode.** `PERSIST` leaves old content in the journal. `WAL` is stored in
+  the database, so an older version would get it too, and it needs two more files. `MEMORY`
+  and `OFF` can damage the store in a crash.
+- **Power cuts.** Nobody cut the power for this. SQLite's documents call all three ways of
+  ending a journal a valid commit. They also warn that `TRUNCATE` is not followed by a sync,
+  and they rely on the file system to empty a file in one step. The version in Node 24.19.0
+  does sync the emptied journal when `synchronous` is `FULL`, before the commit counts. On a
+  Mac this is `fsync`: it hands the data to the drive, whose own cache can still lose it in a
+  power cut. That was so before this change too.
+- **Older versions.** Tests kill a process in the middle of a write, in each version, and
+  open the store with either one. It always goes back to what was committed.
+- **Windows.** By its source, SQLite holds the kept journal open there. If another program
+  writes in the default mode while the service runs, it gets `disk I/O error` and leaves a
+  journal that undoes its write. Until the service uses the store again or stops, every other
+  program gets the same error when it reads or opens the store. Nothing is lost. AgentRelay's
+  own programs do not cause this: a second service is refused before it opens the store.
+- **A folder without write permission.** A write to an open store now succeeds there when the
+  journal file exists. Before, it failed. The task service still refuses to start there.
+- **Not run.** Windows, and a real power cut. It is not shown that these journal files made the
+  system service grow, or that it now stops. A write still changes files.
