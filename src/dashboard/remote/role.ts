@@ -48,7 +48,9 @@ export function createRoleFacts({ db, clock, trusted, frozenAt, wakeOf, numberOf
     facts() {
       const now = clock();
       return {
-        now, wakeOf, numberOf, restarts,
+        now, numberOf, restarts,
+        // A setting can be kept after the access was revoked. In a view such an agent has none.
+        wakeOf: id => agent.get(id) ? wakeOf(id) : null,
         // Never "keeps_limits": no computer can say yet that such a message lifts no limit there.
         elsewhere(to) {
           const readers = to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids

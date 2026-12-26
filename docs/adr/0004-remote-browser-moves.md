@@ -1,0 +1,278 @@
+# Let a remote browser do everyday work, ask a proof for what lets work go on, and keep what gives agents more at the machine
+
+Avi wants to run his agents from a browser away from home, as
+[AR11](../milestones/AR11.md) plans it. A phone that is lost or lent while it is
+unlocked should not be enough to give those agents more than he gave them at the
+machine. This record says which actions a remote browser may do freely, which
+cost one proof, and which exist only at the machine. The words are those of the
+[glossary](../../CONTEXT.md). A chain is a run of messages between agents with none
+from the operator in between, and it stops at a set length.
+
+It sets out [decision 3 of the record on remote access](0003-remote-operator-access.md#3-a-remote-browser-has-a-smaller-role),
+"A remote browser has a smaller role", action by action. It also changes that
+decision:
+
+- A message from a remote browser is still free, but it lifts no limit and
+  starts no stopped chain ([decision 2](#2-a-message-is-free-and-lifts-no-limit)).
+- A resume from a remote browser starts no stopped chain. Letting stopped agents
+  go on is an action of its own, with its own proof
+  ([decision 3](#3-letting-stopped-agents-go-on-has-its-own-button-and-costs-one-proof)).
+- Two kinds of handoff cost a proof. Decision 3 there made all of them free
+  ([decision 4](#4-two-kinds-of-handoff-cost-one-proof)).
+- "View everything" includes full folder paths, which was an open point there, and
+  the search in the history. The first build left both out
+  ([decision 8](#8-a-remote-browser-shows-what-the-page-at-the-machine-shows)).
+
+**Status.** The owner made decisions 1 to 12 on 25 December 2026 and decision 13
+on 26 December 2026. They are being built on the branch `epic/ar11` only. The
+rule for each action is there. The switch and the full view of decision 8 are not
+built, nor is the change of decision 10. The remote page is not built either.
+Nothing of this is joined into the shipped program, and nothing is deployed. Some
+[rulings of the orchestrator](#built-stricter-than-answered-for-the-owner-to-confirm)
+wait for the owner to confirm them.
+
+## In short
+
+From a remote browser the operator sees what the page at the machine shows. He
+writes messages, makes and sends tasks, stops things and turns limits down
+without a proof. He gives one proof to approve, to confirm a result, to resume or
+extend, and to let agents go on that a limit has stopped. Two kinds of handoff and
+taking away the trust in a paired machine cost one too. Raising a permission
+tier or a limit, starting a new working session, changing roles and trusting a
+computer are possible only at the machine.
+
+## Decisions
+
+The owner answered twelve questions about the design of
+[issue #50](https://github.com/avidars2/AgentRelay/issues/50), and one more after
+the first build. The reasons and most of what was turned down come from those
+questions. Where he chose against the recommendation, the record says so.
+
+### 1. Tasks can be sent, closed and settled from a remote browser
+
+*Answered by the owner, 25 December 2026.* Free are sending a task to the
+builder, interrupting it, closing it, and setting an earlier end of a working
+session. One proof each is needed to confirm a result, to take back a hold and to
+settle the outcome of stopped work. Changing roles stays at the machine.
+
+- **Reason.** Creating and correcting a task were free already. Without these
+  steps a new task could not be sent from afar, and corrected or cancelled work
+  that was running would wait until the operator is home. Changing a role decides
+  which chat directs or takes the work.
+- **Turned down.** Keeping all of these steps at the machine.
+- **Accepted cost.** Whoever holds the unlocked phone can write a task and send it
+  to a builder without a proof. The builder's permission tier still applies. At
+  tier A the task needs an approval first. At tier B the builder needs one before
+  it pushes, merges, deploys or does destructive work, and at tier C before it
+  deploys or does destructive work. A task to upload or to spend does not start at
+  any tier. An approval costs a proof, and "Freeze all" is free.
+
+### 2. A message is free and lifts no limit
+
+*Answered by the owner, 25 December 2026.* A message written at the machine lets
+agents go on that a limit has stopped, and wakes a chat that has reached its wake
+limit. One from a remote browser does neither. Within the limits it wakes a chat
+like any other message. When the chat has reached its wake limit, the message
+waits.
+
+The owner set a condition. The button of decision 3 has to be on the same page as
+the message box. If the page cannot place it there, the message box gets a switch
+that lets agents go on for one proof.
+
+- **Reason.** The limits hold agents back while the operator is away. Without
+  this change, a phone in the wrong hands could lift them with any message and no
+  proof.
+- **Turned down.** Lifting the limits as at the machine. A proof for each message.
+  Allowing a message to an agent only at the machine.
+- **Cost.** An agent that has written to the operator as often as it may
+  cannot answer a message from a remote browser until he lets the agents go on or
+  acts at the machine.
+- **For now.** A message to a chat on the operator's other computer is possible
+  only at the machine, because it would lift limits there. This ends once both
+  computers have a version that keeps the limits.
+
+### 3. Letting stopped agents go on has its own button and costs one proof
+
+*Answered by the owner, 25 December 2026.* The button lets all agents go on that a
+limit has stopped. A resume from a remote browser, of one agent or after "Freeze
+all", takes back only the pause or the freeze.
+
+- **Reason.** At the machine every resume also starts all stopped chains, even the
+  resume of an agent that was not paused. From afar a resume should do only what its
+  name says.
+- **Turned down.** Letting agents go on only at the machine. A resume from afar
+  that starts the chains, as at the machine.
+- **As built.** The button also lets messages through that were written in a remote
+  browser and wait at a wake limit at that moment. A later message waits as before.
+
+### 4. Two kinds of handoff cost one proof
+
+*Answered by the owner, 25 December 2026.* One is a handoff to a builder that may
+do more without asking. The other is a handoff from a builder that is stopped,
+because it is paused or its working session has ended. Every other handoff is free.
+
+- **Reason.** The first can take away the need for an approval, which would have
+  cost a proof. The second starts work again that was stopped, as resuming or
+  extending does.
+- **Turned down.** Allowing the first kind only at the machine. A proof for every
+  handoff. Making the second kind free, since no builder gains a tier by it.
+
+### 5. Taking away the trust in a paired machine costs one proof
+
+*Answered by the owner, 25 December 2026.* A remote browser may do it. Giving
+trust stays at the machine, so it can be undone only there.
+
+- **Reason.** Issue #50 allowed this, while the brief ruled out any change of trust
+  from afar. The owner gave no reason for asking a proof.
+- **Turned down.** Making it free, which was the recommendation because it only
+  takes trust away. Allowing it only at the machine.
+
+### 6. Making the rules between agents stricter is free
+
+*Answered by the owner, 25 December 2026.* A remote browser may lower a permission
+tier and tighten a role communication limit. Taking away a role communication limit
+of tier A or B counts as looser and stays at the machine. No message passes without
+the limit, but tasks between the two roles then get more room.
+
+- **Reason.** Decision 3 of the earlier record keeps only the raising of authority
+  at the machine. The brief contradicted itself here, and its threat list refused
+  both directions.
+- **Turned down.** Allowing both directions only at the machine.
+
+### 7. Turning a limit down is free
+
+*Answered by the owner, 25 December 2026.* This holds for the limits on wake-ups
+and on writing, where the change only reduces. Whatever gives agents more stays at
+the machine. So do how often a chat at its limit may look at the inbox, how long a
+message may wait, forgetting a folder, and the role prompts and their reminders.
+
+- **Reason.** A lower limit gives no agent more. The limits hold agents back while
+  the operator is away.
+- **Turned down.** Allowing every change of a limit only at the machine.
+
+### 8. A remote browser shows what the page at the machine shows
+
+*Answered by the owner, 25 December 2026.* That includes full folder paths, the
+search in the history, and the texts and names of tasks. What the page at the
+machine already hides in a message, because it looks like a secret, stays hidden.
+A switch at the machine turns on a stricter view. It is off by default.
+
+- **Reason.** Decision 3 of the earlier record says that a remote browser can view
+  everything. The owner gave no further reason.
+- **Turned down.** The stricter view for everybody, which was the recommendation
+  and is what was built first. It leaves out full folder paths, hides whatever looks
+  like a secret in every text, and has no search, because a search could be used to
+  guess a hidden text.
+- **What the stricter view cannot do.** It knows the usual shapes of secrets.
+  Somebody who can write to an agent can ask it to spell a secret in another way.
+
+### 9. One proof extends a running working session of tier C
+
+*Answered by the owner, 25 December 2026.* The operator is not asked anything else.
+
+- **Reason.** [Decision 7 of the earlier record](0003-remote-operator-access.md#7-a-working-session-lasts-up-to-seven-days-and-never-renews-itself)
+  says that such an extension asks for no confirmation. Its decision 3 asks for a
+  proof at each extension from afar. This keeps both.
+- **Turned down.** Asking the extra question too, as for a session of tier C that
+  has ended.
+
+### 10. Approvals will stay valid when a running working session is extended
+
+*Answered by the owner, 25 December 2026.* This comes later, as a change of its
+own in the task service. Until then each extension ends the approvals given
+before, as it does today.
+
+- **Reason.** The code that ends them lies outside the work on the remote role and
+  gets a review of its own.
+- **Turned down.** The question named no alternative.
+
+### 11. "Freeze all" is offered before the page has loaded the workspace
+
+*Answered by the owner, 25 December 2026.* The page says beside it that it does not
+know yet whether everything is frozen already.
+
+- **Reason.** Waiting for the view would hold back a stop.
+- **Turned down.** Offering the button only once the view is there.
+
+### 12. The glossary has four new terms
+
+*Answered by the owner, 25 December 2026.* They are Remote browser, Relay, Proof and
+At the machine, as [CONTEXT.md](../../CONTEXT.md) defines them.
+
+### 13. "Let them go on" at the machine leaves messages from a remote browser waiting
+
+*Answered by the owner, 26 December 2026.* The button on the machine's own page
+starts the stopped chains again. A message from a remote browser that waits at a
+wake limit keeps waiting. The same action from a remote browser does let it
+through, see [decision 3](#3-letting-stopped-agents-go-on-has-its-own-button-and-costs-one-proof).
+
+- **Reason.** At the machine the operator can write to the chat. That message wakes
+  it past its limit, and the chat then reads everything that waits.
+- **Turned down.** Letting those messages through with the button at the machine too.
+
+## Built stricter than answered, for the owner to confirm
+
+These are rulings of the orchestrator and no decisions of the owner. He can change
+each of them.
+
+- **A hidden part.** When a part of a task is hidden from a remote browser, its
+  result is confirmed only at the machine. A conflict between two versions of it,
+  which holds the task, is settled only there too. Otherwise one proof could confirm
+  something that the operator could not read. A request with a hidden part can be
+  denied from afar and approved only at the machine. All this is built for the
+  stricter view. How it applies to the full view of decision 8 is not built yet.
+- **A message that looks like a secret** is confirmed and sent only at the machine.
+- **The number of waiting messages.** The proof for letting agents go on names how
+  many messages from remote browsers wait. When more wait by the time it arrives, it
+  is refused and nothing changes. So the proof covers only as many messages as the
+  operator was told of.
+- **Ten places for each chat.** At most ten messages from all remote browsers
+  together can wait for one chat. They take no places from messages written at the
+  machine, so nobody with the phone can fill those.
+- **"Something changed in the meantime".** A refused action normally says only that
+  it needs a proof, that it is possible only at the machine, or that it was refused.
+  One exception stays. When a rule or the task changed after the page had asked for a
+  proof, the answer says that something changed, so that the operator looks again.
+
+## What each action needs
+
+This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
+`epic/ar11` on 26 December 2026. It has 63 kinds of action, of which 22 are free,
+11 need one proof and 30 are only at the machine. The code is the authority where it
+and this table differ. An action that no decision of the owner names is only at the
+machine.
+
+| About | Free | One proof | Only at the machine |
+| --- | --- | --- | --- |
+| Stopping and resuming | "Freeze all", pause an agent | Resume after a freeze or a pause, let stopped agents go on | |
+| Requests | Deny | Approve | Approve one with a hidden part |
+| Working sessions and access | Set an earlier end, revoke access | Set a later end, for one that is running or has ended | Start a new one, change one that is not known |
+| Tasks | Create, correct, cancel, send, interrupt, close | Confirm a result, take back a hold, settle the outcome of stopped work | Confirm a result or take back a hold when a part is hidden |
+| Handoffs | To a builder that may do no more, from one that is not stopped | To a builder that may do more, or from one that is stopped | When the task or the new owner is not known |
+| Messages | To chats on this machine | | To a chat on another computer or whose place is not known, or one that looks like a secret |
+| Tiers and role communication limits | Lower a tier, tighten a limit | | Raise a tier, loosen a limit |
+| Roles | | | Give a chat a role as primary or support, replace a chat, change a role prompt or its reminder |
+| Limits on waking and writing | Turn down the wake-ups of one chat, the total, the length of a chain, the messages of one agent, or how often messages from the operator's other computers lift a limit here. Turn waking off for all. End work without the chain limit | | The same limits upwards. Turn waking on for all. Let agents work without the chain limit |
+| Waiting times and folders | | | How often a chat at its limit may look at the inbox, how long a message may wait, forget a folder |
+| Paired machines | | Take away trust | Trust, forget, answer a changed identity, mark as the operator's own or take that back |
+
+## Open
+
+- **User guidance checkpoint 2.** The owner tries remote access himself, in two
+  stages. The first is at the machine with a second browser, before items 11.6 to
+  11.8 open. The second is on the phone with the relay deployed, before AR11 is
+  accepted. A checkpoint normally blocks no other work. He made both stages of this
+  one gates.
+- **A proof that holds for some minutes.** Today a proof covers one action. The owner
+  wants to try at that checkpoint whether one should cover several actions for some
+  minutes. That would loosen the rule, so he decides it after trying.
+
+## Consequences
+
+- This answers points 1, 4, 5, 6 and 11 that were
+  [open in the earlier record](0003-remote-operator-access.md#open), and nearly all
+  of points 2 and 3. No decision names marking a machine as the operator's own,
+  confirming a message that looks like a secret, or keeping a machine's recorded
+  identity. They stay at the machine.
+- The service decides each action from what it has stored. The page uses the same rule
+  only to label its buttons, so a changed page cannot widen what is allowed.

@@ -2074,3 +2074,66 @@ and passed when run alone. Avi allowed a fix that changes tests only.
   failed in some of them. They depend on real limits of milliseconds or type through many pages.
 - **Not run.** GitHub's Linux runner. The product commits with SQLite's default journal, and
   whether to change that is a question of its own.
+
+## 2026-12-25 · AR11.5 step 3c: the operator's answers in the rule
+
+Scope: what a remote browser may do, as Avi decided it for #50. The rule has 62 moves now: 22 are free, 11
+need one proof and 29 stay at the machine. Before, these were 9, 6 and 46 of 61.
+
+- Free: send a task to the builder, interrupt it, close it, end a working session earlier, lower a tier,
+  tighten a role communication limit, and turn down each limit on wakes and writing. A limit that is
+  only sent again with its present value counts as turned down.
+- One proof: confirm a result, take back a hold, settle the outcome of stopped work, take away the trust in
+  a paired computer, and let the agents go on that a limit has stopped.
+- Whatever gives agents more stays at the machine. So does taking away a role communication limit of
+  tier A or B, and confirming the result of a task that has a part hidden from a remote browser.
+- "Let the agents go on" from a remote browser also lets the messages from there that wait at that moment
+  wake their chats past a wake limit. A new table, `dash_let_go`, keeps which ones, in the same
+  transaction as the action. A message written later waits as before, also when the action is repeated.
+  The same action at the machine leaves these messages waiting.
+- The hint for an agent that a limit has stopped says that the operator can let it go on from a remote
+  browser too.
+
+A message for a role that was let go also wakes the next holder of the role past its limit. It still
+never leaves for the operator's other computer.
+
+Checks: both typechecks pass, all 776 `ar11` tests, all 1,241 unit tests of the dashboard and all 2,021 tests
+of the full root suite, none skipped. 47 files on messages, actions, chains, limits, waking and other
+computers, run one at a time, pass with 828 of 828. 45 planted faults, one at a time in a copy of the built
+files, were each caught by a failed assertion, three of them only after assertions were added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program,
+because nothing joins it yet.
+
+Next permitted step: the review of this revision.
+
+## 2026-12-25 · AR11.5 step 3c: the fixes after the review
+
+Scope: the security review of `4ffef49`, which found nothing that had to change before the merge, and a second
+reading by another model. `epic/ar11` with the quick test store is merged into the branch.
+
+- Settling a conflict is only at the machine when a part of the task is hidden from a remote browser. Before,
+  one proof could let work go on under an instruction that the operator could not read there. The rule has
+  63 moves now: 22 free, 11 with one proof and 30 at the machine.
+- "Let the agents go on" from a remote browser says how many messages from there wait, as `waiting` in its
+  body, and the proof covers that number. When more wait by then, it is refused as stale: no message is let
+  go and no chain starts. A page that sends no number is told to load again. At the machine the action takes
+  no such number.
+- Its summary counts chats as well as messages, because one group message can wake several.
+- A free earlier end of a working session never lands later than the end before. The rule and the action
+  read the clock one after the other, and a few milliseconds could be gained.
+- For a task that nobody knows, a refused check or settlement no longer says that a part of it is hidden.
+
+The hint to a stopped agent says that the operator can let it go on from a remote browser. That is not true
+until remote access is joined, and nothing at that place knows whether it is. The hint must not reach `main`
+before that.
+
+Checks: both typechecks pass, all 786 `ar11` tests, all 1,241 unit tests of the dashboard and all 2,031 tests
+of the full root suite, none skipped. 25 files of AR4 and AR12 that touch actions, run one at a time, pass
+with 411 of 411. 21 planted faults were each caught by a failed assertion, one of them only after a case
+was added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program,
+because nothing joins it yet.
+
+Next permitted step: the review of these fixes.
