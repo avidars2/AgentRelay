@@ -110,6 +110,9 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS dash_transfer_record_counted (at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS dash_transfer_record_cleared (at INTEGER NOT NULL, lines INTEGER NOT NULL)`);
+  // An older version could store a sum that cannot be read back, and then nothing here worked any more. It counts as the largest one.
+  db.exec(`UPDATE dash_transfer_record_files SET bytes=${Number.MAX_SAFE_INTEGER} WHERE bytes>${Number.MAX_SAFE_INTEGER} AND line IN (SELECT seq FROM dash_transfer_record WHERE bytes>${Number.MAX_SAFE_INTEGER});
+    UPDATE dash_transfer_record SET bytes=${Number.MAX_SAFE_INTEGER} WHERE bytes>${Number.MAX_SAFE_INTEGER}`);
   const inStep = () => { if (!db.isTransaction) throw Error("Record write outside transaction"); };
   const find = ({ machine, id }: TransferKey) => db.prepare("SELECT * FROM dash_transfer_record WHERE machine=? AND id=?").get(machine, id);
   const number = (value: unknown) => value === null ? null : Number(value);
@@ -123,8 +126,12 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     .map(row => ({ parts: (JSON.parse(String(row.name)) as NameParts).map(shownPath), reason: row.reason as LeftOut["reason"] }));
   function leftForChat(seq: number): LeftOut[] {
     let bytes = 0;
-    const first = leftOf(seq, chatLeft.names), end = first.findIndex(one => (bytes += Buffer.byteLength(JSON.stringify(one)) + 1) > chatLeft.bytes);
-    return end < 0 ? first : first.slice(0, end);
+    // One that is too long is skipped, so it does not hide the others.
+    return leftOf(seq, chatLeft.names).filter(one => {
+      const size = Buffer.byteLength(JSON.stringify(one)) + 1, fits = bytes + size <= chatLeft.bytes;
+      if (fits) bytes += size;
+      return fits;
+    });
   }
   const line = (row: Record<string, unknown>): Line => ({
     ...marksOf(row.seq),

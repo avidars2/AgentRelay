@@ -64,6 +64,17 @@ test("the closed places are closed in each spelling, with all that is in them", 
   for (const path of ["C:\\Users\\me\\work\\x", "D:\\work\\windows\\x", "D:\\checkouts"]) assert.equal(isClosed(path, windows), false, path);
 });
 
+test("the places of keys are a short list, with the folders that the clients were given", () => {
+  const { keys } = closedPlaces({ system: "darwin", home: "/Users/me", env: { CODEX_HOME: "/work/codex", GEMINI_CLI_HOME: "/work/gemini", CLAUDE_CONFIG_DIR: "/work/claude" }, own, data: ["/data/relay"] });
+  for (const path of ["/Users/me/.ssh", "/Users/me/.gnupg", "/Users/me/.aws", "/Users/me/.azure", "/Users/me/.kube", "/Users/me/.docker", "/Users/me/.config/gh", "/Users/me/.config/gcloud", "/Users/me/Library/Keychains",
+    "/Users/me/.claude/.credentials.json", "/Users/me/.codex/auth.json", "/Users/me/.gemini/oauth_creds.json", "/work/claude/.credentials.json", "/work/codex/auth.json", "/work/gemini/.gemini/oauth_creds.json", "/data/relay"]) assert.ok(keys!.includes(path), path);
+  // Their files have second names in many projects, or they are too large to read for each job.
+  for (const path of ["/Users/me", "/Users/me/Library", "/Users/me/.config", "/Users/me/.local", "/Users/me/.cache", "/Users/me/.claude", "/Users/me/.codex", "/Users/me/.gemini", "/work/codex", "/srv/checkout"]) assert.ok(!keys!.includes(path), path);
+  assert.ok(!windows.keys!.some(path => path.includes("Keychains")) && windows.keys!.includes("C:\\Users\\me\\.ssh") && windows.keys!.includes("D:\\codex\\auth.json"));
+  // Each of them is closed by its text too.
+  for (const path of mac.keys!) assert.ok(isClosed(path, mac), path);
+});
+
 test("a home folder, what is above it and the root of a drive are too wide", () => {
   for (const path of ["/", "/Users", "/Users/me", "/users/ME", "/Volumes"]) assert.equal(tooWide(path, mac, false), true, path);
   for (const path of ["C:\\", "D:\\", "C:\\Users", "c:\\users\\me"]) assert.equal(tooWide(path, windows, false), true, path);
@@ -236,13 +247,16 @@ test(".git closes nothing below a folder that is sent, and everything else stays
   assert.deepEqual([isClosed("D:\\work\\a\\.git\\x", windows, "D:\\work\\a"), isClosed("D:\\work\\.git", windows, "D:\\work\\a")], [false, true]);
 });
 
-test("a repository is known by its name or by its three parts in one folder", () => {
+test("a repository is known by its name or by its parts in one folder", () => {
   const row = (kind: "file" | "folder", ...parts: string[]) => ({ kind, parts });
   const bare = (...at: string[]) => [row("file", ...at, "HEAD"), row("folder", ...at, "objects"), row("folder", ...at, "refs")];
-  for (const rows of [[row("folder", "a", ".GIT")], bare(), bare("tool"), bare("a", "b").reverse(), [row("file", "Head"), row("folder", "OBJECTS"), row("folder", "Refs")]]) assert.equal(holdsGit(rows), true, JSON.stringify(rows));
+  for (const rows of [[row("folder", "a", ".GIT")], bare(), bare("tool"), bare("a", "b").reverse(), [row("file", "Head"), row("folder", "OBJECTS"), row("folder", "Refs")],
+    // Git finds the other two by this file.
+    [row("file", "tool", "HEAD"), row("file", "tool", "commondir")], [row("file", "CommonDir"), row("file", "head"), row("folder", "objects")]]) assert.equal(holdsGit(rows), true, JSON.stringify(rows));
   const [head, objects, refs] = bare("tool") as [ReturnType<typeof row>, ReturnType<typeof row>, ReturnType<typeof row>];
   for (const rows of [[], [head, objects], [objects, refs], [head, refs], [head, objects, row("folder", "other", "refs")], [head, objects, row("file", "tool", "refs")], [row("folder", "tool", "HEAD"), objects, refs],
-    [head, head, objects], [row("file", ".git")], [row("file", "constructor")]]) assert.equal(holdsGit(rows), false, JSON.stringify(rows));
+    [head, head, objects], [row("file", ".git")], [row("file", "constructor")],
+    [row("file", "commondir")], [head, row("folder", "commondir")], [head, row("file", "sub", "commondir")], [row("file", "commondir"), objects, row("folder", "refs")]]) assert.equal(holdsGit(rows), false, JSON.stringify(rows));
 });
 
 test("what is left out goes in parts of its own, with the checks of other names", () => {

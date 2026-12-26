@@ -56,7 +56,7 @@ He has these answers:
   chat had when it asked. It is not offered for a home folder, Documents, Desktop, Downloads, a cloud folder
   that is known by its name, the top of a drive, or a folder with a closed place in it. When the folder
   is in the list for this role already with its secret check off, this answer is refused, and only the transfer can be allowed.
-- **Refuse** holds for this place, everything in it and everything around it, as long as the working
+- **Refuse** holds for this place, everything in it and everything around it, and for a refused file also by its other names on the disk, as long as the working
   session of the chat. It also holds when a tier is raised. He can also refuse all further questions about files from this chat. A yes
   that he gave to another transfer stands.
 

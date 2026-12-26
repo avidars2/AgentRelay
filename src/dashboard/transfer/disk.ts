@@ -26,10 +26,14 @@ import { cloudMark, inCloud, incoming, isPartId, markArrivals, partFolder, partI
 // mounts: on macOS the tops of the drives that are part of this computer.
 export type DiskRules = { places: Places; mounts: string[] };
 // Only for tests: what happens between two steps, and what a look at a file shows.
-// resolved: between following a path and walking the real one. folder: before a folder is listed. entries: another limit for a list.
-export type Hooks = { beforeOpen?: () => void; afterOpen?: () => void; resolved?: () => void; folder?: (path: string) => void; entries?: number; stat?: (stats: BigIntStats, path: string | null) => BigIntStats };
+// resolved: between following a path and walking the real one. folder: before a folder is listed. entries: another limit for a list. keys: other limits than keyLimits.
+export type Hooks = { beforeOpen?: () => void; afterOpen?: () => void; resolved?: () => void; folder?: (path: string) => void; entries?: number; keys?: Partial<typeof keyLimits>; stat?: (stats: BigIntStats, path: string | null) => BigIntStats };
 export type Piece = { ok: true; piece: Buffer } | { ok: true; end: SentFile };
 export type Disk = ReturnType<typeof openDisk>;
+
+// How much is read of the places of keys when a child starts: entries of each place, folders below each other, and
+// milliseconds for all of them. What lies directly in a place comes first. What is over a limit is not known by its number.
+export const keyLimits = { entries: 2_000, depth: 4, time: 500 };
 
 // O_NOFOLLOW_ANY of macOS: no link anywhere in the path. O_NOFOLLOW looks at the last part
 // only. Node has no name for it and hands the number on.
@@ -73,6 +77,34 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const linkNumber = attempt(() => number(lstatSync(places.home, { bigint: true })));
   const homeNumbers = new Set([...numbers([places.home]), ...linkNumber ? [linkNumber] : []]), homesNumbers = numbers(places.homes);
   const closedNumbers = numbers([...places.closed, ...inside(places.home).filter(hidden).map(name => join(places.home, name))]);
+  // The two sets of numbers are read once. That is enough because each job has a child process of its own: what a list missed, because
+  // the file there was made or replaced meanwhile, the next child sees at the opening. Whoever keeps one of these for longer has to read them again.
+  const keyFiles = keyNumbers(places.keys ?? []);
+  // A file with one name has it at the place where it was named, so only the others are compared.
+  const isKey = (stats: BigIntStats) => stats.nlink > 1n && stats.isFile() && keyFiles.has(number(stats));
+  // The numbers of the files in these places, by their names alone. No file is opened, and a link in one is not followed.
+  function keyNumbers(places: readonly string[]) {
+    const { entries, depth, time } = { ...keyLimits, ...hooks.keys }, end = Date.now() + time, found = new Set<string>();
+    for (const place of places) {
+      const top = follow(place), todo = top?.isDirectory() ? [{ path: place, deep: 1 }] : [];
+      if (top?.isFile()) found.add(number(top));
+      let count = 0;
+      for (let here = todo.shift(); here; here = todo.shift()) {
+        const { path, deep } = here, open = attempt(() => opendirSync(path));
+        if (!open) continue;
+        attempt(() => {
+          for (let entry = open.readSync(); entry; entry = open.readSync()) {
+            if (++count > entries || Date.now() > end) { todo.length = 0; break; }
+            const inner = join(path, entry.name), stats = attempt(() => lstatSync(inner, { bigint: true }));
+            if (stats?.isFile()) found.add(number(stats));
+            else if (stats?.isDirectory() && deep < depth) todo.push({ path: inner, deep: deep + 1 });
+          }
+        });
+        attempt(() => open.closeSync());
+      }
+    }
+    return found;
+  }
   const drives = new Set(mounts.flatMap(mount => { const stats = follow(mount); return stats ? [stats.dev] : []; }));
 
   // A home can have two forms, when a link leads to it. What lies in one of them is judged by that
@@ -183,7 +215,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   }
   function closedSteps(path: string, seen: BigIntStats[]) {
     const names = partsOf(path, system);
-    return seen.some((stats, at) => closedNumber(at ? number(seen[at - 1]!) : null, names[at]!, number(stats)));
+    return isKey(seen.at(-1)!) || seen.some((stats, at) => closedNumber(at ? number(seen[at - 1]!) : null, names[at]!, number(stats)));
   }
   // Steps 1 to 3 for a path that is known to be real.
   function found(path: string, sent: string | null = null): BigIntStats[] | TransferRefusalCode {
@@ -254,7 +286,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
           const path = join(folder.path, name), parts = [...folder.parts, name];
           if (closedText(path, top.real)) return refusal("closed");
           const stats = stand(), mark = number(stats), link = isLink(system, stats, entry);
-          if (closedNumber(folder.mark, name, mark) || homeNumbers.has(mark) || homesNumbers.has(mark)) return refusal("closed");
+          if (isKey(stats) || closedNumber(folder.mark, name, mark) || homeNumbers.has(mark) || homesNumbers.has(mark)) return refusal("closed");
           // A .git of a worktree or a submodule is a file. To refuse the folder instead, return refusal("closed") for it here.
           const reason = link ? "link" : isGit(name) && stats.isFile() ? "git_pointer" : null;
           if (reason) {
@@ -309,7 +341,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
         over = standIn(folder.path, folder.mark, (name, stand) => {
           if (++count > most || Date.now() > end) return true;
           const path = join(folder.path, name), parts = [...folder.parts, name], stats = closedText(path) ? null : stand(), mark = stats && number(stats);
-          if (!stats || closedNumber(folder.mark, name, mark!) || homeNumbers.has(mark!) || homesNumbers.has(mark!)) closed.push(parts);
+          if (!stats || isKey(stats) || closedNumber(folder.mark, name, mark!) || homeNumbers.has(mark!) || homesNumbers.has(mark!)) closed.push(parts);
           // Another drive in it is not looked at, so this was not all of the folder.
           else if (stats.isDirectory() && stats.dev !== top.print.device) drive = true;
           else if (stats.isDirectory()) folders.push({ path, parts, mark: mark! });
@@ -326,6 +358,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       if (drive) found.whole = false;
       found.files += sizes.length;
       found.bytes += sizes.reduce((sum, size) => sum + size, 0n);
+      if (found.bytes > Number.MAX_SAFE_INTEGER) return refusal("too_big");
       const room = 20 - found.closed.length;
       found.closed.push(...closed.slice(0, room));
       found.moreClosed += Math.max(0, closed.length - room);
@@ -437,7 +470,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   return { ways, andBack, guard, see: andBack(see), list: andBack(list), survey: andBack(survey), open: andBack(open), fetch: andBack(fetch), hand, next: andBack(next), close };
 }
 
-// The received folder (M33 to M42). Each work begins at the top of the drive and walks to the
+// The received folder (M33 to M42). It sends no file, so it does not read the places of keys. Each work begins at the top of the drive and walks to the
 // folder again, without following a link, and all that it makes, opens, moves and removes
 // has a name of one part in the folder that this process stands in then. The number of a folder
 // tells that it is the same one, and its path that it is still in its place. Both are compared,
@@ -453,7 +486,7 @@ const wrong: Record<string, ReceivedRefusalCode> = {
 class Stop extends Error { constructor(readonly code: ReceivedRefusalCode) { super(code); } }
 
 export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
-  const { system } = rules.places, windows = system === "win32", disk = openDisk(rules, hooks), { ways } = disk;
+  const { system } = rules.places, windows = system === "win32", { ways, ...disk } = openDisk({ ...rules, places: { ...rules.places, keys: [] } }, hooks);
   const { all, forms, found, changed, lookHere, standing, closedText, closedNumber } = ways;
   // Like enter() above, but a folder that is locked says so. Only the operator of this computer reads it here,
   // and no chat. One that is gone was there a moment ago, so it was changed.

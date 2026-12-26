@@ -148,14 +148,18 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (!named.ok) return named;
       rows = named.rows;
     }
+    // A sum above this is no longer exact, and the store would not give it back. Files that take no room on the disk reach it easily.
+    if (rows.reduce((sum, row) => row.kind === "file" ? sum + row.print.size : sum, 0n) > Number.MAX_SAFE_INTEGER) return refusal("too_big");
     const milliseconds = (time: bigint) => Number(time / 1_000_000n);
     const all = rows.flatMap(row => row.kind === "file" ? [row] : []), bytes = Number(all.reduce((sum, { print }) => sum + print.size, 0n));
+    // Two names of one file that are both named are no name elsewhere.
+    const other = (one: Seen) => one.kind === "file" && one.names > new Set(seen.filter(({ print }) => print.file === one.print.file && print.device === one.print.device).map(({ real }) => real)).size;
     const inside = stands.map(stand => "inside" in stand ? stand.inside : null);
     return { ok: true, found: {
       rows, leftOut, left, git: what.kind === "folder" && holdsGit(rows), print: transferPrint(rows, left), size: { files: all.length, bytes }, used: [...new Map(inside.flatMap(list => list ?? []).map(({ entry }) => [entry.id, entry])).values()],
       modified: all.length ? all.reduce((last, { print }) => Math.max(last, milliseconds(print.modified)), -Infinity) : null,
       places: seen.map((one, at) => ({ given: one.given, real: one.real, file: String(one.print.file), outside: "outside" in stands[at]! ? (stands[at] as { outside: Place["outside"] }).outside : null,
-        bytes: one.kind === "folder" ? bytes : Number(one.print.size), modified: milliseconds(one.print.modified), secrets: secrets[at]! })),
+        bytes: one.kind === "folder" ? bytes : Number(one.print.size), modified: milliseconds(one.print.modified), secrets: secrets[at]!, ...other(one) && { otherName: true as const } })),
       files: what.kind === "folder" ? all.map(({ parts, print }) => ({ real: join(seen[0]!.real, ...parts), print, within: seen[0]!.real, secrets: secrets[0]!, ...parts.slice(0, -1).some(isGit) && { git: true as const } }))
         : seen.map((one, at) => ({ real: one.real, print: one.print, within: inside[at]?.[0]!.real ?? null, secrets: secrets[at]! }))
     } };
@@ -272,6 +276,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     starting.set(id, work);
     return work;
   }
+  const inFolder = ({ files }: Found, kind: TransferAsk["kind"]) => kind === "folder" ? files.map(({ real, print }) => ({ real, file: String(print.file) })) : [];
   const isStarting = (row: StoredRequest) => row.state === "allowed" || row.state === "clear";
   async function start(id: string, tries = 3): Promise<"started" | "waiting" | "over"> {
     review();
@@ -294,6 +299,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (found.print !== now.print || found.places.some((place, at) => place.real !== paths[at])) return end("changed");
       // An approved folder that stopped working. A yes for a place outside covers that place only.
       if (found.places.some((place, at) => place.outside && !now.places[at]!.outside)) return end("rules");
+      // He refused one of its files by another name since then. judge() knows only the path of the folder. His yes to this folder stands.
+      if (now.state === "clear" && requests.refused(now.session, now.places, inFolder(found, now.kind))) return end("rules");
       // The list changed while the disk was looked at, so another folder may cover it now, or another check.
       if (!free()) return "waiting";
       if (found.used.some(entry => folders.get(entry.id)?.version !== entry.version) || !sameList(chat, people.chat(now.session)!, found)) return "again";
@@ -383,7 +390,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         const bars = (now: number): Refused | null => {
           if (asks() && requests.silent(session)) return no("silenced");
           // Also where nobody would be asked: a refusal is not undone by a higher tier, or by a folder that was approved before it.
-          if (requests.refused(session, named)) return no("refused_before");
+          // In a folder also by another name of the file.
+          if (requests.refused(session, named, inFolder(found, what.data.kind))) return no("refused_before");
           if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : null;
           if (named.length > askLimits.shown) return no("too_large");
           const full = requests.full(session, now);

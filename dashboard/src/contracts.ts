@@ -452,7 +452,8 @@ export type TransferQuestion = {
   // The real place of each named file or of the folder, those outside first. given: only
   // where the chat wrote another path. All of them are here, so more is 0. A wish with too many
   // to show is no question.
-  places: { path: string; given: string | null; outside: OutsideReason | null; bytes: number; modifiedAt: number }[];
+  // otherName: this file was named by itself and has one more name on the disk. AgentRelay cannot see where. Never for a folder.
+  places: { path: string; given: string | null; outside: OutsideReason | null; bytes: number; modifiedAt: number; otherName?: true }[];
   more: number;
   // How many of all places no approved folder covers. tierA: a tier or role communication limit asks as well.
   outside: number;

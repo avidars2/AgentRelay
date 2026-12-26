@@ -38,7 +38,7 @@ export function printFrom(text: string): Fingerprint {
 export const samePrint = (one: Fingerprint, other: Fingerprint) => printText(one) === printText(other);
 
 // What the disk showed of one path. real: as the disk writes it. names: how many names a file has on
-// the disk. Only a fact: nothing on the sending side decides by it.
+// the disk. Only a fact for the question to the operator. No file is refused because of it.
 // volume: it is the top of a drive.
 export type Seen = { ok: true; given: string; real: string; kind: "file" | "folder"; print: Fingerprint; names: number; volume: boolean };
 export type SeenFile = { kind: "file"; parts: NameParts; print: Fingerprint };
@@ -79,8 +79,8 @@ export const transferPrint = (rows: readonly SeenRow[], left: readonly LeftOut[]
   digest([...[...rows].sort(byParts).map(row => row.kind === "file" ? [row.kind, row.parts, printText(row.print)] : [row.kind, row.parts]), ...leftFields(left)]);
 // Whether a repository goes along. Each computer sees that in its own checked list, and none believes the other one.
 // Git also takes a folder of any name for one when these three are in it, the sent folder itself too.
-// A folder whose parts Git finds elsewhere, by a file commondir in it, is not seen.
-const inRepository = { head: { bit: 1, kind: "file" }, objects: { bit: 2, kind: "folder" }, refs: { bit: 4, kind: "folder" } } as const;
+// The same with a file HEAD and a file commondir, which says where the other two are.
+const inRepository = { head: { bit: 1, kind: "file" }, objects: { bit: 2, kind: "folder" }, refs: { bit: 4, kind: "folder" }, commondir: { bit: 8, kind: "file" } } as const;
 export const holdsGit = (rows: Iterable<{ kind: "file" | "folder"; parts: NameParts }>) => {
   const found = new Map<string, number>();
   for (const { kind, parts } of rows) {
@@ -89,7 +89,7 @@ export const holdsGit = (rows: Iterable<{ kind: "file" | "folder"; parts: NamePa
     const part = Object.hasOwn(inRepository, plain) ? inRepository[plain as keyof typeof inRepository] : null;
     if (part?.kind !== kind) continue;
     const folder = JSON.stringify(parts.slice(0, -1)), all = (found.get(folder) ?? 0) | part.bit;
-    if (all === 7) return true;
+    if ((all & 7) === 7 || (all & 9) === 9) return true;
     found.set(folder, all);
   }
   return false;

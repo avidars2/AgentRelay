@@ -53,6 +53,7 @@ export const transferRefusals = {
   name: "This name cannot be stored on every computer. It holds a character that is not allowed, or it is too long or too deep.",
   same_name: "Two names would be the same on the other computer.",
   too_many: "These are too many files for one transfer.",
+  too_big: "The sizes of these files add up to more than AgentRelay can count.",
   secret: "This looks like it holds a secret.",
   busy: "AgentRelay looks at many other files now. Try again in a moment.",
   stopped: "This was stopped.",

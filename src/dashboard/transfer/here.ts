@@ -8,4 +8,4 @@ import { closedPlaces, type Places, type System } from "./places.js";
 const checkout = fileURLToPath(new URL("../../../..", import.meta.url));
 
 export const placesHere = (): Places =>
-  closedPlaces({ system: process.platform as System, home: homedir(), env: process.env, own: [applicationData(), checkout] });
+  closedPlaces({ system: process.platform as System, home: homedir(), env: process.env, own: [applicationData(), checkout], data: [applicationData()] });

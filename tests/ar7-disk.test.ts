@@ -8,14 +8,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { transferLimits } from "../dashboard/src/shared/transfer.js";
 import { holdsGit, refusal, type SeenFile } from "../src/dashboard/transfer/contract.js";
-import { noLinkAnywhere, openDisk, provesNoLinks, type Disk } from "../src/dashboard/transfer/disk.js";
+import { keyLimits, noLinkAnywhere, openDisk, provesNoLinks, type Disk } from "../src/dashboard/transfer/disk.js";
 import { isGit } from "../src/dashboard/transfer/places.js";
 import { overlap, secretCheck } from "../src/dashboard/transfer/secrets.js";
 import { code, computer, decided, inode, mac, madeUpToken, readAll, seen, system, tokenKind } from "./ar7-kit.js";
 
 const sha = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 const piece = transferLimits.piece;
-// Some disks tell two changes apart only when a few milliseconds lie between them.
+// Some disks give two changes the same time when only a few milliseconds lie between them. APFS does not, so on a Mac the
+// tests also pass without this wait.
 const moment = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
 const pipe = (path: string) => execFileSync("mkfifo", [path], { env: { PATH: "/usr/bin:/bin" } });
 
@@ -186,16 +187,22 @@ test("a file with a second name is sent like any other", t => {
   for (const within of [game, null]) for (const name of ["note.txt", "same.txt"]) assert.equal(code(readAll(disk(), decided(disk(), join(game, name), within, true))), "ok", name);
   // Both names in the folder go as two files.
   assert.deepEqual(sentAll(disk(), game), ["note.txt", "rock.txt", "same.txt"]);
+  // Each of them counts in the size, because the other computer needs room for both.
+  const list = disk().list(game, true), survey = disk().survey(game, 5_000), all = BigInt(2 * "a note".length + "a rock".length);
+  assert.ok(list.ok && survey.ok);
+  assert.deepEqual([list.bytes, survey.bytes, survey.files], [all, all, 3]);
 });
 
 // The owner decided this. A chat that may give a file a second name but may not read it gets it read this way.
 test("the place of the other name does not count, also when it is closed", t => {
-  const { at, home, disk, game } = computer(t);
-  for (const [name, other] of [["key.txt", join(home, ".ssh", "id_made_up")], ["relay.txt", at("data", "relay.txt")], ["other.txt", at("users", "other", "notes.txt")]] as const) {
+  const { at, home, put, disk, game } = computer(t);
+  put("users/me/.config/tool/settings");
+  put("users/me/Library/Cookies/x");
+  for (const [name, other] of [["key.txt", join(home, ".config", "tool", "settings")], ["relay.txt", at("checkout", "src", "main.txt")], ["other.txt", at("users", "other", "notes.txt")], ["cookies.txt", join(home, "Library", "Cookies", "x")]] as const) {
     linkSync(other, join(game, name));
     assert.equal(code(disk().see(other)), "closed", "by its own name");
   }
-  assert.deepEqual(sentAll(disk(), game), ["key.txt", "other.txt", "relay.txt", "rock.txt"]);
+  assert.deepEqual(sentAll(disk(), game), ["cookies.txt", "key.txt", "other.txt", "relay.txt", "rock.txt"]);
 });
 
 test("a second name of a dot file of the home folder stays closed wherever it lies", t => {
@@ -208,9 +215,57 @@ test("a second name of a dot file of the home folder stays closed wherever it li
   assert.equal(code(disk().open({ real: name, print, within: game, secrets: false })), "closed");
 });
 
+test("a second name of a key or a sign-in stays closed wherever it lies", t => {
+  const kept = [".ssh/id_made_up", ".ssh/config", ".gnupg/private-keys-v1.d/a.key", ".aws/credentials", ".azure/tokens.json", ".kube/config", ".docker/config.json", ".docker/contexts/meta/a/meta.json",
+    ".config/gh/hosts.yml", ".config/gcloud/legacy_credentials/me/adc.json", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ...mac ? ["Library/Keychains/a/keychain.db"] : []];
+  for (const path of [...kept.map(path => `users/me/${path}`), "data/relay.txt", "data/a/b/log.txt", "codex/auth.json"]) {
+    const { put, at, disk, game } = computer(t), name = join(game, "sub", "note.txt");
+    put("users/me/work/game/sub/a.txt");
+    const { print } = seen(disk(), join(game, "rock.txt"));
+    linkSync(put(path, "closed"), name);
+    assert.deepEqual(disk().see(name), refusal("closed"), path);
+    assert.deepEqual(disk().list(game, false), refusal("closed"), path);
+    assert.equal(code(disk().open({ real: name, print, within: game, secrets: false })), "closed", path);
+    const survey = disk().survey(game, 5_000);
+    assert.ok(survey.ok);
+    assert.deepEqual([survey.closed, survey.files], [[["sub", "note.txt"]], 2], path);
+    // It was replaced since then. What it held before has lost its closed place, and this name is the only one.
+    renameSync(put("new"), at(path));
+    assert.equal(code(disk().see(name)), "ok", path);
+  }
+});
+
+test("reading the places of keys has limits, and what lies on top in them comes first", t => {
+  const { put, disk, game } = computer(t), link = (path: string) => { const name = join(game, path.replaceAll("/", "-")); linkSync(put(`users/me/${path}`), name); return name; };
+  const deep = link(".aws/a/b/c/key"), deeper = link(".aws/a/b/c/d/key"), top = link(".kube/config"), cached = link(".kube/cache/a/b");
+  assert.deepEqual([deep, deeper, top, cached].map(path => code(disk().see(path))), ["closed", "ok", "closed", "closed"]);
+  // A large folder uses up the number of its own place only, and only after the files beside it.
+  for (let n = 0; n < 5; n++) put(`users/me/.kube/cache/${n}`);
+  assert.deepEqual([deep, top, cached].map(path => code(disk({ keys: { entries: 3 } }).see(path))), ["ok", "closed", "ok"]);
+  assert.equal(code(disk({ keys: { entries: 4 } }).see(deep)), "closed");
+  // Without any time nothing is known by its number, and the rest works.
+  assert.equal(code(disk({ keys: { time: -1 } }).see(top)), "ok");
+  assert.equal(code(disk({ keys: { time: -1 } }).see(join(game, "rock.txt"))), "ok");
+  // More than the most in one place.
+  for (let n = 0; n < keyLimits.entries + 10; n++) put(`users/me/.docker/many/${n}`);
+  const last = link(".config/gh/hosts.yml");
+  assert.equal(code(disk().see(last)), "closed");
+});
+
+test("a link in a place of keys is not followed, and a place that is a link is", t => {
+  const { home, put, at, disk, game } = computer(t);
+  put("apart/key");
+  put("users/me/work/dots/config");
+  symlinkSync(at("apart"), join(home, ".aws"));
+  symlinkSync(join(home, "work", "dots", "config"), join(home, ".ssh", "config"));
+  linkSync(at("apart", "key"), join(game, "a.txt"));
+  linkSync(join(home, "work", "dots", "config"), join(game, "b.txt"));
+  assert.deepEqual(["a.txt", "b.txt"].map(name => code(disk().see(join(game, name)))), ["closed", "ok"]);
+});
+
 test("the secret check reads a file with a second name too", t => {
   const { home, put, disk, game } = computer(t);
-  linkSync(put("users/me/.ssh/made_up", `x ${madeUpToken}`), join(game, "note.txt"));
+  linkSync(put("users/me/.config/tool/made_up", `x ${madeUpToken}`), join(game, "note.txt"));
   assert.equal(code(readAll(disk(), decided(disk(), join(game, "note.txt"), game, true))), "secret");
   // By the name under which it is sent.
   linkSync(join(home, "work", "game-keys", "rock.txt"), join(game, "server.pem"));
@@ -233,13 +288,18 @@ test("a file that changes through its other name is refused", t => {
   // Only the number of pieces: to show 8 MB as a difference takes all the memory there is.
   const late = readAll(disk(), old);
   assert.deepEqual([code(late), late.pieces.length], ["changed", 0]);
+  // times: of the file before the change.
+  type Times = { atime: Date; mtime: Date };
   for (const [what, change] of [
-    ["the same size", () => writeFileSync(other, Buffer.alloc(2 * piece, "z "))], ["longer", () => writeFileSync(other, "more", { flag: "a" })], ["shorter", () => truncateSync(other, piece)]
+    ["the same size", () => writeFileSync(other, Buffer.alloc(2 * piece, "z "))],
+    ["the same size and the old times", ({ atime, mtime }: Times) => { writeFileSync(other, Buffer.alloc(2 * piece, "z ")); utimesSync(other, atime, mtime); }],
+    ["a new name", () => linkSync(path, at("fourth.bin"))],
+    ["longer", () => writeFileSync(other, "more", { flag: "a" })], ["shorter", () => truncateSync(other, piece)]
   ] as const) {
     writeFileSync(other, Buffer.alloc(2 * piece, "x "));
-    const now = file();
+    const now = file(), times = statSync(path);
     moment();
-    assert.equal(code(readAll(disk(), now, count => { if (count === 1) change(); })), "changed", what);
+    assert.equal(code(readAll(disk(), now, count => { if (count === 1) change(times); })), "changed", what);
   }
   // One name more is a change of the file too.
   const before = file();

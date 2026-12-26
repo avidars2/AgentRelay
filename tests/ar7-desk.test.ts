@@ -1,6 +1,6 @@
 // Approved folders and the question to the operator (AR7, slice 2), against the disk and the store.
 import assert from "node:assert/strict";
-import { chmodSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
@@ -1266,7 +1266,7 @@ test("a repository without the name .git gets the mark too", long, async t => {
 test("a file with a second name is a question like any other, and a refusal holds for each of its names", long, async t => {
   const f = world(t), path = outside(f), other = join(f.home, "work", "second.png");
   linkSync(path, other);
-  linkSync(join(f.home, ".ssh", "id_made_up"), join(f.home, "work", "art", "key.txt"));
+  linkSync(f.put("users/me/.config/tool/settings"), join(f.home, "work", "art", "key.txt"));
   assert.equal(await f.allow(await question(f, path)), "started");
   // The other name of this one lies in a closed place. The question shows the place that was named.
   const key = await question(f, join(f.home, "work", "art", "key.txt"));
@@ -1278,6 +1278,98 @@ test("a file with a second name is a question like any other, and a refusal hold
   await f.approve(f.game);
   linkSync(path, join(f.game, "third.png"));
   assert.equal(await again(f, join(f.game, "third.png")), "refused_before");
+  // And with the folder that holds this name.
+  const whole = { kind: "folder", path: f.game };
+  assert.equal(await again(f, whole), "refused_before");
+  rmSync(join(f.game, "third.png"));
+  assert.equal(await again(f, whole), "started");
+});
+
+test("a refused file does not go by its other name in a folder that waited, and a folder that he approves for it lifts it there", long, async t => {
+  const f = world(t), path = outside(f), whole = { kind: "folder", path: f.game };
+  linkSync(path, join(f.game, "second.png"));
+  await f.approve(f.game);
+  const first = await question(f, path);
+  f.control.ready = false;
+  const waits = await f.ask(f.sable, whole);
+  assert.equal(state(waits), "waiting");
+  f.refuse(first);
+  f.control.ready = true;
+  assert.equal(await f.desk.begin((waits as { id: string }).id), "over");
+  assert.deepEqual([f.sent.length, f.told.at(-1)], [0, [f.sable, transferNotices.rules]]);
+  // Approving the place that he refused lifts it for that place alone.
+  await f.approve(join(f.home, "work", "art"));
+  assert.equal(await again(f, path), "started");
+  assert.equal(await again(f, whole), "refused_before");
+  // Another chat was refused nothing.
+  assert.equal(await again(f, whole, f.moss), "started");
+});
+
+// What is known is the number of the folder. checks.md says so.
+test("a file of a refused folder is not known by its other name", long, async t => {
+  const f = world(t), path = outside(f);
+  linkSync(path, join(f.game, "second.png"));
+  await f.approve(f.game);
+  f.refuse(await question(f, { kind: "folder", path: join(f.home, "work", "art") }));
+  assert.equal(await again(f, path), "refused_before");
+  assert.equal(await again(f, join(f.game, "second.png")), "started");
+});
+
+test("a question says of a file that was named by itself that it has another name", long, async t => {
+  const f = world(t), one = outside(f), two = outside(f, "two.png"), plain = outside(f, "plain.png"), names = () => f.questions().at(-1)!.places.map(({ path, otherName }) => [path, otherName]);
+  linkSync(one, join(f.home, "work", "elsewhere.png"));
+  linkSync(two, join(f.home, "work", "art", "two-more.png"));
+  await question(f, one);
+  assert.deepEqual(names(), [[one, true]]);
+  assert.ok(!("otherName" in f.questions()[0]! || "names" in f.questions()[0]!.places[0]!));
+  // Both names of the second one are shown, so there is none that he does not see.
+  await question(f, { kind: "files", paths: [one, two, join(f.home, "work", "art", "two-more.png"), plain] });
+  assert.deepEqual(names().map(([, other]) => other), [true, undefined, undefined, undefined]);
+  await question(f, { kind: "folder", path: join(f.home, "work", "art") });
+  assert.deepEqual(names(), [[join(f.home, "work", "art"), undefined]]);
+  // It is stored with the question.
+  f.restart();
+  assert.equal(f.questions()[0]!.places[0]!.otherName, true);
+});
+
+// A file that takes no room on the disk, with a size that is only claimed.
+const huge = 2 ** 50;
+const claimed = (f: World, path: string) => { const made = f.put(path, ""); truncateSync(made, huge); return made; };
+test("files whose sizes cannot be counted are refused before anything is stored", long, async t => {
+  const f = world(t), art = join(f.home, "work", "art"), first = claimed(f, "users/me/work/art/00"), paths = [first];
+  for (let n = 1; n < 8; n++) { paths.push(join(art, `0${n}`)); linkSync(first, paths.at(-1)!); }
+  const rows = () => ["dash_transfer_requests", "dash_transfer_record", "dash_transfer_record_files"].map(table => f.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n);
+  // Eight of them are 2^53, and the largest number that still counts is one less.
+  for (const what of [{ kind: "folder", path: art }, { kind: "files", paths }]) assert.equal(state(await f.ask(f.sable, what)), "too_big", what.kind);
+  assert.equal(denied(await f.desk.actions.look(art)), "unavailable");
+  assert.deepEqual([f.desk.view().folderLook, f.questions(), f.offers, rows()], [null, [], [], [0, 0, 0]]);
+  // One of them alone fits. Its folder is not offered while that is too large.
+  const one = await question(f, first);
+  assert.deepEqual([f.questions()[0]!.add, f.questions()[0]!.noAdd], [null, "unknown"]);
+  f.refuse(one);
+  // A little less fits by each of the three ways.
+  truncateSync(first, huge - 1);
+  assert.equal(typeof await f.desk.actions.look(art), "function");
+  const other = await question(f, { kind: "folder", path: art }, f.moss);
+  assert.deepEqual([f.questions()[0]!.bytes, f.desk.record.page()[0]!.bytes], [8 * (huge - 1), 8 * (huge - 1)]);
+  assert.equal(await f.allow(other), "started");
+  assert.equal(await again(f, { kind: "files", paths }, f.iris), "asked");
+});
+
+test("a store that holds a sum which cannot be read back opens, and its question can end", long, async t => {
+  const f = world(t), id = await question(f), other = await question(f, outside(f, "two.png"), f.moss), most = Number.MAX_SAFE_INTEGER;
+  // As the version before this one stored it.
+  f.db.exec(`UPDATE dash_transfer_record SET bytes=${12 * huge}; UPDATE dash_transfer_record_files SET bytes=${12 * huge};
+    UPDATE dash_transfer_requests SET facts=json_set(facts,'$.bytes',${12 * huge})`);
+  assert.throws(() => f.desk.record.page(), RangeError);
+  f.restart();
+  await f.desk.open();
+  assert.deepEqual(f.desk.record.page().map(line => line.bytes), [most, most]);
+  assert.deepEqual(f.desk.record.rows({ machine: "studio", id }).map(row => row.bytes), [most]);
+  assert.ok("from" in f.refuse(id));
+  f.pass(askLimits.waits + 1);
+  assert.equal(f.desk.record.page().find(line => line.id === other)!.state, "cancelled");
+  assert.equal(await again(f, outside(f, "three.png")), "asked");
 });
 
 test("a yes for a folder does not hold when a link in it comes, goes or gets another name", long, async t => {

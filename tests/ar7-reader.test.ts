@@ -260,6 +260,9 @@ test("the closed places of this computer hold the data of AgentRelay and the che
   const places = placesHere();
   assert.ok(isClosed(resolve("package.json"), places));
   assert.ok(places.closed.includes(applicationData()));
+  // Also by the numbers of its files. The checkout is no secret.
+  assert.ok(places.keys!.includes(applicationData()));
+  assert.ok(!places.keys!.some(path => join(path, "package.json") === resolve("package.json")));
   assert.ok(isClosed(join(applicationData(), "x"), places));
   assert.ok(places.closed.some(folder => join(folder, "package.json") === resolve("package.json")));
   assert.ok(isClosed(join(places.home, ".anything"), places));

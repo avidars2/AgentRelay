@@ -1025,6 +1025,10 @@ what remains are in [the checks](ar7/checks.md).
 - **After the review of links and `.git`.** A repository without the name `.git` gets the mark too, when its three parts are in one folder. A chat
   gets at most 20 names of what was left out, and these names count in the limit of the record. The documents say what the secret check
   does not see in a repository, and what the missing right to run is worth.
+- **After the review of second names.** It found one gap older than that step: a folder of very large empty files had a sum that the store could
+  not give back, and then no chat could ask any more, also after a restart. Such a sum is refused before anything is stored, and a store that holds one opens again.
+  A refused file no longer goes by its other name with a folder. Keys and sign-ins of a short list, and AgentRelay's own data, stay closed under a second name. Reading that
+  list took 85 ms on this Mac with 2,000 empty files in each of its places. A question about a file that was named by itself carries that it has another name. The page does not show it yet.
 - **Next.** The list of approved folders with the question to the operator, and the received folder.
 
 ## 2026-12-26 · AR7, second piece: approved folders and the question

@@ -6,8 +6,8 @@ import { transferLimits } from "../../../dashboard/src/shared/transfer.js";
 
 export type System = "darwin" | "win32" | "linux";
 // home: the home folder of the operator. homes: the folders that hold the homes of all
-// users. closed: folders and files that are closed with all that is in them.
-export type Places = { system: System; home: string; homes: string[]; closed: string[] };
+// users. closed: folders and files that are closed with all that is in them. keys: see keyPlaces().
+export type Places = { system: System; home: string; homes: string[]; closed: string[]; keys?: string[] };
 
 // Two names that a disk can take for one. Upper case first, because the letter ſ has s as
 // its upper case and is no upper case letter of its own. Fit for forbidding, never for allowing.
@@ -131,9 +131,22 @@ export function broad(folder: string, places: Places, volume: boolean): boolean 
 export const below = (folder: string, path: string, system: System) =>
   partsOf(path, system).slice(partsOf(folder, system).length);
 
+// Where keys and sign-ins lie. Their files are closed by number as well, so also by a second name in another place. A short
+// list on purpose: all of ~/Library or ~/.cache holds the stores of package managers, whose files have second names
+// in each project. The most important ones come first, because the time to read them has a limit.
+const signIns = { claude: [".credentials.json", ".claude.json"], codex: ["auth.json", ".credentials.json"], gemini: ["oauth_creds.json", "mcp-oauth-tokens.json", "gemini-credentials.json"] };
+export type ClientFolders = Record<keyof typeof signIns, string[]>;
+// clients: the folders that hold the data of each client, beside those in the home. data: that of AgentRelay.
+export function keyPlaces(system: System, home: string, clients: ClientFolders, data: string[]): string[] {
+  const { join } = system === "win32" ? win32 : posix, all: ClientFolders = { claude: [join(home, ".claude"), ...clients.claude], codex: [join(home, ".codex"), ...clients.codex], gemini: [join(home, ".gemini"), ...clients.gemini] };
+  const files = (Object.keys(signIns) as (keyof typeof signIns)[]).flatMap(client => all[client].flatMap(folder => signIns[client].map(name => join(folder, name))));
+  return [...new Set([...files, ...data, ...[[".ssh"], [".gnupg"], [".aws"], ...system === "darwin" ? [["Library", "Keychains"]] : [],
+    [".config", "gh"], [".azure"], [".kube"], [".docker"], [".config", "gcloud"]].map(names => join(home, ...names))])];
+}
+
 type Environment = Record<string, string | undefined>;
-// own: the data of AgentRelay and the checkout that the service runs from.
-export function closedPlaces({ system, home, env, own }: { system: System; home: string; env: Environment; own: string[] }): Places {
+// own: the data of AgentRelay and the checkout that the service runs from. data: only the first of them.
+export function closedPlaces({ system, home, env, own, data = [] }: { system: System; home: string; env: Environment; own: string[]; data?: string[] }): Places {
   const { join, isAbsolute, normalize, parse } = system === "win32" ? win32 : posix;
   // As it is given and without . and .. in it. A path on Windows without a drive is on the drive of whoever uses it.
   const drives = system === "win32" ? [...new Set([parse(home).root, "C:\\"])] : [];
@@ -144,8 +157,10 @@ export function closedPlaces({ system, home, env, own }: { system: System; home:
   });
   // A client can keep its data elsewhere when one of these names a folder.
   const clients = given("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME");
-  if (system !== "win32") return { system, home, homes: [system === "darwin" ? "/Users" : "/home"],
+  // The last one names a home, and the data lies in a folder of it.
+  const keys = keyPlaces(system, home, { claude: given("CLAUDE_CONFIG_DIR"), codex: given("CODEX_HOME"), gemini: given("GEMINI_CLI_HOME").map(folder => join(folder, ".gemini")) }, data);
+  if (system !== "win32") return { system, home, homes: [system === "darwin" ? "/Users" : "/home"], keys,
     closed: [...systemFolders[system], ...system === "darwin" ? [join(home, "Library")] : [], ...clients, ...own] };
-  return { system, home, homes: [...new Set([join(parse(home).root, "Users"), "C:\\Users"])],
+  return { system, home, homes: [...new Set([join(parse(home).root, "Users"), "C:\\Users"])], keys,
     closed: [join(home, "AppData"), ...given("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "APPDATA", "LOCALAPPDATA"), ...clients, ...own] };
 }

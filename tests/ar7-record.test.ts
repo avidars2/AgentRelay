@@ -517,6 +517,12 @@ test("a chat gets the first names of what was left out, and never more than fits
   const long = f.record.ofChat(f.chat, key(2))!;
   assert.ok((long.left ?? []).length < 2 && Buffer.byteLength(JSON.stringify(long)) < answerBytes);
   assert.equal(long.line.notSent, 1_000);
+  // One that is too long is skipped, and the next ones come.
+  const mixed = [deep[0]!, ...short.slice(0, 2), deep[1]!, ...short.slice(2, 5)];
+  f.add(3, { kind: "folder", notSent: mixed.length });
+  f.step(it => it.list(key(3), names(2), null, mixed));
+  f.walk(3, ["allowed", "offered"]);
+  assert.deepEqual(f.record.ofChat(f.chat, key(3))!.left, short.slice(0, 5));
 });
 
 test("the names of what was left out count in the limit of the lists", t => {

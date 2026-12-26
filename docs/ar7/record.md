@@ -31,7 +31,7 @@ A chat can only learn of transfers that it sent or received on this computer. It
 the transfer of another chat as for one that does not exist. It is not told what allowed a transfer, and it
 gets no digest. Until a transfer was offered to the other computer, its chat gets only the id, the state
 with its times, the receiver, why it ended, and its own words. So it cannot use a question to learn where a link leads or how
-much lies in a folder that it cannot read. After that it also gets the number of what was left out, with at most the first 20 names.
+much lies in a folder that it cannot read. After that it also gets the number of what was left out, with at most the first 20 names. One that is too long is skipped.
 
 **The record is no proof.** It is a table in the store of AgentRelay on this computer. Every program that
 runs as the same user can read and change it.

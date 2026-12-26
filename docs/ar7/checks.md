@@ -43,12 +43,16 @@ uses them, and a test follows its imports.
 | A file that changed since it was looked at | The operator or the rules decided about another state |
 | A file that does not open or answer in ten seconds | Its content can be in a cloud folder only. A later try can work once it is here |
 | A file that looks like it holds a secret, when the check is on | See below |
+| Files whose sizes add up to more than 9,007,199,254,740,991 bytes | The number would not be exact, and the store could not give it back. A file that takes no room on the disk can claim any size |
 
 A file can have a second name on the disk (a hard link). A local `git clone` and some package managers make many of them. Such a file is sent like
-any other, wherever its other name is. Only the place that was named counts, and the operator is not told of the second name.
-With both names in a sent folder it goes as two files. The secret check reads it as always. A change through the other
-name is a change of the file, and so is a new name. A file in the received folder is another matter:
-nothing is written into one that has a second name.
+any other, wherever its other name is, unless it is one of the keys and sign-ins below. Only the place that was named counts. A question about
+a file that was named by itself says that it has another name, and not where, because AgentRelay cannot see that. A question about a folder does not say it: after
+a local clone it would be true for hundreds of files. With both names in a sent folder it goes as two files and counts twice in the size.
+A change through the other name is a change of the file, and so is a new name.
+
+In the received folder AgentRelay never writes into a file that was there before. A file that gets a second name while it comes in is
+not accepted, if it still has it at the end.
 
 A file in an approved folder that is on another drive counts as a file outside. In a sent folder it refuses the folder.
 
@@ -66,9 +70,10 @@ comes, goes or gets another name after the question, the yes does not hold any m
 A folder named `.git` goes along like any other, with the history of the repository and its hooks. The question and the record carry a
 mark for it, and the computer that receives sets its own from the list that it checked.
 
-A folder of any name gets the mark too when `HEAD`, `objects` and `refs` lie side by side in it, because Git takes it for a repository. The sent
-folder itself counts as well. **No mark does not mean that there is no repository.** The mark does not see a folder whose parts Git finds
-elsewhere by a file `commondir`, a repository in an archive or in a bundle of Git, or one that a chat puts together after the arrival.
+A folder of any name gets the mark too when `HEAD`, `objects` and `refs` lie side by side in it, because Git takes it for a repository. The same
+holds for `HEAD` beside a file `commondir`, which tells Git where the other two are. The sent
+folder itself counts as well. **No mark does not mean that there is no repository.** The mark does not see
+a repository in an archive or in a bundle of Git, or one that a chat puts together after the arrival.
 
 What to know about a `.git` that goes along:
 
@@ -107,6 +112,22 @@ They stay closed inside an approved folder, and a switch for the secret check do
 
 A home folder, a folder that holds one, and the top of a drive cannot be sent as a whole.
 
+These are closed by their path. A file in them that has a second name elsewhere is not closed there, with two exceptions. Files directly in the home folder
+with a dot in front are known by their numbers. So are the files in a short list of places where keys and sign-ins lie:
+
+- `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.config/gh` and `.config/gcloud` in the home folder, and `~/Library/Keychains` on macOS.
+- The sign-in files of the clients: `.credentials.json` and `.claude.json` of Claude, `auth.json` and `.credentials.json` of Codex, and `oauth_creds.json`, `mcp-oauth-tokens.json`
+  and `gemini-credentials.json` of Gemini, in their usual folders and in those that the three settings above name.
+- The data of AgentRelay.
+
+What to know about this list:
+
+- Each child reads the names there when it starts, and opens no file. It takes at most 2,000 entries of each place and four folders below each
+  other, and half a second for all. What lies on top comes first. **A file over one of these limits is not known by its number.**
+- It does not follow a link in these places. A key that is only linked from there is closed only when its own place is.
+- All of `~/Library`, `.local` or `.cache` is not on it. The stores of package managers lie there, and their files have second names in many projects.
+- A `.env` or `.netrc` in another project cannot be closed this way, because AgentRelay does not know where they are.
+
 The answer for a closed place is the same whether something is there or not. It does not say
 which place in a folder was closed. Otherwise a chat could find out what lies in places
 that its own client keeps from it.
@@ -134,8 +155,15 @@ because its name ends in `.key`.
   only the secret check helps.
 - **A second name of a file can be made without reading the file.** If a client lets its chat do that but not read the
   file, the chat can put the second name into an approved folder, and AgentRelay reads the file for it. The same holds for a
-  file whose own place is closed. The owner accepted this. Two things still stand. The secret check reads
-  the file. What lies directly in the home folder with a dot in front is known by its number, so a second name of `~/.netrc` stays closed anywhere.
+  file whose own place is closed. The owner accepted this. Two things still stand:
+  - The files that are known by their numbers, see the closed places. A second name of `~/.netrc` stays closed anywhere while `~/.netrc` is that file.
+    When a program replaces it by a new one, as many do when they save, the old content under the second name is not closed any more.
+  - The secret check, but only where the approved folder has it on. It reads the file. Its rules about names, such as
+    `.env` or `id_rsa`, see only the new name.
+- **A refused file is known by its number too**, so another name of it is refused by itself and in a folder. Of a refused folder only the folder
+  is known. A file in it that has a second name in an approved folder can go by that name.
+- **A program that holds a file as shared memory can change it while it is read**, and this does not show as a change. It is the same for a file with one
+  name. The bytes that go are those that the secret check saw.
 - On Windows Node has no way to refuse a link while it opens a file. There the child opens the
   file from the folder that it stands in, and compares the path again after the opening and
   after the reading. Whether that is enough has to be shown on a real Windows computer. The
