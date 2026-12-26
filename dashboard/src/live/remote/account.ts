@@ -14,6 +14,7 @@ import { joinMinutes, type MinutesOutside } from "./minutes.js";
 import { fromBrowser as fromTab, joinPage } from "./page.js";
 import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Attempts } from "./proof.js";
 import { openRevoke, type RevokeOutside } from "./revoke.js";
+import { openMark } from "./sign-out.js";
 import { openRemote, remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener, type Outside, type RemoteSource, type RemoteStore } from "./source.js";
 
 export const accountTiming = {
@@ -638,9 +639,10 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
   const account = openAccount({ browser: () => browser, forget, opened: frame => minutes.opened(frame) }, outside);
   const minutes = joinMinutes({ sendEnd: () => account.endWindow(), send: (...action) => source.covered(...action) }, minding);
   const time = { ...fromTab(), ...outside.clocks && { clocks: outside.clocks }, ...outside.timers && { timers: outside.timers } };
-  const revoke = openRevoke(() => account.current().epoch, { ...time, storage: () => localStorage, random: bytes => crypto.getRandomValues(bytes), ...revoking });
+  const mark = openMark(revoking.storage ?? (() => localStorage));
+  const revoke = openRevoke(() => account.current().epoch, () => source.renew(), { ...time, storage: () => localStorage, random: bytes => crypto.getRandomValues(bytes), ...revoking });
   let joined: ReturnType<typeof joinPage> | null = null;
-  const listener: AccountListener = { ...account.listener, frame(frame, line) {
+  const listener: AccountListener = { ...account.listener, signedIn: () => joined?.signedIn() ?? false, frame(frame, line) {
     if (frame.type === "revoke_result" || frame.type === "revoke_old") {
       // The one place at which the page says that access has ended by its own request. The goodbye after it can be held back.
       if (!revoke.frame(frame, line)) return;
@@ -653,7 +655,7 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
     if (frame.type === "account") {
       minutes.account(frame.window as { until: number; count: number } | null);
       joined?.told(frame.state === "signed_in" ? (frame.expires as number) - (frame.now as number) : null);
-      revoke.account(line);
+      revoke.account(line, frame.state === "signed_in");
     }
     // The session is over with this text. The goodbye after it can be held back or get lost.
     if (frame.type === "signed_out") {
@@ -666,11 +668,16 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
     joined?.goodbye(reason);
     return next;
   } };
-  const source = openRemote(store, listener, { ...given, async record(timers) {
+  // A view that comes after a goodbye, or on a page that is not signed in, is dropped before anybody can read it.
+  // The next one after the account of the service is a whole view again.
+  const guarded: RemoteStore = { ...store, receive: frame => joined?.isOut() ? "ok" : store.receive(frame) };
+  const source = openRemote(guarded, listener, { ...given, async record(timers) {
     const found = await read(timers);
     browser = typeof found === "string" ? null : found.browser;
     if (typeof found !== "string") {
       minutes.start(found.workspace);
+      mark.start(found.workspace, browser);
+      joined?.start();
       revoke.start(found.workspace);
     }
     return found;
@@ -681,9 +688,10 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
     const connected = next.state === "online" || "connected" in next && next.connected === true;
     minutes.connection(next.state === "online", connected);
     revoke.connection(connected);
+    if (next.state === "online") revoke.viewed();
   });
   joined = joinPage(source, account, enrol, revoke, now => now.state !== "error" ? null
-    : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null, { ...time, forget });
+    : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null, { ...time, forget, mark });
   const { page, watchConnection, close } = joined;
   return { ...source, proof: account.proof, cover: minutes.cover, page, watchConnection, signOut: async () => await page.signOut() === null,
     close() {

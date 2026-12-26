@@ -1,6 +1,6 @@
 // What the page of a remote browser says about an action before it is sent (#50). The rule is the
 // one of the service, asked with the facts of the view. It only labels buttons: the service decides.
-import type { Capability, IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts.js";
+import type { Capability, Connection, IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts.js";
 import type { Method } from "./proof.js";
 import { mostNamed } from "./remote-parts.js";
 import { changedMeanwhile, factsOfView, machineOnly, moveOf, remoteProofNeeded, ruleOf, type Move } from "./remote-role.js";
@@ -23,6 +23,16 @@ export function mayFromAfar(able: Capability, body: IntentBody, view: WorkspaceV
   const cut = "taskId" in body && body.taskId ? facts.taskOf(body.taskId)?.cut : false;
   return { available: false, reason: machineOnly(move, cut) };
 }
+
+// What only takes something away. The page offers it also while it waits for the view of now, because
+// the service never refuses it as stale, or refuses only that.
+export const onlyTakes = (body: IntentBody) => body.kind === "freeze" ? body.enabled : body.kind === "pause" ? body.paused
+  : body.kind === "decide" ? !body.approved : body.kind === "revoke";
+// The connection stands, and what is on the screen is from before.
+export const isUpdating = (view: WorkspaceView, connection: Connection) => !!view.remote && "connected" in connection && connection.connected === true;
+export const waitForView = "Wait until the view is up to date.";
+// Before the machine has told on this connection how this browser stands.
+export const waitForAccount = "Wait until the machine has confirmed that you are signed in.";
 
 const start = "Only at the machine.";
 export const isAtMachine = (gate: Capability | undefined): gate is Extract<Capability, { available: false }> =>

@@ -81,6 +81,7 @@ export const remoteText = {
   // In place of the second part when the listener keeps the page from connecting.
   stays: "This page connects again only when you choose Try now.",
   notConnected: "Not connected to the workspace service. Nothing was sent.",
+  notSignedIn: "The computer has not confirmed on this connection that you are signed in. Nothing was sent.",
   notCovered: "This page cannot send this without a proof. Nothing was sent.",
   notSent: "The connection ended before this was sent. Nothing was sent.",
   late: "This could not be sent in time, so it was taken back. Nothing was sent.",
@@ -179,6 +180,8 @@ export type AccountListener = {
   frame(frame: AccountFrame, line: AccountLine): void;
   // A sealed goodbye. "stay": the page connects again only when the operator asks for it.
   goodbye(reason: (typeof byeReasons)[number]): "again" | "stay";
+  // Whether the service has said on this connection that he is signed in. Without that no action leaves.
+  readonly signedIn?: () => boolean;
   // It sends actions too, so both sides know what may have happened.
   readonly attempts?: Attempts;
 };
@@ -187,6 +190,8 @@ export type AccountListener = {
 export type CoveredAnswer = { outcome: Outcome; refused: string | null };
 export type RemoteSource = WorkspaceSource & {
   signOut(): Promise<boolean>; reconnect(): void; readonly remote: true;
+  // Ends this connection and makes another one, which brings a whole view.
+  renew(): void;
   // An action without a touch, in the time after a proof. value: from the window frame. policyVersion: of the view that the page shows.
   covered(intent: Intent, value: string, policyVersion: number): Promise<CoveredAnswer>;
 };
@@ -594,6 +599,8 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     if (cover && !(windowValue.test(cover.value) && Number.isSafeInteger(cover.policyVersion) && cover.policyVersion >= 0)) return Promise.resolve(refused(before, "invalid", remoteText.notCovered));
     // Before the first view a covered one would end the connection.
     const mine = cover && line?.viewedAt === null ? null : line;
+    // The one look for every action, whatever a screen offers. From a page that is not signed in it would end the connection.
+    if (mine?.hash && listener?.signedIn?.() === false) return Promise.resolve(unsent(before, remoteText.notSignedIn));
     return new Promise(resolve => {
       const operation = known ?? { marked: false };
       const tell = (outcome: Outcome) => {
@@ -703,6 +710,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     history,
     // Signing out belongs to #49. Until then nothing confirms it.
     signOut: () => Promise.resolve(false),
+    renew() { if (line?.end) line.end.leave(); },
     reconnect() {
       if (!ready || line || closed) return;
       slow = 0;

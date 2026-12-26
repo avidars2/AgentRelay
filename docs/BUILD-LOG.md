@@ -3425,3 +3425,66 @@ The planted faults and the runs are in the pull request, because they were made 
 Not run: the real credential store, a real passkey, a camera, Safari, Firefox, a phone, Windows.
 
 Next permitted step: the review of this half. Then the owner's first try.
+
+## 2026-12-26 · AR11.4: no stop without a sign-in
+
+The owner decided that a remote browser whose sign-in has ended can neither freeze all work nor revoke all remote access.
+"Freeze all" already needed a sign-in. "Revoke all" did not, and that was in two places of the service:
+
+- A locked page could send it. Now it gets the fixed refusal of a failed proof, whatever else is in the request, and nothing is done.
+  The connection stays, because the page can hold a request from before the lock and the operator signs in on that connection. The
+  refusals count among the 32 texts before the first view, and the ten minutes of a locked page do not get longer.
+- A page whose 30 days ended while it was connected could still send it. Now it hears `expired`, as for everything else.
+
+A signed-in browser revokes as before, without a proof, also with a request that was refused on the locked page. "Revoke all" and
+"Freeze all" at the machine are not changed. The decision is noted in ADR 0003, the brief and `channel.md`.
+
+The review found an older fault, and it is fixed. When the time after a proof had just ended and the line of the page was full, a
+revoke was carried out and its page heard `slow` in place of the answer. The revoke now comes before the look at that time.
+
+What a lost sign-in costs: in an emergency the operator signs in first, or goes to the machine.
+
+Expectations of older tests changed where they stated that such a page may revoke. The pull request names each.
+
+Not changed here: the remote page. It still offers "Revoke all" on the page of the sign-in, and it takes the refusal there for a fault
+and connects again. Its own change belongs into `epic/ar11` together with this one.
+
+Next permitted step: the security review.
+
+## 2026-12-26 · AR11.5 step 6: a remote page without a current view, and the goodbyes
+
+The owner decided today that a browser whose sign-in has ended has neither "Freeze all" nor "Revoke all". This turns his earlier answer
+around, and step 6e with it.
+
+- The page of the sign-in, and every other screen without a sign-in, has no stop. One line says that both are there after the sign-in.
+- A "Revoke all" that got no answer is kept for its ten minutes as before. It is sent only while this browser is signed in. On the page of
+  the sign-in it says that it goes out right after the sign-in, and "Stop sending it" is there. The sign-in stands in front of it now,
+  because the old order would have hidden the way in. After a sign-in on the same connection it waits for the first view, because the
+  tries of the sign-in count among the 32 texts before that one. When no view comes for 8 seconds, the page makes a new connection and
+  sends it there at once.
+- "Sign out" puts the view away with the press. The page says "Signing out" and claims nothing more until the machine has answered. Without an
+  answer it says that nobody here knows, also when no new connection comes through. Before, the old view could stay for minutes.
+- A sign-out that got lost is not forgotten. A mark in the storage of the address is set with the press. As long as it is there, the page shows
+  no view and sends the sign-out again on each connection that is signed in, also after a reload and after access was switched off and on. It
+  goes with the confirmation or when the machine says that this browser is not signed in, so a later sign-in stays. Without an answer for 20
+  seconds the page makes a new connection.
+- A signed-in page has both stops before its first view. "Freeze all" goes with the lowest versions, and the dialog says that the page does
+  not know whether everything is frozen already. A lost answer is retried there with the same identity.
+- With an old view after a reconnect the page says from when it is. Only a freeze, a pause, a rejection and the end of a working
+  session can be sent, and only after this connection has said that he is signed in. The source refuses every action before that, whatever
+  a button offers. Without a connection nothing can be sent.
+- After a goodbye the page ignores every view until the source reports something else. The source drops a view that comes
+  without a sign-in, so a page that is drawn anew finds none either.
+- After a new sign-in an action without an answer has a general sentence. The service's text from before could name something that a stricter
+  view hides. While the page is locked, an action whose answer is still awaited is told too.
+- "Agents keep working." is gone from the menu and the pages of the sign-in. They say only that this did not freeze the work.
+
+The refusal of the service for a stop from a locked page is the step above. It names no request, so
+the page takes a refusal during a sign-in for the answer to that sign-in only.
+
+The browser run of the whole path now also loses the sign-out itself: in a relay that drops every text of the page from then on, with a
+reload in between, and in one that lets no new connection through. The old view that step 7d still found on the screen there is gone.
+
+Not tried: Safari, a phone and a screen reader. The counts of the runs on the merged revision are in the pull request.
+
+Next permitted step: the review of this step.

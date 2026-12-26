@@ -4,7 +4,7 @@
 import type { Page } from "@playwright/test";
 import { qrOf } from "../src/shared/qr";
 import { sections } from "../src/contracts";
-import { notAddedTitle } from "../src/shell/remote-words";
+import { notAddedTitle, signOutWords } from "../src/shell/remote-words";
 import { button, connection, expect, goTo, passkeyOf, test, through, type Kit, type Programs } from "./support/path-kit";
 
 const link = (programs: Programs) => expect.poll(() => programs.tell("link"), { timeout: 30_000 });
@@ -305,3 +305,74 @@ for (const [lost, seconds] of [["the last word", 15], ["both words", 15], ["both
     await expect(connection(page)).toHaveText("Connected");
   });
 }
+
+// The relay can also lose the sign-out itself, so the service never hears of it. The page has to ask again until it is
+// confirmed, and shows nothing of the workspace meanwhile, also when it is loaded again.
+const unconfirmed = signOutWords({ step: "unconfirmed", kept: true }).title;
+for (const reload of [false, true]) {
+  test(`a sign-out that the relay drops is sent again${reload ? ", also after a reload" : ""}`, async ({ programs, machine, phone }) => {
+    test.setTimeout(180_000);
+    const relay = { sockets: 0, from: 0, dropped: 0 };
+    await phone.context.routeWebSocket(url => url.host === new URL(programs.at.relayAddress).host, socket => {
+      const mine = ++relay.sockets, real = socket.connectToServer();
+      socket.onMessage(word => {
+        if (mine === relay.from) relay.dropped++;
+        else real.send(word);
+      });
+    });
+    await machine.setUpAndTurnOn();
+    const { page } = await addPhone({ programs, machine, phone });
+    // From here on the page tells when the workspace was on the screen, however short.
+    await phone.context.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.body?.textContent?.includes("Practice workspace")) (window as unknown as { seen?: boolean }).seen = true;
+      }).observe(document, { childList: true, subtree: true, characterData: true });
+    });
+    relay.from = relay.sockets;
+    await signOut(page);
+    await expect(page.getByText("Practice workspace")).toHaveCount(0);
+    await expect.poll(() => relay.dropped).toBeGreaterThan(0);
+    // The service has heard nothing, so this browser is still signed in there.
+    if (reload) await page.reload();
+    else await expect(page.getByRole("heading", { name: unconfirmed })).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByRole("heading", { name: "You are signed out" })).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("Practice workspace")).toHaveCount(0);
+    if (reload) expect(await page.evaluate(() => (window as unknown as { seen?: boolean }).seen)).toBeUndefined();
+    // It is no matter of this page alone, and the sign-in after it stays.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await signIn(page);
+    await expect(connection(page)).toHaveText("Connected");
+    await page.reload();
+    await expect(connection(page)).toHaveText("Connected");
+  });
+}
+
+test("a sign-out takes the view off the screen although no answer and no new connection comes through", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  const relay = { sockets: 0, from: 0, shut: false, turnedAway: 0 };
+  await phone.context.routeWebSocket(url => url.host === new URL(programs.at.relayAddress).host, socket => {
+    const mine = ++relay.sockets;
+    if (relay.shut) {
+      relay.turnedAway++;
+      return void socket.close();
+    }
+    const real = socket.connectToServer();
+    real.onMessage(word => { if (mine !== relay.from) socket.send(word); });
+    real.onClose((code, reason) => { void socket.close({ code: code ?? 1000, reason: reason ?? "" }); });
+  });
+  await machine.setUpAndTurnOn();
+  const { page } = await addPhone({ programs, machine, phone });
+  relay.from = relay.sockets;
+  relay.shut = true;
+  await signOut(page);
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: unconfirmed })).toBeVisible({ timeout: 40_000 });
+  // Still so after the page has tried again and was turned away.
+  await expect.poll(() => relay.turnedAway, { timeout: 30_000 }).toBeGreaterThan(1);
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+  // With a connection again, the service says how it stands.
+  relay.shut = false;
+  await expect(button(page, "Sign in with your passkey")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+});

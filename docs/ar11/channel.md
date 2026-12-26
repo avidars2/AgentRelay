@@ -397,13 +397,26 @@ texts that end the connection. After the door has started there is no such rate.
 | --- | --- | --- |
 | Its first view, with a session | `intent` | The door, with all its checks |
 | Its first view, with a session | `revoke_all`, `sign_out`, `prove_begin`, `prove` | #49 |
-| A sign-in, on a locked page | the kinds that #49 names | #49 |
+| A sign-in, on a locked page | `prove_begin` for a sign-in, `prove` | #49 |
 | An enrolment | the kinds that #49 names | #49 |
 
 `beat` always passes, at the rate above. Everything else ends the connection, also
 `resync`, `history` and the kinds of another row. An `intent` may be as large as
 always, the others have a body of at most 8,192 bytes. A browser may send at most 32 texts
 before its first view, beats not counted. This table is not in the vectors.
+
+**No stop without a sign-in.** The owner decided on 26 December 2026 that a browser whose sign-in
+has ended can neither freeze all work nor revoke all remote access. Before that, a locked page could
+send `revoke_all`. Now a `revoke_all` on a locked page gets the fixed `refused` that a failed proof
+gets too, whatever else is in it, and nothing is done. It is the one kind that does not pass and does not end the
+connection, because a page can hold a request from before its sign-in ended. It counts among the
+32 texts and does not make the ten minutes of a locked page longer. A page whose 30 days end while it is
+connected hears `expired` for it, as for everything else.
+
+This `refused` names no request, so a page cannot tell whether it belongs to a `revoke_all` or to a proof
+that is being checked. A page therefore sends no `revoke_all` before `account` says `signed_in`.
+When the clock of the machine was set back to more than five minutes before the last proof or the last use of a
+browser, that browser counts as signed out too, so it has no stop until it signs in again.
 
 No view and no history leaves before the door has started. The door decides about an
 `intent` in the same way before and after the first view.
@@ -984,7 +997,7 @@ nothing. An earlier attempt of the same action may have worked.
 - **What counts:** every action that brings no proof of its own, so also one that an earlier proof covers, one that the
   rule refuses, one that cannot be read, a repeat, and one from before the first view. Pausing or revoking one chat counts.
 - **What never counts and is never refused for this:** "Freeze all", an action with its own proof, and `revoke_all`, which
-  does not come this way. "Freeze all" and `revoke_all` keep their places.
+  does not come this way. All three need a sign-in. "Freeze all" and `revoke_all` keep their places.
 - The steady clock fills both. A clock that goes back, stands still or gives no number adds nothing. A start of the
   service fills everything.
 - The page at the machine has no such limit.

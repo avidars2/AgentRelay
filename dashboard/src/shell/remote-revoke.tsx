@@ -1,5 +1,5 @@
 // "Revoke all" on the page of a remote browser: the question before it, with the one about the work. It
-// stands in the menu of a signed-in page and on the page of the sign-in. What comes of it is a screen of its own.
+// stands in the menu of the page and where a signed-in page waits for its view. What comes of it is a screen of its own.
 import { Dialog } from "radix-ui";
 import { useId, useRef, useState } from "react";
 import { returnFocus } from "../components/focus";
@@ -16,7 +16,7 @@ export function RevokeAll({ page }: { page: RemotePage }) {
   </>;
 }
 
-export function RevokeDialog({ page, open, onOpenChange }: { page: RemotePage; open: boolean; onOpenChange(open: boolean): void }) {
+export function RevokeDialog({ page, open, onOpenChange }: { page: RemotePage; open: boolean; onOpenChange(open: boolean): void; }) {
   const overlay = useOverlay(), opener = useRef<Element>(null), leave = useRef<HTMLDivElement>(null);
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
     <Dialog.Portal container={overlay}>

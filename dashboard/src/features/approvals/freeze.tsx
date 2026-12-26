@@ -77,7 +77,7 @@ export function FreezeSwitch() {
   const body = (seen: WorkspaceView) =>
     ({ kind: "freeze", enabled: !resume, policyVersion: seen.policyVersion }) as const;
   return <>
-    <Button tone={view.frozen ? "primary" : "danger"} gate={can("freeze")} aria-haspopup="dialog"
+    <Button tone={view.frozen ? "primary" : "danger"} gate={can("freeze", false, { kind: "freeze", enabled: !view.frozen, policyVersion: view.policyVersion })} aria-haspopup="dialog"
       aria-label={view.frozen ? "Resume work" : undefined} onClick={() => setAction(view.frozen ? "resume" : "freeze")}>
       {view.frozen ? <><Play aria-hidden="true" size={14} className="ap-wide" />
           <span>Resume<span className="ap-wide"> work</span></span></>

@@ -192,13 +192,17 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
 
 // Without a view, on the page of a remote browser that has to sign in again. It says what waits and
 // names nothing. There is no button: somebody else could take the only safe way to retry away.
-export function Unresolved({ actions }: { actions: Actions }) {
-  const { notices } = useSyncExternalStore(actions.subscribe, actions.state);
+// signedOut: false while only the view is missing.
+export function Unresolved({ actions, signedOut }: { actions: Actions; signedOut: boolean }) {
+  const { notices, awaited } = useSyncExternalStore(actions.subscribe, actions.state);
+  // A retry is counted with its notice.
+  const open = signedOut ? new Set(awaited.filter(id => !notices.some(item => item.id === id && item.intent))).size : 0;
   const count = notices.filter(item => item.intent).length;
   return <section className="notices" aria-label="Results of your actions" aria-live="polite">
-    {count > 0 && <div className="notices-stack"><div><article className="notice" data-tone="unknown">
-      <div><strong>{noAnswer}</strong>
-        <p>{count === 1 ? "This is about one action." : `This is about ${count} actions.`} Sign in to see more and to retry.</p></div>
+    {count + open > 0 && <div className="notices-stack"><div><article className="notice" data-tone="unknown">
+      <div><strong>{count ? noAnswer : "No answer yet."}</strong>
+        {count > 0 && <p>{count === 1 ? "This is about one action." : `This is about ${count} actions.`} {signedOut ? "Sign in" : "Wait for the view"} to see more and to retry.</p>}
+        {open > 0 && <p>{open === 1 ? "One action still waits" : `${open} actions still wait`} for an answer. It may have happened.</p>}</div>
     </article></div></div>}
   </section>;
 }

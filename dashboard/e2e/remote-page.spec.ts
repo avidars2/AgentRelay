@@ -25,7 +25,7 @@ for (const design of variations) for (const size of sizes) {
       // Large enough for a finger.
       for (const control of await main.locator("button, input").all()) expect((await control.boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
     }
-    for (const name of ["Not added", "Make a passkey", "Compare", "Password", "Revoked"]) {
+    for (const name of ["Not added", "Make a passkey", "Compare", "Password", "Revoked", "No view, connected", "Sign-in ended, revoke not confirmed"]) {
       await chooser.selectOption(name);
       const { missed, hidden, unmarked } = await walk(page);
       expect([missed, hidden, unmarked], name).toEqual([[], [], []]);
@@ -60,7 +60,7 @@ for (const design of variations) for (const size of sizes) {
   test(`${design} at ${size.width}: “Revoke all” asks first, fits, and gives the focus back`, async ({ page }) => {
     const seen = watch(page);
     await page.setViewportSize(size);
-    await page.goto(`/?remote&screen=sign-in-ended#/${design}/overview`);
+    await page.goto(`/?remote&screen=no-view-connected#/${design}/overview`);
     const opener = page.getByRole("button", { name: "Revoke all" }), dialog = page.getByRole("dialog", { name: "Revoke all remote access" });
     await opener.focus();
     await page.keyboard.press("Enter");
@@ -74,6 +74,16 @@ for (const design of variations) for (const size of sizes) {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
+    // The other stop of this page, with a dialog of its own.
+    const freeze = page.getByRole("button", { name: "Freeze all" }), question = page.getByRole("dialog", { name: "Freeze all" });
+    await freeze.click();
+    await expect(question.getByRole("button", { name: "Keep as is" })).toBeFocused();
+    expect([await cut(page), (await contrast(page)).failing]).toEqual([[], []]);
+    const place = (await question.boundingBox())!;
+    expect([place.x >= 0, place.y >= 0, place.x + place.width <= size.width, place.y + place.height <= size.height]).toEqual([true, true, true, true]);
+    for (const control of await question.locator("button").all()) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Escape");
+    await expect(freeze).toBeFocused();
     await opener.click();
     await dialog.getByRole("radio", { name: /freeze all work/ }).check();
     await dialog.getByRole("button", { name: "Revoke all" }).click();

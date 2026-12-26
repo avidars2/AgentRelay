@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { createPreview } from "../preview";
 import { screens } from "../preview/remote-page";
 import { App } from "./app";
+import { OverlayRoot } from "../components/overlay";
 import { RemoteGate } from "./remote-gate";
+import { RevokeAll } from "./remote-revoke";
 import { failures } from "./remote-words";
 
 beforeEach(() => { location.hash = "#/B/overview"; });
@@ -20,7 +22,7 @@ test("every screen has a title of its own and a sentence, gets the focus and nam
   const page = start("?remote&screen=not-added")!;
   await screen.findByRole("heading", { level: 1 });
   const titles = new Set<string>();
-  for (const name of page.double!.names.filter(name => screens[name])) {
+  for (const name of page.double!.names.filter(name => name !== "The workspace")) {
     // Another control has the focus, as after a tap.
     act(() => { screen.getByLabelText(/^Only in the preview/).focus(); });
     act(() => page.double!.show("The workspace"));
@@ -31,7 +33,7 @@ test("every screen has a title of its own and a sentence, gets the focus and nam
     expect(main).toHaveAccessibleName(title);
     expect(document.title).toBe(`${title} · AgentRelay`);
     expect(main.querySelector("p")!.textContent!.length, name).toBeGreaterThan(20);
-    expect(main.textContent, name).not.toMatch(/undefined|null|\blinked\b|computer|enrol/i);
+    expect(main.textContent, name).not.toMatch(screens[name] ? /undefined|null|\blinked\b|computer|enrol/i : /undefined|null|\blinked\b|enrol/i);
     // Nothing of the workspace stands beside it.
     expect(document.body, name).not.toHaveTextContent("River Studio");
   }
@@ -98,8 +100,8 @@ test("a pasted link that is not taken leaves the field and is told as dropped", 
 });
 
 test("when the page cannot ask, the question stays open and says that nothing was sent", () => {
-  const { page } = createPreview(location.hash, "?remote&screen=sign-in-ended");
-  render(<RemoteGate page={{ ...page!, revoke: { ...page!.revoke, ask: () => false } }} screen={page!.screen()!} gone={undefined} theme="theme-plain" />);
+  const { page } = createPreview(location.hash, "?remote&screen=no-view-connected");
+  render(<OverlayRoot><RevokeAll page={{ ...page!, revoke: { ...page!.revoke, ask: () => false } }} /></OverlayRoot>);
   fireEvent.click(screen.getByRole("button", { name: "Revoke all" }));
   const dialog = screen.getByRole("dialog", { name: "Revoke all remote access" });
   fireEvent.click([...dialog.querySelectorAll("button")].at(-1)!);
@@ -124,4 +126,19 @@ test("the screens of a revoke say only what the page knows", async () => {
     for (const text of texts) expect(screen.getByRole("main"), name).toHaveTextContent(text);
     for (const text of never) expect(screen.getByRole("main"), name).not.toHaveTextContent(text);
   }
+});
+
+test("no screen without a sign-in has a stop, and those that ask for one say when both are there", async () => {
+  const page = start("?remote&screen=not-added")!;
+  await screen.findByRole("heading", { level: 1 });
+  let offered = 0;
+  for (const name of page.double!.names.filter(name => name !== "The workspace")) {
+    act(() => page.double!.show(name));
+    const stops = screen.queryAllByRole("button", { name: /^(Freeze|Revoke) all$/ }), waits = page.double!.waits, now = screens[name];
+    if (waits && waits.state !== "signed_out") offered += stops.length;
+    else expect(stops, name).toEqual([]);
+    if (now?.at === "locked" || waits?.state === "signed_out") expect(screen.getByRole("main"), name).toHaveTextContent(
+      `“Freeze all” and “Revoke all” are here again once ${waits?.state === "signed_out" && waits.cause === "changed" ? "this page is connected again" : "you have signed in"}.`);
+  }
+  expect(offered).toBe(2);
 });

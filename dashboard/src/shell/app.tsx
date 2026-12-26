@@ -31,11 +31,16 @@ export function App({ source }: { source: WorkspaceSource }) {
   // What a remote page shows instead of the workspace, in the design of its address.
   const page = pageOf(source), screen = useSyncExternalStore(page?.watch ?? unwatched, page?.screen ?? nothing);
   const theme = page && findDesign(readHash(location.hash).variation)?.theme || "theme-plain";
-  const instead = page && screen && <RemoteGate page={page} screen={screen} gone={gone} theme={theme} />;
+  const shown = useSyncExternalStore(page?.watch ?? unwatched, () => page?.double?.waits ?? null);
+  const instead = page && (screen ? <RemoteGate page={page} screen={screen} gone={gone} theme={theme} />
+    // Only in the preview, which always has a view.
+    : shown && <LiveGate source={{ remote: true, reconnect: () => page.reconnect(), submit: intent => source.submit(intent) }} connection={shown} theme={theme} page={page} actions={kept.current.actions} />);
   useEffect(() => {
     let current = true;
     // A snapshot that was asked for before a goodbye must not bring the view back.
     let dropped = false;
+    // And no later one before the source says that something else holds than this goodbye.
+    let over = false;
     const own = kept.current!;
     setFailure(undefined);
     const take = (next: WorkspaceView) => {
@@ -43,7 +48,7 @@ export function App({ source }: { source: WorkspaceSource }) {
       own.id = next.id;
     };
     const offView = source.subscribe(next => {
-      if (!current) return;
+      if (!current || over) return;
       take(next);
       setView(next);
       setCovered(false);
@@ -52,13 +57,14 @@ export function App({ source }: { source: WorkspaceSource }) {
     const offConnection = source.watchConnection(next => {
       if (!current) return;
       setConnection(next);
+      over = next.state === "signed_out" && isLive(source) && !!source.remote;
       if (next.state !== "signed_out" || !isLive(source)) return;
       if (!source.remote) return setCovered(true);
       // Drafts and the selection go with the view.
       dropped = true;
-      const over = next.cause === "removed" || next.cause === "revoked";
-      const lost = over && own.actions.unresolved();
-      if (over) own.actions = createActions();
+      const ended = next.cause === "removed" || next.cause === "revoked";
+      const lost = ended && own.actions.unresolved();
+      if (ended) own.actions = createActions();
       else own.actions.keepUnresolved();
       const texts = own.id !== null;
       setGone(old => ({ texts: texts || !!old?.texts, actions: lost || !!old?.actions }));
@@ -89,8 +95,8 @@ export function App({ source }: { source: WorkspaceSource }) {
       </WorkspaceProvider>
     </Boundary>;
   }
-  if (isLive(source)) return <>{instead ?? <LiveGate source={source} connection={connection} gone={gone} theme={theme} />}
-    <div className={theme}><Unresolved actions={kept.current.actions} /></div></>;
+  if (isLive(source)) return <>{instead ?? <LiveGate source={source} connection={connection} gone={gone} theme={theme} page={page} actions={kept.current.actions} />}
+    <div className={theme}><Unresolved actions={kept.current.actions} signedOut={connection.state === "signed_out"} /></div></>;
   const reason = failure ?? ("reason" in connection ? connection.reason : undefined);
   return <div className="theme-plain gate"><main>
     <h1>AgentRelay</h1>

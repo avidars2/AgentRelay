@@ -5,6 +5,7 @@ import { scenarios, variations, type Agent, type Connection, type Scenario } fro
 import { useCover } from "../components/use-cover";
 import { useOverlay } from "../components/overlay";
 import { clock } from "../shared/format";
+import { isUpdating } from "../shared/from-afar";
 import { isLive, type LiveSource } from "../shared/live";
 import { pageOf } from "../shared/remote-page";
 import type { PreviewSource } from "../shared/preview";
@@ -88,8 +89,13 @@ export function ShellBar() {
 
 // Says that everything below is from before, for as long as that is so.
 function Stale() {
-  const { connection, currentAt } = useWorkspace();
+  const { view, connection, currentAt, signedIn } = useWorkspace();
   if (connection.state === "online") return null;
+  if (isUpdating(view, connection) && !signedIn) return <p className="stale"><strong>Updating.</strong> What you see is
+    from {currentAt === null ? "before" : clock(currentAt)}. Actions wait until the machine has confirmed that you are signed in.</p>;
+  if (isUpdating(view, connection)) return <p className="stale"><strong>Updating.</strong> What you see is
+    from {currentAt === null ? "before" : clock(currentAt)}. You can already freeze all work, pause an agent, reject a request and revoke a working
+    session. Everything else waits for the view of now.</p>;
   return <p className="stale"><strong>Old data.</strong> The workspace below is as it was
     {currentAt === null ? " before the connection was lost" : ` at ${clock(currentAt)}`}. It may have
     changed. Actions wait until the connection is back.</p>;
@@ -99,15 +105,14 @@ function Stale() {
 function Session({ source }: { source: LiveSource }) {
   const overlay = useOverlay();
   const [state, setState] = useState<"idle" | "waiting" | "failed">("idle");
-  const page = pageOf(source), [why, setWhy] = useState<string | null>(null);
+  const page = pageOf(source);
   const [revoking, setRevoking] = useState(false), chosen = useRef(false);
   async function leave() {
+    // A remote page puts the view away at once and says on a screen of its own what comes of it.
+    if (page) return void page.signOut();
     setState("waiting");
     // Confirmed, the page is replaced by the signed-out one.
-    // On a remote page the account says why it is not confirmed.
-    const message = page && await page.signOut();
-    setWhy(message);
-    setState((page ? message === null : await source.signOut()) ? "idle" : "failed");
+    setState(await source.signOut() ? "idle" : "failed");
   }
   return <>
     <DropdownMenu.Root>
@@ -120,7 +125,7 @@ function Session({ source }: { source: LiveSource }) {
         }}>
           <DropdownMenu.Item className="menu-item" onSelect={() => void leave()}>Sign out
             <small>Signs out every tab of this browser. To return you need {source.remote ? "your passkey or password" : "a new link from the terminal"}.
-              Agents keep working.</small></DropdownMenu.Item>
+              This does not freeze the work.</small></DropdownMenu.Item>
           {page && <DropdownMenu.Item className="menu-item" data-danger onSelect={() => { chosen.current = true; }}>Revoke all
             <small>Ends remote access for every browser. It asks first.</small></DropdownMenu.Item>}
         </DropdownMenu.Content>
@@ -128,7 +133,7 @@ function Session({ source }: { source: LiveSource }) {
     </DropdownMenu.Root>
     {page && <RevokeDialog page={page} open={revoking} onOpenChange={setRevoking} />}
     <span role="status" className="sign-out">{state === "waiting" ? "Signing out"
-      : state === "failed" ? why ?? "Not signed out. The service did not confirm it." : ""}</span>
+      : state === "failed" ? "Not signed out. The service did not confirm it." : ""}</span>
   </>;
 }
 

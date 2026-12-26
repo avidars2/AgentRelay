@@ -23,7 +23,7 @@ export type Place = "signed_in" | "locked" | "enrolment";
 // browsers.ts, also after the first view. "enrol": enrol.ts, and nobody else ever.
 export const passes: Record<Kind, { by: "door" | "here" | "enrol"; in: readonly Place[] }> = {
   intent: { by: "door", in: ["signed_in"] },
-  revoke_all: { by: "here", in: ["signed_in", "locked"] },
+  revoke_all: { by: "here", in: ["signed_in"] },
   sign_out: { by: "here", in: ["signed_in"] },
   prove_begin: { by: "here", in: ["signed_in", "locked"] },
   prove: { by: "here", in: ["signed_in", "locked"] },
@@ -56,6 +56,11 @@ export function mayWait(place: Place, text: string): boolean {
   // On the locked page there is no action to prove.
   return place !== "locked" || frame.type !== "prove_begin" || frame.purpose === "sign_in";
 }
+
+// No stop without a sign-in, neither "Freeze all" nor "Revoke all" (the owner, 26 December 2026). A page can
+// hold a "Revoke all" from before its sign-in ended and send it here. So this one kind is answered with the
+// refusal of proofs.ts, whatever else is in it, and does not end the connection on which the operator signs in.
+export const isLockedStop = (text: string) => !large(text) && read(text)?.type === "revoke_all";
 
 type After = typeof afterFirstView[number];
 type OwnFrame = Frame | { type: After; [field: string]: unknown };
