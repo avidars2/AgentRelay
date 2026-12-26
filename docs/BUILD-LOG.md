@@ -3582,3 +3582,21 @@ fails, or the service restarts when the database could not be written. Nothing i
 list again, and the next "On" lets it in. Until then the machine says that the removal is not saved.
 
 Next permitted step: the security review.
+
+## 2026-12-26 · AR11.5 step 6: "Sign out" is for every tab
+
+The check of the step before found that another open tab of the same browser kept its view, and could still freeze, while a
+sign-out was lost.
+
+- A tab hears of the mark by the storage event of the browser. It puts its view away at once. After two seconds without an end it sends
+  the sign-out itself, once on each connection. The tab with the press goes first, because only its answer says whether the sign-out was saved.
+- When the mark is gone and the tab has heard no end, it makes a new connection, which tells how it stands.
+- With a mark no view is shown before the account of a new connection, also after "Try again". The service sends its account first, so this
+  could not happen with it.
+- A sign-in made in a tab takes the mark of another tab away. Before, such a mark could end the new sign-in.
+- Without a storage no other tab hears of it, and the tab with the press can end a later sign-in made in another one. That stays so,
+  because it errs on the safe side.
+
+Not tried: Safari and a phone.
+
+Next permitted step: the read of this step.
