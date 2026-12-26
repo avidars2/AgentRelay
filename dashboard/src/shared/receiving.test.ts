@@ -71,3 +71,16 @@ test("the bell rings for a folder that cannot be written only while a computer m
   // The path is no part of it, because a notice of the browser shows on a locked screen.
   expect(JSON.stringify(found(own(problem("denied"))))).not.toContain("/work");
 });
+
+test("a transfer that came whole without its final name rings like a failed one, and one that arrived never does", () => {
+  const view = own(), found = () => deriveAlerts(view).filter(alert => alert.target.section === "Files");
+  expect(found()).toEqual([{ key: "unnamed:part-tools", kind: "failure", tone: "danger", urgent: true, label: "No final name", title: "A transfer from Build laptop", given: "canyon-tools",
+    detail: "All of it is here, but it could not get its final name. Under Files you try again or delete these files.", at: view.received!.unnamed[0]!.at, target: { section: "Files", selection: {} } }]);
+  // It keeps its place when it is the only trouble of a folder from which nobody may send any more.
+  for (const row of view.receives!) row.on = false;
+  expect(found()).toHaveLength(1);
+  // It got its name: it counts as arrived and lies in the folder.
+  view.received!.unnamed = [];
+  view.received!.holds!.transfers++;
+  expect(found()).toEqual([]);
+});

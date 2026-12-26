@@ -14,7 +14,7 @@ const stateText = {
   moved: ["this path led to another folder", "If you want that folder, remove this entry and add the right one."],
   away: ["this folder was missing or could not be read", ""]
 };
-const checkOn = "Files from this folder are looked at for passwords and keys. One that looks like it holds a secret stops its whole transfer.";
+const checkOn = "Files from this folder are looked at for passwords and keys. One that looks like it holds a secret stops its whole transfer. The check does not see into the stored history of a repository, so a key that was committed once can go along in a .git folder.";
 const checkOff = "Files from this folder are sent without a look for passwords and keys. Folders for keys stay closed. The check still runs where another approved folder of the same chat covers the file and has it on.";
 
 function Found({ look }: { look: FolderLook }) {

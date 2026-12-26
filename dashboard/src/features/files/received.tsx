@@ -15,6 +15,8 @@ import { freshLook } from "./model";
 const GB = 1_000_000_000;
 const transfers = (count: number) => `${count.toLocaleString("en-GB")} ${count === 1 ? "transfer" : "transfers"}`;
 
+// The view does not say when it was. While the folder works it is taken as current.
+const lastLook = <span className="text-muted fi-line">From the last look at it. When that was is not reported.</span>;
 function Holds({ holds }: Pick<ReceivedView, "holds">) {
   const { view } = useWorkspace();
   if (!holds) return <Unknown />;
@@ -118,12 +120,12 @@ function Move({ received }: { received: ReceivedView }) {
         return !shown ? <p className="callout" data-tone="warn">This look at the folder is too old. Look at the folder again.</p> : <>
           <Found look={shown} />
           {seen.received?.path && <Facts rows={[["Until now", <Path>{seen.received.path}</Path>]]} />}
-          <p>Files from your other computers arrive here from now on.{seen.received?.path && " Files in the old folder stay there."}</p>
+          <p>{seen.receives?.some(item => item.on) ? "Files from your other computers arrive here from now on." : "No computer may send files here yet. Once you switch that on under Machines, they arrive in this folder."}{seen.received?.path && " Files in the old folder stay there."}</p>
           <p>A project without Git and without a chat that AgentRelay knows is not noticed.</p>
           {shown.filled && <label className="check"><input type="checkbox" checked={ticks.filled} onChange={event => setTicks({ ...ticks, filled: event.target.checked })} />
             Something is in this folder. Use it all the same</label>}
           {seen.received?.path && <label className="check"><input type="checkbox" checked={ticks.running} onChange={event => setTicks({ ...ticks, running: event.target.checked })} />
-            End transfers that are running. Without this, the folder does not change while one runs</label>}</>;
+            If transfers are arriving, end them. Their unfinished parts are deleted. Without this, the folder does not change while one arrives</label>}</>;
       }}
       body={seen => {
         const shown = freshLook(seen.received?.look, typed, seen.now);
@@ -142,7 +144,7 @@ export function ReceivedFolder() {
   const [removing, setRemoving] = useState<string | null>(null);
   const able = can("received_look");
   if (!received) return <Empty>{able.available ? "Receiving files is not connected to this workspace service." : able.reason}</Empty>;
-  const { path, proposed, free, reserve, testedAt, testing, near, cloud, unnamed, strange } = received;
+  const { path, proposed, state, free, reserve, testedAt, testing, near, cloud, unnamed, strange } = received;
   const place = path ?? proposed, from = receives.filter(item => item.on);
   return <KeepFocus label="The received folder" className="fi-block">
     <div className="fi-entry">
@@ -150,8 +152,8 @@ export function ReceivedFolder() {
       <div role="status"><p className="callout" data-tone={receivedTone(received)}>{testing ? "The test of the folder is running." : receivedText(view, received)}</p></div>
       {near.map(code => <p key={code} className="callout" data-tone="warn">{nearText[code]}</p>)}
       {cloud && <p className="callout" data-tone="warn">{cloudText}</p>}
-      <Facts rows={[["Takes files from", from.length ? <bdi>{from.map(item => nameOf(item.machine)).join(", ")}</bdi> : "No computer. You switch it on under Machines, at the other computer."],
-        ...path !== null ? [["In it", <Holds holds={received.holds} />] as [string, ReactNode], ["Free on its drive", free === null ? <Unknown /> : sizeText(free)] as [string, ReactNode],
+      <Facts rows={[["Takes files from", from.length ? <bdi>{from.map(item => nameOf(item.machine)).join(", ")}</bdi> : "No computer. You switch it on here, under Machines, in the entry of the other computer."],
+        ...path !== null ? [["In it", <><Holds holds={received.holds} />{received.holds && state !== "ready" && lastLook}</>] as [string, ReactNode], ["Free on its drive", free === null ? <Unknown /> : <>{sizeText(free)}{state !== "ready" && lastLook}</>] as [string, ReactNode],
           ["Last test", testedAt === null ? <Unknown /> : ago(view, testedAt)] as [string, ReactNode]] : [],
         ["Reserve", `${sizeText(reserve)} have to stay free`]]} />
       <div className="fi-actions">

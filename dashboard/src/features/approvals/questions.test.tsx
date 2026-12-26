@@ -430,3 +430,11 @@ test("a folder with a .git folder is never added with the answer", async () => {
   await push(next => { delete get(next, maps).git; });
   expect(within(detail()).getByRole("button", { name: "Allow and add the folder" })).toBeVisible();
 });
+
+test("a single file beside a .git folder is not told that its folder holds only a closed place", async () => {
+  const view = own();
+  Object.assign(get(view, river), { add: null, noAdd: "closed" });
+  const { user } = await open(view);
+  await user.click(row(/a file/));
+  expect(detail()).toHaveTextContent("This folder holds a .git folder or a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.");
+});

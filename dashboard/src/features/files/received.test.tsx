@@ -35,7 +35,7 @@ test("the folder shows its path, its state, what is in it, the space and who may
   for (const text of ["/work/received", "Ready. The last test worked at", "3 transfers, 1.2 GB, the oldest from", "212 GB", "20 GB have to stay free", "Build laptop"]) expect(page()).toHaveTextContent(text);
   await push((received, view) => { received.holds = null; received.free = null; received.testedAt = null; view.receives![0]!.on = false; });
   expect(within(page()).getAllByText("Not reported")).toHaveLength(3);
-  expect(page()).toHaveTextContent("No computer. You switch it on under Machines, at the other computer.");
+  expect(page()).toHaveTextContent("No computer. You switch it on here, under Machines, in the entry of the other computer.");
   await push(received => { received.holds = { transfers: 200, bytes: 9_000_000_000, oldest: 0, whole: false }; });
   expect(page()).toHaveTextContent("At least 200 transfers, 9 GB");
   await push(received => { received.holds = { transfers: 0, bytes: 0, oldest: 0, whole: true }; });
@@ -148,7 +148,7 @@ test("another folder takes a look and then a yes, and sends the real path that w
   await user.click(button("Use this folder"));
   for (const text of ["/work/real", "Until now", "/work/received", "Files in the old folder stay there.", "A project without Git and without a chat that AgentRelay knows is not noticed."]) expect(dialog()).toHaveTextContent(text);
   expect(within(dialog()).queryByRole("checkbox", { name: /Something is in this folder/ })).toBeNull();
-  await user.click(within(dialog()).getByRole("checkbox", { name: /End transfers that are running/ }));
+  await user.click(within(dialog()).getByRole("checkbox", { name: /If transfers are arriving, end them\. Their unfinished parts are deleted/ }));
   confirm();
   await user.click(button("Use this folder", dialog()));
   expect(body(sent[1]!)).toEqual({ kind: "received_choose", lookId: "look-1", path: "/work/real", filled: false, endRunning: true, policyVersion });
@@ -216,4 +216,30 @@ test("a lost answer is not shown as done", async () => {
   await user.click(button("Use this folder", dialog()));
   expect(dialog()).toHaveTextContent("No answer. It may have happened.");
   expect(within(dialog()).queryByRole("button", { name: "Use this folder" })).toBeNull();
+});
+
+test("what was seen in a folder that cannot be used now is told as from the last look", async () => {
+  const { push } = await open(), last = "From the last look at it. When that was is not reported.";
+  expect(page()).not.toHaveTextContent(last);
+  await push(received => { Object.assign(received, { state: "missing", free: null }); });
+  expect(within(page()).getByText(last).closest("dd")).toHaveTextContent("3 transfers, 1.2 GB");
+  await push(received => { Object.assign(received, { state: "blocked", free: 9_000_000_000 }); });
+  expect(within(page()).getAllByText(last)).toHaveLength(2);
+  // Nothing was seen, so nothing is old.
+  await push(received => { Object.assign(received, { holds: null, free: null }); });
+  expect(page()).not.toHaveTextContent(last);
+});
+
+test("the dialog says that files arrive only when a computer may send, and tells of an old folder only when there was one", async () => {
+  const { user, push } = await open(own({ unnamed: [], look: look() })), arrive = "Files from your other computers arrive here from now on.", old = "Files in the old folder stay there.";
+  const none = "No computer may send files here yet. Once you switch that on under Machines, they arrive in this folder.";
+  await user.type(field(), "/work/arrivals");
+  await user.click(button("Use this folder"));
+  for (const text of [arrive, old, "Until now"]) expect(dialog()).toHaveTextContent(text);
+  expect(dialog()).not.toHaveTextContent(none);
+  await user.keyboard("{Escape}");
+  await push((received, view) => { Object.assign(received, { state: "off", path: null, proposed: null }); view.receives![0]!.on = false; });
+  await user.click(button("Use this folder"));
+  expect(dialog()).toHaveTextContent(none);
+  for (const text of [arrive, old, "Until now", "If transfers are arriving"]) expect(dialog()).not.toHaveTextContent(text);
 });

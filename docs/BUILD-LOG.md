@@ -1157,6 +1157,9 @@ preview. The service does not fill these fields yet, so the live page says that 
 - **The bell** rings when the folder cannot be written while a computer may send here. It names no path.
 - **`.git`.** The look at a folder listed `.git` under what stays closed. It now stands apart as what goes along.
   The question tells of a `.git` folder and of how many links are left out, and such a folder is never approved with one answer.
+- **After the review.** The dialogs say when nothing can arrive yet, what the tick for arriving transfers deletes, what is only from the last
+  look, and that the check for keys does not see into the history of a repository. A transfer that came whole without its
+  final name rings like a failed one. That is a reading of the owner's "only failed ones", which he can still correct.
 - **Looking again.** An approved folder that is missing, moved or not looked at yet has a button for it.
 - **Preview.** The scenario "Your own computers" has the folder. The menu Simulate locks, fills or unplugs it.
 - **Not run.** Anything with the service or a real disk, the question of macOS, and Windows.
