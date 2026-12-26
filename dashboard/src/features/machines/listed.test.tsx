@@ -67,3 +67,14 @@ test("a chat that left keeps its name, says that it left, and never reads as the
   // Nothing is known of this one.
   expect(nameOf("other")).toBe("other");
 });
+
+test("the words for a chat that left cannot be borrowed, and one of another computer is told apart as an owner", async () => {
+  const view = old({ name: "Reed (no longer listed)" });
+  view.past = [{ id: "gone", name: "Reed", machine: "remote" }, { id: "double", name: "Reed (No longer listed)" }, { id: "lost", name: "Reed", machine: "unknown" }];
+  const { workspace } = await open(view, null);
+  const { nameOf, ownerOf } = workspace();
+  expect(nameOf("moss")).toBe("Agent “Reed (no longer listed)”");
+  expect(nameOf("double")).toBe("Agent “Reed (No longer listed)” (no longer listed)");
+  expect([nameOf("gone"), ownerOf("gone")]).toEqual(["Reed (no longer listed)", "Reed on Design PC (no longer listed)"]);
+  expect(ownerOf("lost")).toBe("Reed (no longer listed)");
+});

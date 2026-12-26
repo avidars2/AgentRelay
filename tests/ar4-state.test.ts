@@ -687,3 +687,21 @@ test("a chat that left the list keeps its name on what it wrote and did, and onl
   s.restart();
   assert.deepEqual(s.state.snapshot().past, [{ id: s.builder, name: "Moss" }]);
 });
+
+test("a page of the history names the agents in it, and a name says when it was of another computer", t => {
+  const names = new Map<string, { name: string | null; paused: boolean | null; machine?: string }>();
+  const s = studio(t, { sessionFacts: ids => new Map(ids.flatMap(id => names.has(id) ? [[id, names.get(id)!]] : [])) });
+  s.accepted("job");
+  s.operator({ op: "supersede", id: "job", version: 3, opId: "gone", evidence: "Not needed." });
+  // Nobody has a name, so nothing is said about it.
+  assert.equal("names" in s.state.history({}), false);
+  const host = s.state.snapshot().machines.find(row => row.host)!.id;
+  names.set(s.builder, { name: "Moss", paused: null, machine: "laptop" }).set(s.origin, { name: "Fable", paused: null, machine: host });
+  assert.deepEqual(s.state.history({ taskId: "job" }).names!.toSorted((a, b) => a.name.localeCompare(b.name)),
+    [{ id: s.origin, name: "Fable" }, { id: s.builder, name: "Moss" }]);
+  s.operator({ op: "revoke", session: s.builder });
+  s.state.invalidate();
+  assert.deepEqual(s.state.snapshot().past, [{ id: s.builder, name: "Moss", machine: "laptop" }]);
+  // Only of the entries on this page, and of who gets a message.
+  assert.equal("names" in s.state.history({ limit: 1 }), false);
+});

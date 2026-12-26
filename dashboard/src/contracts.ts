@@ -412,6 +412,7 @@ export type RolePrompt = {
   every: number | null;
 };
 
+export type PastName = { id: string; name: string; machine?: string };
 export type WorkspaceView = {
   id: string;
   name: string;
@@ -437,7 +438,8 @@ export type WorkspaceView = {
   messages: Message[];
   // Names of agents that are not in agents any more, only of those that the tasks and
   // messages here name. A label and nothing else. Sent on once it was sent, like chains.
-  past?: { id: string; name: string }[];
+  // machine only when it was another one than that of the workspace.
+  past?: PastName[];
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
@@ -651,7 +653,9 @@ export type HistoryQuery = {
 // A filtered page can hold few entries or none and still have a next cursor,
 // because one page reads a bounded part of the history. Only a null next means
 // that nothing older is left.
-export type HistoryPage = { entries: HistoryEntry[]; next: string | null };
+// names: what the agents in these entries are called, because older ones are named nowhere
+// in the view. Never with a machine, and not there when none of them has a name.
+export type HistoryPage = { entries: HistoryEntry[]; next: string | null; names?: PastName[] };
 
 export type Connection =
   // signingIn while a link from the terminal is being exchanged.

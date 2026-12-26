@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import type { Outcome } from "../dashboard/src/contracts.js";
+import type { HistoryPage, Outcome } from "../dashboard/src/contracts.js";
 import { confirmed, evidence, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute, type Peer } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -98,6 +98,21 @@ test("removing an old chat closes its open tasks in one step, and it leaves the 
   assert.equal(f.agent("Sable"), undefined);
   // The same request again is the receipt. A new one finds nothing.
   await keeps(f, () => f.submit({ kind: "remove", agentId: builderId, tasks: [], failing: 0 }), "unknown_target", /Nothing holds this chat/);
+});
+
+test("history still names a removed chat after the view has nothing of it any more", async t => {
+  const { f, builderId, tasks, end } = await old(t);
+  end();
+  confirmed(await remove(f, builderId));
+  put(f, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<60)
+    INSERT INTO task_history SELECT 'later-' || i, 1, 'create', json_set(snapshot, '$.version', 1, '$.owner', NULL, '$.phase', 'cancelled', '$.changedAt', ${f.view().now + 1})
+    FROM n, task_history WHERE task_id='${tasks[0]}' AND version=1`);
+  confirmed(await f.submit({ kind: "freeze", enabled: true }));
+  assert.ok(!f.view().tasks.some(item => tasks.includes(item.id)));
+  assert.ok(!f.view().past!.some(item => item.id === builderId));
+  const page = await f.history(`?taskId=${tasks[0]}`) as HistoryPage;
+  assert.ok(page.entries.some(item => item.actor === builderId && item.action === "accept"));
+  assert.deepEqual(page.names, [{ id: builderId, name: "Sable" }]);
 });
 
 test("a repeat of the same request answers from its receipt", async t => {
@@ -361,6 +376,7 @@ test("a chat of another computer is removed here only, and its home does not bri
   confirmed(await host.submit({ kind: "revoke", agentId: host.agent("Fable").id }));
   confirmed(await remove(host, heronThere));
   assert.equal(host.agent("Heron"), undefined);
+  assert.deepEqual(host.view().past!.find(item => item.id === heronThere), { id: heronThere, name: "Heron", machine: awayId });
   // With the marks again its home names it as before. It lists it, and here it stays out.
   await markBoth(pair);
   await settle(200);

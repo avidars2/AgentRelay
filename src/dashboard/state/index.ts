@@ -2,7 +2,7 @@
 // rebuild that shows a change raises the version and sends one delta.
 import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { TaskService } from "../../task-service.js";
-import type { Agent, Client, AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { Agent, Client, AgentKind, Claims, Machine, PastName, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
@@ -104,6 +104,9 @@ export function createStateProvider(options: StateOptions): StateProvider {
   let timer: unknown;
   let closed = false;
 
+  const namesOf = (ids: string[], host?: string): PastName[] => !ids.length ? [] : [...sessionFacts(ids)].flatMap(([id, { name, machine }]) =>
+    name === null ? [] : [{ id, name, ...host !== undefined && machine && machine !== host && { machine } }]);
+
   function build(now: number, version: number): WorkspaceView {
     const connected = clients.list();
     const facts = tasks.overview(now, {
@@ -124,7 +127,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     // What a chat wrote and did keeps its name after it left the list.
     const known = new Set(agents.map(agent => agent.id));
     const gone = options.sessionFacts ? [...named({ tasks: rows, messages: shown })].filter(id => !known.has(id)) : [];
-    const past = gone.length ? [...sessionFacts(gone)].flatMap(([id, { name }]) => name === null ? [] : [{ id, name }]) : [];
+    const past = namesOf(gone, gone.length ? devices.list().find(row => row.host)?.id : undefined);
     const hadWake = options.wakes?.hadWake?.();
     const chains = messages.chains?.();
     const textWait = messages.textWait?.();
@@ -205,13 +208,18 @@ export function createStateProvider(options: StateOptions): StateProvider {
   }
   const sources = [devices, messages, clients].map(source => source.onChange(unattended(invalidate)));
 
+  const read = createHistory(tasks, messages, options.history);
   return {
     snapshot() {
       const now = clock();
       if (!isFresh(now)) refresh(now);
       return { ...cached!, now };
     },
-    history: createHistory(tasks, messages, options.history),
+    history(query) {
+      const page = read(query);
+      const names = namesOf([...new Set(page.entries.flatMap(({ actor, deliveries }) => [actor, ...(deliveries ?? []).map(row => row.agent)]))]);
+      return names.length ? { ...page, names } : page;
+    },
     invalidate,
     onDelta(listener) {
       if (closed) return () => {};
