@@ -1,22 +1,22 @@
 // The received folder of the simulated workspace and the switches for receiving. No disk is read or
 // written. What a refusal says comes from shared/received.ts where the service has it from there.
-import type { Capability, IntentBody, ReceivedView, WorkspaceView } from "../contracts";
+import type { Capability, IntentBody, ReceivedView, StoppedTransfer, WorkspaceView } from "../contracts";
 import { receivedLimits, receivedRefusal, receivedRefusals, stateOfRefusal, type ReceivedRefusalCode } from "../shared/received";
 import { barText, receivingPath } from "../shared/receiving";
+import { transferLimitBounds } from "../shared/transfer-limit";
 import { recordAuthority } from "./people";
 import { need, type State } from "./types";
 
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 const off: Capability = { available: false, reason: "Receiving files is not connected to this workspace service." };
-export const noReceiving = { receive_from: off, received_look: off, received_choose: off, received_check: off, received_reserve: off, received_name: off, received_delete: off, folder_check: off };
-// No part of the page changes it yet.
-export const noLimit = { transfer_limit: off };
+export const noReceiving = { receive_from: off, received_look: off, received_choose: off, received_check: off, received_reserve: off, received_name: off, received_delete: off, folder_check: off, transfer_limit: off };
 
 const minute = 60_000, GB = 1_000_000_000;
-export const receivedAt = (now: number): Required<Pick<WorkspaceView, "received" | "receives">> => ({
+export const receivedAt = (now: number): Required<Pick<WorkspaceView, "received" | "receives" | "transferLimit">> => ({
   received: { state: "ready", path: "/work/received", problem: null, near: [], cloud: false, reserve: receivedLimits.reserve, free: 212 * GB, proposed: null,
     testedAt: now - 9 * minute, testing: false, holds: { transfers: 3, bytes: 1_240_000_000, oldest: now - 5_900 * minute, whole: true },
     unnamed: [{ id: "part-tools", machine: "mobile", name: "canyon-tools", files: 1_260, bytes: 86_000_000, at: now - 45 * minute }], strange: [], look: null },
+  transferLimit: { limit: transferLimitBounds.first, most: transferLimitBounds.most, count: 37, stopped: [] },
   // reportReceives() fills in the rest from the marks.
   receives: [{ machine: "mobile", on: true, changedAt: now - 6_000 * minute, bar: null }]
 });
@@ -123,6 +123,26 @@ export function checkFolder(state: State, { folderId }: Body<"folder_check">) {
   need(found, "unknown_target", "This folder is not in the list of approved folders any more.");
   Object.assign(found, { state: found.state === "moved" ? "moved" : "works", lookedAt: state.view.now });
   return recordAuthority(state, "folder_check", found.state === "moved" ? "The path of an approved folder leads to another folder." : "An approved folder is there and can be used.", null);
+}
+
+// The count stays. A higher number takes those off the list that this computer stopped.
+export function setTransferLimit(state: State, { limit }: Body<"transfer_limit">) {
+  const now = state.view.transferLimit;
+  need(now, "unavailable", off.available ? "" : off.reason);
+  need(Number.isSafeInteger(limit) && limit >= 1 && limit <= now.most, "invalid", `Choose at most ${now.most.toLocaleString("en-US")} transfers.`);
+  if (limit > now.limit) now.stopped = now.stopped.filter(item => item.where === "there");
+  now.limit = limit;
+  return recordAuthority(state, "transfer_limit", `Chats may take part in ${limit} ${limit === 1 ? "transfer" : "transfers"} in a row without you. ${now.count} ${now.count === 1 ? "is" : "are"} counted, and that stays.`, null);
+}
+// Chats go on until a limit stops them, here or on the other computer. For the menu of the preview.
+export function reachLimit(state: State, where: StoppedTransfer["where"]) {
+  const { view } = state, limit = view.transferLimit;
+  if (!limit) return;
+  if (where === "here") limit.count = limit.limit;
+  const rows: Pick<StoppedTransfer, "from" | "to" | "kind">[] = where === "here" ? [{ from: "sable", to: "heron", kind: "folder" }, { from: "iris", to: "flint", kind: "file" }] : [{ from: "heron", to: "iris", kind: null }];
+  for (const row of rows) if (!limit.stopped.some(item => item.where === where && item.from === row.from && item.to === row.to)) limit.stopped.push({ at: view.now, where, machine: "mobile", ...row });
+  // As in the service, a stop is no entry of the history.
+  view.version++;
 }
 
 // What can happen to the folder. For the menu of the preview.

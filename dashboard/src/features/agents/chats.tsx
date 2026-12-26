@@ -13,6 +13,8 @@ import { CodexPrograms, WakeProgram } from "./codex-program";
 import { OwnRestarts } from "./own";
 import { Gone, Outdated, TooHigh } from "./parts";
 import { TextWait } from "./text-wait";
+import { limitReached } from "../../shared/transfer-limit";
+import { StoppedTransfers, TransferLimitRow } from "./transfer-limit";
 import { Unattended, WorkNote } from "./unattended";
 import {
   codexNote, lastHourText, refusals, saysItIs, sharedNote, showsWakes, takenText, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
@@ -183,23 +185,33 @@ function StoppedList({ rows, why, open }: { rows: Stopped[]; why: (row: Stopped)
 // on. Unread copies of the orchestrator are another matter: only reading helps.
 export function EndedChains({ open = true }: { open?: boolean }) {
   const { view } = useWorkspace();
-  const { chains } = view;
-  if (!chains) return null;
-  const { ended, copiesFull = [] } = chains;
+  const { chains, transferLimit } = view;
+  if (!chains && !transferLimit) return null;
+  const { ended = [], copiesFull = [] } = chains ?? {}, stopped = transferLimit?.stopped ?? [];
+  // What another computer stopped goes on only from there.
+  const here = stopped.some(row => row.where === "here");
+  // A full count also refuses a yes of the operator, before it stopped any chat.
+  const full = limitReached(transferLimit);
   const lead = view.agents.find(agent => agent.role === "orchestrator" && agent.primary)?.name ?? "the primary orchestrator";
   return <>
     <WorkNote />
-    {ended.length > 0 && <div className="callout agent-ended" data-tone="warn">
-      <p><strong>A limit stopped messages of agents.</strong> They go on when you write to an agent, when you resume an
+    {(ended.length > 0 || stopped.length > 0 || full) && <div className="callout agent-ended" data-tone="warn">
+      {ended.length > 0 && chains && <><p><strong>A limit stopped messages of agents.</strong> They go on when you write to an agent, when you resume an
         agent or the workspace, or with this button.</p>
-      <StoppedList rows={ended} why={row => whyEnded(row, chains)} open={open} />
-      <ActionDialog kind="chain_resume" title="Let agents go on writing" confirm="Let them go on" trigger="Let them go on"
+      <StoppedList rows={ended} why={row => whyEnded(row, chains)} open={open} /></>}
+      {stopped.length > 0 && <><p><strong>A limit stopped transfers between your computers.</strong>{here && ` The chats can ask again when you write to an agent, when you
+        resume an agent or the workspace, or with this button.`}</p>
+      <StoppedTransfers rows={stopped} /></>}
+      {full && !here && <p><strong>The limit of transfers in a row is reached.</strong> No other one starts until you write to an agent, resume an
+        agent or the workspace, or press this button.</p>}
+      {(ended.length > 0 || here || full) && <ActionDialog kind="chain_resume" title={here || full ? "Let agents go on" : "Let agents go on writing"} confirm="Let them go on" trigger="Let them go on"
         impact={seen => <>
           <p>Every agent may write again where a role communication limit allows it. All chains and counts of the whole workspace start at 0.</p>
           <p>A message that was refused was not stored, so it is not sent now. The agent has to write it again.</p>
+          {seen.transferLimit && <p>The count of transfers starts at 0 too. A transfer that was stopped was not kept, so the chat has to ask for it again.</p>}
           <Outdated seen={seen} />
         </>}
-        body={seen => ({ kind: "chain_resume", policyVersion: seen.policyVersion })} />
+        body={seen => ({ kind: "chain_resume", policyVersion: seen.policyVersion })} />}
     </div>}
     {copiesFull.length > 0 && <div className="callout agent-ended" data-tone="warn">
       <p><strong>Too many unread copies wait for {lead}.</strong> These agents can write only to {lead} until {lead} reads
@@ -387,19 +399,22 @@ function InboxHold() {
 // The switches for the whole workspace. Not shown while no service reports them.
 export const AgentWaking = standalone(function AgentWaking() {
   const { view } = useWorkspace();
-  const { waking, chains } = view;
-  if (!waking && !chains) return null;
-  return <section className="agent-panel agent-waking" aria-label="Waking and chains">
+  const { waking, chains, transferLimit } = view;
+  if (!waking && !chains && !transferLimit) return null;
+  return <section id="agent-waking" tabIndex={-1} className="agent-panel agent-waking" aria-label="Waking and chains">
     <h2>Waking and chains</h2>
     {waking && <p className="agent-hint">A wake-up starts a new turn in an idle chat because a message waits for it.
       {view.agents.some(agent => showsWakes(view, agent)) && ` A chat of this computer that can be woken shows in its row how often that was in the last hour. “Waking” in its details shows it by day. ${takenText}`}</p>}
     {chains && <p className="agent-hint">A chain is a run of messages between agents with none from you in between. You set its limit
       here, at “Chain of messages”.</p>}
+    {transferLimit && <p className="agent-hint">A transfer sends files from a chat on one of your computers to a chat on another one. Those of this
+      computer are counted in a row too, and you set their limit at “Transfers”.</p>}
     <EndedChains />
     <Facts rows={[
       ...waking ? [["Waking", <WakeAll />], ["Wake-ups of all agents", <WakeTotalRow />], ["Looks at the inbox at a limit", <InboxHold />]] as [string, ReactNode][] : [],
       ...waking?.codex ? [["Program that wakes Codex", <CodexPrograms search={waking.codex} />] as [string, ReactNode]] : [],
       ...chains ? [["Chain of messages", <ChainLimit />] as [string, ReactNode]] : [],
+      ...transferLimit ? [["Transfers", <TransferLimitRow />] as [string, ReactNode]] : [],
       ...chains && view.own ? [["Your other computers", <OwnRestarts />] as [string, ReactNode]] : [],
       ...chains?.unattended ? [["Work without you", <Unattended />] as [string, ReactNode]] : [],
       ...chains?.perAgent !== undefined ? [["Messages of one agent", <AgentTexts />] as [string, ReactNode]] : [],

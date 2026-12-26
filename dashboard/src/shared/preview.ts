@@ -19,6 +19,7 @@ export interface PreviewSource extends WorkspaceSource {
   comeBack?(agentId: string): void;
   // Something happens to the received folder, by the name that the source gives it.
   changeReceived?(event: string): void;
+  reachLimit?(where: "here" | "there"): void;
   readonly receivedEvents?: Readonly<Record<string, string>>;
   // Affects only the next submitted action.
   failNext(failure: "lost_reply" | "version_conflict" | null): void;

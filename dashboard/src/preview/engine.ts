@@ -169,8 +169,7 @@ function perform(state: State, body: IntentBody): string {
     case "received_name": return received.nameReceived(state, body);
     case "received_delete": return received.deleteReceived(state, body);
     case "folder_check": return received.checkFolder(state, body);
-    // Never available here, so it is refused before this.
-    case "transfer_limit": throw new Refused("unavailable", "");
+    case "transfer_limit": return received.setTransferLimit(state, body);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

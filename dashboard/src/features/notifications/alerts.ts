@@ -4,6 +4,7 @@ import { identityOpen } from "../../shared/attention";
 import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
 import { fileCount, givenName, openQuestions, questionTitle, sizeText, whyAsked } from "../../shared/questions";
 import { cannotReceive, receivedText } from "../../shared/receiving";
+import { goThere } from "../../shared/transfer-limit";
 import { recipientOf } from "../../shared/recipient";
 import type { Selection } from "../../shared/workspace";
 
@@ -188,6 +189,17 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
   for (const { id, machine, name, at } of view.received?.unnamed ?? []) {
     add({ key: `unnamed:${id}`, kind: "failure", tone: "danger", label: "No final name", title: `A transfer from ${view.machines.find(item => item.id === machine)?.name ?? "another computer"}`, given: name,
       detail: "All of it is here, but it could not get its final name. Under Files you try again or delete these files.", at, target: { section: "Files", selection: {} } });
+  }
+  // One for each computer whose limit stopped something, however often it did.
+  const limits = new Map<string | null, number>();
+  for (const { where, machine, at } of view.transferLimit?.stopped ?? []) {
+    const id = where === "here" ? null : machine;
+    if (!limits.has(id)) limits.set(id, at);
+  }
+  for (const [id, at] of limits) {
+    add({ key: `transfers:${id ?? "here"}`, kind: "interrupted", tone: "warn", label: "Limit of transfers",
+      title: `Transfers stopped by the limit ${id === null ? "of this computer" : `on ${view.machines.find(item => item.id === id)?.name ?? "another computer"}`}`,
+      detail: id === null ? "The chats can ask again when you write to an agent or let them go on under Agents." : goThere, at, target: { section: "Agents", selection: {} } });
   }
   return alerts.sort((a, b) => alertKinds.indexOf(a.kind) - alertKinds.indexOf(b.kind) ||
     (b.at ?? 0) - (a.at ?? 0) || (a.key < b.key ? -1 : 1));

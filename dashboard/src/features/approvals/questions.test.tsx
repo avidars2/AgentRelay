@@ -311,6 +311,20 @@ test("frozen, nothing can be allowed and everything can be refused, also in an o
   expect(sent.map(item => item.kind)).toEqual(["transfer_refuse"]);
 });
 
+test("at the limit of transfers nothing can be allowed and everything can be refused, and the way out is named", async () => {
+  const { user, sent, push } = await open();
+  await user.click(row(/river/));
+  await press(user, "Allow once");
+  await push(view => { view.transferLimit!.count = view.transferLimit!.limit; });
+  await press(user, "Allow once", dialog());
+  expect(sent).toEqual([]);
+  expect(dialog()).toHaveTextContent("The limit of transfers in a row is reached. Let them go on first. The button for it is under Agents.");
+  await press(user, "Keep as is", dialog());
+  await press(user, "Refuse");
+  await press(user, "Refuse", dialog());
+  expect(sent.map(item => item.kind)).toEqual(["transfer_refuse"]);
+});
+
 test("a question that changed under an open dialog says so and keeps the version that was read", async () => {
   const { user, sent, push, answer } = await open();
   answer(async () => ({ status: "denied", code: "stale", message: "This question changed after you opened it. Look at it and decide again." }));

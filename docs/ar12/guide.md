@@ -266,8 +266,28 @@ A workspace from before these numbers keeps its old ones, 10 and 30, until you c
    starts all chains and counts of the workspace again.
 4. The refused message was **not stored**. The chat has to send it again. Ask it to.
 
+Transfers between your computers have a limit of their own, see [below](#a-limit-stopped-transfers).
+
 `copy_full` is another case. The orchestrator has too many unread copies. Ask it to
 read its inbox. The button does not help there.
+
+### A limit stopped transfers
+
+A transfer sends files from a chat on one of your computers to a chat on another one. Each computer counts the transfers of its own
+chats, sent and received together, and starts no other one at its limit until you take part. *So far only the
+pages exist, with invented data. Sending and receiving are still being built.*
+
+A new workspace stops after 100 transfers in a row, and you can set 1 to 1,000. The number stands under Agents, "Waking and chains",
+"Transfers". A transfer counts when it first runs. Going on after a break does not count again.
+
+1. The bell rings once for each computer whose limit stopped something. Agents then shows who was stopped, for whom and
+   with what kind of transfer. No name and no size is known, because the files were not looked at.
+2. If the limit of this computer stopped it, press **"Let them go on"**, write to an agent, or resume one. The count starts again,
+   together with those for messages. A higher limit also lets them ask again, but the count stays.
+3. If another computer stopped it, write to an agent there, or go there. The button on this computer does not change its count.
+4. A transfer that was stopped was **not kept**. The chat has to ask for it again.
+
+A question about a transfer stays while the limit is reached. You can refuse it, but a yes counts only after you let them go on.
 
 ### Let agents work while you are away
 
@@ -275,7 +295,7 @@ Under Agents, "Waking and chains", "Work without you", press "Let them work unti
 Until then no chain is stopped. *Tested with simulated clients, not tried with real ones.*
 
 - **What still holds:** the number of messages of each agent, how long a message waits, both limits on wake-ups, pauses and
-  role communication limits. With 200 messages for each agent a busy night can end early, so look at that number first.
+  role communication limits. The limit of transfers in a row holds too. With 200 messages for each agent a busy night can end early, so look at that number first.
 - It ends at its time, when you end it, and when you press "Freeze all". A resume does not bring it back.
 - Starting it counts as taking part: agents that a limit had stopped go on, and all counts start at 0.
 - It holds on this computer only. Another one still stops a chain with its chats at its own limit.

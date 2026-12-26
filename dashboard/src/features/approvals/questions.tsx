@@ -7,6 +7,7 @@ import { Button, Chip, Facts, GivenName, Path, Unknown } from "../../components/
 import { ago, clockOn, moment } from "../../shared/format";
 import { fileCount, givenName, openQuestions, questionTitle, sizeText, waitingCount, whyAsked } from "../../shared/questions";
 import { addBars, outsideReasons } from "../../shared/transfer";
+import { limitReached, noYes } from "../../shared/transfer-limit";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { count, selectionOf, waitingItems } from "./model";
 import { Outdated } from "./parts";
@@ -120,7 +121,7 @@ export function QuestionDetail({ id }: { id: string }) {
   const lost = notices.some(({ intent }) => (intent?.kind === "transfer_allow" || intent?.kind === "transfer_refuse") && intent.questionId === id);
   const next = waitingItems(view).find(item => item.question?.id !== id);
   const allow = can("transfer_allow"), bar = view.frozen ? "Everything is frozen. Resume before you allow a transfer."
-    : question && question.more > 0 ? notAll : null;
+    : limitReached(view.transferLimit) ? `${noYes} The button for it is under Agents.` : question && question.more > 0 ? notAll : null;
   const gate = allow.available && bar ? { available: false as const, reason: bar } : allow;
   const refuse = can("transfer_refuse");
   const start = (choice: Choice) => { setSilence(false); setDeciding({ id, choice }); };

@@ -59,7 +59,7 @@ function StripRow({ strip }: { strip: Strip }) {
   const { task, machine } = strip.target.selection;
   const others = task ? [] : strip.tasks.map(item => item.title);
   if (others.length && elsewhere) others.push(words.elsewhere(elsewhere));
-  const open = openText[strip.target.section] ?? words.openTask;
+  const open = (strip.target.section === "Agents" && !strip.target.selection.agent ? words.openAgents : openText[strip.target.section]) ?? words.openTask;
   return <li className="d-strip" data-tone={strip.tone} data-side={side ?? undefined}>
     <div className="d-strip-side">
       <span>{at === null || !isTime(at) ? <Unknown>{at === null ? words.timeNotReported : words.timeNotKnown}</Unknown>
