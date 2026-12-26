@@ -26,13 +26,35 @@ export function lookers(t: TestContext) {
   return seen;
 }
 
+// Counts the cleanings of the received folder that are over. The view does not say when one is.
+function cleanings(t: TestContext) {
+  const real = child.spawn, programs = child as { spawn: unknown }, seen = { over: 0 };
+  const set = (spawn: unknown) => { programs.spawn = spawn; syncBuiltinESMExports(); };
+  set((...args: Parameters<typeof real>) => {
+    const started = real(...args), { send } = started;
+    if (JSON.stringify(args[1]).includes("ar7-received-child")) started.send = ((...given: Parameters<typeof send>) => {
+      if ((given[0] as { do?: string }).do === "tidy") started.once("exit", () => { seen.over++; });
+      return send.apply(started, given);
+    }) as typeof send;
+    return started;
+  });
+  t.after(() => set(real));
+  return seen;
+}
+
 export async function receiving(t: TestContext) {
-  const made = receiver(t), pair = await own(t, undefined, { places: made.places, received: { program } }), { away, hostId } = pair;
+  const cleaned = cleanings(t), made = receiver(t), pair = await own(t, undefined, { places: made.places, received: { program } }), { away, hostId } = pair;
   const received = () => away.view().received!, from = () => away.view().receives!.find(item => item.machine === hostId)!;
   const flip = (enabled: boolean, path: string | null = received().path ?? received().proposed) => away.submit({ kind: "receive_from", machineId: hostId, enabled, path });
   // Until the test and the look behind an action are over.
   const quiet = () => until(() => !received().testing && received().testedAt !== null, "the test of the folder");
-  return { ...made, ...pair, received, from, flip, quiet, on: async () => { confirmed(await flip(true)); await quiet(); } };
+  async function on() {
+    confirmed(await flip(true));
+    await quiet();
+    // It follows the first test. It would take a part that a second connection makes meanwhile.
+    await until(() => cleaned.over, "the first cleaning");
+  }
+  return { ...made, ...pair, received, from, flip, quiet, on };
 }
 export type Receiving = Awaited<ReturnType<typeof receiving>>;
 

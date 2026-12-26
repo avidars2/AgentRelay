@@ -56,6 +56,16 @@ test("each way off works, and only he switches it on again", slow, async t => {
   const both = () => meanwhile([host, away], () => ownOf(away, hostId).counts && ownOf(host, awayId).counts, "both marks");
   const db = new DatabaseSync(join(away.stateDirectory, "tasks.sqlite")), rows = () => db.prepare("SELECT * FROM dash_receives").all().length;
   t.after(() => db.close());
+  // Soon after a start one connection can take the place of another. Meanwhile an on is refused, and he tries again.
+  const on = async () => {
+    for (let tries = 1; ; tries++) {
+      await both();
+      const said = await f.flip(true);
+      if (said.status === "confirmed") return f.quiet();
+      assert.ok(tries < 20, "Timed out waiting for a connection that stays");
+      refused(said, "unavailable");
+    }
+  };
   // What does not switch it off.
   await f.on();
   assert.equal(rows(), 1);
@@ -73,10 +83,11 @@ test("each way off works, and only he switches it on again", slow, async t => {
   confirmed(await f.flip(false));
   // The mark here, the mark there. New ones bring nothing back, and a start does not either.
   for (const [what, off] of [["the mark here", () => unmark(away, hostId)], ["the mark there", () => unmark(host, awayId)]] as const) {
-    await f.on();
+    await on();
     assert.equal(isOn(), true);
     confirmed(await off());
-    await until(() => !isOn(), what);
+    // The other computer may have to wait before it tells of its mark, by the clock of the test.
+    await meanwhile([host, away], () => !isOn(), what);
     assert.deepEqual([f.from().on, f.from().bar], [false, "not_own"], what);
     // Not only passed over: nothing of it is left.
     await until(() => rows() === 0, `the end of the row, ${what}`);
@@ -91,7 +102,7 @@ test("each way off works, and only he switches it on again", slow, async t => {
     assert.equal(isOn(), false, `${what}, after a start`);
   }
   // The pairing.
-  await f.on();
+  await on();
   confirmed(await away.submit({ kind: "device", machineId: hostId, action: "revoke", fingerprint: null }));
   assert.equal(isOn(), false);
   assert.equal(away.view().receives!.some(row => row.on), false);
@@ -280,12 +291,17 @@ test("the other computer learns nothing of the folder or the switch", slow, asyn
   assert.equal(host.view().receives!.some(row => row.on), false);
 });
 
-// The folder for the page over the real one, with short times.
+// The folder for the page over the real one. An action waits as long as in the program, because each one
+// starts processes and the computer can be busy. Only a test of a late answer takes a short time.
+const short = { limits: { answer: 2_000 } };
 function desk(t: TestContext, options: Partial<ReceivedDeskOptions> = {}) {
-  const made = service(t), news = { count: 0 }, lists = new Map<string, TransferRow[]>();
-  const it = createReceivedDesk({ received: made.received, places: made.places, clock: () => made.time.now, limits: { answer: 700 }, accepted: ({ machine, id }) => lists.get(`${machine}/${id}`) ?? null, changed() { news.count++; }, ...options });
+  const made = service(t), news = { count: 0 }, lists = new Map<string, TransferRow[]>(), { received } = made;
+  // The cleaning and the weighing go on after the test of the folder.
+  let after = 0;
+  const seen = <A extends unknown[], R>(work: (...given: A) => Promise<R>) => (...given: A) => { after++; return work(...given).finally(() => { after--; }); };
+  const it = createReceivedDesk({ received: { ...received, clean: seen(received.clean), weighAll: seen(received.weighAll) }, places: made.places, clock: () => made.time.now, accepted: ({ machine, id }) => lists.get(`${machine}/${id}`) ?? null, changed() { news.count++; }, ...options });
   t.after(() => it.close());
-  const view = () => it.view(), quiet = async () => { await settle(50); await until(() => !view().testing, "the test"); await settle(250); };
+  const view = () => it.view(), quiet = async () => { await settle(50); await until(() => !view().testing && !after, "the test and what follows it"); };
   // A transfer from the other computer: its list, and all of its files or none.
   async function part(rows = [file(9, "Rock.txt")], whole = true) {
     const given = offer(rows), { id } = need(await made.received.accept(given));
@@ -304,7 +320,7 @@ function desk(t: TestContext, options: Partial<ReceivedDeskOptions> = {}) {
 const words = (answer: unknown) => { denied(answer); return (answer as { words: string }).words; };
 
 test("a folder that does not answer in time stores nothing, and he decides again", slow, async t => {
-  const f = desk(t), hang = f.at("hang");
+  const f = desk(t, short), hang = f.at("hang");
   writeFileSync(hang, "");
   assert.equal(words(await f.actions.ready(f.place)), mac ? asksOnScreen : "The folder did not answer in time. Try again later.");
   rmSync(hang);
@@ -516,7 +532,7 @@ test("a refused choice of another folder ends no transfer, and a look counts onc
 });
 
 test("when the other folder does not answer in time a running transfer goes on, and nothing is deleted after the answer", slow, async t => {
-  const f = desk(t), next = join(f.home, "Received"), rows = [file(9, "Rock.txt")];
+  const f = desk(t, short), next = join(f.home, "Received"), rows = [file(9, "Rock.txt")];
   await f.use();
   const id = await f.part(rows, false), look = await f.looked(next);
   let go = () => {}, begun = () => {};
