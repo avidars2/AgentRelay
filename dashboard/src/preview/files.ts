@@ -102,7 +102,9 @@ export function allowTransfer(state: State, { questionId, questionVersion, add: 
   need(found.version === questionVersion, "stale", "This question changed after you opened it. Look at it and decide again.");
   need(!state.view.frozen, "frozen", "Everything is frozen. Resume before you allow a transfer.");
   need(folder === null || found.add?.path === folder, "stale", "This path leads to another place than the one that you saw. Look at it again.");
-  if (folder !== null) add(state, folder, { kind: "named", roles: [found.role], agents: [] });
+  // As in the service: an entry that is there already with its check on is enough.
+  const users: FolderUsers = { kind: "named", roles: [found.role], agents: [] };
+  if (folder !== null && !files(state).approvedFolders.some(item => item.path === folder && item.secrets && JSON.stringify(item.users) === JSON.stringify(users))) add(state, folder, users);
   Object.assign(found, { state: "allowed", version: found.version + 1, ends: state.view.now + askLimits.holds });
   const once = "Allowed this transfer once. The yes ends after 10 minutes if nothing started.";
   return recordAuthority(state, "transfer_allow", folder === null ? once : `${once} The folder is approved for the role ${found.role}, with its secret check on.`, null);

@@ -23,10 +23,11 @@ export const fileCount = (files: number) => `${files.toLocaleString("en-GB")} ${
 export const lastName = (path: string) => path.split(path.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).at(-1) ?? path;
 
 type NameOf = (id: string) => string;
-export const whatText = ({ kind, places, files }: TransferQuestion) => kind === "files" ? fileCount(files)
-  : `${kind === "folder" ? "the folder " : ""}“${lastName(places[0]?.path ?? "")}”`;
-export const questionTitle = (question: TransferQuestion, nameOf: NameOf) =>
-  `${nameOf(question.from)} wants to send ${whatText(question)} to ${nameOf(question.to)} on ${nameOf(question.machine)}`;
+// Without the name of the file, which is the choice of a chat and could write a sentence of its own.
+export const questionTitle = ({ kind, files, from, to, machine }: TransferQuestion, nameOf: NameOf) =>
+  `${nameOf(from)} wants to send ${kind === "files" ? fileCount(files) : `a ${kind}`} to ${nameOf(to)} on ${nameOf(machine)}`;
+// The name of the one file or folder. Null: there are several, and the details list them.
+export const givenName = ({ kind, places }: TransferQuestion) => kind === "files" ? null : lastName(places[0]?.path ?? "");
 
 export const tierWhy = "Tier A asks for every transfer.";
 // Why he is asked. With several files each one also says it for itself.

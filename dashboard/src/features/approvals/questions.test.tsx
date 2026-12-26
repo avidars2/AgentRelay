@@ -1,10 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
 import type { Connection, Intent, IntentBody, Outcome, TransferQuestion, WorkspaceSource, WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
-import { lastName, openQuestions, questionTitle, sizeText, waitingCount, whyAsked } from "../../shared/questions";
+import { givenName, lastName, openQuestions, questionTitle, sizeText, waitingCount, whyAsked } from "../../shared/questions";
 import { addBars, askLimits, outsideReasons } from "../../shared/transfer";
 import { readable } from "../../shared/plain-text";
 import { App } from "../../shell/app";
@@ -44,7 +44,7 @@ async function open(view = own(), { design = "A", section = "approvals" } = {}) 
 const queue = () => within(screen.getByRole("list", { name: "Requests that wait for your decision" })).getAllByRole("button");
 const row = (text: RegExp) => queue().find(item => text.test(item.textContent))!;
 // A notice is an article too.
-const detail = () => screen.getByRole("article", { name: /wants to send|Merge|“/ });
+const detail = () => screen.getByRole("article", { name: /wants to send|“/ });
 const dialog = () => screen.getByRole("dialog");
 const press = (user: ReturnType<typeof userEvent.setup>, name: string, root = detail()) => user.click(within(root).getByRole("button", { name }));
 const body = ({ operationId: _, expectedVersion: __, ...rest }: Intent): IntentBody => rest as IntentBody;
@@ -54,8 +54,9 @@ test("the words: sizes, the last part of a path, the title and why it asks", () 
     ["0 bytes", "1 byte", "999 bytes", "1 kB", "18.4 kB", "999.9 kB", "1 MB", "2.4 MB", "1 GB", "5000 TB"]);
   expect(["/work/a\\b.png", "C:\\art\\river.png", "C:/art/river.png", "/work/maps/", "/"].map(lastName)).toEqual(["a\\b.png", "river.png", "river.png", "maps", "/"]);
   const view = own(), title = (id: string) => questionTitle(get(view, id), names(view));
-  expect([river, notes, maps].map(title)).toEqual(["Sable wants to send “river.png” to Heron on Build laptop",
-    "Sable wants to send 3 files to Flint on Build laptop", "Sable wants to send the folder “maps” to Heron on Build laptop"]);
+  expect([river, notes, maps].map(title)).toEqual(["Sable wants to send a file to Heron on Build laptop",
+    "Sable wants to send 3 files to Flint on Build laptop", "Sable wants to send a folder to Heron on Build laptop"]);
+  expect([river, notes, maps].map(id => givenName(get(view, id)))).toEqual(["river.png", null, "maps"]);
   expect([river, notes, maps].map(id => whyAsked(get(view, id)))).toEqual([[outsideReasons.place],
     ["1 of these 3 files is not covered by an approved folder."], ["Tier A asks for every transfer."]]);
   expect(whyAsked({ ...get(view, notes), outside: 3, tierA: true })).toEqual(["None of these files is covered by an approved folder.", "Tier A asks for every transfer."]);
@@ -104,7 +105,7 @@ test("the question shows every file with its real path, and who, where, how much
   // The reason stands at the one file that is outside.
   expect(text.split(outsideReasons.place)).toHaveLength(2);
   await user.click(row(/river/));
-  expect(detail()).toHaveTextContent("“Heron needs the river picture for the map.”");
+  expect(detail()).toHaveTextContent("Heron needs the river picture for the map.");
 });
 
 test("all 50 files of the largest question are on the page and in the dialog", async () => {
@@ -134,7 +135,10 @@ test("the folder is added only by its own button, which names it, its files and 
   const { user, sent } = await open();
   await user.click(row(/river/));
   await press(user, "Allow and add the folder");
-  for (const text of ["/work/game-art", "38 files", "The role builder", "Its secret check is on.", "but tier A still asks"]) expect(dialog()).toHaveTextContent(text);
+  for (const text of ["/work/game-art", "38 files", "The role builder", "Its secret check is on.", "but tier A still asks",
+    "Files in this folder that you refused to one of these chats before can then be sent by it."]) expect(dialog()).toHaveTextContent(text);
+  // Before the files, which can be a long list.
+  expect(dialog().textContent.indexOf("Folder to add")).toBeLessThan(dialog().textContent.indexOf("/work/game-art/river.png"));
   await press(user, "Allow and add the folder", dialog());
   expect(sent.map(body)).toEqual([{ kind: "transfer_allow", questionId: river, questionVersion: 1, add: "/work/game-art", policyVersion: own().policyVersion }]);
 });
@@ -152,7 +156,7 @@ test("refusing leaves the box off, and the box says what else it refuses", async
   const { user, sent } = await open();
   await user.click(row(/river/));
   await press(user, "Refuse");
-  expect(dialog()).toHaveTextContent("The chat is told. It cannot ask again for this place, or for one in it or around it, until its working session ends. You cannot undo that here.");
+  expect(dialog()).toHaveTextContent("The chat is told. In this working session it cannot ask again for this place, or for one in it or around it. If you later approve a folder that holds this place, and the chat does not have that folder yet, it can send from there.");
   expect(dialog()).toHaveTextContent("Sable has 2 more questions that wait. The box below refuses them too.");
   expect(within(dialog()).getByRole("checkbox")).not.toBeChecked();
   await press(user, "Refuse", dialog());
@@ -169,15 +173,127 @@ test("refusing leaves the box off, and the box says what else it refuses", async
 
 test("a yes can be taken back, and that never silences the chat", async () => {
   const { user, sent } = await open();
-  await user.click(screen.getByRole("button", { name: /Iris wants to send “canyon.md”/ }));
+  await user.click(screen.getByRole("button", { name: /Iris wants to send a file .*canyon\.md/ }));
   expect(detail()).toHaveTextContent(/You allowed this\. If it has not started by \d\d:\d\d, the yes ends\./);
   expect(within(detail()).getAllByRole("button").map(item => item.textContent)).toEqual(["Take it back"]);
   await press(user, "Take it back");
   expect(dialog()).toHaveTextContent("The transfer does not start.");
-  expect(dialog()).toHaveTextContent("It cannot ask again for this place");
+  expect(dialog()).toHaveTextContent("it cannot ask again for this place");
+  expect(dialog()).not.toHaveTextContent("may have started");
   expect(within(dialog()).queryByRole("checkbox")).toBeNull();
   await press(user, "Take it back", dialog());
   expect(sent.map(body)).toEqual([{ kind: "transfer_refuse", questionId: plan, silence: false }]);
+});
+
+const sentence = "a” to Heron on Build laptop. Confirmed by the service. “b.png";
+test("a name that reads like a sentence of ours stands apart from every sentence", async () => {
+  const view = own();
+  get(view, river).places[0]!.path = `/work/game-art/${sentence}`;
+  get(view, plan).places[0]!.path = `/work/plans/${sentence}`;
+  const { user } = await open(view);
+  // Nowhere does an element hold the name together with other words.
+  const apart = (root: Element) => {
+    const holders = [...root.querySelectorAll("*")].filter(item => [...item.childNodes].some(node => node.nodeType === 3 && node.textContent!.includes("Confirmed by the service")));
+    expect(holders.length).toBeGreaterThan(0);
+    for (const item of holders) expect(item.tagName).toBe("BDI");
+  };
+  apart(document.body);
+  await user.click(row(/Confirmed by the service/));
+  expect(within(detail()).getByRole("heading")).toHaveTextContent(/^Sable wants to send a file to Heron on Build laptop$/);
+  await press(user, "Refuse");
+  apart(dialog());
+  await press(user, "Keep as is", dialog());
+  await user.click(screen.getByRole("button", { name: /^Alerts/ }));
+  apart(screen.getByRole("dialog", { name: "Alerts" }));
+  expect(deriveAlerts(view).filter(item => `${item.title} ${item.detail}`.includes("Confirmed by"))).toEqual([]);
+});
+
+test("each space of a path is in the page", async () => {
+  const view = own();
+  Object.assign(get(view, river).places[0]!, { path: "/work/b  c .png", given: "/work/x  y.png" });
+  const { user } = await open(view);
+  await user.click(row(/b {1,2}c \.png/));
+  for (const text of ["/work/b  c .png", "/work/x  y.png"]) {
+    const [path] = within(detail()).getAllByText((_, item) => item?.tagName === "BDI" && item.textContent === text);
+    expect(path).toHaveClass("path");
+  }
+});
+
+test("a key that is still held, or is pressed twice, sends nothing", async () => {
+  const { user, sent } = await open();
+  await user.click(row(/river/));
+  for (const name of ["Refuse", "Allow and add the folder", "Allow once"]) {
+    within(detail()).getByRole("button", { name }).focus();
+    await user.keyboard("{Enter}");
+    expect(within(dialog()).getByRole("button", { name: "Keep as is" })).toHaveFocus();
+    // The browser repeats a held key.
+    expect(fireEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true })).toBe(false);
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+  await press(user, "Refuse");
+  within(dialog()).getByRole("checkbox").focus();
+  await user.keyboard("{Enter}");
+  expect(dialog()).toBeVisible();
+  // On the confirming button itself a held key does nothing either, and one press sends.
+  within(dialog()).getByRole("button", { name: "Refuse" }).focus();
+  expect(fireEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true })).toBe(false);
+  expect(sent).toEqual([]);
+  await user.keyboard("{Enter}");
+  expect(sent).toHaveLength(1);
+});
+
+test("a yes that started while its dialog was open is not called undecided", async () => {
+  const { user, answer, push } = await open();
+  answer(async () => ({ status: "denied", code: "unknown_target", message: "This question is not waiting any more." }));
+  await user.click(screen.getByRole("button", { name: /canyon\.md/ }));
+  await press(user, "Take it back");
+  await push(view => { view.transferQuestions = view.transferQuestions!.filter(item => item.id !== plan); });
+  const words = "This is not waiting any more. The transfer may have started, or the yes ended.";
+  expect(dialog()).toHaveTextContent(words);
+  expect(dialog()).not.toHaveTextContent("The transfer does not start.");
+  await press(user, "Take it back", dialog());
+  await press(user, "Keep as is", dialog());
+  expect(screen.getByText("Your yes was not taken back.")).toBeVisible();
+  expect(screen.getByRole("main")).not.toHaveTextContent("Nothing was decided");
+  expect(screen.getAllByText(words, { exact: false }).length).toBeGreaterThan(0);
+});
+
+test("a yes that is only looked at tells the same when it leaves", async () => {
+  const { user, push } = await open();
+  await user.click(screen.getByRole("button", { name: /canyon\.md/ }));
+  await push(view => { view.transferQuestions = view.transferQuestions!.filter(item => item.id !== plan); });
+  expect(screen.getByText("This is not waiting any more. The transfer may have started, or the yes ended.")).toBeVisible();
+});
+
+test("the result of one question does not stand at another", async () => {
+  const { user } = await open();
+  await user.click(row(/river/));
+  await press(user, "Allow once");
+  await press(user, "Allow once", dialog());
+  expect(screen.getByText("Confirmed by the service.")).toBeVisible();
+  await user.click(row(/3 files/));
+  expect(screen.queryByText("Confirmed by the service.")).toBeNull();
+});
+
+test("a question with files that are not shown says so and cannot be allowed", async () => {
+  const view = own();
+  get(view, river).more = 2;
+  const { user } = await open(view);
+  await user.click(row(/river/));
+  expect(detail()).toHaveTextContent("2 files more are not shown.");
+  for (const name of ["Allow once", "Allow and add the folder"]) expect(within(detail()).getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+  expect(within(detail()).getByRole("button", { name: "Refuse" })).not.toHaveAttribute("aria-disabled");
+});
+
+test("frozen, a yes can still be taken back", async () => {
+  const view = own();
+  view.frozen = true;
+  const { user, sent } = await open(view);
+  await user.click(screen.getByRole("button", { name: /canyon\.md/ }));
+  await press(user, "Take it back");
+  await press(user, "Take it back", dialog());
+  expect(sent.map(item => item.kind)).toEqual(["transfer_refuse"]);
 });
 
 test("frozen, nothing can be allowed and everything can be refused, also in an open dialog", async () => {
@@ -267,7 +383,7 @@ test("each open question is one alert that leads to it, without the reason or a 
   expect(found.map(item => item.target)).toEqual(expect.arrayContaining([river, notes, maps].map(question => ({ section: "Approvals", selection: { question } }))));
   expect(found).toHaveLength(3);
   expect(found.find(item => item.key === `question:${river}`)).toMatchObject({ kind: "approval", urgent: false, label: "Transfer asks you",
-    title: "Sable wants to send “river.png” to Heron on Build laptop", detail: "1 file. 2.4 MB in all. It is in no approved folder.", at: get(view, river).askedAt });
+    title: "Sable wants to send a file to Heron on Build laptop", given: "river.png", detail: "1 file. 2.4 MB in all. It is in no approved folder.", at: get(view, river).askedAt });
   expect(JSON.stringify(found)).not.toMatch(/\/work\/|Heron needs/);
 });
 
@@ -277,7 +393,8 @@ test.each(["A", "B", "C", "D"])("design %s leads from its overview to the questi
   view.transferQuestions = view.transferQuestions!.filter(item => item.id === river) as TransferQuestion[];
   const { user } = await open(view, { design, section: "overview" });
   const main = within(screen.getByRole("main"));
-  expect(main.getAllByText(/Sable wants to send “river\.png”/)[0]).toBeVisible();
+  expect(main.getAllByText(/Sable wants to send a file to Heron/)[0]).toBeVisible();
+  expect(main.getAllByText("river.png")[0]).toBeVisible();
   const way = main.getAllByRole("button").concat(main.queryAllByRole("link"))
     .find(item => /river\.png/.test(`${item.getAttribute("aria-label")} ${item.textContent}`) || /river\.png/.test(item.closest("li, article")?.textContent ?? ""));
   await user.click(way!);

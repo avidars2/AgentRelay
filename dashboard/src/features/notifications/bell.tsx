@@ -4,7 +4,7 @@ import { Popover } from "radix-ui";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Section } from "../../contracts";
 import { useOverlay } from "../../components/overlay";
-import { Button, Chip, Empty } from "../../components/ui";
+import { Button, Chip, Empty, GivenName } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { useMachineChoice } from "../machines/focus";
@@ -50,6 +50,7 @@ export function AlertList({ limit, onNavigate, clock = wallClock }: ListProps) {
       <span className="alert-top"><Chip tone={alert.tone}>{alert.label}</Chip>{" "}
         {alert.at !== null && <span className="text-muted">{ago(view, alert.at)}</span>}</span>{" "}
       <strong>{alert.title}</strong>{" "}
+      {alert.given && <GivenName name={alert.given} />}{" "}
       {alert.detail && <span className="alert-detail">{alert.detail}</span>}{" "}
       <span className="sr-only">Open in {alert.target.section}</span>
     </button>

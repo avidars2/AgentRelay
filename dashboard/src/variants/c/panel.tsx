@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { Section } from "../../contracts";
-import { Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge } from "../../components/ui";
+import { Button, Chip, Empty, Facts, GivenName, Progress, TaskChip, TierBadge } from "../../components/ui";
 import { AgentChats, AgentDetail } from "../../features/agents";
 import { roleName } from "../../features/agents/model";
 import { ApprovalDetail, FrozenWork, QuestionDetail } from "../../features/approvals";
@@ -48,6 +48,7 @@ function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
           data-place={place ? keyOf(place) : undefined} data-task={place?.kind === "task" ? place.id : undefined}
           onClick={() => place ? focus.open(place) : go(alert.target.section, alert.target.selection)}>
           <strong>{alert.title}</strong>
+          {alert.given && <GivenName name={alert.given} />}
           <span className="c-item-top"><Chip tone={tone}>{alert.label}</Chip>
             {alert.at !== null && <span className="text-muted">{ago(view, alert.at)}</span>}</span>
           {alert.detail && <span className="c-item-detail">{alert.detail}</span>}

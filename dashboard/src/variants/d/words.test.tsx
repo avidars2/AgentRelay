@@ -259,7 +259,7 @@ function isData(view: WorkspaceView, entries: HistoryEntry[], problem: string | 
   JSON.stringify([view, entries], (_, value) => { if (typeof value === "string") strings.add(value.trim()); return value; });
   for (const agent of view.agents) strings.add(agentStatus(agent).label);
   for (const task of view.tasks) strings.add(taskStatus(task).label);
-  for (const alert of deriveAlerts(view)) for (const text of [alert.label, alert.title, alert.detail]) strings.add(text ?? "");
+  for (const alert of deriveAlerts(view)) for (const text of [alert.label, alert.title, alert.given, alert.detail]) strings.add(text ?? "");
   for (const entry of entries) {
     strings.add(kindText(entry).split(" · ").at(-1)!);
     // The page leaves out the name of the actor at the start.

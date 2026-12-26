@@ -1,5 +1,5 @@
 import { Dialog } from "radix-ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
 import type { After } from "../shared/follow-up";
 import { useWorkspace } from "../shared/workspace";
@@ -48,6 +48,22 @@ const gateOf = (can: Can, { kind, always, blocked }: Props) => {
   return able.available && blocked ? { available: false as const, reason: blocked } : able;
 };
 
+// Where the keyboard starts. Never on a box or a choice, and not on the part that scrolls: a key
+// that is still held from opening the dialog must meet nothing that sends.
+function start(event: Event) {
+  const content = event.currentTarget as HTMLElement;
+  const first = content.querySelector<HTMLElement>("input:not([disabled]), select, textarea, button, a[href], summary");
+  const box = first?.matches("input[type=checkbox], input[type=radio]");
+  if (!box && !content.querySelector(".dialog-body[tabindex]")) return;
+  event.preventDefault();
+  (box ? content.querySelector<HTMLElement>(".dialog-actions button") : first)?.focus();
+}
+// Enter in a box would send the form, and a held Enter sends one press after another.
+function holdEnter(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key !== "Enter" || !(event.target instanceof HTMLElement) || event.target.matches("textarea")) return;
+  if (event.repeat || event.target.matches("input[type=checkbox], input[type=radio]")) event.preventDefault();
+}
+
 // Every consequential action passes here: preview, confirm, honest result.
 export function ActionDialog(props: Props) {
   const { can } = useWorkspace();
@@ -64,7 +80,10 @@ export function ActionDialog(props: Props) {
       <Dialog.Portal container={overlay}>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="dialog" aria-describedby={undefined}
-          onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+          onOpenAutoFocus={event => {
+            opener.current = document.activeElement;
+            start(event);
+          }}
           onCloseAutoFocus={event => {
             event.preventDefault();
             returnFocus(opener.current);
@@ -93,6 +112,15 @@ function Form(props: Props & { close: () => void }) {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  // Without a tab stop the keyboard could not scroll a long text.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const measure = () => { const box = scroller.current; if (box) setScrolls(box.scrollHeight > box.clientHeight + 1); };
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  });
   // The answer comes after everything else in the body, which can be out of sight.
   const answer = useRef<HTMLDivElement>(null);
   useEffect(() => { if (outcome || left.length) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome, left]);
@@ -125,8 +153,8 @@ function Form(props: Props & { close: () => void }) {
     else if (result.status === "confirmed") props.close();
     else setOutcome(result);
   }
-  return <form onSubmit={event => { event.preventDefault(); void run(); }}>
-    <div className="dialog-body">
+  return <form onKeyDown={holdEnter} onSubmit={event => { event.preventDefault(); void run(); }}>
+    <div ref={scroller} className="dialog-body" {...scrolls && { tabIndex: 0, role: "group", "aria-label": "What this does" }}>
       {props.impact(seen, sending || locked)}
       {props.children}
       {props.note && <Field label={props.note.label} hint={props.note.hint}>
