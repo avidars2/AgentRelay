@@ -158,7 +158,8 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
       off ?? early(folder) ?? job(signal, step => step<Survey>({ do: "survey", folder, time }, most.list, "slow")),
     // Reads decided files one after another and hands on each piece once it was checked.
     // Pieces that went out before a refusal have to be thrown away by whoever took them.
-    async read(files: readonly DecidedFile[], take: (piece: Buffer, at: number) => void | Promise<void>, signal?: AbortSignal): Promise<Sent | TransferRefusal> {
+    // ended: called after the last piece of each file, before the next one is opened.
+    async read(files: readonly DecidedFile[], take: (piece: Buffer, at: number) => void | Promise<void>, signal?: AbortSignal, ended?: (file: SentFile, at: number) => void | Promise<void>): Promise<Sent | TransferRefusal> {
       if (off) return off;
       for (const [at, { real, within, git }] of files.entries()) {
         const no = early(real, git ? within : null);
@@ -173,7 +174,12 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
             const read = await step<{ ok: true } | Piece>({ do: "fetch" }, most.read, "away");
             const got = !read.ok || "end" in read || "piece" in read ? read : await step<Piece>({ do: "hand" }, most.check, "slow");
             if (!got.ok) return { ...got, at };
-            if ("end" in got) { sent.push(got.end); break; }
+            if ("end" in got) {
+              sent.push(got.end);
+              await ended?.(got.end, at);
+              if (signal?.aborted) return refusal("stopped");
+              break;
+            }
             await take(got.piece, at);
             if (signal?.aborted) return refusal("stopped");
           }

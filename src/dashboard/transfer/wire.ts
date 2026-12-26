@@ -6,7 +6,7 @@ import type { TLSSocket } from "node:tls";
 import { z } from "zod";
 import { toldStates } from "../../../dashboard/src/shared/progress.js";
 import { transferKinds, transferLimits } from "../../../dashboard/src/shared/transfer.js";
-import { listPartShape, transferIdShape } from "./contract.js";
+import { leftPartShape, listPartShape, transferIdShape } from "./contract.js";
 
 export const wireLimits = {
   control: 32_768,
@@ -22,12 +22,15 @@ const pieceHead = 32 + 4 + 4 + 4 + 1;
 const chat = z.string().regex(/^[0-9a-f]{32}$/), digest = z.string().regex(/^[0-9a-f]{64}$/), count = z.int().nonnegative();
 const offered = {
   id: transferIdShape, from: chat, to: chat, kind: z.enum(transferKinds), first: z.string().min(1).max(transferLimits.nameLength),
-  files: count, bytes: count, rows: count.max(transferLimits.entries), digest
+  files: count, bytes: count, rows: count.max(transferLimits.entries), digest,
+  // How many links and the like stay out, whose names follow the list. asked: the sender says that its operator was asked
+  // about exactly this. Nothing proves it.
+  left: count.max(transferLimits.left), asked: z.boolean()
 };
 export type Offered = z.infer<z.ZodObject<typeof offered>>;
 // Whether the numbers of an offer can belong together at all. The list is compared with them later.
-export const sound = ({ kind, files, bytes, rows }: Offered) =>
-  files <= rows && (files > 0 || bytes === 0) && (kind === "folder" || rows === files && (kind === "file" ? files === 1 : files > 0 && files <= transferLimits.files));
+export const sound = ({ kind, files, bytes, rows, left }: Offered) =>
+  files <= rows && (left === 0 || kind === "folder") && (files > 0 || bytes === 0) && (kind === "folder" || rows === files && (kind === "file" ? files === 1 : files > 0 && files <= transferLimits.files));
 
 // What a computer says no with. Of its received folder it tells one of the five states and never the finer code.
 // limit: only for a new transfer. held: that computer is stopped for now. unknown: the same answer whether there is no such transfer or it is one with another computer.
@@ -46,16 +49,25 @@ const frames = [
   z.strictObject({ op: z.literal("again"), ...offered }),
   z.strictObject({ op: z.literal("ask"), id: transferIdShape }),
   z.strictObject({ op: z.literal("list"), part: listPartShape }),
+  z.strictObject({ op: z.literal("left"), part: leftPartShape }),
+  // After the pieces of a file, also of an empty one, and only when the file was compared once more after its last byte.
+  // Without it the file does not count. all: every file went, with the digest of all their contents.
+  z.strictObject({ op: z.literal("file"), bytes: count, sha256: digest }),
+  z.strictObject({ op: z.literal("all"), digest }),
   // From the receiver. working: the sender has to wait. turn: until others are done (false), or for the work itself.
   z.strictObject({ op: z.literal("go") }),
   z.strictObject({ op: z.literal("working"), turn: z.boolean() }),
   // done: complete files. at and digest: the place in the next one and what lies there. Not used yet.
   z.strictObject({ op: z.literal("take"), done: count, at: count, digest: digest.nullable() }),
+  // n: how many pieces and ends of files are on the disk, counted since the take of this connection.
+  z.strictObject({ op: z.literal("got"), n: count }),
+  z.strictObject({ op: z.literal("arrived"), digest }),
   // Only what arrived has a digest, and it always has one.
   z.strictObject({ op: z.literal("ended"), state: z.enum(["open", "arrived", "over", "unknown"]), digest: digest.nullable() })
     .refine(({ state, digest: its }) => (state === "arrived") === (its !== null)),
   z.strictObject({ op: z.literal("no"), code: z.enum(noCodes), space: spaceShape.optional() }),
-  z.strictObject({ op: z.literal("stop"), code: z.enum(["protocol", "stalled", "stopped"]) })
+  // failed: the transfer is over for whoever says so, and what came of it is worth nothing. It does not say why.
+  z.strictObject({ op: z.literal("stop"), code: z.enum(["protocol", "stalled", "stopped", "failed"]) })
 ] as const;
 const frameShape = z.discriminatedUnion("op", frames);
 export type Frame = z.infer<typeof frameShape>;
@@ -100,8 +112,9 @@ export function openWire(socket: TLSSocket, limits = wireLimits) {
       await stirred(until);
     }
   }
-  async function frame(ms: number, most: { control: number; piece: number }) {
-    const until = performance.now() + ms, head = await exactly(5, until), kind = head[0], length = head.readUInt32BE(1);
+  // silence: how long the first bytes of it may take.
+  async function frame(ms: number, most: { control: number; piece: number }, silence = ms) {
+    const until = performance.now() + ms, head = await exactly(5, Math.min(until, performance.now() + silence)), kind = head[0], length = head.readUInt32BE(1);
     const piece = kind === kinds.piece;
     if (!piece && kind !== kinds.control || length < (piece ? pieceHead + 1 : 2) || length > (piece ? most.piece : most.control)) throw new WireFault("protocol");
     return { piece, body: await exactly(length, until) };
@@ -148,7 +161,7 @@ export function openWire(socket: TLSSocket, limits = wireLimits) {
     },
     // The next piece, or a control frame that may come in its place. A packed piece is not taken yet.
     async piece<O extends Op>(want: NextPiece, ops: readonly O[]): Promise<Piece | Named<O>> {
-      const { piece, body } = await frame(limits.piece, { control: limits.control, piece: pieceHead + want.length });
+      const { piece, body } = await frame(limits.piece, { control: limits.control, piece: pieceHead + want.length }, limits.frame);
       if (!piece) return checked(body, ops);
       const [file, number, plain, packed] = [body.readUInt32BE(32), body.readUInt32BE(36), body.readUInt32BE(40), body[44]];
       if (file !== want.file || number !== want.number || plain !== want.length || packed !== 0 || body.length !== pieceHead + plain) throw new WireFault("protocol");

@@ -4,10 +4,10 @@
 // the received folder or the record sees it, and no frame asks for a file.
 import { stateOfRefusal, type ReceivedRefusal } from "../../../dashboard/src/shared/received.js";
 import { toldStates, type SpaceTold, type ToldState, type TransferEnd } from "../../../dashboard/src/shared/progress.js";
-import { shownPath, type TransferKind, type TransferRow, type TransferSize } from "../../../dashboard/src/shared/transfer.js";
+import { shownPath, type LeftOut, type TransferKind, type TransferRow, type TransferSize } from "../../../dashboard/src/shared/transfer.js";
 import { z } from "zod";
 import type { DeviceService, FileSocket } from "../devices/index.js";
-import { listDigest, listParts, transferIdShape } from "./contract.js";
+import { byParts, leftDigest, leftParts, listDigest, listParts, transferIdShape } from "./contract.js";
 import { badName } from "./names.js";
 import type { Received } from "./received.js";
 import { mostGigabytes, noCodes, openWire, sizeOnWire, sound, spaceShape, WireFault, wireLimits as standardLimits, type Frame, type Named, type NoCode, type Offered, type Op, type Wire } from "./wire.js";
@@ -23,6 +23,8 @@ export const talkLimits = {
   returns: 120,
   // Connections in an hour that say a first word, whatever it is.
   visits: 400,
+  // Words in a minute that a transfer is over, and answers to such.
+  overs: 200,
   // Questions about the size in a minute: of one computer, and of one chat here before the other one is asked.
   sizes: 30, sizesOfChat: 6,
   // Lists that are read at a time, of all computers together. Each computer has one at most, also while it
@@ -43,7 +45,10 @@ const said = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("files_told"), n: z.int().positive(), state: z.enum(["ready", ...toldStates, "limit", "held", "crowded"]), space: spaceShape.optional() }),
   // Please make a connection for this transfer. It holds nothing but the id: where to is known already.
   z.strictObject({ op: z.literal("files_call"), id: transferIdShape }),
-  z.strictObject({ op: z.literal("files_not"), id: transferIdShape, code: z.enum(noCodes) })
+  z.strictObject({ op: z.literal("files_not"), id: transferIdShape, code: z.enum(noCodes) }),
+  // A transfer between these two is over for whoever says so. The answer is the same whether it was known or not.
+  z.strictObject({ op: z.literal("files_over"), id: transferIdShape }),
+  z.strictObject({ op: z.literal("files_over_heard"), id: transferIdShape })
 ]);
 type Said = z.infer<typeof said>;
 
@@ -75,7 +80,7 @@ const toldSpace = (needed: number, space?: z.infer<typeof spaceShape>): SpaceTol
 export type Channel = {
   machine: string; key: string; id: string; direction: "in" | "out"; wire: Wire;
   // The same as those of the wire, but the other end is looked at again each time.
-  next: Wire["next"]; piece: Wire["piece"]; send: Wire["send"];
+  next: Wire["next"]; piece: Wire["piece"]; send: Wire["send"]; sendPiece: Wire["sendPiece"];
   close(last?: Frame): void;
 };
 // A transfer that came in before, as this computer stored it. key: the one that it was offered with.
@@ -101,11 +106,15 @@ export type Host = {
   going(id: string): { machine: string; key: string } | null;
   // Writes the accepted transfer in one step. False when its id was used before.
   // Whether a repository comes along is seen in rows (holdsGit), and the other computer is not asked.
-  add(machine: string, key: string, offered: Offered, rows: TransferRow[], part: string): boolean;
+  add(machine: string, key: string, offered: Offered, rows: TransferRow[], part: string, left: LeftOut[]): boolean;
   // The connection waits for the next file now, and the other end may stay silent for ever. rows is null when it goes on after a break.
   begin(channel: Channel, offered: Offered, rows: TransferRow[] | null): void;
+  // The other computer says that a transfer with this number is over. It counts only for one between it and this computer.
+  over(machine: string, id: string): void;
+  // It heard that one is over, so it does not have to be told again.
+  overHeard(machine: string, id: string): void;
 };
-export type Out = { machine: string; id: string; from: string; to: string; kind: TransferKind; first: string; rows: TransferRow[] };
+export type Out = { machine: string; id: string; from: string; to: string; kind: TransferKind; first: string; rows: TransferRow[]; left?: LeftOut[]; asked?: boolean };
 export type Begun = { ok: true; channel: Channel; done: number } | Failed;
 export type TalkOptions = {
   devices: Pick<DeviceService, "takeFiles" | "filesRoute" | "openFiles" | "keyOf" | "send" | "onMessage" | "onChange">;
@@ -153,16 +162,17 @@ function turns(most: number) {
     call();
   });
 }
-const same = (one: Offered, other: Offered) => (Object.keys(one) as (keyof Offered)[]).every(field => one[field] === other[field]);
-export const offeredOf = ({ id, from, to, kind, first, rows }: Out): Offered => {
+// asked can change: the rules became stricter in between, and the operator was asked then.
+const same = (one: Offered, other: Offered) => (Object.keys(one) as (keyof Offered)[]).every(field => field === "asked" || one[field] === other[field]);
+export const offeredOf = ({ id, from, to, kind, first, rows, left = [], asked = false }: Out): Offered => {
   const files = rows.flatMap(row => row.kind === "file" ? [row.bytes] : []);
-  return { id, from, to, kind, first, files: files.length, bytes: files.reduce((sum, size) => sum + size, 0), rows: rows.length, digest: listDigest(rows) };
+  return { id, from, to, kind, first, files: files.length, bytes: files.reduce((sum, size) => sum + size, 0), rows: rows.length, digest: listDigest(rows), left: left.length, asked };
 };
 
 export function createTalk({ devices, received, host, limits, wire: wireLimits, now = () => performance.now() }: TalkOptions) {
   const most = { ...talkLimits, ...limits }, frameTime = (wireLimits ?? standardLimits).frame;
   const opens = pace(most.opens, hour, now), returns = pace(most.returns, hour, now), sizes = pace(most.sizes, minute, now), sizesOfChat = pace(most.sizesOfChat, minute, now);
-  const own = turns(Infinity), reading = turns(most.lists), making = turns(1), visits = pace(most.visits, hour, now);
+  const own = turns(Infinity), reading = turns(most.lists), making = turns(1), visits = pace(most.visits, hour, now), overs = pace(most.overs, minute, now);
   const channels = new Set<Channel>();
   // Connections of this side that are on their way.
   const coming = new Map<string, number>();
@@ -192,7 +202,8 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     const channel: Channel = { machine, key, id, direction, wire,
       next: (ops, ms) => still(wire.next(ops, ms)), piece: (want, ops) => still(wire.piece(want, ops)),
       // It gives its place back with its last word, also when the other end does not let go.
-      send: async frame => { await still(Promise.resolve()); await wire.send(frame); }, close: last => { channels.delete(channel); wire.close(last); } };
+      send: async frame => { await still(Promise.resolve()); await wire.send(frame); },
+      sendPiece: async (at, piece) => { await still(Promise.resolve()); await wire.sendPiece(at, piece); }, close: last => { channels.delete(channel); wire.close(last); } };
     channels.add(channel);
     if (wire.closed.aborted) channels.delete(channel);
     else wire.closed.addEventListener("abort", () => channels.delete(channel), { once: true });
@@ -234,18 +245,32 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   // After it: whether the other end is still there and waits.
   const waits = (channel: Channel) => !channel.wire.unread && !channel.wire.gone && stands(channel.machine, channel.key);
 
-  async function rowsOf(channel: Channel, offered: Offered): Promise<TransferRow[] | null> {
-    const rows: TransferRow[] = [], until = performance.now() + most.listTime, before = channel.wire.bytes;
+  async function rowsOf(channel: Channel, offered: Offered): Promise<{ rows: TransferRow[]; left: LeftOut[] } | null> {
+    const rows: TransferRow[] = [], left: LeftOut[] = [], until = performance.now() + most.listTime, before = channel.wire.bytes;
+    async function part<O extends "list" | "left">(op: O) {
+      const time = until - performance.now();
+      if (time <= 0) throw new WireFault("stalled");
+      const { part } = await channel.next([op], Math.min(time, frameTime)) as { part: Named<O>["part"] };
+      if (channel.wire.bytes - before > most.list) throw new WireFault("protocol");
+      return part;
+    }
     do {
-      const left = until - performance.now();
-      if (left <= 0) throw new WireFault("stalled");
-      const { part } = await channel.next(["list"], Math.min(left, frameTime));
-      if (channel.wire.bytes - before > most.list || part.from !== rows.length || part.total !== offered.rows || part.digest !== offered.digest ||
-        !part.rows.length && offered.rows > 0 || rows.length + part.rows.length > offered.rows) throw new WireFault("protocol");
-      rows.push(...part.rows);
+      const next = await part("list");
+      if (next.from !== rows.length || next.total !== offered.rows || next.digest !== offered.digest ||
+        !next.rows.length && offered.rows > 0 || rows.length + next.rows.length > offered.rows) throw new WireFault("protocol");
+      rows.push(...next.rows);
     } while (rows.length < offered.rows);
+    for (let whole: string | null = null; left.length < offered.left;) {
+      const next = await part("left");
+      if (next.from !== left.length || next.total !== offered.left || next.digest !== (whole ??= next.digest) || !next.left.length || left.length + next.left.length > offered.left) throw new WireFault("protocol");
+      left.push(...next.left);
+      if (left.length === offered.left && leftDigest(left) !== whole) return null;
+    }
+    // Each name is there once, in the order of the list, and is none of those that come.
+    const names = new Set(rows.map(row => JSON.stringify(row.parts)));
+    if (left.some((one, at) => at > 0 && byParts(left[at - 1]!, one) >= 0 || names.has(JSON.stringify(one.parts)))) return null;
     const files = rows.flatMap(row => row.kind === "file" ? [row.bytes] : []);
-    return files.length === offered.files && files.reduce((sum, size) => sum + size, 0) === offered.bytes && listDigest(rows) === offered.digest ? rows : null;
+    return files.length === offered.files && files.reduce((sum, size) => sum + size, 0) === offered.bytes && listDigest(rows) === offered.digest ? { rows, left } : null;
   }
   const unfinished = (machine: string) => received.parts().filter(part => part.machine === machine && part.state !== "here").length;
 
@@ -260,17 +285,18 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     const done = await during(channel, false, signal => own(machine, signal));
     try {
       const read = await during(channel, false, signal => reading(machine, signal));
-      let rows: TransferRow[] | null;
+      let list: Awaited<ReturnType<typeof rowsOf>>;
       try {
         // One offer after another for each computer, so both answers are exact here.
         if (host.came(machine, id)) return no("known");
         if (unfinished(machine) >= most.unfinished) return no("crowded");
         if (!waits(channel)) throw new WireFault("protocol");
         await channel.send({ op: "go" });
-        rows = await rowsOf(channel, offered);
+        list = await rowsOf(channel, offered);
         // A slow computer that waits for its folders keeps nobody else from a list.
       } finally { read(); }
-      if (!rows) return no("list");
+      if (!list) return no("list");
+      const { rows, left } = list;
       // Making many folders takes long. One list after another, so the time of each begins with its turn.
       const made = rows.some(row => row.kind === "folder") ? await during(channel, false, signal => making("all", signal)) : () => {};
       let part: Awaited<ReturnType<Received["accept"]>>;
@@ -290,7 +316,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       let kept = false;
       try {
         const last = waits(channel) ? may(machine, offered, false) : "unknown";
-        kept = last === null && host.add(machine, key, offered, rows, part.id);
+        kept = last === null && host.add(machine, key, offered, rows, part.id, left);
         if (!kept) return no(last ?? "known");
       } finally { if (!kept) await received.drop(part.id); }
       try { await channel.send({ op: "take", done: 0, at: 0, digest: null }); } catch (error) { received.rest(part.id); throw error; }
@@ -450,7 +476,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   async function offer(out: Out, before: { sent: number; there: number } | null): Promise<Begun> {
     const again = before !== null, barred = host.leaves(out.id, again);
     if (barred) return failed(barred);
-    const list = !again ? listParts(out.rows).map(part => ({ op: "list" as const, part })) : [];
+    const list: Frame[] = again ? [] : [...listParts(out.rows).map(part => ({ op: "list" as const, part })), ...leftParts(out.left ?? []).map(part => ({ op: "left" as const, part }))];
     // 20,000 very long names can be more than a computer takes. The transfer is refused here, before a connection.
     if (list.reduce((sum, part) => sum + sizeOnWire(part), 0) > most.list) return failed("list");
     const channel = await connected(out.machine, out.id), offered = offeredOf(out);
@@ -513,6 +539,12 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       const wish = wishes.get(machine);
       return wish?.id === frame.id ? wish.done(frame.code) : undefined;
     }
+    if (frame.op === "files_over" || frame.op === "files_over_heard") {
+      if (!overs(machine)) return;
+      if (frame.op === "files_over_heard") return host.overHeard(machine, frame.id);
+      host.over(machine, frame.id);
+      return void tell(machine, { op: "files_over_heard", id: frame.id });
+    }
     const waiting = asked.get(frame.n);
     if (waiting?.machine === machine) waiting.done(frame);
   }), devices.onChange(review)];
@@ -567,6 +599,10 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
         return said.op === "no" ? failed(said.code) : { ok: true, state: said.state, digest: said.digest };
       } catch (error) { return failed(fault(error, channel.wire)); }
     },
+    // Tells over the link that a transfer is over. False when there is no link.
+    over: (machine: string, id: string): boolean => devices.filesRoute(machine) !== null && host.counts(machine) && tell(machine, { op: "files_over", id }),
+    // Connections with it that are open or on their way.
+    busy: openWith,
     review,
     channels: (): readonly Channel[] => [...channels],
     close() {

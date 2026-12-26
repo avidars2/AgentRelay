@@ -63,7 +63,7 @@ test("a line goes through each state in an allowed order only", t => {
     allowed: [["allowed"], ["asked", "offered", "refused", "cancelled", "failed"]],
     offered: [["allowed", "offered"], ["running", "refused", "cancelled", "failed"]],
     running: [["allowed", "offered", "running"], ["paused", "checking", "cancelled", "failed"]],
-    paused: [["allowed", "offered", "running", "paused"], ["running", "cancelled", "failed"]],
+    paused: [["allowed", "offered", "running", "paused"], ["running", "asked", "cancelled", "failed"]],
     checking: [["allowed", "offered", "running", "checking"], ["running", "arrived", "cancelled", "failed", "outcome_unknown"]],
     arrived: [["allowed", "offered", "running", "checking", "arrived"], []], refused: [["refused"], []], cancelled: [["cancelled"], []],
     failed: [["allowed", "failed"], []], outcome_unknown: [["allowed", "offered", "running", "checking", "outcome_unknown"], []]

@@ -55,6 +55,7 @@ export async function computer(t: TestContext, name: string, more: Partial<Omit<
       mine.state = "running";
       channel.wire.closed.addEventListener("abort", () => { if (mine.state === "running") mine.state = "paused"; });
     },
+    over: () => {}, overHeard: () => {},
     ...rules
   };
   // The keys of all connections that the links handed on. Whoever should not get so far is not in here.
