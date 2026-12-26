@@ -21,8 +21,9 @@ decision:
   ([decision 4](#4-two-kinds-of-handoff-cost-one-proof)).
 - Sending a task to a builder of tier C costs a proof. Decision 3 there made new tasks
   free ([decision 15](#15-sending-a-task-to-a-builder-of-tier-c-costs-one-proof)).
-- One proof covers most actions for five minutes. Decision 3 there asked for a proof for
-  each one ([decision 16](#16-after-one-proof-most-actions-need-no-other-for-five-minutes)).
+- One proof covers most actions for a set time, five minutes unless the owner changes it.
+  Decision 3 there asked for a proof for each one
+  ([decision 16](#16-after-one-proof-most-actions-need-no-other-for-five-minutes)).
 - "View everything" includes full folder paths, which was an open point there, and
   the search in the history. The first build left both out
   ([decision 8](#8-a-remote-browser-shows-what-the-page-at-the-machine-shows)).
@@ -41,15 +42,15 @@ wait for the owner to confirm them.
 
 ## In short
 
-From a remote browser the operator sees what the page at the machine shows. He
-writes messages, makes tasks and sends them to builders of tier A or B, stops things
-and turns limits down without a proof. He gives a proof to send a task to a builder of
-tier C or to change the instruction of one that such an agent has, to send a message that looks like a secret, to approve, to confirm a result, to resume or
-extend, and to let agents go on that a limit has stopped. Two kinds of handoff and
-taking away the trust in a paired machine cost one too. One proof covers most of these
-for five minutes. Raising a permission
-tier or a limit, starting a new working session, changing roles and trusting a
-computer are possible only at the machine.
+From a remote browser the operator sees what the page at the machine shows. He writes
+messages, makes tasks and sends them to builders of tier A or B, stops things and turns
+limits down without a proof. He gives a proof to send a task to a builder of tier C or
+to change the instruction of one that such an agent has, to send a message that looks
+like a secret, to approve, to confirm a result, to resume or extend, and to let agents
+go on that a limit has stopped. Two kinds of handoff and taking away the trust in a
+paired machine cost one too. One proof covers most of these for a set time, which starts
+at five minutes. Raising a permission tier or a limit, starting a new working session,
+changing roles and trusting a computer are possible only at the machine.
 
 ## Decisions
 
@@ -215,7 +216,8 @@ know yet whether everything is frozen already.
 ### 12. The glossary has four new terms
 
 *Answered by the owner, 25 December 2026.* They are Remote browser, Relay, Proof and
-At the machine, as [CONTEXT.md](../../CONTEXT.md) defines them.
+At the machine, as [CONTEXT.md](../../CONTEXT.md) defines them. Since 26 December 2026
+there is One-time key too, and Proof includes it and the time that a proof can cover.
 
 ### 13. "Let them go on" at the machine leaves messages from a remote browser waiting
 
@@ -276,20 +278,24 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
 *Answered by the owner, 26 December 2026.* After one proof in a browser, the everyday
 actions that cost a proof need no further one in that browser for five minutes. The
 length is a setting. Three kinds need a proof of their own each time: approving a deploy
-or destructive work, extending a working session, and bringing remote access back.
+or destructive work, extending a working session, and bringing a remote browser back with
+a one-time key.
 
 - **Reason.** The owner gave none.
 - **Turned down.** Five minutes for every action that costs a proof. Five minutes only for
   tasks to a builder of tier C. One proof for one action, as before.
-- **Accepted cost.** Whoever takes the phone in that time can do what the five minutes
-  cover without another touch. So can a page that was changed on the relay's server.
+- **Accepted cost.** After one proof, somebody with the unlocked phone has as long as
+  the setting says, two hours at most, to do every covered action without another one. A
+  page that was changed on the relay's server has it too.
 - **Answered later the same day.** Letting stopped agents go on needs a proof of its own
-  each time. Approving a merge is covered by the five minutes. Confirming the result of a
-  deploy or of destructive work is never covered, just as approving one is not.
+  each time. Approving a merge is covered. Confirming the result of a deploy or of
+  destructive work is never covered, just as approving one is not.
 - **The setting, decided the same day.** The minutes run from 0 to 120 and start at 5. The
   proposal was at most 15, and the owner chose two hours. Zero means one proof for one
   action. The number can be raised only at the machine and lowered from anywhere. If the
   stored number is missing or damaged, 0 counts.
+- **When the minutes end and start, confirmed the same day.** A reload of the page ends
+  them. A sign-in does not start them.
 - **Not decided.** The other actions on the list [below](#what-one-proof-covers), which are
   [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
 - **As built.** The list and the stored minutes. No proof covers a second action yet.
@@ -376,13 +382,13 @@ These are no decisions of the owner. He can change each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 26 December 2026. It has 71 kinds of action, of which 24 are free,
-14 need one proof and 33 are only at the machine. The code is the authority where it
-and this table differ, except in the cells marked "not built". Those say what the owner
+`epic/ar11` on 26 December 2026. It has 71 kinds of action, of which 24 are free, 14
+need one proof and 33 are only at the machine. The code is the authority where it and
+this table differ, except in the cells marked "not built". Those say what the owner
 decided on 26 December 2026, and the code does not follow them yet. An action that no
 decision of the owner names is only at the machine. Decision 16, which is not built
-either, lets one proof cover most of the third column for five minutes. The table after
-this one says which.
+either, lets one proof cover most of the third column for the set minutes. The table
+after this one says which.
 
 | About | Free | One proof | Only at the machine |
 | --- | --- | --- | --- |
@@ -404,8 +410,8 @@ this one says which.
 
 This is the list for all actions that cost a proof. The owner decided on approving
 deploys, destructive work and merges, on confirming the result of a deploy or of
-destructive work, on extending a working session, on bringing remote access back and on
-letting stopped agents go on. The other entries are rulings of the orchestrator.
+destructive work, on extending a working session, on bringing a remote browser back and
+on letting stopped agents go on. The other entries are rulings of the orchestrator.
 "Covered" means that a proof for something else in the same browser, given within the
 set minutes, is enough. Nothing uses this list yet.
 
@@ -419,7 +425,7 @@ set minutes, is enough. Nothing uses this list yet.
 | Set a later end of a working session | No |
 | Let stopped agents go on | No |
 | Send a message that looks like a secret | No |
-| Bring remote access back with a one-time key (not built) | No |
+| Bring a remote browser back with a one-time key (not built) | No |
 
 By the kind of work: a deploy, destructive work and a kind that is not known are not
 covered, and neither are spending and uploading. All other kinds are, a push and a merge
