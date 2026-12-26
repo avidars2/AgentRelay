@@ -65,12 +65,14 @@ const [pin, access] = ["11".repeat(32), "22".repeat(32)];
 const page = "https://agents.example.com";
 
 test("seal and knock have the fixed form", () => {
-  // Made with a second implementation, in Python with hmac and hashlib.
+  // Made with a second implementation, in Python with hmac and hashlib. Those of the second seal were
+  // made anew when the name and the date of the enrolment came into it: the same script, which first
+  // gave the values from before, with "Phone" and "1" as two more fields at the end.
   assert.equal(knockOf(pin), "002882fee3214e3ecc9bba21b6999f93ab3c65928f23ddd1bb87abf8d1b44101");
   assert.equal(sealOf(pin, access, page, sample("passkey"), 3), "8da53bee303a4780c58f371decd97a623f7aa7ba3d371a3e6f3c8bcaeca55396");
   assert.equal(sealOf(pin, access, page, sample("password"), 3), "fd25df459fa394a1e0c41d29bbb240136e088bf394be5dde88d2af2a83c6f570");
-  assert.equal(pinSealOf(pin, page, 3, sample("passkey")), "a979fb9a58e563f058cc3f17391171b540ff90e93218413eb9e727a1aa73438a");
-  assert.equal(pinSealOf(pin, page, 3, sample("password")), "ccea7f2b07f26d594238f3563c931e980c49b9bd01f98dc6b5b854bead262126");
+  assert.equal(pinSealOf(pin, page, 3, sample("passkey")), "262e51721693624d236c88e44a4ea94d4d8fdc889a36ff53c09f00c541be1ffa");
+  assert.equal(pinSealOf(pin, page, 3, sample("password")), "2dd310706959642de2a9670acfcae067ffec4d28e071cd41ae27359ffee1a24a");
 });
 
 test("the seal covers what the operator decided and nothing that changes by itself", () => {
@@ -97,14 +99,16 @@ test("the seal covers what the operator decided and nothing that changes by itse
   assert.deepEqual([3, 2, 4, null].map(number => sealHolds(pin, access, page, other, number)), [true, false, false, false]);
 });
 
-test("the seal of the pin covers the same without the epoch and the proof", () => {
+test("the seal of the pin covers the same without the epoch and the proof, and the name and the date of the enrolment", () => {
   const row = sample("passkey");
   row.pinSeal = pinSealOf(pin, page, 3, row);
   const key = row.passkey!;
-  for (const change of [{ epoch: 8 }, { provenAt: 0 }, { name: "x" }, { tries: 4 }, { passkey: { ...key, counter: 9 } }]) {
+  for (const change of [{ epoch: 8 }, { provenAt: 0 }, { tries: 4 }, { connectedAt: 5 }, { usedAt: 5 }, { passkey: { ...key, counter: 9 } }]) {
     assert.equal(pinSealHolds(pin, page, 3, { ...row, ...change }), true, JSON.stringify(change));
   }
-  assert.equal(pinSealHolds(pin, page, 3, { ...row, id: id(2) }), false);
+  for (const change of [{ id: id(2) }, { name: "x" }, { name: "Phone1", enrolledAt: 0 }, { enrolledAt: 2 }]) {
+    assert.equal(pinSealHolds(pin, page, 3, { ...row, ...change }), false, JSON.stringify(change));
+  }
   assert.equal(pinSealHolds(pin, page + ":444", 3, row), false);
   assert.equal(pinSealHolds(pin, page, 4, row), false);
   assert.equal(pinSealHolds(access, page, 3, row), false);
@@ -1444,7 +1448,7 @@ test("a later lock or off never weakens a revoke, in memory or in what is repeat
 test("a row that was changed between a revoke and a return is not let back in", async t => {
   const one = `WHERE id='${id(1)}'`;
   for (const change of ["key='ff'", "passkeyKey='ff'", "passkeyId='ff'", "passkeyUser='ff'", "passkeyAlgorithm=-8",
-    "passkeyEligible=0", "method='password'", "pinSeal=''", `pinSeal=(SELECT pinSeal FROM dash_remote_browsers WHERE id='${id(2)}')`]) {
+    "passkeyEligible=0", "method='password'", "name='New'", "enrolledAt=enrolledAt-1", "pinSeal=''", `pinSeal=(SELECT pinSeal FROM dash_remote_browsers WHERE id='${id(2)}')`]) {
     const of = await ready(t);
     await revoked(of);
     of.db.exec(`UPDATE dash_remote_browsers SET ${change} ${one}`);
@@ -1459,7 +1463,7 @@ test("a row that was changed between a revoke and a return is not let back in", 
   // What changes without the operator is not in it.
   const of = await ready(t);
   await revoked(of);
-  of.db.exec(`UPDATE dash_remote_browsers SET name='New', usedAt=5, provenAt=1, passkeyCounter=9, passkeyBackedUp=1, tries=4 ${one}`);
+  of.db.exec(`UPDATE dash_remote_browsers SET connectedAt=5, usedAt=5, provenAt=1, passkeyCounter=9, passkeyBackedUp=1, tries=4 ${one}`);
   await of.restart();
   assert.deepEqual(await of.state.letBackIn(both), ok);
   assert.deepEqual(of.inside(), both);
@@ -1467,6 +1471,153 @@ test("a row that was changed between a revoke and a return is not let back in", 
   of.db.exec(`UPDATE dash_remote_browsers SET pinSeal='' ${one}`);
   await of.restart();
   assert.deepEqual(of.inside(), [id(2)]);
+});
+
+const nameRow = (of: World, number: number) => of.db.prepare("SELECT name, enrolledAt, pinSeal FROM dash_remote_browsers WHERE id=?").get(id(number)) as
+  { name: string; enrolledAt: number; pinSeal: string };
+const altered = (number: number) => ({ ok: false, why: "altered", browser: id(number) });
+const swap = (of: World, columns: readonly ("name" | "enrolledAt" | "pinSeal")[]) => {
+  const rows = [nameRow(of, 1), nameRow(of, 2)] as const;
+  for (const column of columns) for (const [number, from] of [[1, rows[1]], [2, rows[0]]] as const) {
+    of.db.prepare(`UPDATE dash_remote_browsers SET ${column}=? WHERE id=?`).run(from[column], id(number));
+  }
+};
+const edit = (change: string) => (of: World) => of.db.exec(`UPDATE dash_remote_browsers SET ${change} WHERE id='${id(1)}'`);
+
+test("a name or a date that was edited puts its browser out at the next start, and two that were swapped both", async t => {
+  const edits: [string, (of: World) => void, number[]][] = [["name", edit("name='New'"), [1]], ["date", edit("enrolledAt=5"), [1]],
+    ["names swapped", of => swap(of, ["name"]), [1, 2]], ["dates swapped", of => swap(of, ["enrolledAt"]), [1, 2]],
+    ["names swapped with their seals", of => swap(of, ["name", "enrolledAt", "pinSeal"]), [1, 2]]];
+  for (const [what, change, out] of edits) {
+    const of = await ready(t);
+    change(of);
+    assert.deepEqual(await of.restart(), ok, what);
+    assert.deepEqual(of.inside(), [1, 2].filter(number => !out.includes(number)).map(id), what);
+    for (const number of out) assert.deepEqual(await of.state.letBackOne(id(number)), altered(number), what);
+    of.db.close();
+    // The same between a revoke and the return: no choice by a wrong name lets anybody in.
+    const back = await ready(t);
+    await revoked(back);
+    change(back);
+    await back.restart();
+    for (const number of out) assert.deepEqual(await back.state.letBackIn([id(number)]), altered(number), what);
+    closed(back);
+    back.db.close();
+  }
+});
+
+test("a new name gets a new seal, with the pin that is here or the one from the store", async t => {
+  const of = await ready(t), before = nameRow(of, 1);
+  of.calls.length = 0;
+  assert.deepEqual(await of.state.rename(id(1), "Hall phone"), ok);
+  assert.deepEqual(of.calls, [], "while the browser is in, no question of the system can come up");
+  assert.equal(nameRow(of, 1).name, "Hall phone");
+  assert.notEqual(nameRow(of, 1).pinSeal, before.pinSeal);
+  assert.deepEqual([await of.restart(), of.inside()], [ok, both]);
+  await revoked(of);
+  of.calls.length = 0;
+  assert.deepEqual(await of.state.rename(id(2), "Desk"), ok);
+  assert.deepEqual(of.calls, [`get ${names.pin(id(2))}`]);
+  // It opens nothing, and the pin is not kept.
+  closed(of);
+  assert.equal(of.state.knock(id(2)), null);
+  await of.restart();
+  assert.deepEqual([await of.state.letBackIn(both), of.inside()], [ok, both]);
+  of.state.turnOff();
+  assert.deepEqual(await of.state.rename(id(1), "Third"), ok);
+  assert.deepEqual([await of.state.turnOn(), of.inside(), of.state.browsers().map(({ name }) => name)], [ok, both, ["Third", "Desk"]]);
+  // An old copy of the row brings back the old name of the same browser. Known, and in the ADR.
+  of.db.prepare("UPDATE dash_remote_browsers SET name=?, pinSeal=? WHERE id=?").run(before.name, before.pinSeal, id(1));
+  await of.restart();
+  assert.deepEqual([of.inside(), of.state.browser(id(1))!.name], [both, before.name]);
+});
+
+test("a new name for an entry that was changed is refused and writes nothing", async t => {
+  for (const change of ["key='ff'", "passkeyKey='ff'", "method='password'", "name='New'", "enrolledAt=5", "pinSeal=''"]) for (const open of [true, false]) {
+    const of = await ready(t);
+    if (!open) await revoked(of);
+    edit(change)(of);
+    await of.restart();
+    const before = of.dump(), rows = of.state.browsers();
+    assert.deepEqual(await of.state.rename(id(1), "Mine"), altered(1), change);
+    assert.deepEqual([of.dump(), of.state.browsers()], [before, rows], change);
+    of.db.close();
+  }
+});
+
+test("a new name that cannot be sealed or saved leaves the name and the seal as they were", async t => {
+  const of = await ready(t);
+  await revoked(of);
+  const before = of.dump(), rows = of.state.browsers();
+  const same = (label: string) => assert.deepEqual([of.dump(), of.state.browsers()], [before, rows], label);
+  of.failing.add("store");
+  assert.deepEqual(await of.state.rename(id(1), "Mine"), no("store_locked"));
+  same("the store does not answer");
+  of.failing.clear();
+  const held = of.hold(), late = of.state.rename(id(1), "Mine");
+  await held.arrived;
+  held.release(true);
+  assert.deepEqual(await late, no("store_locked"));
+  same("the store fails later");
+  of.failing.add("database");
+  assert.deepEqual(await of.state.rename(id(1), "Mine"), no("database"));
+  same("the database fails");
+  of.failing.clear();
+  const pin = of.vault.get(names.pin(id(1)))!;
+  for (const wrong of [null, "ab"]) {
+    if (wrong) of.vault.set(names.pin(id(1)), wrong); else of.vault.delete(names.pin(id(1)));
+    assert.deepEqual(await of.state.rename(id(1), "Mine"), { ok: false, why: "no_pin", browser: id(1) });
+    same("without its pin");
+  }
+  of.vault.set(names.pin(id(1)), "22".repeat(32));
+  assert.deepEqual(await of.state.rename(id(1), "Mine"), altered(1));
+  same("another pin");
+  of.vault.set(names.pin(id(1)), pin);
+  assert.deepEqual(await of.state.rename(id(1), "Mine"), ok);
+});
+
+test("a revoke, a removal and a stop win over a new name that waits for the store", async t => {
+  const ends: [string, (of: World) => unknown][] = [["revoke", of => of.state.revoke()], ["removal", of => of.state.remove(id(1))], ["stop", of => of.state.stop()]];
+  for (const [what, end] of ends) {
+    // Access is on and this browser is suspended, so its pin has to be read.
+    const of = await ready(t);
+    await revoked(of);
+    assert.deepEqual(await of.state.letBackIn([]), ok);
+    const held = of.hold(), waits = of.state.rename(id(1), "Mine");
+    await held.arrived;
+    void end(of);
+    held.release();
+    assert.deepEqual(await waits, no("changed"), what);
+    await of.idle();
+    assert.deepEqual([of.state.browser(id(1))!.name, nameRow(of, 1).name], ["Browser 1", "Browser 1"], what);
+    await of.state.stop();
+    assert.deepEqual(await of.state.rename(id(2), "Late"), no("stopped"), what);
+  }
+});
+
+test("two new names at once leave a name and a seal that fit", async t => {
+  const of = await ready(t);
+  await revoked(of);
+  assert.deepEqual(await Promise.all([of.state.rename(id(1), "First"), of.state.rename(id(1), "Second")]), [ok, ok]);
+  assert.equal(nameRow(of, 1).name, "Second");
+  // The same name for two browsers. The second look refuses the later one.
+  assert.deepEqual(await Promise.all([of.state.rename(id(1), "Same"), of.state.rename(id(2), "same")]), [ok, no("name_taken")]);
+  assert.deepEqual([nameRow(of, 1).name, nameRow(of, 2).name], ["Same", "Browser 2"]);
+  assert.deepEqual([await of.restart(), await of.state.letBackIn(both), of.inside()], [ok, ok, both]);
+});
+
+test("the pin of a new name is in no answer and no log, and is not kept", async t => {
+  const of = await ready(t);
+  await revoked(of);
+  const answers: unknown[] = [];
+  for (const [name, place] of [["Mine", null], ["Other", "database"], ["Third", "store"]] as const) {
+    if (place) of.failing.add(place);
+    answers.push(await of.state.rename(id(1), name));
+    of.failing.clear();
+  }
+  const shown = [inspect(answers, { depth: 9 }), inspect(of.state, { depth: 9, showHidden: true }), JSON.stringify(of.state.log()), of.dump()].join();
+  for (const secret of of.seen) assert.ok(!shown.includes(secret));
+  assert.equal(of.state.knock(id(1)), null);
 });
 
 test("a secret of the wrong form counts as damaged, and no exception gets out", async t => {
@@ -1783,7 +1934,7 @@ test("a revoke, a lock and off lead out of a damaged row in every mode, and nobo
     assert.deepEqual(await of.restart(), ok, label);
     closed(of);
     // Only now a removal and a name are possible.
-    assert.deepEqual([of.state.rename(id(2), "Other"), (await of.state.remove(id(2)) as Removed).saved], [ok, true], label);
+    assert.deepEqual([await of.state.rename(id(2), "Other"), (await of.state.remove(id(2)) as Removed).saved], [ok, true], label);
     closed(of);
     assert.deepEqual(await of.restart(), ok, label);
     closed(of);

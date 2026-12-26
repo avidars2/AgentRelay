@@ -528,15 +528,15 @@ test("names: what may be stored, what the machine proposes, and no two alike", a
   assert.equal((await kit.enrolments.confirm(made.id, made.typed, "Phone")).ok, true);
   assert.equal((kit.show(kit.prepared().id) as { name: string }).name, "Safari on iPhone");
   // Later, at the machine.
-  assert.deepEqual([of.state.rename(id(1), "phone"), of.state.rename(id(1), "\n"), of.state.rename(id(9), "x"), of.state.rename(id(1), "BROWSER 1")],
+  assert.deepEqual([await of.state.rename(id(1), "phone"), await of.state.rename(id(1), "\n"), await of.state.rename(id(9), "x"), await of.state.rename(id(1), "BROWSER 1")],
     [{ ok: false, why: "name_taken" }, { ok: false, why: "name" }, { ok: false, why: "not_now", browser: id(9) }, { ok: true }]);
   assert.deepEqual(await kit.restart(), { ok: true });
   assert.deepEqual([of.state.browser(id(1))!.name, of.inside().length], ["BROWSER 1", 3]);
-  assert.deepEqual(of.state.rename(id(1), "BROWSER 1\u2800"), { ok: false, why: "name" });
+  assert.deepEqual(await of.state.rename(id(1), "BROWSER 1\u2800"), { ok: false, why: "name" });
   await of.state.remove(id(2));
-  assert.deepEqual(of.state.rename(id(2), "Gone"), { ok: false, why: "not_now", browser: id(2) });
+  assert.deepEqual(await of.state.rename(id(2), "Gone"), { ok: false, why: "not_now", browser: id(2) });
   of.failing.add("database");
-  assert.deepEqual(of.state.rename(id(1), "Other"), { ok: false, why: "database" });
+  assert.deepEqual(await of.state.rename(id(1), "Other"), { ok: false, why: "database" });
   assert.equal(of.state.browser(id(1))!.name, "BROWSER 1");
 });
 

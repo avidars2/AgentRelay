@@ -28,7 +28,7 @@ export type Browser = {
   tries: number;
   epoch: number;
   seal: string;
-  // Over what never changes, with the pin alone. See secrets.ts.
+  // Over what only the operator changes, with the pin alone. See secrets.ts.
   pinSeal: string;
   state: "active" | "suspended" | "removed";
   removedAt: number | null;

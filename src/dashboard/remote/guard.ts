@@ -32,6 +32,7 @@ import type { Browser, Mode } from "./records.js";
 // 16  A revoke, a removal or a lock, after its first turn: the store. It wins over all that
 //     began before it, and not over what the operator does at the machine after it. Its
 //     repeat is bound to its epoch, that of a removal to its browser.
+// 17  A new name of a browser that is not in: the store, to read its pin. The old name stays.
 //
 // All of them are built in this folder.
 

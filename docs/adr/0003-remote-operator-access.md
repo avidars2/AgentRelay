@@ -32,6 +32,13 @@ there, and so are these parts of the next three:
   owner answered points 10, A and B as assumed. He also confirmed that the password
   brings no access back after a revoke, and he added one-time keys as a way back besides
   the machine, which are not built. Parts of points 7 and 9 are still assumptions.
+  As built since then: the name of a browser and the date of its enrolment are under its
+  second seal, because the operator chooses by them whom to let back in. An entry whose name
+  or date was edited does not get in any more, like one with an edited key. A new name is
+  sealed again, and only over an entry that is whole. Two limits stay. Somebody with an old
+  copy of an entry from before a new name can bring the old name of that same browser back.
+  The last connection, the last use and the state of a browser are not sealed, because they
+  change without the operator, so "Let back in" does not show them to choose by.
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The full view that the owner chose
   afterwards is there too, with the switch for the stricter one. The page at the machine

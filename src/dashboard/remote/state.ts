@@ -1120,17 +1120,31 @@ export class RemoteState {
     return result.ok && permit ? { ok: true, permit } : result;
   }
 
-  // At the machine only. The name is not sealed, because it proves nothing. Every write says
+  // At the machine only. The second seal has the name, so it is made anew, and only over a row
+  // that is still the one that was enrolled. Otherwise a new name would make an edited key or date
+  // right. While the browser is in, its pin is here. Otherwise the store is asked. Every write says
   // that the rows are whole again, so there is none for a name while they are not.
-  rename(id: string, name: string): Result {
-    if (this.#stopped) return no("stopped");
-    if (this.#unsound || this.#foreign) return no("damaged");
-    const row = this.#find(id);
-    if (!row || row.state === "removed") return no("not_now", id);
-    const flaw = this.#nameFlaw(name, id);
-    if (flaw) return flaw;
-    const next = structuredClone(this.#stored);
-    next.browsers.find(item => item.id === id)!.name = name;
+  async rename(id: string, name: string): Promise<Result> {
+    const look = () => {
+      if (this.#stopped) return no("stopped");
+      if (this.#unsound || this.#foreign) return no("damaged");
+      const row = this.#find(id);
+      if (!row || row.state === "removed" || !this.#ready) return no("not_now", id);
+      return this.#nameFlaw(name, id);
+    };
+    const early = look();
+    if (early) return early;
+    const ticket = this.guard.ticket([id]), pin = this.#pins.get(id) ?? await this.#pinOf(id, ticket);
+    if (typeof pin !== "string") return pin;
+    if (!ticket.holds()) return no("changed");
+    // Another browser may have got this name during the wait.
+    const late = look();
+    if (late) return late;
+    if (!this.#enrolled(id, pin)) return no("altered", id);
+    const next = structuredClone(this.#stored), { addresses, keySet } = next.self;
+    const row = next.browsers.find(item => item.id === id)!;
+    row.name = name;
+    row.pinSeal = pinSealOf(pin, addresses!.page, keySet, row);
     return this.#save(next) ? done : no("database");
   }
 
