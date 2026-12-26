@@ -69,7 +69,7 @@ test("SQL statements per operator action, including receipt, audit and transacti
   // also reads who held the role. Revoke looks
   // for running work once, then needs three statements for each such task. Decide reads the task first to find its gate.
   assert.deepEqual(totals, {
-    create: 13, decide: 17, deliver: 17, tier: 12, primary: 13, "freeze on": 8, replay: 1, "freeze off": 8, revoke: 11
+    create: 13, decide: 17, deliver: 17, tier: 12, primary: 13, "freeze on": 7, replay: 1, "freeze off": 8, revoke: 11
   });
   assert.equal(rebuilt, 8);
 });

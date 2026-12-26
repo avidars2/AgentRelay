@@ -52,10 +52,10 @@ export class Authority {
   }
 
   // What it ends stays ended when the write then fails. What it throws stops no freeze.
-  freeze(enabled: boolean) {
+  freeze(enabled: boolean, keepVersion = false) {
     if (enabled) try { this.onFreeze?.(); } catch { /* the freeze goes on */ }
-    // Frozen already: nobody may do less than before, so what the operator sees stays current.
-    const now = enabled ? this.policy() : null;
+    // A new version also puts every open dialog out of date, so only whoever asks for it goes without.
+    const now = enabled && keepVersion ? this.policy() : null;
     if (now?.frozen) return now;
     this.db.prepare("UPDATE task_policy SET frozen=?").run(Number(enabled));
     return this.changed();

@@ -9,6 +9,8 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { Outcome } from "../dashboard/src/contracts.js";
 import type { ActionOrigin } from "../dashboard/src/live/contracts/service.js";
+import { changedMeanwhile } from "../dashboard/src/shared/remote-role.js";
+import { openLedger } from "../src/dashboard/actions/ledger.js";
 import { createAccess, freeActions, tooOften, type DoorOptions, type FreeActions } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
 import type { Covering, Proof } from "../src/dashboard/host/requests.js";
@@ -57,6 +59,7 @@ test("the numbers stand in one place, and one browser cannot use up all", () => 
   assert.ok(one.atOnce < together.atOnce && one.everyMs > together.everyMs);
   // As many entries as browsers that can be enrolled.
   assert.equal(defaults.relaySessions, mostBrowsers);
+  for (const [name, value] of Object.entries({ freeActions, one, together, tooOften, own, ownBody: own.body, all, allBody: all.body })) assert.ok(Object.isFrozen(value), name);
 });
 
 test("nothing in the product gives the door other numbers", () => {
@@ -66,14 +69,17 @@ test("nothing in the product gives the door other numbers", () => {
   assert.ok(files.length > 50);
   const text = (file: string) => readFileSync(join(root, file), "utf8");
   // One place makes the door, with these options and no other. The host spreads nothing into them.
-  assert.deepEqual(files.filter(file => /\bcreateAccess\(/.test(text(file))), [access, index]);
+  assert.deepEqual(files.filter(file => /\bcreateAccess\b/.test(text(file))), [access, join("src", "dashboard", "host", "api.ts"), index]);
+  // By its name alone, so nobody can call it by another one. The rest is the import and the type of what it gives.
+  const uses = files.flatMap(file => text(file).match(/.*\bcreateAccess\b(?!>)/g)?.map(use => use.trim()) ?? []);
+  assert.deepEqual(uses, ["export function createAccess", "import type { createAccess", "import { createAccess", "made = createAccess"]);
   assert.deepEqual(text(index).match(/createAccess\(\{[^}]*\}\)/g)!.map(call => call.replace(/\s+/g, " ")),
     ["createAccess({ state, actions: options.actions, clock, timers, bounds, steady: options.steady ?? (() => performance.now()) })"]);
   assert.deepEqual(files.filter(file => /\b(freeActions|FreeActions|createAllowance)\b/.test(text(file))), [access]);
   // The option is read in one place, and nothing of the environment or of a file is.
   assert.deepEqual(text(access).match(/.*\bfree\b(?! ).*|.*\bfree = .*/g)!.map(line => line.trim()),
     ["free?: FreeActions;", "const { state, actions, clock, steady, timers, bounds, free = freeActions } = options;",
-      "const allowance = transport === \"local\" ? null : createAllowance(free, steady, bounds.relaySessions, holds);"]);
+      "const allowance = transport === \"local\" ? null : createAllowance(free, steady, bounds.relaySessions, id => sessions.isIn(transport, id));"]);
   assert.doesNotMatch(text(access), /process\.|node:fs|import\(/);
   assert.ok(!("free" in defaults));
 });
@@ -228,6 +234,47 @@ test("there are never more entries than browsers that can be enrolled, and one w
   assert.deepEqual(await it.times(one.atOnce + 1, last), [...allowed(one.atOnce), 429]);
 });
 
+// Eight entries, all with something taken, and the common allowance is empty. The first browser took eight.
+async function crowded(t: TestContext) {
+  const it = rig(t), names = Array.from({ length: mostBrowsers }, (_, i) => `b${i}`), sessions = names.map(it.begin);
+  assert.deepEqual(await it.times(8, sessions[0]!), allowed(8));
+  for (const session of sessions.slice(1)) assert.deepEqual(await it.times(1, session), [200]);
+  assert.deepEqual(await it.act(sessions[1]!), all);
+  // How many of its tries go on in two minutes, one a second.
+  const count = async (session: Session) => {
+    let went = 0;
+    for (let i = 0; i < 120; i++) {
+      it.at.steady += 1_000;
+      if ((await it.act(session)).status === 200) went++;
+    }
+    return went;
+  };
+  return { ...it, sessions, count };
+}
+
+test("a refused action of a ninth browser gives nobody anything back", async t => {
+  const plain = await crowded(t), alone = await plain.count(plain.sessions[0]!), it = await crowded(t);
+  // The two that were left and what comes back in two minutes.
+  assert.equal(alone, 2 + 120_000 / one.everyMs);
+  it.door.end(it.sessions[0]!);
+  const ninth = it.begin("ninth");
+  assert.deepEqual(await it.act(ninth), all);
+  it.door.end(ninth);
+  assert.equal(await it.count(it.begin("b0")), alone);
+});
+
+test("a browser that signed out and in again keeps its entry while another one makes room", async t => {
+  const it = rig(t, { free: { browser: one, together: { atOnce: 10_000, everyMs: 1 } } });
+  const names = Array.from({ length: mostBrowsers }, (_, i) => `b${i}`), sessions = names.map(it.begin);
+  // The first has more left than the last, and both sign out. Only the first comes back, and it is silent then.
+  for (const [i, session] of sessions.entries()) await it.times(i === 0 ? 5 : one.atOnce, session);
+  it.door.end(sessions[0]!);
+  it.door.end(sessions.at(-1)!);
+  const again = it.begin("b0");
+  assert.deepEqual(await it.times(1, it.begin("ninth")), [200]);
+  assert.deepEqual(await it.times(6, again), [...allowed(5), 429]);
+});
+
 // The assembled service with a page of a remote browser that follows it.
 async function studio(t: TestContext) {
   const f = await assembled(t), moss = await chat(f), lead = await chat(f), work = await chat(f);
@@ -259,20 +306,46 @@ test("the same tier 100 times from afar ends no approval and no open dialog, and
   const tier = (tier: string) => ({ kind: "tier", agentId: mossId, tier, confirmed: false });
   const marked = () => f.agent("Moss").tierFromAfar;
   assert.equal(marked(), false);
-  // The view says who chose the tier last, so that much is news once, at the machine.
+  // It chose nothing, so the machine goes on saying that the tier was chosen there.
   assert.equal((await afar(tier("B"))).summary, "The agent works at tier B already. Nothing changed.");
-  assert.equal(marked(), true);
+  assert.equal(marked(), false);
   const seen = policy(), frames = page.raw.length, written = rows("tier"), { version } = f.view();
   for (let i = 0; i < 100; i++) await afar(tier("B"));
-  assert.deepEqual([policy(), page.raw.length, rows("tier"), f.view().version, marked(), waits()], [seen, frames, written + 100, version, true, false]);
+  assert.deepEqual([policy(), page.raw.length, rows("tier"), f.view().version, marked(), waits()], [seen, frames, written + 100, version, false, false]);
   // A dialog that was open at the machine all the while.
   const { status } = await f.app.actions.submit({ operationId: "op-dialog", expectedVersion: 1, policyVersion: seen, kind: "chain", limit: 7 }, { transport: "local", session: "page" });
   assert.equal(status, "confirmed");
   await afar(tier("A"));
   assert.deepEqual([policy(), waits(), marked()], [seen + 1, true, true]);
+  // One that sets nothing takes the mark of the one before it away as little.
+  await afar(tier("A"));
+  assert.deepEqual([policy(), marked()], [seen + 1, true]);
   // At the machine it is as before.
   confirmed(await f.submit(tier("A")));
   assert.deepEqual([policy(), marked()], [seen + 2, false]);
+  // Out of date: refused before the tier is looked at. Whoever sent it chose from a view of other rules.
+  const old = await f.app.actions.submit({ operationId: "relay:old", expectedVersion: 1, policyVersion: seen, ...tier("A") }, { transport: "relay", session: "phone" });
+  assert.equal(old.status === "denied" && old.code, "stale");
+  assert.deepEqual([policy(), marked()], [seen + 2, false]);
+});
+
+test("tier C that was set at the machine is not marked by the same tier from afar", slow, async t => {
+  const { f, mossId, afar } = await studio(t), tier = { kind: "tier", agentId: mossId, tier: "C", confirmed: true };
+  confirmed(await f.submit(tier));
+  await afar(tier);
+  assert.deepEqual([f.agent("Moss").tier, f.agent("Moss").tierFromAfar], ["C", false]);
+});
+
+test("the newest tier that was really set is read by its index, however many set nothing", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const ledger = openLedger(db), asked = t.mock.method(db, "prepare");
+  ledger.lastTiers(["a"]);
+  const sql = String(asked.mock.calls[0]!.arguments[0]);
+  asked.mock.restore();
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("[]").map(row => String(row.detail));
+  assert.ok(plan.some(line => /^SEARCH dash_actions USING (COVERING )?INDEX dash_actions_tier_set \(target=\? AND <expr>=\?\)$/.test(line)), plan.join("\n"));
+  assert.ok(!plan.join().includes("TEMP B-TREE"), plan.join("\n"));
 });
 
 test("the same role communication limit from afar changes no rules, and a stricter one does", slow, async t => {
@@ -311,7 +384,7 @@ test("a freeze from afar while everything is frozen leaves no row and changes no
   assert.deepEqual([frozen(), policy(), rows("freeze")], [true, before + 3, 3]);
 });
 
-test("a second freeze at the machine writes its row and raises no version, and no approval can outlive a freeze because of it", slow, async t => {
+test("a second freeze at the machine writes its row and raises the version, and a dialog that was open before it is out of date", slow, async t => {
   const { f, rows, frozen, policy, gated } = await studio(t), { id, waits, approve } = await gated();
   confirmed(await approve());
   assert.equal(waits(), false);
@@ -321,9 +394,13 @@ test("a second freeze at the machine writes its row and raises no version, and n
   // While everything is frozen none can be given, so a second freeze has none to end.
   const refused = await approve();
   assert.equal(refused.status === "denied" && refused.code, "frozen");
-  const version = policy(), written = rows("freeze");
-  confirmed(await f.submit(freeze));
-  assert.deepEqual([policy(), rows("freeze"), waits()], [version, written + 1, true]);
+  const old = policy(), written = rows("freeze");
+  assert.match(confirmed(await f.submit(freeze)).summary, /^Froze all new work/);
+  assert.deepEqual([policy(), rows("freeze"), waits()], [old + 1, written + 1, true]);
+  const late = await f.app.actions.submit({ operationId: "op-late", expectedVersion: 1, policyVersion: old, ...resume }, { transport: "local", session: "page" });
+  assert.equal(late.status === "denied" && late.code, "stale");
+  const version = policy();
+  assert.deepEqual([frozen(), version], [true, old + 1]);
   // Resuming raises the version by itself, and the approval is asked for again.
   confirmed(await f.submit(resume));
   assert.deepEqual([policy(), frozen(), waits()], [version + 1, false, true]);
@@ -377,6 +454,76 @@ test("with both allowances empty a freeze ends every time after a proof again, a
   assert.equal(await say(page, freeze), 200);
   assert.deepEqual([windows(), now(), isFrozen(it)], [0, policy, true]);
   await client.leave();
+});
+
+test("every freeze ends the requests for a proof of an action, also while everything is frozen and wherever it comes from", slow, async t => {
+  const it = await joinedKit(t);
+  await it.on();
+  const phones = [await it.enrol("Phone"), await it.enrol("Tablet")] as const, page = await it.visit(phones[0]), other = await it.visit(phones[1]);
+  const now = () => it.app.state.snapshot().policyVersion;
+  // The operator looks at the prompt, and meanwhile this happens.
+  async function touch(body: string, meanwhile: () => unknown) {
+    page.say({ type: "prove_begin", purpose: "action", body });
+    const asked = page.last("prove_with")!;
+    await meanwhile();
+    await turn();
+    const before = page.frames().length;
+    page.say({ type: "prove", ref: asked.ref, passkey: page.phone.passkey.get({ challenge: page.challenge(asked, 2, body), user: page.phone.user }) });
+    const came = () => page.frames().slice(before).find(({ type }) => ["refused", "outcome"].includes(type));
+    for (let i = 0; i < 50 && !came(); i++) await turn();
+    return came()!;
+  }
+  const wake = () => action({ ...resume, policyVersion: now() });
+  let id = 0;
+  const afar = (from: Line) => async () => {
+    const mine = ++id, reply = () => from.frames().find(frame => frame.type === "reply" && frame.id === mine);
+    from.say({ type: "intent", id: mine, body: action({ ...freeze, policyVersion: 1 }) });
+    for (let i = 0; i < 50 && !reply(); i++) await turn();
+    assert.equal(reply()?.status, 200);
+  };
+  const here = async () => { confirmed(await it.local(freeze) as Outcome); };
+  await here();
+  const ways: [string, () => Promise<void>, number][] = [["another browser", afar(other), 0], ["the same page", afar(page), 0], ["the machine", here, 1]];
+  for (const [what, again, raised] of ways) {
+    const version = now(), refused = await touch(wake(), again);
+    assert.deepEqual([refused.type, refused.status, refused.body?.message], ["refused", 403, changedMeanwhile], what);
+    assert.deepEqual([isFrozen(it), now()], [true, version + raised], what);
+  }
+  // A request that began after the freeze is good.
+  const done = await touch(wake(), () => {});
+  assert.deepEqual([done.type, done.status, isFrozen(it)], ["outcome", 200, false]);
+  // A sign-in lifts nothing, so its request stays.
+  page.say({ type: "sign_out" });
+  await turn();
+  const locked = it.enter(phones[0]);
+  locked.say({ type: "prove_begin", purpose: "sign_in" });
+  const asked = locked.last("prove_with")!;
+  await here();
+  await afar(other)();
+  locked.say({ type: "prove", ref: asked.ref, passkey: locked.phone.passkey.get({ challenge: locked.challenge(asked, 1, null), user: locked.phone.user }) });
+  for (let i = 0; i < 50 && !locked.last("proved"); i++) await turn();
+  assert.ok(locked.last("proved"), locked.types().join());
+});
+
+test("a repeated freeze without the name of a remote browser is refused at the door, and one with it at the machine", slow, async t => {
+  const it = await joinedKit(t);
+  await it.on();
+  const page = await it.visit(await it.enrol("Phone"));
+  confirmed(await it.local(freeze) as Outcome);
+  const db = new DatabaseSync(join(it.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  const rows = () => db.prepare("SELECT count(*) AS n FROM dash_actions").get()!.n;
+  const before = [rows(), it.app.state.snapshot().policyVersion];
+  let id = 0;
+  for (const operationId of ["op-1", "f1", "RELAY:f1", " relay:f1", "local:f1"]) {
+    const mine = ++id, reply = () => page.frames().find(frame => frame.type === "reply" && frame.id === mine);
+    page.say({ type: "intent", id: mine, body: action({ ...freeze, operationId }) });
+    for (let i = 0; i < 50 && !reply(); i++) await turn();
+    assert.equal(reply()?.status, 403, operationId);
+  }
+  const mine = await it.local({ ...freeze, operationId: "relay:f1" }) as Outcome;
+  assert.equal(mine.status === "denied" && mine.code, "invalid");
+  assert.deepEqual([rows(), it.app.state.snapshot().policyVersion], before);
+  db.close();
 });
 
 test("with both allowances empty remote access can be ended, with its freeze: signed in, after the sign-in ended and signed out", slow, async t => {

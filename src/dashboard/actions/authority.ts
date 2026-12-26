@@ -20,7 +20,9 @@ const isFromAfar = (operationId: string) => operationId.startsWith("relay:");
 export function freeze({ tx }: Step, intent: Body<"freeze">): Committed {
   // Stopping must always work, also from a view that is out of date.
   if (!intent.enabled) checkPolicy(tx, intent.policyVersion);
-  const result = command(tx, { op: "freeze", enabled: intent.enabled });
+  // From afar no limit may refuse a freeze, so a repeated one keeps the version. It ends the open
+  // requests for a proof all the same, see onFreeze in task-authority.ts.
+  const result = command(tx, { op: "freeze", enabled: intent.enabled, keepVersion: isFromAfar(intent.operationId) });
   return { target: null, result: { ...policyOf(result), frozen: result.frozen },
     summary: intent.enabled ? "Froze all new work. Running tasks can still report."
       : "Resumed work. Earlier approvals must be given again." };
@@ -36,9 +38,9 @@ export function tier({ tx }: Step, intent: Body<"tier">): Committed {
     need(tx.session(intent.agentId), "unknown_target", "That agent has no working session in this workspace.");
     refuse("confirmation_required", "Confirm that this agent may work with few questions.");
   }
-  // The row is still written. It is the receipt, and it says who chose the tier last.
+  // The row is still written. It is the receipt, and lastTiers() passes over it, because nobody chose anything.
   if (isFromAfar(intent.operationId) && tx.session(intent.agentId)?.tier === intent.tier) {
-    return { target: intent.agentId, result: policyOf(tx.policy()), summary: `The agent works at tier ${intent.tier} already. Nothing changed.` };
+    return { target: intent.agentId, result: { ...policyOf(tx.policy()), unchanged: true }, summary: `The agent works at tier ${intent.tier} already. Nothing changed.` };
   }
   const result = command(tx, { op: "tier", session: intent.agentId, tier: intent.tier });
   return { target: intent.agentId, result: policyOf(result),

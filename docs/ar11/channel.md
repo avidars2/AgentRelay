@@ -990,9 +990,19 @@ attempt did nothing. An earlier attempt of the same action may have worked.
 
 **The same value again.** Each change of a tier, of a role communication limit or of the freeze raises the version of the
 access rules, and that ends the approvals given before it. A remote browser that sends the tier or the limit that is
-stored already gets its receipt, and the version stays. "Freeze all" while everything is frozen leaves no row in the
-history either. It still ends every time after a proof, and the messages are still told. So "Revoke all" with a freeze
-leaves only the record of the revoke when everything was frozen before.
+stored already gets its receipt, and the version stays. The page at the machine goes on saying who really set the tier.
+"Freeze all" from a remote browser while everything is frozen also keeps the version, and it leaves no row in the
+history. So "Revoke all" with a freeze leaves only the record of the revoke when everything was frozen before. At the
+machine a repeated freeze raises the version, so a "Resume" dialog that was open before it is out of date.
+
+**Every freeze ends what could lift it.** Wherever it comes from, and also when everything is frozen already, it ends
+every time after a proof and every open request for a proof of an action. These requests are only in the memory of the
+service, so no new version is needed. A resume that waits for its touch is refused after it, and the page hears that
+something changed meanwhile. A request for a sign-in stays, because a sign-in lifts nothing. The messages are told of each
+freeze again.
+
+A repeated freeze from a remote browser leaves no receipt, so the same request sent again after a resume freezes again.
+The page never resends it by itself. Only the operator does, after a lost answer.
 
 ### Limits of the relay
 
