@@ -1,0 +1,18 @@
+// Files between the computers of the operator (AR7). The shell shows sections.Files.
+// So far it holds the approved folders. Transfers and the received folder come here later.
+import "./files.css";
+import type { FeatureModule } from "../../shared/registry";
+import { ApprovedFolders } from "./folders";
+
+function Files() {
+  return <div className="fi-page">
+    <h1 className="fi-title">Files</h1>
+    <section aria-label="Approved folders" className="fi-block">
+      <h2 className="fi-heading">Approved folders</h2>
+      <p className="text-muted">A chat at tier B or C sends from these without asking you. For anything else it asks under Approvals.</p>
+      <ApprovedFolders />
+    </section>
+  </div>;
+}
+
+export const sections: FeatureModule["sections"] = { Files };

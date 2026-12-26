@@ -1,0 +1,22 @@
+/* Theme tokens only, so files fit all four designs. */
+@layer components {
+  .fi-page { display: grid; gap: 1.25rem; max-width: 60rem; }
+  .fi-title { font: 600 1.375rem/1.3 var(--display); }
+  .fi-heading { font: 600 1.125rem/1.3 var(--display); }
+  .fi-small { font-weight: 600; }
+  .fi-block, .fi-list { display: grid; gap: .75rem; min-width: 0; }
+  .fi-entry, .fi-add { display: grid; gap: .75rem; min-width: 0; padding: .875rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
+  .fi-entry > h3 { font-weight: 600; }
+  /* A path has no spaces to break at. */
+  .fi-path { overflow-wrap: anywhere; min-width: 0; }
+  .fi-line { display: block; }
+  .fi-closed, .dialog-body .fi-closed { margin: 0; padding: 0; list-style: none; }
+  .fi-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .fi-add > form { display: grid; gap: .625rem; justify-items: start; }
+  .fi-add > form .field { width: 100%; }
+  .fi-found { display: grid; gap: .875rem; justify-items: start; }
+  .fi-users { display: grid; gap: .5rem; min-width: 0; }
+  .fi-users > legend { margin-bottom: .375rem; font-weight: 600; }
+  .fi-named { display: grid; gap: .5rem; padding-left: 1.5rem; }
+  .fi-boxes { display: flex; flex-wrap: wrap; gap: .375rem 1.25rem; }
+}

@@ -2,7 +2,8 @@
 
 This is the second piece of AR7. It keeps the list of approved folders and the questions about
 files outside them. No chat can ask for a transfer yet, and nothing is sent. The page
-shows the questions under Approvals. The list of approved folders has no page yet. The code is in
+shows the questions under Approvals. The list of approved folders
+is on the page Files. The code is in
 `src/dashboard/transfer/`, mostly in `desk.ts`. [The checks](checks.md) are the first piece.
 
 ## Approved folders
