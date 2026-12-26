@@ -97,6 +97,8 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   // Where the chat takes a text by itself and at once, nothing has to be said.
   // This is about a text of the operator, which no limit on wakes holds back.
   const reach = reachOfYours(agent);
+  // One from a remote browser passes no limit.
+  if (view.remote && reach?.reason && reach.way !== "on request") return waits("cannot be woken now", reach.reason);
   if (reach?.way === "on request") {
     return { never: false, short: "on request, a message waits", text: (reach.reason ? `${reach.reason} ` : "") +
       `A message waits until the chat looks at its inbox. You can ask it to.${limit}` };

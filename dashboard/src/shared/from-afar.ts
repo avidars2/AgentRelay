@@ -1,0 +1,46 @@
+// What the page of a remote browser says about an action before it is sent (#50). The rule is the
+// one of the service, asked with the facts of the view. It only labels buttons: the service decides.
+import type { Capability, IntentBody, IntentKind, WorkspaceView } from "../contracts.js";
+import { factsOfView, machineOnly, moveOf, type Move } from "./remote-role.js";
+
+// proof: the move, when it costs one.
+export type May = { available: true; proof?: Move } | Extract<Capability, { available: false }>;
+
+export function mayFromAfar(able: Capability, body: IntentBody, view: WorkspaceView, now: number): May {
+  if (!able.available || !view.remote) return able;
+  const facts = factsOfView(view, now), move = moveOf(body, facts);
+  // A move that the service did not name is at the machine.
+  const need = Object.hasOwn(view.remote, move) ? view.remote[move] : "machine";
+  if (need === "nothing") return { available: true };
+  if (need === "proof") return { available: true, proof: move };
+  const cut = "taskId" in body && body.taskId ? facts.taskOf(body.taskId)?.cut : false;
+  return { available: false, reason: machineOnly(move, cut) };
+}
+
+const start = "Only at the machine.";
+export const isAtMachine = (gate: Capability | undefined): gate is Extract<Capability, { available: false }> =>
+  !!gate && !gate.available && gate.reason.startsWith(start);
+
+// Why some moves cost a proof although others of the same kind are free.
+const whyProof: Partial<Record<Move, string>> = {
+  handoff_stopped: "The agent that has the task is stopped now, or that is not known. So this starts work that waits.",
+  handoff_looser: "The new agent asks you less often than the one that has the task now, or that cannot be compared.",
+  correct_looser: "The agent that has the task does nearly all without asking you, or is not known.",
+  deliver_looser: "The agent that gets the task does nearly all without asking you, or is not known.",
+  later_end: "The working session would end later than now."
+};
+export const proofText = (move: Move) => `This needs your passkey or password.${whyProof[move] ? ` ${whyProof[move]}` : ""}`;
+
+// Limits that a remote browser may only turn down.
+const onlyDown: ReadonlySet<IntentKind> = new Set(["wake", "wake_total", "chain", "write_limit", "own_restarts", "remote_places", "remote_minutes"]);
+export const isOnlyDown = (view: WorkspaceView, kind: IntentKind) => !!view.remote && onlyDown.has(kind);
+// The hint beside a number: what the page at the machine says, or from afar the number that holds now.
+// Null: no limit holds, so every number is less.
+export const highest = (view: WorkspaceView, now: number | null, atTheMachine: string) => !view.remote ? atTheMachine
+  : now === null ? `There is no limit now. ${atTheMachine}` : `Up to ${now}, the number that holds now. A higher one can be set only at the machine.`;
+
+// Who passes a limit on wake-ups, as the start of a sentence. A message from a remote browser does not.
+export const yourMessage = (view: WorkspaceView) => view.remote ? "A message that you write at the machine" : "Your own message";
+// What starts chains again that a limit has stopped. The start of the sentence says who stops.
+export const untilYou = (view: WorkspaceView) => view.remote ? "until you write to an agent or resume one at the machine, or let them go on"
+  : "until you write to an agent, resume one, or let them go on";

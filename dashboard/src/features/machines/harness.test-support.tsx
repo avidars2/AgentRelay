@@ -44,9 +44,10 @@ export function closeSources() {
   for (const source of sources.splice(0)) source.close();
 }
 
+// remote: the page of a remote browser. A fixed view has to be made for one by the caller.
 // answers are returned instead of asking the source, oldest first.
-export async function open<Start extends Scenario | WorkspaceView>(start: Start, ui: ReactNode) {
-  const source = (typeof start === "string" ? previewSource(start) : fixed(start)) as
+export async function open<Start extends Scenario | WorkspaceView>(start: Start, ui: ReactNode, remote: "full" | "stricter" | null = null) {
+  const source = (typeof start === "string" ? previewSource(start, remote) : fixed(start)) as
     Start extends Scenario ? PreviewSource : ReturnType<typeof fixed>;
   sources.push(source);
   const sent: Intent[] = [];

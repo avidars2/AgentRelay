@@ -2,8 +2,8 @@
 // who may act, proofs, sessions whose end is set and moved, and limits for each transport.
 // Everything runs in memory or on loopback. Nothing here is a relay.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import type { ActionOrigin } from "../dashboard/src/live/contracts/service.js";
 import { paths, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
@@ -550,7 +550,18 @@ test("in the service only role.ts and proofs.ts read the rule for a remote brows
   const shared = readdirSync(join(root, "dashboard", "src"), { recursive: true, encoding: "utf8" })
     .filter(file => /^(shared|live)[\\/]/.test(file) && /\.tsx?$/.test(file)).map(file => join("dashboard", "src", file));
   assert.ok(shared.length > 20);
-  assert.deepEqual(shared.filter(file => /\bremote-role\b|\b(remoteNeeds|moveOf)\b/.test(text(file))), ["remote-role.ts", "remote-view.ts"].map(name => join("dashboard", "src", "shared", name)));
+  assert.deepEqual(shared.filter(file => /\bremote-role\b|\b(remoteNeeds|moveOf)\b/.test(text(file))), ["from-afar.ts", "remote-role.ts", "remote-view.ts"].map(name => join("dashboard", "src", "shared", name)));
+  // from-afar.ts labels the buttons of the page. The service must not take its answer from there, by
+  // no way: it is followed through every file that the service imports, whatever name it gets there.
+  assert.deepEqual(naming(/\bfrom-afar\b|\bmayFromAfar\b/), []);
+  const reached = new Set(files);
+  for (const file of reached) for (const [, way] of text(file).matchAll(/(?:\bfrom|\bimport\s*\(?)\s*["'`](\.[^"'`]*)["'`]/g)) {
+    const to = join(dirname(file), way!), found = [to, `${to}.ts`, `${to}.tsx`, to.replace(/js$/, "ts"), to.replace(/jsx?$/, "tsx")]
+      .find(name => /\.[cm]?[jt]sx?$/.test(name) && existsSync(join(root, name)));
+    if (found) reached.add(found);
+  }
+  assert.ok(reached.has(join("dashboard", "src", "shared", "remote-role.ts")));
+  assert.ok(!reached.has(join("dashboard", "src", "shared", "from-afar.ts")), "The service reaches the labels of the page");
   const remoteView = text(join("dashboard", "src", "shared", "remote-view.ts"));
   assert.deepEqual(remoteView.match(/.*(remote-role|\bmoveOf\b).*/g), ['import { machineOnly, remoteNeeds, type Move } from "./remote-role.js";',
     "// The moves of each kind. A test compares it with moveOf()."]);

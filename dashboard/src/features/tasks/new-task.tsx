@@ -3,6 +3,7 @@ import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field, TaskChip } from "../../components/ui";
 import { workKinds, type Capability, type Intent, type NewTask, type TaskView, type Work, type WorkspaceView } from "../../contracts";
 import { asWritten, plainText } from "../../shared/plain-text";
+import { hasMark } from "../../shared/secret";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { detailId } from "./parts";
 
@@ -96,7 +97,7 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
     : !allowed.available ? allowed : wrong ? { available: false, reason: wrong } : undefined;
   // The browser shows a suggestion as it is, so one that holds hidden characters is left out.
   const names = (key: "repository" | "milestone") => [...new Set(view.tasks.map(task => asWritten(task)[key])
-    .filter((name): name is string => name !== null && plainText(name) === name))].sort();
+    .filter((name): name is string => name !== null && plainText(name) === name && !(view.remote && hasMark(name))))].sort();
 
   useEffect(() => {
     if (created === undefined) return;

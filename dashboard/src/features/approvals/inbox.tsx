@@ -78,7 +78,7 @@ export function OtherDecisions() {
 
 // The selected request with everything to check, then Approve and Reject.
 export function ApprovalDetail() {
-  const { view, selection, select, notices, can, go } = useWorkspace();
+  const { view, selection, select, notices, can, may, go } = useWorkspace();
   const [followed, setFollowed] = useDraft<Followed | null>(followKey, null);
   const [result, setResult] = useDraft<Result | null>(resultKey, null);
   // Set when the dialog opens. The dialog stays about that request, also
@@ -109,9 +109,12 @@ export function ApprovalDetail() {
   const next = waitingApprovals(view)[0];
   const able = can("decide");
   const check = approval?.kind === "human_check";
+  const decision = (seen: WorkspaceView, approval: Approval, approved: boolean, note: string) => ({ kind: "decide", approvalId: approval.id, approved, note,
+    taskId: approval.taskId, taskVersion: approval.taskVersion, policyVersion: seen.policyVersion }) as const;
   // Approving an assignment or a start is new dispatch. Confirming a result is a report.
   const approveGate = able.available && view.frozen && !check
-    ? { available: false as const, reason: "Everything is frozen. Resume before you approve new work." } : able;
+    ? { available: false as const, reason: "Everything is frozen. Resume before you approve new work." }
+    : approval ? may(decision(view, approval, true, "")) : able;
   const yes = (kind: Approval["kind"]) => kind === "human_check" ? "Confirm result" : "Approve";
   const label = !deciding ? "" : deciding.approved ? yes(deciding.kind) : "Reject";
   const open = (approved: boolean) => approval &&
@@ -173,8 +176,7 @@ export function ApprovalDetail() {
       }}
       body={(seen, { note }) => {
         const current = pinned(seen);
-        return current && deciding ? { kind: "decide", approvalId: current.id, approved: deciding.approved, note,
-          taskId: current.taskId, taskVersion: current.taskVersion, policyVersion: seen.policyVersion } : null;
+        return current && deciding ? decision(seen, current, deciding.approved, note) : null;
       }}
       onDone={outcome => setResult(outcome.status === "unknown" || !deciding ? undefined
         : { ...deciding, label: `${label}: ${deciding.action}`, outcome })} />

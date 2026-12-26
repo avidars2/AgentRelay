@@ -43,7 +43,8 @@ function PausePreview({ seen, agent, paused }: { seen: WorkspaceView; agent: Age
     return <section className="agent-preview" aria-label="What changes">
       <p><strong>{agent.name} can take work again.</strong> Its working session still ends when it was
         set to end.</p>
-      {!!seen.chains?.ended.length && <p>This also lets all agents go on whose messages a limit had stopped.</p>}
+      {!!seen.chains?.ended.length && <p>{seen.remote ? "Agents whose messages a limit has stopped stay stopped. A resume from a remote browser does not let them go on."
+        : "This also lets all agents go on whose messages a limit had stopped."}</p>}
       <WorkList title={`${agent.name} can continue ${count(work.length, "open task")}`} tasks={work} />
     </section>;
   }

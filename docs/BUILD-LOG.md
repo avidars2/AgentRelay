@@ -2555,3 +2555,20 @@ changes for Windows. Only this log conflicted, and both sides stay.
   correction, and when a builder of tier C takes the role from one of tier B. A test does all three through the door
   for remote browsers. The owner's condition in decision 15 stays: before remote access can be turned on, the
   buttons at the machine have to say how many open tasks were sent or changed from a remote browser. Neither is built.
+
+## 2026-12-26 · AR11.5: what the page of a remote browser says about each action
+
+Scope: the slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50) in which the buttons
+learn the smaller role of a remote browser. The page asks the rule of the service, with the facts of the view that is on
+the screen. Its answer only labels buttons. Asking for the proof itself is the next slice, so until then the service
+refuses what needs one.
+
+- What works only at the machine is greyed out, with the reason in words beside the button or once above a group.
+- A dialog says before the tap that an action needs a passkey or a password, and why where a similar one is free.
+- Numbers can only be turned down. Their hint ends at the number that holds now, and a higher one cannot be saved.
+- The texts about stopped agents and wake limits say what a message or a resume from a remote browser does not do.
+- "Let them go on" is greyed out from there until the page is told how many waiting messages it lets through.
+- A text with a hidden part is never copied into a field, and one with the mark of a hidden part cannot be sent as a new
+  instruction. With the stricter view the search in the history is not offered.
+- The preview shows the page as a remote browser gets it, with `?remote` or `?remote=stricter` in the address or with
+  "Simulate". It asks for no proof.
