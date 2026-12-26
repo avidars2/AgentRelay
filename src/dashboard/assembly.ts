@@ -27,6 +27,10 @@ import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
 import { createDesk, type DeskOptions } from "./transfer/desk.js";
 import { placesHere } from "./transfer/here.js";
+import { openTransferLimit } from "./transfer/limit.js";
+import { createReceived, type ReceivedOptions } from "./transfer/received.js";
+import { createReceivedDesk } from "./transfer/received-desk.js";
+import { createReceives } from "./transfer/receives.js";
 import { createReader } from "./transfer/reader.js";
 import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
 import type { FindCodex } from "./wake/programs.js";
@@ -52,7 +56,7 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   clock?: () => number;
   timers?: Timers;
   // Only for tests: other closed places, and stand-ins for what later slices of AR7 bring.
-  files?: Partial<Pick<DeskOptions, "places" | "port" | "tell">>;
+  files?: Partial<Pick<DeskOptions, "places" | "port" | "tell">> & { received?: Partial<Pick<ReceivedOptions, "program" | "limits">> };
   // Shows a new sign-in link to the operator, where the service was started.
   // Called when somebody asked for one. Absent: nobody can ask.
   showLink?: (link: string) => void;
@@ -197,8 +201,9 @@ export async function assemble(options: AssemblyOptions) {
       endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
       holdOf(agent) { const code = holdOf(agent); return code && held[code]; }
     });
+    const transferLimit = openTransferLimit(db);
     const messages = createMessageProvider({
-      db, transport: routeText({ kindOf: agent => machineOfOperator(agent) === null ? kinds.of(agent) : "remote", guests: text.transport, clients: clients.transport,
+      db, transfers: transferLimit, transport: routeText({ kindOf: agent => machineOfOperator(agent) === null ? kinds.of(agent) : "remote", guests: text.transport, clients: clients.transport,
         remote: chats.transport }), clock, timers, primary, frozen: tasks.batch(tx => tx.policy().frozen),
       // A client joined on this computer. A guest can belong to a paired machine.
       isHere(agent) {
@@ -222,7 +227,11 @@ export async function assemble(options: AssemblyOptions) {
     const places = options.files?.places ?? placesHere();
     const running = (session: string) => isActive(session) ? rules.grantOf(session) : null;
     const desk = createDesk({
-      db, tasks, clock, timers, machine: () => self, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell,
+      db, tasks, clock, timers, machine: () => self, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell, limit: transferLimit,
+      heard(session, message) {
+        // It comes from the chat. One that is no number of a message was handed to nobody.
+        try { return messages.wasHanded(message, session) ? messages.read(message)?.sender ?? null : null; } catch { return null; }
+      },
       people: {
         chat(session) { const grant = kinds.of(session) === "client" ? running(session) : null; return grant && { session, role: grant.role }; },
         held(session) {
@@ -242,12 +251,24 @@ export async function assemble(options: AssemblyOptions) {
           return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
         }
       },
+      received: () => folder.setting().path,
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(() => desk.close());
+    // Files from another computer. Nothing here touches the disk before the operator did something.
+    const receives = createReceives({ db, devices, own });
+    // Where chats work now, and where they said before that they do. The wakes keep those.
+    const workedIn = db.prepare("SELECT folder FROM dash_wake_folders");
+    const chatFolders = () => [...new Set([...calls?.workplaces() ?? [], ...workedIn.all()].map(({ folder }) => String(folder)))];
+    const folder = createReceived({ db, places, clock, nearby: () => ({ approved: desk.view().approvedFolders.map(({ path }) => path), chats: chatFolders() }), ...options.files?.received });
+    const received = createReceivedDesk({
+      received: folder, places, clock, accepted: desk.accepted, changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
+    });
+    started.push(() => received.close());
 
     const actions = createActionProvider({
       db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts, folders: desk.actions,
+      receiving: { folder: received.actions, from: receives, limit: transferLimit, nameOf: id => devices.list().find(item => item.id === id)?.name ?? null },
       // A crash can leave a chat without its kind until its computer lists it again. One that
       // is connected has a kind or is a guest.
       isRemoteChat(agent) {
@@ -266,6 +287,8 @@ export async function assemble(options: AssemblyOptions) {
       channel?.sync();
       wakes.review();
       desk.review();
+      // Also in the middle of a step: what is undone with it was off by itself.
+      receives.sweep();
     }
     // Commits that no operator action made. The state provider hears them too.
     // Trust can also change without one, and text to that machine follows it.
@@ -289,7 +312,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      wakes, own, files: desk.view, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      wakes, own, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
@@ -341,11 +364,13 @@ export async function assemble(options: AssemblyOptions) {
     messages.review(sender => !rules.grantOf(sender));
     for (const agent of messages.waiting().keys()) if (kinds.of(agent) === "client") clients.open(agent);
     wakes.review();
+    receives.sweep();
+    void received.open();
     void desk.open().catch(() => { /* The page says that a folder was not looked at. */ });
 
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
-      state, actions, clock, timers: options.timers, stateDirectory,
+      state, actions, transfers: desk.pages, clock, timers: options.timers, stateDirectory,
       assets: options.assets, port: options.port, bounds: options.bounds
     });
     started.push(host.stop);
@@ -362,7 +387,7 @@ export async function assemble(options: AssemblyOptions) {
       recovered: service.recovered,
       // The same parts for the channels to agents, which are no operator input.
       state, actions, tasks, sessions, devices, messages,
-      attachText, files: desk,
+      attachText, files: desk, receives,
       // When a text waits for a client, and what that client said about itself.
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // Repeated calls share one stop.

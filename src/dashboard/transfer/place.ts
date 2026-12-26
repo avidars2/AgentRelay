@@ -15,6 +15,10 @@ export const isPartId = (name: string) => transferIdShape.safeParse(name).succes
 // The id of a part by the name of its folder, or null.
 export const partIdOf = (name: string) => name.startsWith(incoming) && isPartId(name.slice(incoming.length)) ? name.slice(incoming.length) : null;
 
+// The test file, which is written and removed again in one step. A child that was ended in that moment leaves it there.
+export const testFile = (id: string) => `${incoming}test-${id}`;
+export const isTestFile = (name: string) => name.startsWith(testFile("")) && isPartId(name.slice(testFile("").length));
+
 // The folders that may not lie in, around or at the received one. chats: where chats said that they work.
 export type Nearby = { approved: string[]; chats: string[] };
 // there: the folder exists. filled: something is in it.
@@ -39,12 +43,13 @@ export function inCloud(path: string, { system, home }: Places): boolean {
 
 // Only a text. Nothing is made or looked at.
 export const standardPlace = (downloads: string, system: System) => (system === "win32" ? win32 : posix).join(downloads, "AgentRelay");
+export const downloadsBelow = (home: string) => posix.join(home, "Downloads");
 // Windows lets a user move Downloads, and then the path in the profile is wrong. The script is
 // a constant. ask runs it and gives what it printed, or null.
 export const downloadsScript = "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;" +
   "[Console]::Out.Write((New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path)";
 export async function downloadsOf(system: System, home: string, ask: (script: string) => Promise<string | null>): Promise<string | null> {
-  if (system !== "win32") return posix.join(home, "Downloads");
+  if (system !== "win32") return downloadsBelow(home);
   const said = (await ask(downloadsScript))?.trim();
   return said && /^[a-z]:[\\/]/i.test(said) ? said : null;
 }

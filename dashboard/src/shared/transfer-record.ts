@@ -1,47 +1,54 @@
-// The record of transfers as the page at the computer reads it (AR7). ASSUMED: the service has these
-// facts in src/dashboard/transfer/record.ts, but it does not send them yet. The page was built
-// against these types in the preview. Each path here is of this computer, so nothing of this
-// file may reach a remote browser. Keep it free of browser, Node and bundler imports.
-import type { TransferEnd, TransferProgress } from "./progress.js";
-import type { NameParts, TransferKind, TransferState } from "./transfer.js";
+// The record of transfers as the page at the machine reads it. record.ts of the service writes and
+// reads the tables. Every path and name is cleaned with shownPath() before it leaves the service.
+// Keep it free of browser, Node and bundler imports.
+import type { TransferEnd } from "./progress.js";
+import type { LeftOut, NameParts, TransferKind, TransferState } from "./transfer.js";
 
-// Why something in a sent folder was left out. link: a link to another place. git_pointer: a file
-// named .git, which only says where the repository lies on the computer that sent.
-export const leftReasons = ["link", "git_pointer"] as const;
-export type TransferLeft = { name: NameParts; reason: typeof leftReasons[number] };
-// folder: approved folders held all of it. once and added: the operator said yes, and with added he
-// approved the folder too.
-export const allowedBy = ["folder", "once", "added"] as const;
+// The sending service makes the id at random. Two computers can have the same one, also on
+// purpose, so it means nothing without the machine that sends.
+export type TransferKey = { machine: string; id: string };
+export type TransferSide = { chat: string; machine: string };
+// folder: approved folders held all of it. once and added: the operator said yes, and with
+// added he approved the folder too.
+export type AllowedBy = "folder" | "once" | "added";
+// What the other computer says came of it. Kept beside the line, and it moves no state.
+export type TransferClaim = { state: TransferState; files: number; bytes: number; digest: string | null };
 
-export type TransferLine = {
-  // The place in the record, for the next page. The id counts only together with machine, the computer that sends.
-  seq: number; machine: string; id: string; direction: TransferProgress["direction"];
-  from: TransferProgress["from"]; to: TransferProgress["to"];
-  // name: as in the progress of a transfer, for a line of several files that of the first one.
-  kind: TransferKind; name: string; state: TransferState; by: typeof allowedBy[number] | null;
+export type TransferLine = TransferKey & {
+  // The place in the record, for the next page.
+  seq: number;
+  // Where the numbers and the list come from. other_computer: they are its claim.
+  factsFrom: "this_computer" | "other_computer";
+  from: TransferSide; to: TransferSide; kind: TransferKind; by: AllowedBy | null; state: TransferState;
+  // The sent file or folder, or the first of several. Never a path. Null: nothing here names it any more, see listKept.
+  name: string | null;
+  // Which computer said that it is in this state now. other_computer: it is the word of that one.
+  saidBy: "this_computer" | "other_computer";
   // When it was first in each state, and when it came into this one.
   times: Partial<Record<TransferState, number>>; since: number;
-  files: number; bytes: number;
-  reason: TransferEnd | null; saidBy: TransferProgress["saidBy"];
-  // Where it lies on this computer. Null: it is not here, or each file has a path of its own.
-  path: string | null;
-  // The digest of the list of names and sizes, and whether that list is still here.
-  digest: string; rows: number; listKept: boolean;
-  // What this computer sent or saw arrive, with the digest of the contents. carried: what went over the connection for it.
-  done: { files: number; bytes: number; digest: string | null; carried: number | null } | null;
-  // What the other computer says came of it. It moves no state here.
-  claim: { state: TransferState; files: number; bytes: number; digest: string | null; at: number } | null;
-  words: string | null;
-  // How many entries were left out, and whether a repository goes along. Absent: none.
+  // When it was counted for the limit. Null: it never ran.
+  counted: number | null;
+  path: string | null; files: number; bytes: number; digest: string;
+  // The rows of the list, and whether they are still here.
+  rows: number; listKept: boolean;
+  // How many entries were left out and named, and whether a repository went along. Absent: none.
   notSent?: number; git?: true;
+  // What this computer saw arrive or be sent, with the digest of the contents.
+  done: { files: number; bytes: number; digest: string | null } | null;
+  reason: TransferEnd | null;
+  wordsOfChat: string | null;
+  claimOfOther: (TransferClaim & { at: number }) | null;
 };
 export type TransferFile = { n: number; kind: "file" | "folder"; name: NameParts; bytes: number; path: string | null; digest: string | null };
 
-// Newest first, at most 50 lines. next: the seq for the page after it. cleared: the last time that the
-// operator cleared the record.
-export type TransferRecordPage = { lines: TransferLine[]; next: number | null; cleared: { at: number; lines: number } | null };
-// One transfer. Files from the n that was asked for, at most 500, and next for the part after them. left: all that was left out,
-// at most 1,000, and only with the first part. A null line: it is not in the record.
-export type TransferDetail = { line: TransferLine | null; files: TransferFile[]; next: number | null; left: TransferLeft[] };
-// As recordLimits of the service: the most lines and the most files in one answer.
-export const recordLimitsShown = { page: 50, rows: 500 } as const;
+// Lines and files in one answer.
+export const recordPage = { lines: 50, files: 500 } as const;
+// before: the seq of the last line shown. Newest first.
+export type TransferLineQuery = { before?: number; limit?: number };
+// next: what to send as before for the next page, or null at the end. cleared: when he cleared the record, newest first, at most 50.
+export type TransferLinePage = { lines: TransferLine[]; next: number | null; cleared: { at: number; lines: number }[] };
+export type TransferFileQuery = TransferKey & { from?: number };
+// next: what to send as from. An answer can have fewer rows than recordPage and still have a next.
+// line: the transfer itself, also when it is on no page of lines yet. Null: there is no such transfer.
+// left: what was left out of the sent folder. Only with the first page, and absent when nothing was.
+export type TransferFilePage = { line: TransferLine | null; rows: TransferFile[]; next: number | null; left?: LeftOut[] };

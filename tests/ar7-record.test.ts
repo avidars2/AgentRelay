@@ -95,7 +95,7 @@ test("a line holds what M52 names, and says what is a claim and what are words o
   assert.equal(f.line(1)!.state, "checking");
   f.step(it => it.move(key(1), "outcome_unknown", 40, { done: { files: 2, bytes: 7, digest: content } }));
   f.restart();
-  assert.deepEqual(f.record.page(), [{ seq: 1, machine: here, id: id(1), factsFrom: "this_computer", from: { chat: f.chat, machine: here }, to: { chat: "heron", machine: there }, kind: "files",
+  assert.deepEqual(f.record.page(), [{ seq: 1, machine: here, id: id(1), name: "a", saidBy: "this_computer", factsFrom: "this_computer", from: { chat: f.chat, machine: here }, to: { chat: "heron", machine: there }, kind: "files",
     by: "once", state: "outcome_unknown", times: { asked: 10, allowed: 20, offered: 21, running: 22, paused: 23, checking: 25, outcome_unknown: 40 }, since: 40, counted: 22,
     path: null, files: 2, bytes: 7, digest, rows: 2, listKept: true, done: { files: 2, bytes: 7, digest: content }, reason: null, wordsOfChat: "Heron needs it.",
     claimOfOther: { state: "arrived", files: 2, bytes: 7, digest: content, at: 30 } }]);
@@ -124,18 +124,18 @@ test("a transfer is counted once, when it runs for the first time, and refused o
   const f = store(t);
   f.add(1);
   f.walk(1, ["allowed", "offered"], 100);
-  assert.deepEqual([f.line(1)!.counted, f.record.countedAfter(0)], [null, 0]);
+  assert.deepEqual([f.line(1)!.counted, f.record.wasCounted(key(1))], [null, false]);
   // In the same write as the state: what is undone counts nothing.
   assert.throws(() => f.step(it => { it.move(key(1), "running", 200); throw Error("undone"); }));
   assert.deepEqual([f.line(1)!.state, f.line(1)!.counted], ["offered", null]);
   f.walk(1, ["running", "paused", "running", "checking", "running"], 200);
-  assert.deepEqual([f.line(1)!.counted, f.record.countedAfter(199), f.record.countedAfter(200)], [200, 1, 0]);
+  assert.deepEqual([f.line(1)!.counted, f.record.wasCounted(key(1)), f.record.wasCounted(key(9))], [200, true, null]);
   f.add(2, { machine: there, from: "heron", to: { chat: f.chat, machine: here }, state: "offered", path: null, words: null });
   f.walk(2, ["refused"], 300, there);
   f.record.refusedOffer(there, 3 * hour);
   f.record.refusedOffer(there, 3 * hour + 1);
   f.record.refusedOffer(there, 4 * hour);
-  assert.equal(f.record.countedAfter(0), 1);
+  assert.equal(f.record.wasCounted(key(2, there)), false);
   assert.deepEqual([3, 4, 5].map(at => f.record.refusedOffers(there, at * hour)), [2, 1, 0]);
   assert.equal(f.record.refusedCalls(there, 3 * hour), 0);
 });
@@ -189,19 +189,19 @@ test("clearing leaves a line with the time, what waits or runs, and all that a l
   const over: TransferState[][] = [["refused"], ["cancelled"], ["allowed", "failed"], ["allowed", "offered", "running", "checking", "arrived"], ["allowed", "offered", "running", "checking", "outcome_unknown"]];
   [...live, ...over].forEach((way, n) => { f.add(n + 1); f.step(it => it.list(key(n + 1), names(1))); f.walk(n + 1, way, 1_000); });
   for (const time of [1, 9 * hour, 10 * hour]) { f.record.refusedCall(f.chat, time); f.record.refusedOffer(there, time); }
-  const before = f.record.page().filter(line => !endedTransfer.includes(line.state)), counted = f.record.countedAfter(0);
+  const before = f.record.page().filter(line => !endedTransfer.includes(line.state)), counted = f.record.page().filter(line => line.counted !== null).length;
   assert.equal(counted, 5);
   assert.throws(() => f.record.clear(at), /outside transaction/);
   assert.equal(f.step(it => it.clear(at)), over.length);
   assert.deepEqual(f.record.page(), before);
   assert.deepEqual(f.record.cleared(), [{ at, lines: over.length }]);
   assert.equal(f.count("dash_transfer_record_files"), live.length);
-  assert.equal(f.record.countedAfter(0), counted);
+  assert.equal(f.record.wasCounted(key(4)), true);
   for (const read of [f.record.refusedCalls.bind(null, f.chat), f.record.refusedOffers.bind(null, there)]) assert.deepEqual([1, 9 * hour, 10 * hour].map(read), [0, 1, 1]);
   // A transfer that ran over the clearing is counted once, and the earlier clearing stays named.
   f.walk(4, ["checking", "arrived"], 2_000);
   f.step(it => it.clear(at + 1));
-  assert.deepEqual([f.record.countedAfter(0), f.record.cleared()], [counted, [{ at: at + 1, lines: 1 }, { at, lines: over.length }]]);
+  assert.deepEqual([f.record.wasCounted(key(4)), f.record.cleared()], [null, [{ at: at + 1, lines: 1 }, { at, lines: over.length }]]);
 });
 
 test("a chat learns of its own transfers only", t => {
@@ -470,7 +470,7 @@ test("clearing in the service is for the page at the machine alone, and leaves r
   assert.doesNotMatch(JSON.stringify(row), /river|hill|\/work/);
   // The other computer has no line of it, and its page and this one show none.
   assert.deepEqual(f.away.app.files.record.page(), []);
-  for (const view of [host.view(), f.away.view()]) assert.ok(!Object.keys(view).some(name => /record/i.test(name)));
+  for (const view of [host.view(), f.away.view()]) assert.ok(!Object.keys(view).some(name => name !== "recordVersion" && /record/i.test(name)));
   await until(() => !JSON.stringify(f.away.view()).includes("river"), "the other page");
 });
 
@@ -558,4 +558,49 @@ test("the names of what was left out count in the limit of the lists", t => {
   assert.deepEqual(kept(41), [false, ...Array(40).fill(true)]);
   assert.deepEqual([f.record.left(key(1)), f.count("dash_transfer_record_left"), f.count("dash_transfer_record_files")], [[], 39_001, 156_000]);
   assert.equal(f.line(2)!.rows, 4_000);
+});
+
+test("a line has a name as long as something here names it, and says who said its state", t => {
+  const f = store(t), said = (n: number) => { const { name, saidBy } = f.line(n)!; return [name, saidBy]; };
+  f.add(1);
+  f.add(2, { path: null });
+  f.step(it => it.list(key(2), [{ kind: "file", parts: ["hi\u202ell.png"], bytes: 1 }, { kind: "file", parts: ["b.png"], bytes: 1 }]));
+  f.add(3, { path: null });
+  assert.deepEqual([said(1), said(3)], [["river.png", "this_computer"], [null, "this_computer"]]);
+  // A name is cleaned like every other one, and goes with the list.
+  assert.match(String(said(2)[0]), /^hi.+ll\.png$/);
+  assert.doesNotMatch(String(said(2)[0]), /\u202e/);
+  f.db.exec("DELETE FROM dash_transfer_record_files");
+  assert.equal(said(2)[0], null);
+  // Each state has its own answer, and a step that is undone leaves the old one.
+  f.walk(1, ["allowed", "offered", "running"]);
+  f.step(it => it.move(key(1), "paused", 5, { saidBy: "other_computer" }));
+  assert.equal(said(1)[1], "other_computer");
+  assert.throws(() => f.step(it => { it.move(key(1), "running", 6); throw Error("undone"); }));
+  assert.equal(said(1)[1], "other_computer");
+  f.restart();
+  assert.equal(said(1)[1], "other_computer");
+  f.walk(1, ["running"]);
+  assert.equal(said(1)[1], "this_computer");
+  f.step(it => it.move(key(1), "cancelled", 7, { saidBy: "other_computer" }));
+  // Neither is for a chat, and clearing takes both.
+  assert.ok(!/saidBy|"name":"river/.test(JSON.stringify([f.record.ofChat(f.chat, key(1)), f.record.lastOfChat(f.chat)])));
+  f.step(it => it.clear(8));
+  assert.equal(f.count("dash_transfer_record_said"), 0);
+  assert.deepEqual([f.record.one(key(1)), f.record.one(key(2))!.id], [null, id(2)]);
+});
+
+test("the version of the record rises with what its page shows, and not with one file after another", t => {
+  const f = store(t);
+  let last = f.record.version();
+  const rises = (what: string, run: (record: TransferRecord) => unknown, does = true) => { f.step(run); assert.equal(f.record.version() > last, does, what); last = f.record.version(); };
+  rises("a line", it => it.add(f.base(1), 1));
+  rises("the same line", it => it.add(f.base(1), 1), false);
+  rises("its list", it => it.list(key(1), names(2)));
+  rises("a state", it => it.move(key(1), "allowed", 2, { by: "once" }));
+  rises("no state", it => it.move(key(1), "arrived", 2), false);
+  rises("a finished file", it => it.fileDone(key(1), 0, digest), false);
+  rises("a claim", it => it.claim(key(1), { state: "running", files: 1, bytes: 1, digest: null }, 3));
+  rises("a refused call", it => it.refusedCall(f.chat, 4), false);
+  rises("a cleared record", it => it.clear(5));
 });

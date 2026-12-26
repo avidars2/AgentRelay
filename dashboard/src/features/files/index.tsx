@@ -21,7 +21,7 @@ function Files() {
       <p className="text-muted">A chat at tier B or C sends from these without asking you. For most other files it asks under Approvals.</p>
       <ApprovedFolders />
     </section>
-    {view.transfers && source.transferRecord && <section aria-label="Record of transfers" className="fi-block">
+    {view.transfers && source.transferLines && <section aria-label="Record of transfers" className="fi-block">
       <h2 className="fi-heading">Record of transfers</h2>
       <PastTransfers />
     </section>}

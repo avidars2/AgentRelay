@@ -8,7 +8,7 @@ import { previewSource } from "../../preview/source";
 import { detailOf, recordPage } from "../../preview/transfers";
 import type { State } from "../../preview/types";
 import { transferStates } from "../../shared/transfer";
-import { allowedBy, leftReasons } from "../../shared/transfer-record";
+import { allowedBy, leftReasons } from "../../shared/transfer-shown";
 import { isOver } from "../../shared/transfers";
 import { App } from "../../shell/app";
 import { deriveAlerts, deriveCompletions } from "../notifications/alerts";
@@ -34,7 +34,7 @@ async function open(state: State = seed(scenario), record = true) {
     snapshot: async () => structuredClone(state.view), subscribe: call => { views.add(call); return () => { views.delete(call); }; },
     watchConnection: call => { lines.add(call); call({ state: "online" }); return () => { lines.delete(call); }; },
     submit: intent => { sent.push(intent); return control.reply(); }, history: async () => ({ entries: [], next: null }), close: () => {},
-    ...record && { transferRecord: before => answer(`before ${before}`, () => recordPage(state, before)), transferDetail: ({ machine, id }, from) => answer(`${machine} ${id} from ${from}`, () => detailOf(state, machine, id, from)) }
+    ...record && { transferLines: before => answer(`before ${before}`, () => recordPage(state, before)), transferDetail: ({ machine, id }, from) => answer(`${machine} ${id} from ${from}`, () => detailOf(state, machine, id, from)) }
   };
   sources.push(source);
   render(<App source={source} />);
@@ -377,10 +377,10 @@ test("in the preview a transfer is cancelled, arrives, breaks off, and the recor
   source.endTransfer("mobile", "way-build", true);
   source.endTransfer("mobile", "way-sheet", false);
   expect(await Promise.all(["way-maps", "way-build", "way-sheet"].map(stateOf))).toEqual(["cancelled", "arrived", "failed"]);
-  const before = (await source.transferRecord!(null)).lines.length, { policyVersion } = await source.snapshot();
+  const before = (await source.transferLines!(null)).lines.length, { policyVersion } = await source.snapshot();
   expect(before).toBe(50);
   expect(await act_({ kind: "record_clear", policyVersion })).toMatchObject({ status: "confirmed", summary: expect.stringContaining("61 lines") });
-  const page = await source.transferRecord!(null);
+  const page = await source.transferLines!(null);
   expect(page.lines.every(line => !isOver(line))).toBe(true);
   expect(page).toMatchObject({ next: null, cleared: { lines: 61 } });
 });

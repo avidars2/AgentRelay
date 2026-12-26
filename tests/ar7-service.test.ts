@@ -93,7 +93,7 @@ test("neither the audit list nor the history nor a message holds a path or a nam
   const kept = JSON.stringify([rows, entries, host.view().messages, f.told]);
   for (const word of [f.root, "zebra", "giraffe", "lion", "rock.txt", f.game, "Iris needs it"]) assert.ok(!kept.includes(word), word);
   // The view has them, in fields of their own only.
-  const { approvedFolders, folderLook, transferQuestions, ...others } = host.view();
+  const { approvedFolders, folderLook, transferQuestions, received: _, ...others } = host.view();
   assert.ok(JSON.stringify([approvedFolders, folderLook, transferQuestions]).includes("zebra"));
   assert.ok(!JSON.stringify(others).includes("zebra") && !JSON.stringify(others).includes(f.root));
   // The other computer was told a number and a size, and the page there shows nothing of it.

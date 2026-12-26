@@ -8,6 +8,7 @@ import { assembled, minute } from "./ar4-assembly-fixture.js";
 import { confirmed, keys, refused, sessionDouble, workspace } from "./ar4-actions-fixture.js";
 import { station } from "./ar4-devices-kit.js";
 import { chat } from "./ar12-text-kit.js";
+import { receivingActions } from "./ar7-receiving-kit.js";
 import { answers, folderActions, madeUp } from "./ar7-service-kit.js";
 
 test("every action and every agent command reaches the view without being asked", { timeout: 60_000 }, async t => {
@@ -111,6 +112,8 @@ test("every action and every agent command reaches the view without being asked"
 
   // Only a chat on this computer can raise a question, for one on another computer of the operator.
   for (const kind of (await answers(t)).committed) if (kind.startsWith("transfer_")) f.committed.add(kind);
+  // A made-up home and two computers of the operator, and one of them takes files.
+  for (const kind of (await receivingActions(t)).committed) if (kind.startsWith("receive") || kind === "transfer_limit") f.committed.add(kind);
 
   const kinds = Object.keys(f.app.actions.capabilities());
   const commands = ["create", "deliver", "accept", "start", "acknowledge", "correct", "cancel", "interrupt", "report", "verify",

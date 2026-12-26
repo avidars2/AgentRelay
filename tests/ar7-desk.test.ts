@@ -1397,3 +1397,36 @@ test("a yes for a folder does not hold when a link in it comes, goes or gets ano
     assert.equal(f.sent.length, 0);
   }
 });
+
+test("no approved folder lies around the received folder or in it", long, async t => {
+  const f = world(t), received = join(f.home, "work", "in", "AgentRelay"), beside = join(f.home, "work", "in", "AgentRelay2");
+  f.put("users/me/work/in/AgentRelay/0012 Rock/rock.txt");
+  f.put("users/me/work/in/AgentRelay2/rock.txt");
+  f.control.received = received;
+  for (const path of [received, join(f.home, "work"), join(f.home, "work", "in"), join(received, "0012 Rock")]) {
+    const said = await f.desk.actions.look(path);
+    assert.equal(denied(said), "conflict", path);
+    // Why, and what to do.
+    assert.match((said as { words: string }).words, /sent on without you\. Approve a folder beside it, or choose another received folder first\.$/);
+  }
+  assert.equal(f.desk.view().folderLook, null);
+  await f.approve(beside);
+  // The received folder was moved between the look and the click, and in another spelling.
+  f.control.received = null;
+  (await f.desk.actions.look(join(f.home, "work", "in")) as () => void)();
+  const look = f.desk.view().folderLook!;
+  f.control.received = received.toUpperCase();
+  assert.equal(await f.desk.actions.beforeAdd(look.id, look.path), null);
+  assert.equal(denied(f.desk.actions.add(look.id, look.path, every, f.now)), "conflict");
+  // A question about a file in it says why its folder cannot be added.
+  f.control.received = received;
+  const id = await question(f, join(received, "0012 Rock", "rock.txt")), shown = f.questions().find(row => row.id === id)!;
+  assert.deepEqual([shown.add, shown.noAdd], [null, "received"]);
+  // One that was offered before.
+  const other = await question(f), art = join(f.home, "work", "art");
+  assert.equal(f.questions().find(row => row.id === other)!.add!.path, art);
+  f.control.received = join(art, "AgentRelay");
+  assert.equal(denied(await f.allow(other, art)), "conflict");
+  assert.deepEqual([f.questions().find(row => row.id === other)!.state, f.desk.view().approvedFolders.map(({ path }) => path)], ["asked", [beside]]);
+  assert.equal(await f.allow(other), "started");
+});

@@ -9,6 +9,10 @@ import { need, type State } from "./types";
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 const off: Capability = { available: false, reason: "Sending files is not connected to this workspace service." };
 export const noFiles = { folder_look: off, folder_add: off, folder_users: off, folder_secrets: off, folder_remove: off, transfer_allow: off, transfer_refuse: off, transfer_cancel: off, record_clear: off };
+// The preview has no received folder and no limit of transfers.
+const noReceiving: Capability = { available: false, reason: "Receiving files is not connected to this workspace service." };
+export const notReceiving = { receive_from: noReceiving, received_look: noReceiving, received_choose: noReceiving, received_check: noReceiving, received_reserve: noReceiving,
+  received_name: noReceiving, received_delete: noReceiving, folder_check: noReceiving, transfer_limit: noReceiving };
 
 const minute = 60_000;
 export const filesAt = (now: number): Required<Pick<WorkspaceView, "approvedFolders" | "folderLook" | "transferQuestions">> => ({

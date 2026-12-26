@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
+import type { TransferPages } from "../../../dashboard/src/contracts.js";
 import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits, paths } from "../../../dashboard/src/live/contracts/wire.js";
 import { createApi, send, type Timers } from "./api.js";
@@ -44,6 +45,8 @@ export const defaults = {
 export type HostOptions = {
   state: StateProvider;
   actions: ActionProvider;
+  // Absent: this service has no record of transfers.
+  transfers?: TransferPages;
   // The built dashboard, normally dashboard/dist.
   assets: string;
   // Private directory of this workspace. Holds the single-host lock.
@@ -138,7 +141,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
   }
   const gate = createGate(origin, sessions);
   const api = createApi({
-    gate, sessions, state, actions: options.actions, timers, actionMs: bounds.actionMs, onSession: schedule
+    gate, sessions, state, actions: options.actions, transfers: options.transfers, timers, actionMs: bounds.actionMs, onSession: schedule
   });
 
   const headers = {

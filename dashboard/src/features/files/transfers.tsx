@@ -6,7 +6,7 @@ import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Empty, Facts, GivenName, Path, Progress } from "../../components/ui";
 import { ago, clockOn, moment } from "../../shared/format";
 import type { TransferProgress } from "../../shared/progress";
-import type { TransferLine } from "../../shared/transfer-record";
+import type { TransferLine } from "../../shared/transfer-shown";
 import { isOver, keyOf, machineName, elsewhereOf, percent, sizeLine, soFar, stateLabel, stateNotes, stateWords, transferTitle } from "../../shared/transfers";
 import { useWorkspace } from "../../shared/workspace";
 import { KeepFocus } from "../history/keep-focus";
@@ -59,11 +59,11 @@ export function CurrentTransfers() {
   const { view, nameOf, source } = useWorkspace();
   // The dialog stays about its transfer, also when that one ends while the answer is on its way.
   const [ending, setEnding] = useState<TransferProgress | null>(null);
-  const all = shownNow(view, !!source.transferRecord);
+  const all = shownNow(view, !!source.transferLines);
   const now = ending && view.transfers?.find(item => keyOf(item) === keyOf(ending)), over = !now || isOver(now);
   return <KeepFocus label="Transfers on their way" className="fi-block">
     {all.length ? <ul className="fi-list" aria-label="Transfers on their way">{all.map(transfer => <Row key={keyOf(transfer)} transfer={transfer} live={isOver(transfer) ? null : transfer}
-      at={transfer.movedAt} onCancel={isOver(transfer) ? undefined : () => setEnding(transfer)} />)}</ul> : <Empty>No transfer is on its way now.{source.transferRecord && " One that waits for your answer or has not started yet stands in the record below."}</Empty>}
+      at={transfer.movedAt} onCancel={isOver(transfer) ? undefined : () => setEnding(transfer)} />)}</ul> : <Empty>No transfer is on its way now.{source.transferLines && " One that waits for your answer or has not started yet stands in the record below."}</Empty>}
     <ActionDialog kind="transfer_cancel" open={ending !== null} onOpenChange={open => { if (!open) setEnding(null); }} tone="danger"
       title="Cancel this transfer" confirm="Cancel this transfer" leave="Let it go on"
       impact={(_, acted) => ending && <>

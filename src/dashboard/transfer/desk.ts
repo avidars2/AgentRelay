@@ -11,7 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ApprovedFolder, DenialCode, FolderLook, FolderUsers, Role, Tier, TransferQuestion } from "../../../dashboard/src/contracts.js";
 import {
   askLimits, askRefusals, shownPath, transferNotices, type AddBar, type AskRefusalCode, type LeftOut, type TransferAsk, type TransferNotice,
-  type TransferRefusal, type TransferSize
+  transferLimitWords, type TransferKind, type TransferRefusal, type TransferSize
 } from "../../../dashboard/src/shared/transfer.js";
 import type { TaskService } from "../../task-service.js";
 import { redact } from "../messages/redact.js";
@@ -19,9 +19,11 @@ import { askShape, holdsGit, listDigest, refusal, sentRows, transferPrint, type 
 import { namedRows, standing, type Standing } from "./decide.js";
 import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
+import { openTransferLimit, type TransferLimits } from "./limit.js";
 import { broad, isGit, touches, type Places } from "./places.js";
+import { recordPages } from "./pages.js";
 import type { Reader as Disk } from "./reader.js";
-import { openRecord, type AllowedBy } from "./record.js";
+import { openRecord, type AllowedBy, type TransferKey } from "./record.js";
 import { openRequests, questionBytes, shownQuestion, type Place, type Reader, type RequestFacts, type StoredRequest } from "./requests.js";
 import { inName } from "./secrets.js";
 
@@ -65,6 +67,12 @@ export type DeskOptions = {
   port?: TransferPort;
   // Hands a fixed text to the chat. False when it has to be tried again. Slice 7 fills it.
   tell?(session: string, id: string, words: string): boolean;
+  // The limit of transfers in a row. The messages of the operator start the same one again.
+  limit?: TransferLimits;
+  // Who wrote this message, when it was handed to this chat. Null: it never was.
+  heard?(session: string, message: string): string | null;
+  // The received folder. No approved folder may hold it or lie in it.
+  received?(): string | null;
   // Something that the page shows is another one now.
   changed(): void;
   timers?: { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -76,8 +84,11 @@ const strictest = (one: Tier, other: Tier) => one < other ? one : other;
 type Found = { places: Place[]; print: string; size: TransferSize; modified: number | null; leftOut: number; left: LeftOut[]; git: boolean; rows: SeenRow[]; files: DecidedFile[]; used: FolderEntry[] };
 const lookHolds = 600_000;
 
-export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, changed, timers }: DeskOptions) {
+export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, changed: announce, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
+  // Which record the page was told of last.
+  let toldOf = record.version();
+  const changed = () => { toldOf = record.version(); announce(); };
   function covering(session: string) {
     let mine: Map<string, FolderEntry> | null = null;
     return (folder: string, path: string) => {
@@ -183,6 +194,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     if (parents.size !== 1) return bar("several");
     if (!storable(folder!)) return bar("name");
     if (broad(folder!, places, false)) return bar("wide");
+    if (nearReceived(folder!)) return bar("received");
     step();
     const inIt = await disk.survey(folder!);
     if (!inIt.ok) return bar(inIt.code === "closed" ? "closed" : "unknown");
@@ -192,6 +204,10 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   }
   // What is shown has to be what is stored, and it has to fit on the page.
   const storable = (path: string) => shownPath(path) === path && path.length <= 1_024;
+
+  // Whom the limit stopped, for the page. It is told after the step, because the view reads what is stored.
+  let news = false;
+  const stopped = (from: string, to: Reader, kind: TransferKind, at: number) => { news = limit.stop({ at, where: "here", machine: to.machine, from, to: to.session, kind }) || news; };
 
   // Whether a request still stands under the rules of now. Null: it does. It needs no disk.
   function barred(row: StoredRequest): TransferNotice | null {
@@ -216,12 +232,18 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   // Ends what the rules or the time have ended, and keeps the strictest tier. It runs after each
   // commit, so a pause ends a yes also when the agent is resumed at once, and in the step that acts.
   function judge(now: number) {
-    let moved = false;
+    let moved = false, full: boolean | null = null;
     for (const row of requests.live()) {
       const notice = barred(row);
       if (notice) { moved = move(row, { state: "ended", at: now, notice }) || moved; continue; }
       // What he refused does not go out by a wish that waited beside it.
       if (row.state === "clear" && requests.refused(row.session, row.places)) { moved = move(row, { state: "ended", at: now, notice: "rules" }) || moved; continue; }
+      // One that needed no answer does not wait for the operator to let the chats go on.
+      if (row.state === "clear" && (full ??= limit.isFull())) {
+        stopped(row.session, row.to, row.kind, now);
+        moved = move(row, { state: "ended", at: now, notice: "own_limit" }) || moved;
+        continue;
+      }
       const under = strictest(row.under, people.limit(row.session, row.to.session)!);
       // A yes names exactly this transfer, so a lower tier takes nothing from it. What went
       // without a question asks now. Raising a tier answers nothing.
@@ -263,7 +285,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     const moved = (due || requests.live().length > 0) && tasks.batch(tx => { const any = judge(tx.now); if (due) requests.sweep(tx.now); return any; });
     if (due) swept = now;
     follow();
-    if (moved) changed();
+    if (moved) { news = false; changed(); }
   }
 
   const starting = new Map<string, Promise<"started" | "waiting" | "over">>();
@@ -282,7 +304,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     review();
     const row = requests.get(id);
     if (!row || !isStarting(row)) return row?.state === "open" ? "waiting" : "over";
-    const free = () => ![row.session, row.to.session].some(session => people.held(session)) && port.ready(row.to);
+    const free = () => ![row.session, row.to.session].some(session => people.held(session)) && !limit.isFull() && port.ready(row.to);
     if (!free()) return "waiting";
     const chat = people.chat(row.session)!, paths = row.places.map(place => place.real);
     const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {},
@@ -327,12 +349,15 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     return all.length <= askLimits.reason ? all.join("") : all.slice(0, askLimits.reason - 1).join("").replace(/\\u?\{?[0-9a-f]*$/, "") + "…";
   };
   // The wish of a chat. Only for the tool of the connector (slice 7), which no frame leads to yet.
-  type Wish = { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null };
+  type Wish = { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null;
+    // The number of the message that the chat acts on.
+    message?: string | null };
   async function ask(session: string, input: Wish): Promise<Asked> {
     let lined = false;
     const answer = await asking(session, input, () => { lined = true; });
     // A refused call has no line of its own, only a place in the count of its hour (M54).
     if (!answer.ok && !lined && !closed && db.isOpen) record.refusedCall(session, clock());
+    if (!closed && (news || record.version() !== toldOf)) { news = false; changed(); }
     return answer;
   }
   async function asking(session: string, input: Wish, lined: () => void): Promise<Asked> {
@@ -344,7 +369,10 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (!people.chat(session)) return no("session");
       if (people.held(session)) return no("held");
       if (id === null || !people.reader(id)) return no("receiver");
-      return people.limit(session, id) === null ? no("route") : null;
+      if (people.limit(session, id) === null) return no("route");
+      if (!limit.isFull()) return null;
+      stopped(session, people.reader(id)!, what.data.kind, clock());
+      return { ...no("transfer_limit"), words: transferLimitWords(limit.most()) };
     };
     const stop = early();
     if (stop) return stop;
@@ -380,7 +408,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         // The code and the fixed words, and which of its own paths it is. No name: the chat may not know what lies there.
         if (!result.ok) return { ok: false, code: result.code, words: result.words, ...result.at !== undefined && { at: result.at } };
         const { found } = result, { places: named, print, size, modified, leftOut, left, git } = found, marks = { ...left.length && { notSent: left.length }, ...git && { git } };
-        const facts = { to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, ...marks, reason: reason && shortReason(reason) };
+        const sender = input.message ? heard(session, input.message) : null;
+        const facts = { askedBy: sender === null ? null : { message: input.message!, sender }, to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, ...marks, reason: reason && shortReason(reason) };
         const row = (more: Pick<StoredRequest, "state" | "under" | "asked" | "ends"> & Pick<RequestFacts, "add" | "noAdd">): StoredRequest =>
           ({ ...facts, ...more, id: randomUUID(), session, version: 1 });
         const outside = named.some(place => place.outside);
@@ -456,6 +485,12 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   const gone = deny("unknown_target", "This folder is not in the list of approved folders any more.");
   const stale = deny("stale", "This approved folder changed after you opened it. Look at it and decide again.");
   const seenEntry = (id: string, version: number) => { const entry = folders.get(id); return !entry ? gone : entry.version !== version ? stale : entry; };
+  // What arrives could be sent on without the operator.
+  function nearReceived(path: string): Denied | null {
+    const place = received?.() ?? null;
+    return place === null || !touches(path, place, system) ? null : deny("conflict", "This folder is the received folder, or lies in it or around it. What arrives there could then be sent on without you. " +
+      "Approve a folder beside it, or choose another received folder first.");
+  }
   const words = (found: TransferRefusal) => deny("unavailable", found.words);
   const elsewhere = deny("stale", "This path leads to another place than the one that you saw. Look at it again.");
   const replaced = deny("stale", "Another folder is at this path now than the one that you saw. Look at it again.");
@@ -467,7 +502,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     async look(path: string): Promise<Denied | (() => void)> {
       const found = await disk.survey(path);
       if (!found.ok) return words(found);
-      if (!storable(found.real)) return unseenName;
+      const bar = storable(found.real) ? nearReceived(found.real) : unseenName;
+      if (bar) return bar;
       return () => {
         look = { id: randomUUID(), typed: path, mark: found.mark, given: shownPath(path), path: found.real, files: found.files, bytes: Number(found.bytes), whole: found.whole,
           closed: found.closed.map(parts => shownPath(parts.join(system === "win32" ? "\\" : "/"))).map(name => name.slice(0, 512)), moreClosed: found.moreClosed, at: clock() };
@@ -500,6 +536,13 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       folders.setSecrets(id, on, now);
       return null;
     },
+    // Looks at one approved folder again.
+    async check(id: string): Promise<Denied | null> {
+      const entry = folders.get(id);
+      if (!entry) return gone;
+      await works(entry.path);
+      return null;
+    },
     remove: (id: string): Denied | null => { looks.delete(id); return folders.remove(id) ? null : gone; },
     async beforeAllow(id: string, add: string | null): Promise<Denied | null> {
       const row = requests.get(id);
@@ -518,6 +561,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (row.version !== version) return deny("stale", "This question changed after you opened it. Look at it and decide again.");
       const chat = people.chat(row.session)!, held = [row.session, row.to.session].map(session => people.held(session)).find(Boolean);
       if (held) return held === "frozen" ? deny("frozen", "Everything is frozen. Resume before you allow a transfer.") : deny("held", "One of these agents is paused, has used up its usage or is on a machine that is not trusted now.");
+      // It would run out unused.
+      if (limit.isFull()) return deny("capacity", "The limit of transfers in a row is reached. Let them go on first.");
       if (add !== null) {
         if (row.add?.path !== add) return elsewhere;
         if (chat.role !== row.role) return deny("stale", "The role of this chat changed after it asked. Allow only this transfer, or add the folder in the list.");
@@ -549,6 +594,9 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   const known = deny("conflict", "This folder is in the list for the same users already.");
   const knownOff = deny("conflict", "This folder is in the list for this role already, with its secret check off. Allow only this transfer, or look at that entry first.");
   function added(path: string, users: FolderUsers, now: number): Denied | string {
+    // Again in this step, because another received folder can be chosen after the look.
+    const bar = nearReceived(path);
+    if (bar) return bar;
     const id = folders.add(path, users, now);
     if (id === "known") return known;
     if (id === "known_unchecked") return knownOff;
@@ -561,8 +609,24 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
 
   return {
     ask, begin, review, actions,
+    // A transfer begins to run or goes on, in the step of whoever moves it. Only the first time counts, in the
+    // same step as its line. limit: it may not begin. unknown: there is no such line, or it cannot run now.
+    run(key: TransferKey, now: number): "running" | "limit" | "unknown" {
+      const before = record.wasCounted(key);
+      if (before === null || !record.mayMove(key, "running")) return "unknown";
+      if (!before && limit.isFull()) return "limit";
+      if (!record.move(key, "running", now)) return "unknown";
+      if (!before) limit.count();
+      return "running";
+    },
     // Only for reading: the page of the machine gets lines, and a chat its own ones.
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
+    // For the two routes of the page at the machine, and for nothing else.
+    pages: recordPages(record),
+    // For the view, so the page knows when to read them again.
+    recordVersion: record.version,
+    // For the received folder: what a transfer that came whole is compared with.
+    accepted: record.accepted,
     // For the view. It reads no disk.
     view: (): { approvedFolders: ApprovedFolder[]; folderLook: FolderLook | null; transferQuestions: TransferQuestion[] } => {
       const { typed: _, mark: __, ...shown } = look ?? { typed: "", mark: "" };

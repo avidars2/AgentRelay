@@ -21,7 +21,7 @@ import { badName, leftOut, sameName } from "./names.js";
 import { badPath, hidden, holds, isClosed, isGit, isIn, isLink, loose, partsOf, tooWide, type Places, type System } from "./places.js";
 import { inName, secretCheck } from "./secrets.js";
 import { asReceived, receivedRefusal, type NearCode, type ReceivedRefusal, type ReceivedRefusalCode } from "../../../dashboard/src/shared/received.js";
-import { cloudMark, inCloud, incoming, isPartId, markArrivals, partFolder, partIdOf, projectMark, systemFile, windowsMark, type Nearby, type Place, type Tidied, type Twig, type Weight } from "./place.js";
+import { cloudMark, inCloud, isPartId, isTestFile, markArrivals, partFolder, partIdOf, projectMark, systemFile, testFile, windowsMark, type Nearby, type Place, type Tidied, type Twig, type Weight } from "./place.js";
 
 // mounts: on macOS the tops of the drives that are part of this computer.
 export type DiskRules = { places: Places; mounts: string[] };
@@ -615,7 +615,7 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
   // The test file (M35). It is new, written, read again and removed.
   function test(place: string, id: string): { ok: true; free: bigint } {
     standPlace(place);
-    const name = `${incoming}test-${id}`, text = Buffer.from(name), back = Buffer.alloc(text.length + 1), file = "./" + name;
+    const name = testFile(id), text = Buffer.from(name), back = Buffer.alloc(text.length + 1), file = "./" + name;
     if (badName([name])) throw new Stop("name");
     let handle = openSync(file, writing, 0o600);
     try {
@@ -784,7 +784,9 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
       const full = join(place, name), id = partIdOf(name);
       let gone = false;
       try {
-        const folder = lookHere(name, full).isDirectory();
+        const stats = lookHere(name, full), folder = stats.isDirectory();
+        // A cleaning and a test never run at once. A file with this name that is larger is not ours.
+        if (isTestFile(name) && stats.isFile() && stats.nlink === 1n && stats.size <= BigInt(name.length)) { unlinkSync("./" + name); continue; }
         if (id !== null && folder && kept.has(id)) { held.push(id); continue; }
         if (id !== null && folder) {
           if (more) continue;

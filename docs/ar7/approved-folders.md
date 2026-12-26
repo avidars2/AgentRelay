@@ -13,6 +13,9 @@ files are in it as far as two seconds allow, and which places in it stay closed.
 that look and the real path. The path is looked at again and refused when it leads elsewhere by now, or when
 another folder took the place of the one that was shown.
 
+A folder that is the received folder, lies in it or lies around it is refused at the look, and again when it is added. What
+arrives from another computer could be sent on from there without the operator. He approves a folder beside it, or chooses [another received folder](received-folder.md) first.
+
 An entry says who may send from it: every chat of this computer with a working session, or named
 roles and chats. The secret check is on when a folder is added, and the operator can switch it off
 for one entry. It is off for a file only when every entry that this chat may use and that holds the
@@ -54,7 +57,7 @@ He has these answers:
   another key of the other computer. It is used up in the same database step that makes the transfer.
 - **Allow and add the folder** also approves the real folder of the file, for the role that the
   chat had when it asked. It is not offered for a home folder, Documents, Desktop, Downloads, a cloud folder
-  that is known by its name, the top of a drive, or a folder with a closed place in it. When the folder
+  that is known by its name, the top of a drive, a folder with a closed place in it, or one that holds the received folder or lies in it. When the folder
   is in the list for this role already with its secret check off, this answer is refused, and only the transfer can be allowed.
 - **Refuse** holds for this place, everything in it and everything around it, and for a refused file also by its other names on the disk, as long as the working
   session of the chat. It also holds when a tier is raised. He can also refuse all further questions about files from this chat. A yes
@@ -94,6 +97,9 @@ The first four are looked at before the disk when a named path is in no approved
 folder, 1, 2 and 4 are looked at once a link turns out to lead out. So a chat that may not ask gets its usual answer
 there too, and 51 files in approved folders with such a link among them are answered with `leads_out`.
 
+A question names the message that the chat acts on, when the chat gave its number and really got that message. Otherwise the
+page says nothing about it. At [the limit of transfers](receiving.md) a wish is refused before anything looks at the disk.
+
 When a tier is lowered to A, a transfer that has not started asks. Raising a tier answers no
 question. A freeze holds a transfer back and blocks a yes, and he can still refuse.
 
@@ -112,7 +118,7 @@ afar, without the choice to refuse all further questions, because nothing takes 
 ## What remains
 
 - A folder is known as a cloud folder by common names only.
-- The state of an entry is looked at when the service starts and when a chat uses it, not all the time.
+- The state of an entry is looked at when the service starts, when a chat uses it and when the operator asks for it (`folder_check`), not all the time.
 - When another folder takes the place of an approved one later, the entry goes on working for the new one.
 - A refusal ends with the working session of the chat or by approving the folder. The operator has no action that takes back only the refusal.
 - A chat whose working session does not run when he approves the folder keeps its refusal, also when the session goes on later.

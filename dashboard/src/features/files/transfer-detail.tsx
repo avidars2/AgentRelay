@@ -6,7 +6,7 @@ import { Button, Facts, GivenName, Path, Unknown } from "../../components/ui";
 import { moment } from "../../shared/format";
 import { fileCount, sizeText } from "../../shared/questions";
 import { shownPath, transferStates, type NameParts, type TransferState } from "../../shared/transfer";
-import type { TransferDetail, TransferLeft, TransferLine } from "../../shared/transfer-record";
+import type { TransferDetail, TransferLeft, TransferLine } from "../../shared/transfer-shown";
 import { isOver, machineName, stateWords, type AnyTransfer } from "../../shared/transfers";
 import { useWorkspace } from "../../shared/workspace";
 import { KeepFocus } from "../history/keep-focus";
