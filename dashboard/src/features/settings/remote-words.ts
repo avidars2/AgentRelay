@@ -66,6 +66,7 @@ const weak: Record<WeakPassword, string> = {
   address: "This is too close to the address of the page. Choose another one."
 };
 const noneSet = "No password is set.";
+export const full = "There are as many remote browsers as there can be. Remove one first.";
 const whys: Record<RemoteWhy, string> = {
   stopped: "The service is stopping, so nothing was done.",
   not_now: "That does not fit how things stand now, so nothing was done.",
@@ -85,7 +86,7 @@ const whys: Record<RemoteWhy, string> = {
   altered: "The entry of this browser was changed. Remove it and add it again.",
   name: "This cannot be a name. Use up to 40 characters, with a letter or a digit, and none that nobody can see.",
   name_taken: "Another browser has this name, or one that reads the same.",
-  full: "There are as many remote browsers as there can be. Remove one first.",
+  full,
   known: "This browser or its passkey is known already, perhaps from one that was removed. Nothing was added.",
   busy: "Another password is being checked. Wait a moment, then try again.",
   fingerprint: "What you typed is not what the other browser shows. Nothing was added.",

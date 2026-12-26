@@ -81,7 +81,9 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
   let door!: RelayDoor, asked!: DoorOptions, access!: ReturnType<typeof createAccess>, browsers!: ReturnType<typeof createBrowsers>;
   // Everything of one run of the service that is not stored.
   function build() {
-    access = createAccess({ state: view.provider, actions: acts.provider, ...times, timers, bounds: defaults });
+    // Here the allowance for free actions never runs out. See ar11-door-limit.test.ts.
+    const free = { browser: { atOnce: 1e6, everyMs: 1 }, together: { atOnce: 1e6, everyMs: 1 } };
+    access = createAccess({ free, state: view.provider, actions: acts.provider, ...times, timers, bounds: defaults });
     browsers = createBrowsers({
       state: of.state, read: parseIntent, facts: factsFrom(times.clock, working), policy: () => 1, ...times, timers, shown: { sent: stricterSent, onChange() {} }, revokeAll: asked => { revokes.push(asked); },
       takeDoor(options_: DoorOptions) {

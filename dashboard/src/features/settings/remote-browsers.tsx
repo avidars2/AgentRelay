@@ -1,13 +1,14 @@
 // The remote browsers that were added, at the machine: the list with rename and remove, "Revoke all"
 // and the last events. Letting them back in is in remote-return.tsx.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, Chip, Field } from "../../components/ui";
 import type { Capability } from "../../contracts";
 import type { ManagedBrowser } from "../../live/contracts/remote";
 import { canAddBrowser, type Known } from "../../shared/remote-access";
+import { AddDialog, useAdding, type Old } from "./add-browser";
 import { RemoteDialog, type Remote } from "./remote-forms";
 import { LetBackOne, markOf, markText, methodText, type Hear, type Heard } from "./remote-return";
-import { eventText, isolated, knowsLink, noAdding, notHere, openedAgain, removedText, saidOf, when } from "./remote-words";
+import { eventText, full, isolated, knowsLink, noAdding, openedAgain, removedText, saidOf, when } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 type Row = Readonly<ManagedBrowser>;
@@ -37,8 +38,9 @@ function RemoveDialog({ remote, row, gate }: { remote: Remote; row: Row; gate: C
   </RemoteDialog>;
 }
 
-function BrowserRow({ remote, now, row, gate, whole, heard }: {
-  remote: Remote; now: Known; row: Row; gate: Capability | undefined; whole: Capability | undefined; heard: Heard }) {
+// replace: opens the one dialog of the list, which stays when this row goes.
+function BrowserRow({ remote, now, row, gate, whole, heard, replace }: {
+  remote: Remote; now: Known; row: Row; gate: Capability | undefined; whole: Capability | undefined; heard: Heard; replace: (old: Old, from: Element) => void }) {
   const mark = markOf(row, heard.marks);
   return <li className="settings-browser">
     <p className="settings-inline"><strong><bdi>{row.name}</bdi></strong>
@@ -52,6 +54,8 @@ function BrowserRow({ remote, now, row, gate, whole, heard }: {
     <div className="settings-inline">
       {row.state === "suspended" && now.open && <LetBackOne remote={remote} now={now} row={row} gate={whole} heard={heard} />}
       <RenameDialog remote={remote} row={row} gate={mark ? no(markText[mark]) : whole} hear={heard.hear} />
+      {canAddBrowser(now) && <Button gate={whole} aria-haspopup="dialog" aria-label={`Replace ${row.name}`}
+        onClick={event => replace({ id: row.id, name: row.name }, event.currentTarget)}>Replace</Button>}
       {/* Damaged numbers stop no removal. A damaged entry does, because a write would hide it. */}
       <RemoveDialog remote={remote} row={row} gate={now.damaged === "rows" ? whole : gate} />
     </div>
@@ -62,21 +66,21 @@ export function Browsers({ remote, now, gate, whole, heard }: {
   remote: Remote; now: Known; gate: Capability | undefined; whole: Capability | undefined; heard: Heard }) {
   const here = now.browsers.filter(row => row.state !== "removed"), keys = here.filter(row => row.method === "passkey").length;
   const removed = now.browsers.filter(row => row.state === "removed").sort((a, b) => (b.removedAt ?? 0) - (a.removedAt ?? 0));
+  const adding = useAdding(remote), place = useRef<HTMLDivElement>(null);
   return <div className="settings-control">
     <p>{here.length ? `${here.length} of up to ${now.mostBrowsers} added, ${keys} with a passkey and ${here.length - keys} with the password.` : "None is added."}</p>
-    {canAddBrowser(now) && <AddBrowserPlace />}
+    {canAddBrowser(now) && <div ref={place} className="settings-inline"><Button aria-haspopup="dialog" onClick={event => adding.begin(null, event.currentTarget)}
+      gate={whole ?? (here.length < now.mostBrowsers ? undefined : no(full))}>Add a browser</Button></div>}
+    <AddDialog adding={adding} now={now} busy={remote.busy !== null} next={() => place.current?.querySelector("button") ?? null} />
     {now.link !== "none" && knowsLink(now) && !canAddBrowser(now) && <p>{noAdding}</p>}
     {here.length > 0 && <>
       <ul className="settings-browsers" aria-label="Remote browsers">{here.map(row =>
-        <BrowserRow key={row.id} remote={remote} now={now} row={row} gate={gate} whole={whole} heard={heard} />)}</ul>
+        <BrowserRow key={row.id} remote={remote} now={now} row={row} gate={gate} whole={whole} heard={heard} replace={adding.begin} />)}</ul>
       <p className="text-muted">Whether an entry was changed, or its key is missing, shows only when you rename the browser or let it back in, or when access starts.</p></>}
     {removed.length > 0 && <details><summary>Removed browsers ({removed.length})</summary>
       <ul>{removed.map(row => <li key={row.id}><bdi>{row.name}</bdi>{row.removedAt !== null && `, removed ${when(row.removedAt)}`}</li>)}</ul></details>}
   </div>;
 }
-
-// The named place for step 5d. Its button and its dialog are in files of their own.
-const AddBrowserPlace = () => <p className="text-muted">Add a browser: {notHere}</p>;
 
 // Never waits for the answer to something else, and does not ask about the freeze.
 export function RevokeAll({ remote, now, gate }: { remote: Remote; now: Known; gate: Capability | undefined }) {
