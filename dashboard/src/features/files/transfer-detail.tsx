@@ -20,20 +20,25 @@ export const leftWords: Record<TransferLeft["reason"], string> = {
   git_pointer: "A file that only says where a repository lies on the computer that sent."
 };
 // When it was first in each state.
-export const timeWords: Record<TransferState, string> = { asked: "Asked", allowed: "Allowed", offered: "Offered", running: "Started", paused: "First paused", checking: "Checked",
+export const timeWords: Record<TransferState, string> = { asked: "Asked", allowed: "Allowed", offered: "Offered", running: "Started", paused: "First paused", checking: "Check started",
   arrived: "Arrived", refused: "Refused", cancelled: "Cancelled", failed: "Failed", outcome_unknown: "Outcome unknown since" };
-const git = {
-  out: "A .git folder goes with it, with the whole history of the repository. A secret that was in an older version of a file goes too.",
-  in: "A .git folder came with it. Its settings can name programs that Git starts. Look at them before you use Git in this folder."
-};
+const programs = "Its settings can name programs that Git starts. Look at them before you use Git in this folder.";
+// Of one that ended in another way than arrived, nothing here says that the folder went or came.
+export function gitText({ direction, state }: Pick<TransferLine, "direction" | "state">) {
+  const [now, arrived, other] = direction === "in" ? [`A .git folder comes with it. ${programs}`, `A .git folder came with it. ${programs}`, "It holds a .git folder."]
+    : ["A .git folder goes with it, with the whole history of the repository. A secret that was in an older version of a file goes too.",
+      "A .git folder went with it, with the whole history of the repository. A secret that was in an older version of a file went too.",
+      "It holds a .git folder, with the whole history of the repository. A secret can be in an older version of a file."];
+  return state === "arrived" ? arrived : isOver({ state }) ? other : now;
+}
 const inFolder = (name: NameParts) => name.map(shownPath).join("/");
 const Digest = ({ children }: { children: string }) => <code className="fi-digest">{children}</code>;
 
 type Row = [string, ReactNode];
-function rows(view: WorkspaceView, line: TransferLine, nameOf: (id: string) => string): Row[] {
+function rows(view: WorkspaceView, { line, files }: { line: TransferLine; files: TransferDetail["files"] }, nameOf: (id: string) => string): Row[] {
   const { path, by, words, times, done, claim, digest, direction, kind } = line, other = machineName(view, line, nameOf), over = isOver(line);
   return [
-    ["On this computer", path !== null ? <Path>{path}</Path> : kind === "files" ? "Each file has its own path, see below" : <Unknown>No path is recorded</Unknown>],
+    [direction === "in" && path !== null ? "AgentRelay put it at" : "On this computer", path !== null ? <Path>{path}</Path> : kind === "files" && files.some(file => file.path !== null) ? "Each file has its own path, see below" : <Unknown>No path is recorded</Unknown>],
     ["Allowed by", by ? byWords[by] : direction === "in" ? `${other} offered it` : "Nothing yet"],
     ...direction === "out" ? [["The chat says", words === null ? <Unknown>It gave no reason</Unknown> : <span className="given"><bdi>{words}</bdi></span>] as Row] : [],
     ["Times", <ul className="fi-closed">{transferStates.filter(item => times[item] !== undefined).sort((a, b) => times[a]! - times[b]!)
@@ -58,14 +63,14 @@ function FileList({ line, detail }: { line: TransferLine; detail: TransferDetail
 
 export function Details({ transfer }: { transfer: AnyTransfer }) {
   const { view, nameOf } = useWorkspace(), title = useId();
-  const { got, loading, problem, more, again } = useDetail(transfer.machine, transfer.id, transfer.state);
+  const { got, busy, failed, problem, more, again } = useDetail(transfer.machine, transfer.id, transfer.state);
   const line = got?.line;
   return <KeepFocus label="Details of this transfer" className="fi-details">
     {got && !line && <p role="status">This transfer is not in the record any more.</p>}
-    {!got && loading && <p role="status" className="text-muted">Loading the details</p>}
+    {!got && busy && <p role="status" className="text-muted">Loading the details</p>}
     {got && line && <>
-      {line.git && <p className="callout" data-tone="warn">{git[line.direction]}</p>}
-      <Facts rows={rows(view, line, nameOf)} />
+      {line.git && <p className="callout" data-tone="warn">{gitText(line)}</p>}
+      <Facts rows={rows(view, { line, files: got.files }, nameOf)} />
       {line.notSent !== undefined && <div>
         <h4 className="fi-small" id={title}>{line.notSent.toLocaleString("en-GB")} {line.notSent === 1 ? "thing" : "things"} left out</h4>
         {got.left.length > 0 ? <ul className="fi-files" aria-labelledby={title}>{got.left.map(({ name, reason }, at) => <li key={at}>
@@ -74,9 +79,10 @@ export function Details({ transfer }: { transfer: AnyTransfer }) {
       <FileList line={line} detail={got} />
       {line.listKept && <p className="text-muted" aria-live="polite">{got.next === null ? `All ${line.rows.toLocaleString("en-GB")} entries of the list are shown.`
         : `The first ${got.files.length.toLocaleString("en-GB")} of ${line.rows.toLocaleString("en-GB")} entries are shown.`}</p>}
-      {got.next !== null && !problem && <div><Button onClick={more}>{loading ? "Loading more files" : "Show more files"}</Button></div>}
+      {got.next !== null && !problem && <div><Button onClick={more}>{busy === "more" ? "Loading more files" : "Show more files"}</Button></div>}
     </>}
-    {problem && <div role="alert" className="callout" data-tone="danger"><p>{got ? "More files" : "The details"} could not be loaded. {problem}</p>
+    {got && busy === "all" && <p className="text-muted">Loading the newest details</p>}
+    {problem && <div role="alert" className="callout" data-tone="danger"><p>{!got ? "The details could not be loaded." : failed === "more" ? "More files could not be loaded." : "The newest details could not be loaded, so these may be old."} {problem}</p>
       <Button onClick={again}>Try again</Button></div>}
   </KeepFocus>;
 }

@@ -1,4 +1,4 @@
-// Transfers on the page Files (AR7): those that wait or run, and the record of all of them. The
+// Transfers on the page Files (AR7): those that are on their way, and the record of all of them. The
 // service sends and decides. Here one can be cancelled, and the record can be cleared.
 import { useEffect, useId, useRef, useState } from "react";
 import type { WorkspaceView } from "../../contracts";
@@ -41,7 +41,8 @@ function Row({ transfer, live, at, onCancel }: { transfer: TransferProgress | Tr
       <span className="text-muted fi-line">{soFar(live)}</span></div>}
     {stateNotes(view, transfer, nameOf, live !== null).map(note => <p key={note} className={transfer.state === "failed" ? "text-danger" : undefined}>{note}</p>)}
     {live?.state === "paused" && live.nextTry !== null && <p>AgentRelay tries again at {clockOn(view, live.nextTry)}.</p>}
-    {path !== null && <p>It lies at <Path>{path}</Path></p>}
+    {/* A chat can have moved it since, so this says only what AgentRelay did and when. */}
+    {path !== null && <p>On {moment(at)} AgentRelay put it at <Path>{path}</Path></p>}
     <div className="fi-actions">
       <Button gate={source.transferDetail ? undefined : noRecord} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={`Details: ${title}`} aria-describedby={name} onClick={() => setOpen(!open)}>Details</Button>
       {question && <Button aria-label={`Open under Approvals: ${title}`} aria-describedby={name} onClick={() => go("Approvals", { question: transfer.id })}>Open under Approvals</Button>}
@@ -60,9 +61,9 @@ export function CurrentTransfers() {
   const [ending, setEnding] = useState<TransferProgress | null>(null);
   const all = shownNow(view, !!source.transferRecord);
   const now = ending && view.transfers?.find(item => keyOf(item) === keyOf(ending)), over = !now || isOver(now);
-  return <KeepFocus label="Transfers that are not over" className="fi-block">
-    {all.length ? <ul className="fi-list" aria-label="Transfers that wait or run">{all.map(transfer => <Row key={keyOf(transfer)} transfer={transfer} live={isOver(transfer) ? null : transfer}
-      at={transfer.movedAt} onCancel={isOver(transfer) ? undefined : () => setEnding(transfer)} />)}</ul> : <Empty>No transfer waits or runs.</Empty>}
+  return <KeepFocus label="Transfers on their way" className="fi-block">
+    {all.length ? <ul className="fi-list" aria-label="Transfers on their way">{all.map(transfer => <Row key={keyOf(transfer)} transfer={transfer} live={isOver(transfer) ? null : transfer}
+      at={transfer.movedAt} onCancel={isOver(transfer) ? undefined : () => setEnding(transfer)} />)}</ul> : <Empty>No transfer is on its way now.{source.transferRecord && " One that waits for your answer or has not started yet stands in the record below."}</Empty>}
     <ActionDialog kind="transfer_cancel" open={ending !== null} onOpenChange={open => { if (!open) setEnding(null); }} tone="danger"
       title="Cancel this transfer" confirm="Cancel this transfer" leave="Let it go on"
       impact={(_, acted) => ending && <>
@@ -78,10 +79,14 @@ export function CurrentTransfers() {
 
 const lines = (count: number) => `${count.toLocaleString("en-GB")} ${count === 1 ? "line" : "lines"}`;
 
+// The view knows that a transfer ended before the record is read again, and also when that fails.
+const ended = (line: TransferLine, now: TransferProgress | undefined): TransferLine => now && isOver(now) && (!isOver(line) || now.movedAt > line.since)
+  ? { ...line, state: now.state, reason: now.reason, saidBy: now.saidBy, since: now.movedAt } : line;
+
 export function PastTransfers() {
   const { view, selection } = useWorkspace(), { record, online, old, more, reload } = useRecord();
-  const above = new Set(shownNow(view, true).map(keyOf));
-  const { loading, problem, moreProblem, next, cleared } = record, shown = record.lines?.filter(line => !above.has(keyOf(line)));
+  const above = new Set(shownNow(view, true).map(keyOf)), known = new Map(view.transfers?.map(item => [keyOf(item), item]));
+  const { loading, problem, moreProblem, next, cleared } = record, shown = record.lines?.filter(line => !above.has(keyOf(line))).map(line => ended(line, known.get(keyOf(line))));
   const lost = shown && selection.transfer !== null && !above.has(selection.transfer) && !shown.some(line => keyOf(line) === selection.transfer);
   if (!shown) return problem === null ? <p role="status" className="empty">Loading the record of transfers</p>
     : <div role="alert" className="callout fi-old" data-tone="danger"><p>The record of transfers could not be loaded. {problem}</p><Button onClick={reload}>Try again</Button></div>;
@@ -91,7 +96,8 @@ export function PastTransfers() {
       : `The newest lines could not be loaded. ${problem}`}</p>
       <Button onClick={reload}>Try again</Button></div>}
     {lost && <p role="status" className="callout">{next === null ? "The transfer that you opened is not in the record any more." : "The transfer that you opened is not among the lines that are loaded. Load older ones to find it."}</p>}
-    <p className="text-muted" aria-live="polite">{!shown.length ? "" : next === null ? `Showing all ${lines(shown.length)}.` : `Showing the newest ${lines(shown.length)}. Older ones are not loaded.`}</p>
+    <p className="text-muted"><span aria-live="polite">{!shown.length ? "" : next === null ? `Showing all ${lines(shown.length)}.` : `Showing the newest ${lines(shown.length)}. Older ones are not loaded.`}</span>
+      {loading === "newest" && <span> Loading the newest lines.</span>}</p>
     {shown.length ? <ol className="fi-list" aria-label="Record of transfers, newest first" aria-busy={loading !== null}>
       {shown.map(line => <Row key={line.seq} transfer={line} live={null} at={line.since} />)}</ol>
       : <Empty>{next === null ? "The record has no other line. Each transfer that a chat asks for gets one." : "None of the lines that are loaded is over."}</Empty>}

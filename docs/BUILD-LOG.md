@@ -1171,6 +1171,9 @@ service fills yet, so it appears only in the preview, in the new scenario "Files
   entry as a task, and that is corrected.
 - **Approved folders.** A running transfer stops at its next piece when its folder is removed or its chat is taken off. The two
   dialogs said the opposite until now.
+- **After the review.** The record tells at once that a transfer ended, also when it cannot be read again. A read that
+  failed is made again with the next change. Open details follow the record. Sentences about a `.git` folder, a path and
+  the last check now say only what happened, and when.
 - **In the service.** The action to cancel a transfer exists and is always refused, until something sends files.
 - **Not run.** A real transfer, a real record through the browser, Safari, and Windows.
 - **Next.** The received folder on the same page. The service has to fill the view and answer for the record.

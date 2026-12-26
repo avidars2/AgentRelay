@@ -17,7 +17,7 @@ for (const width of [1280, 390]) for (const design of variations) {
       expect.soft((await contrast(page)).failing, what).toEqual([]);
       if (process.env.LOOK) await page.screenshot({ path: `${process.env.LOOK}/${design}-${width}-${what}.png`, animations: "disabled", fullPage: true });
     };
-    const now = page.getByRole("list", { name: "Transfers that wait or run" }), record = page.getByRole("list", { name: "Record of transfers, newest first" });
+    const now = page.getByRole("list", { name: "Transfers on their way" }), record = page.getByRole("list", { name: "Record of transfers, newest first" });
     await expect(now.getByRole("listitem")).toHaveCount(7);
     await sound("list");
 
@@ -39,7 +39,11 @@ for (const width of [1280, 390]) for (const design of variations) {
     await expect(page.getByText("It was cancelled on this computer.").first()).toBeVisible();
     expect(await page.evaluate(() => document.activeElement?.closest("#content") !== null)).toBe(true);
 
+    // The notice would lie over the next button at 390. Trying to reach it moves the page sideways, and then the
+    // part of the bar that is wider than the window counts as text on white.
+    await page.getByRole("button", { name: "Dismiss" }).click();
     await page.getByRole("button", { name: "Load older lines" }).click();
+    expect.soft(await page.evaluate(() => scrollX)).toBe(0);
     await expect(page.getByText(/^Showing all \d+ lines\.$/)).toBeVisible();
     const tools = record.getByRole("listitem").filter({ hasText: "canyon-tools" });
     await tools.getByRole("button", { name: /^Details/ }).click();

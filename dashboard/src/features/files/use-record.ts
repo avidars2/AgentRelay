@@ -12,9 +12,11 @@ type Record = {
   lines: TransferLine[] | null; next: number | null; cleared: TransferRecordPage["cleared"];
   // The version of the record that the newest first page was asked for.
   version: number | undefined;
+  // The same for the newest try that failed.
+  failedAt: number | undefined;
   loading: Loading; problem: string | null; moreProblem: string | null;
 };
-const blank: Record = { lines: null, next: null, cleared: null, version: undefined, loading: "first", problem: null, moreProblem: null };
+const blank: Record = { lines: null, next: null, cleared: null, version: undefined, failedAt: undefined, loading: "first", problem: null, moreProblem: null };
 
 // The older lines stay when a newer first page comes. All go when the record was cleared, when the two do not
 // meet, or when an older line can have moved on since it was read.
@@ -38,7 +40,7 @@ export function useRecord() {
     setRecord(old => newest && old.lines ? { ...old, loading: "newest", moreProblem: null } : blank);
     source.transferRecord!(null).then(page => {
       if (mine === ticket.current) setRecord(old => ({ ...blank, ...join(old, page), version, loading: null }));
-    }, error => { if (mine === ticket.current) setRecord(old => ({ ...old, loading: null, problem: reason(error) })); });
+    }, error => { if (mine === ticket.current) setRecord(old => ({ ...old, loading: null, problem: reason(error), failedAt: version })); });
   }, [source]);
   const more = useCallback(() => {
     const { next, loading } = latest.current.record;
@@ -59,34 +61,49 @@ export function useRecord() {
     load(false);
     return () => { ticket.current++; };
   }, [load, view.id, scenario]);
-  // Also after an answer, because the record can have moved on while that one was on its way.
+  // Also after an answer, because the record can have moved on while that one was on its way. A try that failed
+  // is not made again for the same version.
   useEffect(() => {
-    const { version, problem, loading } = latest.current.record;
-    if (online && !loading && problem === null && version !== recordVersion) load(true);
+    const { version, failedAt, problem, loading } = latest.current.record;
+    if (online && !loading && (problem === null ? version : failedAt) !== recordVersion) load(true);
   }, [online, recordVersion, record.loading, load]);
-  // Back online: ask once, also when the last try failed.
-  useEffect(() => { if (online && latest.current.record.problem !== null) load(true); }, [online, load]);
+  // Back online: ask once more for the same version when the last try failed.
+  useEffect(() => {
+    const { problem, failedAt } = latest.current.record;
+    if (online && problem !== null && failedAt === latest.current.recordVersion) load(true);
+  }, [online, load]);
   const old = record.lines !== null && !record.loading && (!online || record.problem !== null);
   return { record, online, old, more, reload: () => load(true) };
 }
 
-type Detail = { got: TransferDetail | null; loading: boolean; problem: string | null };
-// state: a change of it asks again from the first part, because then other facts are there.
+// busy: "all" asks again from the first part, "more" for the files after those that are here. failed: which of the two failed.
+type Detail = { got: TransferDetail | null; busy: "all" | "more" | null; failed: "all" | "more" | null; problem: string | null };
+// The list of a transfer never changes, so files that were loaded stay. With another state their paths can be new.
+function renew(old: TransferDetail | null, part: TransferDetail): TransferDetail {
+  const same = old?.line && part.line?.listKept && old.line.digest === part.line.digest && old.line.state === part.line.state && old.files.length > part.files.length;
+  return same ? { ...part, files: [...part.files, ...old.files.slice(part.files.length)], next: old.next } : part;
+}
+// It follows the state of the transfer and the record, because the word of the other computer can come later. One request at a time.
 export function useDetail(machine: string, id: string, state: string) {
-  const { source } = useWorkspace();
-  const [detail, setDetail] = useState<Detail>({ got: null, loading: true, problem: null });
-  const ticket = useRef(0);
+  const { source, view } = useWorkspace(), now = `${state} ${view.recordVersion}`;
+  const [detail, setDetail] = useState<Detail>({ got: null, busy: "all", failed: null, problem: null });
+  // askedAt: what was so when the facts were last asked for, also when that failed.
+  const ticket = useRef(0), askedAt = useRef(now), latest = useRef(now);
+  latest.current = now;
   const load = useCallback((from: number) => {
-    const mine = from ? ticket.current : ++ticket.current;
-    setDetail(old => ({ ...old, loading: true, problem: null }));
+    const mine = ++ticket.current, busy = from ? "more" : "all";
+    if (!from) askedAt.current = latest.current;
+    setDetail(old => ({ ...old, busy, failed: null, problem: null }));
     source.transferDetail!({ machine, id }, from).then(part => {
       if (mine !== ticket.current) return;
-      setDetail(old => ({ loading: false, problem: null, got: from && old.got ? { ...old.got, files: [...old.got.files, ...part.files.filter(file => file.n >= from)], next: part.next } : part }));
-    }, error => { if (mine === ticket.current) setDetail(old => ({ ...old, loading: false, problem: reason(error) })); });
+      setDetail(({ got }) => ({ busy: null, failed: null, problem: null, got: from && got ? { ...got, files: [...got.files, ...part.files.filter(file => file.n >= from)], next: part.next } : renew(got, part) }));
+    }, error => { if (mine === ticket.current) setDetail(old => ({ ...old, busy: null, failed: busy, problem: reason(error) })); });
   }, [source, machine, id]);
   useEffect(() => {
     load(0);
     return () => { ticket.current++; };
-  }, [load, state]);
-  return { ...detail, more: () => { if (detail.got?.next != null && !detail.loading) load(detail.got.next); }, again: () => load(detail.got?.next ?? 0) };
+  }, [load]);
+  useEffect(() => { if (!detail.busy && askedAt.current !== now) load(0); }, [now, detail.busy, load]);
+  const more = () => { if (detail.got?.next != null && !detail.busy) load(detail.got.next); };
+  return { ...detail, more, again: detail.failed === "more" ? more : () => load(0) };
 }

@@ -12,7 +12,7 @@ import { allowedBy, leftReasons } from "../../shared/transfer-record";
 import { isOver } from "../../shared/transfers";
 import { App } from "../../shell/app";
 import { deriveAlerts, deriveCompletions } from "../notifications/alerts";
-import { byWords, leftWords, timeWords } from "./transfer-detail";
+import { byWords, gitText, leftWords, timeWords } from "./transfer-detail";
 
 const sources: { close: () => void }[] = [];
 afterEach(() => { cleanup(); for (const source of sources.splice(0)) source.close(); });
@@ -44,7 +44,7 @@ async function open(state: State = seed(scenario), record = true) {
     line: (next: Connection) => act(async () => { for (const call of lines) call(next); }),
     push: (change: (state: State) => void) => act(async () => { state.view.version++; change(state); for (const call of views) call(structuredClone(state.view)); }) };
 }
-const now = () => screen.getByRole("list", { name: "Transfers that wait or run" });
+const now = () => screen.getByRole("list", { name: "Transfers on their way" });
 const past = () => screen.getByRole("list", { name: "Record of transfers, newest first" });
 const row = (list: HTMLElement, name: string) => within(list).getByText(name, { selector: ".given > bdi" }).closest("li")!;
 const button = (root: HTMLElement, name: RegExp) => within(root).getByRole("button", { name });
@@ -62,7 +62,7 @@ test("what waits or runs stands above, everything else in the record, and nothin
   expect(within(row(now(), "canyon.md")).queryByRole("progressbar")).toBeNull();
   const open_ = state.view.transfers!.filter(item => !isOver(item)).map(item => item.name);
   for (const name of open_.filter(name => name !== "maps")) expect(within(past()).queryByText(name)).toBeNull();
-  expect(row(past(), "map-plugin")).toHaveTextContent("It lies at /work/received/map-plugin");
+  expect(row(past(), "map-plugin")).toHaveTextContent(/On \d+ \w+,? \d\d:\d\d AgentRelay put it at \/work\/received\/map-plugin/);
   expect(row(past(), "river.map")).toHaveTextContent("Allowed, not started");
   expect(screen.getByText("Showing the newest 43 lines. Older ones are not loaded.")).toBeVisible();
 });
@@ -242,7 +242,7 @@ test("with nothing over there is nothing to clear, and an empty record says so",
   expect(screen.getByRole("button", { name: "Clear the record" })).toHaveAttribute("aria-disabled", "true");
   await push(({ view, record }) => { record.lines = []; record.cleared = { at: view.now, lines: 1 }; view.transfers = []; view.recordVersion!++; });
   expect(await screen.findByText("The record has no other line. Each transfer that a chat asks for gets one.")).toBeVisible();
-  expect(screen.getByText("No transfer waits or runs.")).toBeVisible();
+  expect(screen.getByText("No transfer is on its way now. One that waits for your answer or has not started yet stands in the record below.")).toBeVisible();
   expect(screen.getByText(/^You cleared the record on .+ 1 line was removed\.$/)).toBeVisible();
 });
 
@@ -251,7 +251,7 @@ test("the details give the path here, what allowed it, the times and what both c
   await user.click(button(tools, /^Details/));
   for (const text of ["/work/example-game/canyon-tools", "An approved folder held all of it", "Heron needs the tools for the check.", "Asked: ", "1,204 files, 312 MB. 208 MB went over the connection",
     "Arrived, 1,204 files, 312 MB, on", "Its digest of the contents is the same as the one here", "2 things left out", "canyon-tools/bin/latest", "A link. What it leads to was not sent.",
-    "canyon-tools/engine/.git", "A file that only says where a repository lies on the computer that sent.", "A .git folder goes with it, with the whole history of the repository.",
+    "canyon-tools/engine/.git", "A file that only says where a repository lies on the computer that sent.", "A .git folder went with it, with the whole history of the repository.",
     "The first 500 of 1,260 entries are shown."]) expect(await within(tools).findByText(text, { exact: false })).toBeVisible();
   const files = () => within(within(tools).getByRole("list", { name: "Files of this transfer" })).getAllByRole("listitem");
   const more = () => button(tools, /^Show more files$/);
@@ -337,7 +337,7 @@ test("a transfer from the bell that is not loaded or not kept is named as such",
 
 test("a service without these parts shows neither, and without a record what ended stays above", async () => {
   await open(seed("Your own computers"), false);
-  expect(screen.getByText("No transfer waits or runs.")).toBeVisible();
+  expect(screen.getByText("No transfer is on its way now.")).toBeVisible();
   expect(screen.queryByRole("region", { name: "Record of transfers" })).toBeNull();
   cleanup();
   await open(seed(scenario), false);
@@ -383,4 +383,157 @@ test("in the preview a transfer is cancelled, arrives, breaks off, and the recor
   const page = await source.transferRecord!(null);
   expect(page.lines.every(line => !isOver(line))).toBe(true);
   expect(page).toMatchObject({ next: null, cleared: { lines: 61 } });
+});
+
+// The service says that a transfer is over. The line in the record says the same, or the record is still to be read.
+const end = (id: string, state: "arrived" | "failed", more = {}) => ({ view, record }: State) => {
+  Object.assign(view.transfers!.find(item => item.id === id)!, { state, movedAt: view.now, ...more });
+  Object.assign(record.lines.find(item => item.id === id)!, { state, since: view.now, ...more });
+  view.recordVersion!++;
+};
+
+test("a transfer that ended never reads as running, while the record is read and when that fails", async () => {
+  const { control, push, free } = await open();
+  control.hold = true;
+  await push(end("way-maps", "failed", { reason: "digest" }));
+  const maps = () => within(past()).getAllByText("maps", { selector: ".given > bdi" }).map(item => item.closest("li")!).find(item => !item.textContent!.includes("Waits for you"))!;
+  expect(screen.getByText("Loading the newest lines.")).toBeVisible();
+  for (const fail of [null, "No answer."]) {
+    expect(maps(), String(fail)).toHaveTextContent(/^Failed/);
+    expect(maps()).toHaveTextContent("What arrived is not what was sent, so it was removed.");
+    expect(within(past()).queryByText("Running")).toBeNull();
+    if (fail) break;
+    control.fail = "No answer.";
+    await push(({ view }) => { view.recordVersion!++; });
+    // The first answer comes, and the read after it fails.
+    await free(); await free();
+    expect(await screen.findByText("The newest lines could not be loaded. No answer.")).toBeVisible();
+    expect(screen.queryByText("Loading the newest lines.")).toBeNull();
+  }
+});
+
+test("when the only read since the end fails, the line still says how it ended", async () => {
+  const { control, push } = await open();
+  control.fail = "No answer.";
+  await push(end("way-build", "failed", { reason: "digest", saidBy: "this_computer" }));
+  expect(await screen.findByText("The newest lines could not be loaded. No answer.")).toBeVisible();
+  expect(row(past(), "canyon-build.zip")).toHaveTextContent(/^Failed .*What arrived is not what was sent, so it was removed\./);
+});
+
+test("after a read that failed, the next change of the record asks again, once for each change", async () => {
+  const { control, push, asked, line } = await open();
+  control.fail = "No answer.";
+  await push(({ view }) => { view.recordVersion!++; });
+  expect(await screen.findByText("The newest lines could not be loaded. No answer.")).toBeVisible();
+  await push(({ view }) => { view.now++; });
+  expect(asked).toHaveLength(2);
+  await push(({ view }) => { view.recordVersion!++; });
+  expect(asked).toHaveLength(3);
+  // Back online with another version asks once and not twice.
+  await line({ state: "offline", reason: "Gone." });
+  await push(({ view }) => { view.recordVersion!++; });
+  expect(asked).toHaveLength(3);
+  control.fail = null;
+  await line({ state: "online" });
+  await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull());
+  expect(asked).toHaveLength(4);
+});
+
+test("open details follow the state and the record, and keep the files that were loaded", async () => {
+  const { user, push, asked, state } = await open(), tools = row(past(), "canyon-tools"), build = row(now(), "canyon-build.zip");
+  const details = () => asked.filter(item => item.includes(" from "));
+  lineOf(state, "sent-tools").claim = null;
+  await user.click(button(tools, /^Details/));
+  expect(await within(tools).findByText("It said nothing about how it ended")).toBeVisible();
+  await user.click(button(tools, /^Show more files$/));
+  await within(tools).findByText("The first 1,000 of 1,260 entries are shown.");
+  await push(({ view, record }) => {
+    const line = record.lines.find(item => item.id === "sent-tools")!;
+    line.claim = { state: "arrived", files: line.files, bytes: line.bytes, digest: line.done!.digest, at: view.now };
+    view.recordVersion!++;
+  });
+  expect(await within(tools).findByText("Its digest of the contents is the same as the one here", { exact: false })).toBeVisible();
+  expect(within(tools).getByText("The first 1,000 of 1,260 entries are shown.")).toBeVisible();
+  expect(within(within(tools).getByRole("list", { name: "Files of this transfer" })).getAllByRole("listitem")).toHaveLength(1_000);
+  await user.click(button(tools, /^Details/));
+  // Its state alone is enough, as long as the record has not told of it yet.
+  await user.click(button(build, /^Details/));
+  await within(build).findByText("Digest of the list");
+  expect(within(build).queryByText(/^Check started: /)).toBeNull();
+  const before = details().length;
+  await push(({ view, record }) => {
+    Object.assign(view.transfers!.find(item => item.id === "way-build")!, { state: "checking" });
+    const line = record.lines.find(item => item.id === "way-build")!;
+    Object.assign(line, { state: "checking", times: { ...line.times, checking: view.now } });
+  });
+  expect(await within(build).findByText(/^Check started: /)).toBeVisible();
+  // Progress asks for nothing.
+  await push(({ view }) => { view.transfers!.find(item => item.id === "way-build")!.bytes.done++; });
+  expect(details()).toHaveLength(before + 1);
+});
+
+test("when newer details fail, the page says so, and one try brings the facts and not the next files", async () => {
+  const { user, push, asked, control, state } = await open(), tools = row(past(), "canyon-tools");
+  lineOf(state, "sent-tools").claim = null;
+  await user.click(button(tools, /^Details/));
+  await user.click(await within(tools).findByRole("button", { name: "Show more files" }));
+  await within(tools).findByText("The first 1,000 of 1,260 entries are shown.");
+  control.fail = "No answer.";
+  await push(({ view, record }) => {
+    record.lines.find(item => item.id === "sent-tools")!.claim = { state: "failed", files: 3, bytes: 4, digest: null, at: view.now };
+    view.recordVersion!++;
+  });
+  expect(await within(tools).findByText("The newest details could not be loaded, so these may be old. No answer.")).toBeVisible();
+  control.fail = null;
+  await user.click(button(tools, /^Try again$/));
+  expect(await within(tools).findByText(/^Failed, 3 files, 4 bytes/)).toBeVisible();
+  expect(asked.at(-1)).toBe("studio sent-tools from 0");
+  // Further files that fail are asked for again from where they began.
+  control.fail = "No answer.";
+  await user.click(button(tools, /^Show more files$/));
+  expect(await within(tools).findByText("More files could not be loaded. No answer.")).toBeVisible();
+  control.fail = null;
+  await user.click(button(tools, /^Try again$/));
+  expect(await within(tools).findByText("All 1,260 entries of the list are shown.")).toBeVisible();
+  expect(asked.at(-1)).toBe("studio sent-tools from 1000");
+});
+
+test("no sentence tells of a .git folder that went or came unless the transfer arrived", () => {
+  for (const state of transferStates) for (const direction of ["in", "out"] as const) {
+    const text = gitText({ direction, state }), over = isOver({ state });
+    expect(/ (went|came) with it/.test(text), `${direction} ${state}`).toBe(state === "arrived");
+    expect(/ (goes|comes) with it/.test(text), `${direction} ${state}`).toBe(!over);
+    expect(/before you use Git in this folder/.test(text), `${direction} ${state}`).toBe(direction === "in" && (!over || state === "arrived"));
+  }
+});
+
+test("paths of single files are promised only where the list shows them, and a place is told as it was then", async () => {
+  const state = seed(scenario), { user } = await open(state), text = "Each file has its own path, see below";
+  const look = async (list: () => HTMLElement, name: string) => { const found = row(list(), name); await user.click(button(found, /^Details/)); await within(found).findByText("Digest of the list"); return found; };
+  expect(await look(past, "notes.md")).toHaveTextContent(text);
+  // It comes in and has no place here yet.
+  const sizes = await look(now, "sizes.csv");
+  expect(sizes).not.toHaveTextContent(text);
+  expect(sizes).toHaveTextContent("No path is recorded");
+  const plugin = await look(past, "map-plugin");
+  expect(plugin).toHaveTextContent("AgentRelay put it at/work/received/map-plugin");
+  expect(plugin).not.toHaveTextContent("On this computer");
+  cleanup();
+  const gone = seed(scenario);
+  lineOf(gone, "sent-notes").listKept = false;
+  await open(gone);
+  expect(await look(past, "notes.md")).not.toHaveTextContent(text);
+});
+
+test("files that were loaded before a transfer arrived are read again, because only then they have a path", async () => {
+  const state = seed(scenario);
+  Object.assign(lineOf(state, "way-sheet"), { files: 700, rows: 700 });
+  const { user, push } = await open(state), sheet = row(now(), "sizes.csv");
+  await user.click(button(sheet, /^Details/));
+  await user.click(await within(sheet).findByRole("button", { name: "Show more files" }));
+  await within(sheet).findByText("All 700 entries of the list are shown.");
+  // It ends in the record alone, so the same details stay open.
+  await push(({ view, record }) => { Object.assign(record.lines.find(item => item.id === "way-sheet")!, { state: "arrived", path: "/work/received/sizes" }); view.recordVersion!++; });
+  await within(sheet).findByText("The first 500 of 700 entries are shown.");
+  expect(sheet).not.toHaveTextContent("No path is recorded");
 });
