@@ -1,7 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
+import { openDatabase } from "./database.js";
 import { applicationData } from "./paths.js";
 import { authenticate, challenge, receive, send } from "./wire.js";
 import { failure } from "./protocol.js";
@@ -47,7 +48,7 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
   let sessions: ReturnType<typeof createWorkingSessions> | undefined;
   try {
     endpoint.channel("service");
-    db = new DatabaseSync(join(directory, "tasks.sqlite"), { timeout: 3000 });
+    db = openDatabase(join(directory, "tasks.sqlite"), 3000);
     const live = sessions = createWorkingSessions({ db, clock, timers: options.timers, trusted });
     const tasks = new SessionTasks(db, live);
     const recovered = tasks.recover();
