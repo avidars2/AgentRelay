@@ -2438,3 +2438,30 @@ tests of the dashboard. Two planted faults in a copy were each caught by the new
 Not run: a real power cut, a browser, a phone, the real credential store and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step A: one proof covers other actions for the set minutes
+
+Scope: the service's side of decision 16 in [ADR 0004](adr/0004-remote-browser-moves.md). It is not joined to the program
+and no page uses it. The frames are in [channel.md](ar11/channel.md).
+
+- After a proof for a covered action, the browser that gave it can do other covered actions for up to the set minutes.
+  `window.ts` keeps that time in memory. It is bound to a random value that only the connection of the proof gets.
+- Each covered action is asked twice, when it arrives and directly before it runs. A new list of what is covered was not
+  needed: `proofs.ts` now asks only `ruleOf`.
+- The time ends with either clock, the end of the sign-in, every end of access, another view, any choice of the minutes,
+  "End now", a restart, a refused proof in that browser, and every freeze. The task service calls the end before it
+  writes the freeze, and what throws there stops no freeze.
+- A receipt says `covered` with the earlier proof and never `proven`. The history of actions names that proof. The history
+  of tasks does not, so for an approval only the receipt has it.
+- Two covered actions of one browser can wait at the same time. A freeze is counted apart from them.
+
+For the joining step: the stored minutes, the call of the freeze, a look after a change of the minutes, and the list with
+"End now" at the machine. Remote access must not be turned on before the freeze is connected.
+
+Checks: both typechecks pass, all 2,193 tests of the full root suite, 918 of them `ar11`, none skipped, and all 1,244 unit
+tests of the dashboard. 44 planted faults, one at a time in a copy of the built files, were each caught by a failed
+assertion, four of them only after tests or the planted fault itself were corrected.
+
+Not run: a browser, a phone, a real passkey, the real credential store, Windows, and anything in the assembled program.
+
+Next permitted step: the security review of this step, then the merge into `epic/ar11`.
