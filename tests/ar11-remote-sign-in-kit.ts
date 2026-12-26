@@ -35,7 +35,7 @@ export type Working = { expires: number; tier: Tier };
 export const factsFrom = (clock: () => number, working: ReadonlyMap<string, Working> = new Map()) => (): Facts => ({
   now: clock(), endOf: agent => working.get(agent)?.expires ?? null,
   agentOf(agent) { const held = working.get(agent); return held ? { role: "builder", tier: held.tier } : null; },
-  stoppedOf: () => null, limitOf: () => null, taskOf: () => ({ version: 1, owner: null, hidden: false }),
+  stoppedOf: () => null, limitOf: () => null, taskOf: () => ({ version: 1, owner: null, hidden: false, work: "edit" }), primaryOf: () => null, readersShown: () => false,
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined
 });
 

@@ -116,6 +116,7 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
     } },
     runsFrom: paths.runsFrom,
     remoteView: { fields: { stricter: "send", damaged: "send" } },
+    remotePlaces: { fields: { places: "send", most: "send", damaged: "send" } }, remoteMinutes: { fields: { minutes: "send", most: "send", damaged: "send" } },
     // Made anew in setOf().
     capabilities: "leave out", remote: "leave out"
   } as const satisfies Sent<WorkspaceView>;
@@ -165,8 +166,8 @@ function copy(value: unknown, rule: AnyRule, hide: Hide): unknown {
 
 // The moves of each kind. A test compares it with moveOf().
 export const movesOf = {
-  freeze: ["freeze_on", "freeze_off"], decide: ["deny", "approve", "approve_hidden"], message: ["message", "message_elsewhere", "message_secret"],
-  create: ["create"], deliver: ["deliver"], correct: ["correct"], cancel: ["cancel"], interrupt: ["interrupt"], verify: ["verify", "verify_hidden"],
+  freeze: ["freeze_on", "freeze_off"], decide: ["deny", "approve", "approve_hidden"], message: ["message", "message_elsewhere", "message_secret", "message_secret_hidden"],
+  create: ["create"], deliver: ["deliver", "deliver_looser"], correct: ["correct", "correct_looser"], cancel: ["cancel"], interrupt: ["interrupt"], verify: ["verify", "verify_hidden"],
   resolve: ["resolve", "resolve_hidden"], reconcile: ["reconcile"], handoff: ["handoff_same", "handoff_stopped", "handoff_looser", "handoff_unknown"], retire: ["retire"],
   grant: ["grant"], role: ["role_primary", "role_other"], replace: ["replace"], tier: ["tier_higher", "tier_lower"],
   route: ["route_looser", "route_stricter"], pause: ["pause_on", "pause_off"], session: ["later_end", "earlier_end", "session_unknown"],
@@ -174,6 +175,7 @@ export const movesOf = {
   inbox_hold: ["inbox_hold"], forget_folder: ["forget_folder"], chain: ["chain_shorter", "chain_longer"], chain_resume: ["chain_resume"],
   own_restarts: ["own_restarts_less", "own_restarts_more"], unattended: ["unattended_off", "unattended_on"],
   write_limit: ["write_limit_less", "write_limit_more"], text_wait: ["text_wait"], role_prompt: ["role_prompt"], role_reminder: ["role_reminder"], remote_view: ["remote_view"],
+  remote_places: ["remote_places_less", "remote_places_more"], remote_minutes: ["remote_minutes_less", "remote_minutes_more"],
   device: ["device_revoke", "device_trust", "device_forget", "device_accept_change", "device_own", "device_disown"]
 } as const satisfies Record<IntentKind, readonly [Move, ...Move[]]>;
 

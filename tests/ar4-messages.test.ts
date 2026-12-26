@@ -600,7 +600,7 @@ test("text with shell and tool syntax is stored and delivered verbatim and never
   // The module has no way to run anything: no process, evaluation or dynamic code.
   const code = new URL("../src/dashboard/messages/", import.meta.url);
   const files = readdirSync(code).filter(file => file.endsWith(".js"));
-  assert.deepEqual(files.sort(), ["chain.js", "coordination.js", "index.js", "input.js", "provider.js", "redact.js", "store.js",
+  assert.deepEqual(files.sort(), ["afar.js", "chain.js", "coordination.js", "index.js", "input.js", "provider.js", "redact.js", "store.js",
     "transport.js", "views.js"]);
   for (const file of files) {
     assert.doesNotMatch(readFileSync(new URL(file, code), "utf8"),

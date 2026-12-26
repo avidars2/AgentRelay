@@ -4,8 +4,9 @@ import { z } from "zod";
 import {
   roles, type Capability, type Delivery, type HistoryPage, type HistoryQuery, type Intent, type Message, type Role, type WorkspaceView
 } from "../../../dashboard/src/contracts.js";
-import type { MessageProvider } from "../../../dashboard/src/live/contracts/service.js";
+import type { MessageProvider, SecretProof } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
+import { openPlaces, placesFromAfar } from "./afar.js";
 import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
@@ -45,8 +46,9 @@ export type Written = { id: string; repeat: boolean; deliveries: Delivery[] };
 // reached elsewhere. reported: the same by the word of its machine alone.
 export type Carried = { ageMs: number; heard: Depth; reported: number };
 // What only some of the ways to store a text have. named: the readers that the operator
-// confirmed a text for that looks like it holds a secret.
-type Extra = { carried?: Carried; named?: string[]; mayRestart?: (message: string) => boolean };
+// confirmed a text for that looks like it holds a secret. provenAfar: he gave a proof for that in a
+// remote browser. No field of the message says so.
+type Extra = { carried?: Carried; named?: string[]; provenAfar?: boolean; mayRestart?: (message: string) => boolean };
 // A stored text, for the transport that hands it over. As in the view, so only one
 // that the operator confirmed is not masked.
 export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested" | "writtenOn"> & {
@@ -128,6 +130,10 @@ export type MessageService = MessageProvider & {
   // Stored. Only an operator channel may set it. It announces nothing, so that
   // it can be a part of the transaction of an action.
   setTextLimit(name: LimitName, value: number): void;
+  // How many messages from remote browsers may wait for one chat. The value that counts, for all
+  // who ask. The other one stores it, as setTextLimit does.
+  remotePlaces(): NonNullable<WorkspaceView["remotePlaces"]>;
+  setRemotePlaces(places: number): void;
   // How long a text may wait now, and the most that the operator can choose.
   textWait(): Pick<NonNullable<WorkspaceView["textWait"]>, "hours" | "mostHours">;
   // How many waiting texts would fail with this limit, counted up to 500.
@@ -205,7 +211,7 @@ const clean = (reason: string) => redact(reason).slice(0, bounds.reason);
 export function createMessageProvider(options: MessageOptions): MessageService {
   const { db, transport, primary, isHere = () => false, clock = Date.now, timers = defaultTimers } = options;
   const store = openStore(db);
-  const chains = openChains(db);
+  const chains = openChains(db), places = openPlaces(db);
   const countOn = db.prepare(`INSERT INTO dash_chain_written SELECT ?1, MAX(texts) FROM dash_chain_written
     WHERE agent IN (SELECT value FROM json_each(?2)) HAVING MAX(texts) > 0
     ON CONFLICT(agent) DO UPDATE SET texts = max(texts, excluded.texts)`);
@@ -479,11 +485,11 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   // The operator, the agents and the copies for the orchestrator have places of
   // their own, so nobody can take the last place of another. One agent gets only
   // a part of those for agents and for copies. What the operator writes away from this
-  // machine has places apart: ten from other computers of his, and ten from remote
-  // browsers, because there it is the same person, not at the machine.
+  // machine has places apart: ten from other computers of his, and some from remote
+  // browsers, because there it is the same person, not at the machine. He sets how many.
   function isFull(agent: string, sender: string, copy: number, away: "own" | "afar" | null = null) {
     const open = store.open(agent, sender);
-    if (away) return open[away] >= bounds.own;
+    if (away) return away === "own" ? open.own >= bounds.own : open.afar >= places.now().places;
     if (copy) return open.copies >= bounds.waiting || open.senderCopies >= chains.limit("unread");
     if (sender === "operator") return open.operator >= bounds.waiting;
     return open.agents >= bounds.waiting || open.sender >= chains.limit("unread");
@@ -559,7 +565,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     });
   }
 
-  function create(message: Posted, recipients: string[], operation: string, digest: string, { carried, named, mayRestart }: Extra) {
+  function create(message: Posted, recipients: string[], operation: string, digest: string, { carried, named, provenAfar, mayRestart }: Extra) {
     const { ageMs, heard, reported } = carried ?? { ageMs: 0, heard: none, reported: 0 };
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
@@ -572,8 +578,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if (message.kind === "correction" && message.taskId === null) {
       throw new MessageRefused("invalid", "A correction names the task that it corrects.");
     }
-    // Not from a remote browser, whatever the rule there says. A confirmed text is shown in full.
-    if (named && isFromAfar(operation)) throw new MessageRefused("forbidden", secretAtTheMachine);
+    // From a remote browser only with a proof for this very text, whatever the rule there says. A
+    // confirmed text is shown in full.
+    if (named && isFromAfar(operation) && provenAfar !== true) throw new MessageRefused("forbidden", secretAtTheMachine);
     // The operator can confirm his text, never a name that is stored next to it.
     const kept = !!named && sender === "operator" && hasCredential(message.text);
     if ([kept ? "" : message.text, message.taskId ?? "", message.operationId].some(hasCredential)) {
@@ -727,12 +734,12 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     },
 
     // The sender is always the operator. Throws MessageRefused for a refusal.
-    async send(input: Extract<Intent, { kind: "message" }>, recipients: string[]): Promise<Delivery[]> {
+    async send(input: Extract<Intent, { kind: "message" }>, recipients: string[], proof?: SecretProof): Promise<Delivery[]> {
       const { kind: _, expectedVersion: __, secretConfirmedFor, ...body } = parse(intent, input, "The message");
       const to = parse(recipientList, recipients, "The list of recipients");
       const operation = sentPrefix + body.operationId;
       return take({ ...body, sender: "operator", kind: "instruction" }, () => to, operation,
-        { named: secretConfirmedFor, ...isFromAfar(operation) && { mayRestart: () => false } }).deliveries;
+        { named: secretConfirmedFor, provenAfar: proof?.secretProven === true, ...isFromAfar(operation) && { mayRestart: () => false } }).deliveries;
     },
 
     post(input: Posted, recipients: string[]) {
@@ -842,6 +849,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return { ...chains.report(clock()), copiesFull };
     },
     setTextLimit: (name: LimitName, value: number) => chains.setLimit(name, value),
+    remotePlaces: () => ({ ...places.now(), most: placesFromAfar.most }),
+    setRemotePlaces: places.set,
     textWait: () => ({ hours: holdMs / hourMs, mostHours: textLimits.wait.most }),
     // Without those that are too old already. No change of the time fails them.
     tooOldAfter(hours: number) {

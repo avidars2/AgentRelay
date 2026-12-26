@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { roles, type IntentBody, type Outcome } from "../dashboard/src/contracts.js";
 import { factsOfView, moveOf } from "../dashboard/src/shared/remote-role.js";
+import { secretAtTheMachine } from "../dashboard/src/shared/secret.js";
 import { stricterSent } from "../dashboard/src/shared/remote-view.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess } from "../src/dashboard/host/access.js";
@@ -431,7 +432,8 @@ test("a refused go-on move starts no stopped chain either", slow, async t => {
     message: "This page did not say how many messages it lets go. Load it again, then try again. Nothing changed." } });
   await stops();
   // A number that is none costs no touch.
-  assert.deepEqual([-1, 1.5, 1_001, "1", null].map(waiting => far.asks({ ...goesOnAll, waiting })), [false, false, false, false, false]);
+  assert.deepEqual([-1, 1.5, 10_001, "1", null].map(waiting => far.asks({ ...goesOnAll, waiting })), [false, false, false, false, false]);
+  assert.deepEqual([9_999, 10_000].map(waiting => far.asks(letsGo(waiting))), [true, true]);
   // The machine lets none go, so it takes no number, as before.
   for (const waiting of [0, 1]) {
     const outcome = await f.submit(letsGo(waiting));
@@ -688,9 +690,19 @@ test("a message to an agent, a group or a role is free only when all its readers
   // The action layer takes no such group. If it did, nobody would be known.
   assert.equal(far.facts().elsewhere({ kind: "group", ids: [] }), "yes");
   // What only looks like a plain message.
-  for (const more of [{ sender: "operator" }, { own: true }, { fromAfar: false }, { origin: "x" }, { secretConfirmedFor: [sable.id] }]) {
+  for (const more of [{ sender: "operator" }, { own: true }, { fromAfar: false }, { origin: "x" }]) {
     await far.closed(message(toAgent(sable.id), "Hello", more), JSON.stringify(more));
   }
+  // A confirmation of a secret is not free, and a proof for it can begin. One that was given for
+  // something else does not count for it, even past the door.
+  const secretly = () => message(toAgent(sable.id), "Hello", { secretConfirmedFor: [sable.id] }), seen = host.view().messages.length;
+  assert.deepEqual(await far.free(far.text(secretly())), refusal);
+  assert.equal(far.asks(secretly()), true);
+  const covered = await host.app.actions.submit(JSON.parse(far.text(secretly())), { transport: "relay", session: "s", covered: { method: "passkey", at: 1 } });
+  assert.deepEqual(covered.status === "denied" && [covered.code, covered.message], ["forbidden", secretAtTheMachine]);
+  assert.equal(host.view().messages.length, seen);
+  far.ran(await far.proven(far.text(secretly())), "with a proof for it");
+  assert.equal(host.view().messages.length, seen + 1);
   // An id of the local page is none of a remote browser, and the other way round.
   assert.deepEqual(await far.free(far.text(message(toAgent(sable.id), "Local")).replace("relay:", "local:")), refusal);
   assert.equal((await host.submit({ ...message(toAgent(sable.id), "Local"), operationId: "relay:local" })).status, "denied");

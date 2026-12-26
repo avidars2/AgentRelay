@@ -117,6 +117,10 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: null, every: 0, ...rules(s) }), code: "invalid" },
   remote_view: { from: "Normal day", allow: s => ({ kind: "remote_view", stricter: true, ...rules(s) }),
     deny: () => ({ kind: "remote_view", stricter: false, policyVersion: 1 }), code: "stale" },
+  remote_places: { from: "Normal day", allow: s => ({ kind: "remote_places", limit: 50, ...rules(s) }),
+    deny: () => ({ kind: "remote_places", limit: 11, policyVersion: 1 }), code: "stale" },
+  remote_minutes: { from: "Normal day", allow: () => ({ kind: "remote_minutes", minutes: 0, policyVersion: 1 }),
+    deny: s => ({ kind: "remote_minutes", minutes: 121, ...rules(s) }), code: "invalid" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };
