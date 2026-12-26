@@ -1,9 +1,9 @@
 # AR7 · The checks before a file is sent
 
 This is the first piece of AR7. It decides whether a file or folder of one computer may be
-read for a transfer, and it reads it. Nothing in the running program uses it yet. There is
-no list of approved folders, no received folder, no page and no connection to another
-computer. The code is in `src/dashboard/transfer/`, and the words for each refusal are in
+read for a transfer, and it reads it. [The second piece](approved-folders.md) keeps the approved
+folders and asks the operator. There is no received folder, no page and no connection to
+another computer yet. The code is in `src/dashboard/transfer/`, and the words for each refusal are in
 `dashboard/src/shared/transfer.ts`.
 
 ## The order for one file
@@ -69,6 +69,7 @@ They stay closed inside an approved folder, and a switch for the secret check do
 - `~/Library` on macOS and `AppData` on Windows. iCloud Drive and other cloud folders lie in `~/Library`, so they are closed as well.
 - All that lies beside the own home folder in `/Users` or `C:\Users`, also `/Users/Shared`.
 - The folders of the system and of programs, the trash, and all of `/private` with the temporary folders of macOS.
+- On macOS also `Library` and everything that starts with a dot in a home folder on another drive, such as `/Volumes/<drive>/Users/<name>`.
 - On Windows also `Windows.old`, `Boot`, `NTUSER.DAT` in the home folder and the `Users` folder of each other drive.
 - The folders that `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GEMINI_CLI_HOME` name.
 - The data of AgentRelay and the checkout that the service runs from.
@@ -108,8 +109,8 @@ because its name ends in `.key`.
   child cannot step into it.
 - A file made to slow the secret check down can use up the ten seconds of a piece. It is refused
   as too slow. One that stays just below that in each piece makes a transfer very long.
-- A copy of a home folder on another drive counts as an ordinary folder on macOS. Only `.ssh`,
-  `.gnupg`, `.aws` and `.git` are closed in it.
+- A folder that this user may not enter is refused as changed. The true reason could tell what
+  lies in a closed place.
 
 ## Windows
 

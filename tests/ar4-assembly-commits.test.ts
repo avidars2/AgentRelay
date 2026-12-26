@@ -8,10 +8,12 @@ import { assembled, minute } from "./ar4-assembly-fixture.js";
 import { confirmed, keys, refused, sessionDouble, workspace } from "./ar4-actions-fixture.js";
 import { station } from "./ar4-devices-kit.js";
 import { chat } from "./ar12-text-kit.js";
+import { answers, folderActions, madeUp } from "./ar7-service-kit.js";
 
 test("every action and every agent command reaches the view without being asked", { timeout: 60_000 }, async t => {
   // The fixture asks for a rebuild after each commit and fails if it shows news.
-  const f = await assembled(t, { pairing: true });
+  const { places, game } = madeUp(t);
+  const f = await assembled(t, { pairing: true, files: { places } });
   const laptop = await station(t, "Laptop").open();
   await f.pair(laptop);
   const { lead, leadId, builder, builderId } = await f.team();
@@ -37,6 +39,7 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "unattended", hours: 2 });
   await agree({ kind: "unattended", hours: null });
   await agree({ kind: "write_limit", limit: 40 });
+  await folderActions(f, game);
   await agree({ kind: "text_wait", hours: 3, failing: 0 });
   await agree({ kind: "text_wait", hours: 2, failing: 0 });
   await agree({ kind: "wake", agentId: spareId, enabled: true, perHour: 12 });
@@ -105,6 +108,9 @@ test("every action and every agent command reaches the view without being asked"
   f.time.advance(121 * minute);
   f.settled("a text that waited too long");
   assert.equal(f.view().messages.at(-1)!.deliveries[0]!.state, "failed");
+
+  // Only a chat on this computer can raise a question, for one on another computer of the operator.
+  for (const kind of (await answers(t)).committed) if (kind.startsWith("transfer_")) f.committed.add(kind);
 
   const kinds = Object.keys(f.app.actions.capabilities());
   const commands = ["create", "deliver", "accept", "start", "acknowledge", "correct", "cancel", "interrupt", "report", "verify",

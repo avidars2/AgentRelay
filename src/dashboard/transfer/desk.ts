@@ -78,7 +78,7 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
   // What the last look at each approved folder showed. In memory, because only a new look counts.
   const looks = new Map<string, { state: NonNullable<ApprovedFolder["state"]>; at: number }>();
   let look: (FolderLook & { typed: string }) | null = null;
-  let timer: unknown, closed = false;
+  let timer: unknown, closed = false, swept = -Infinity;
 
   // Whether the stored path of an entry still leads to itself (M22). It is never followed.
   async function works(path: string): Promise<bigint | null> {
@@ -97,7 +97,9 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     const first = await disk.look(what);
     if (!first.ok) return first;
     const { seen } = first, near = seen.map(({ real }) => folders.around(chat, real)), device = new Map<string, bigint>();
-    for (const path of new Set(near.flat().map(entry => entry.path))) {
+    // Also one that holds what was typed only: it leads elsewhere now, and the page has to say so.
+    const typed = seen.flatMap(({ given }) => folders.around(chat, given));
+    for (const path of new Set([...near.flat(), ...typed].map(entry => entry.path))) {
       step();
       const drive = await works(path);
       if (drive !== null) device.set(path, drive);
@@ -205,10 +207,13 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
   }
   // After each commit on sessions, rules, machines and folders.
   function review() {
-    if (closed || !db.isOpen) return;
+    if (closed || !db.isOpen || requests.empty) return;
     // Told in the middle of other work. What that stores has to be there first.
     if (db.isTransaction) return queueMicrotask(review);
-    const moved = tasks.batch(tx => { const any = judge(tx.now); requests.sweep(tx.now); return any; });
+    const now = clock(), due = now - swept >= 3_600_000;
+    // Old rows go once an hour. Without them and without a waiting transfer nothing is written.
+    const moved = (due || requests.live().length > 0) && tasks.batch(tx => { const any = judge(tx.now); if (due) requests.sweep(tx.now); return any; });
+    if (due) swept = now;
     follow();
     if (moved) changed();
   }
@@ -279,7 +284,8 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
         review();
         const chat = people.chat(session)!, { key, machine } = people.reader(id!)!, to = { session: id!, key, machine };
         const result = await examine(chat, what.data, step);
-        if (!result.ok) return result;
+        // The code and the fixed words, and which of its own paths it is. No name: the chat may not know what lies there.
+        if (!result.ok) return { ok: false, code: result.code, words: result.words, ...result.at !== undefined && { at: result.at } };
         const { found } = result, { places: named, print, size, modified, leftOut } = found;
         const facts = { to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, reason: reason && shownPath(redact(reason).replace(/\s+/g, " ")) };
         const row = (more: Pick<StoredRequest, "state" | "under" | "asked" | "ends"> & Pick<RequestFacts, "add" | "noAdd">): StoredRequest =>
@@ -401,7 +407,8 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
       requests.move(row, { state: "refused", at: now, notice: silence ? "silenced" : "refused" });
       if (silence) {
         requests.silence(row.session);
-        for (const other of questions()) if (other.session === row.session) requests.move(other, { state: "refused", at: now, notice: "silenced" });
+        // A yes that he gave to another transfer of this chat stands.
+        for (const other of questions()) if (other.session === row.session && other.state === "open") requests.move(other, { state: "refused", at: now, notice: "silenced" });
       }
       return { from: row.session };
     },

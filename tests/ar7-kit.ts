@@ -1,8 +1,8 @@
 // A small made-up computer in a temporary folder: a home, the home of somebody else, and
 // folders that are closed. Usual temporary folders are closed on a real one, so the places
 // are handed over. Nothing outside this folder is written, and nothing in a real home is read.
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { TestContext } from "node:test";
 import type { DecidedFile, Seen } from "../src/dashboard/transfer/contract.js";
 import { openDisk, type Disk, type Hooks } from "../src/dashboard/transfer/disk.js";
@@ -16,8 +16,15 @@ const letters = "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcd";
 export const madeUpToken = "gh" + `p_${letters}`;
 export const tokenKind = "a GitHub token";
 
-export function computer(t: Pick<TestContext, "after">) {
-  const root = disposable(t), users = join(root, "users"), home = join(users, "me");
+// A new folder of this test alone below the checkout, in the part that Git leaves out.
+export function ownFolder(t: Pick<TestContext, "after">) {
+  mkdirSync("ignored", { recursive: true });
+  const folder = realpathSync.native(mkdtempSync(resolve("ignored", "ar7-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+export function computer(t: Pick<TestContext, "after">, root = disposable(t)) {
+  const users = join(root, "users"), home = join(users, "me");
   const at = (...parts: string[]) => join(root, ...parts);
   const put = (path: string, content: string | Buffer = "some text") => {
     mkdirSync(dirname(join(root, path)), { recursive: true });

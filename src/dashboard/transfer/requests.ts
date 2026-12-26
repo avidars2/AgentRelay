@@ -50,19 +50,24 @@ export function openRequests(db: DatabaseSync, system: System) {
     Number(db.prepare(`SELECT count(*) AS n FROM dash_transfer_requests WHERE ${where}`).get(...values)!.n);
   const waiting = "state IN ('open','allowed') AND asked IS NOT NULL";
 
+  // Most of the time there is nothing here, and this is asked after each commit of the service.
+  // Only this file writes these rows. It stays false after a step that was undone, which costs a look.
+  let empty = count("true") === 0;
   return {
-    get: (id: string) => rows("id=?", id)[0] ?? null,
-    live: () => rows("state IN ('open','allowed','clear')"),
+    get empty() { return empty; },
+    get: (id: string) => empty ? null : rows("id=?", id)[0] ?? null,
+    live: () => empty ? [] : rows("state IN ('open','allowed','clear')"),
     add({ id, session, state, version, under, asked, ends, ...facts }: StoredRequest, at: number) {
+      empty = false;
       db.prepare("INSERT INTO dash_transfer_requests (id,session,state,version,under,made,asked,ends,facts) VALUES (?,?,?,?,?,?,?,?,?)")
         .run(id, session, state, version, under, at, asked, ends, JSON.stringify(facts));
     },
     // Only from the state that was judged. False when somebody was faster.
     move(from: StoredRequest, to: { state: RequestState; at: number; under?: Tier; ends?: number; notice?: TransferNotice | null }): boolean {
       const over = !(live as readonly string[]).includes(to.state);
-      return Number(db.prepare(`UPDATE dash_transfer_requests SET state=?, version=version+1, under=?, ends=?, over=?, notice=coalesce(?,notice), told=0,
+      return Number(db.prepare(`UPDATE dash_transfer_requests SET state=?, version=version+1, under=?, ends=?, over=?, notice=coalesce(?,notice), told=CASE WHEN ? IS NULL THEN told ELSE 0 END,
         asked=CASE WHEN ?='open' THEN coalesce(asked,?) ELSE asked END WHERE id=? AND state=? AND version=?`)
-        .run(to.state, to.under ?? from.under, to.ends ?? from.ends, over ? to.at : null, to.notice ?? null,
+        .run(to.state, to.under ?? from.under, to.ends ?? from.ends, over ? to.at : null, to.notice ?? null, to.notice ?? null,
           to.state, to.at, from.id, from.state, from.version).changes) === 1;
     },
     // Null when one more question of this chat may be asked.

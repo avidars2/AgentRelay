@@ -12,6 +12,7 @@ import { joinService, type GuestOptions } from "../src/dashboard/text/guest.js";
 import { model } from "../src/neon.js";
 import { Identity, receive, send } from "../src/wire.js";
 import { confirmed } from "./ar4-actions-fixture.js";
+import type { AssemblyOptions } from "../src/dashboard/assembly.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { loopback, until } from "./ar4-devices-kit.js";
 import { disposable } from "./helpers.js";
@@ -134,9 +135,9 @@ export async function grant(f: Service, fingerprint: string, name = "Neon") {
 
 // Two services as on two computers, paired by both operators.
 // codex: stand-ins for the Codex programs of both.
-export async function twoMachines(t: TestContext, codex: { host?: string; away?: string } = {}, asHome = false) {
-  const host = await assembled(t, { pairing: true, name: "Studio", codex: codex.host, asHome });
-  const away = await assembled(t, { pairing: true, name: "Laptop", codex: codex.away, asHome });
+export async function twoMachines(t: TestContext, codex: { host?: string; away?: string } = {}, asHome = false, files?: AssemblyOptions["files"]) {
+  const host = await assembled(t, { pairing: true, name: "Studio", codex: codex.host, asHome, ...files && { files } });
+  const away = await assembled(t, { pairing: true, name: "Laptop", codex: codex.away, asHome, ...files && { files } });
   const idOf = (f: Service) => f.view().machines.find(item => item.host)!.id;
   const [hostId, awayId] = [idOf(host), idOf(away)];
   assert.equal(away.app.devices.dial(loopback, host.app.devices.port()!), true);

@@ -27,7 +27,9 @@ export function openFolders(db: DatabaseSync, system: System) {
     id: String(row.id), version: Number(row.version), path: String(row.path), users: JSON.parse(String(row.users)) as FolderUsers,
     secrets: row.secrets !== 0, addedAt: Number(row.added), changedAt: Number(row.changed), usedAt: row.used as number | null
   });
-  const all = () => db.prepare("SELECT * FROM dash_approved_folders ORDER BY path, added, id").all().map(entry);
+  // Each view asks for the list. Only this file writes it, so while there never was an entry no look is needed.
+  let none = !db.prepare("SELECT 1 FROM dash_approved_folders LIMIT 1").get();
+  const all = () => none ? [] : db.prepare("SELECT * FROM dash_approved_folders ORDER BY path, added, id").all().map(entry);
   const get = (id: string) => { const row = db.prepare("SELECT * FROM dash_approved_folders WHERE id=?").get(id); return row ? entry(row) : null; };
   // As it stands in a view, with room for the fields that desk.ts adds.
   const size = (rows: readonly FolderEntry[]) => Buffer.byteLength(JSON.stringify(rows)) + rows.length * 64;
@@ -42,6 +44,7 @@ export function openFolders(db: DatabaseSync, system: System) {
       const rows = all();
       if (rows.some(item => item.path === path && sameUsers(item.users, users))) return "known";
       const id = randomUUID();
+      none = false;
       if (!fits([...rows, { id, version: 1, path, users, secrets: true, addedAt: at, changedAt: at, usedAt: at }])) return "full";
       db.prepare("INSERT INTO dash_approved_folders VALUES (?,?,?,1,1,?,?,NULL)").run(id, path, JSON.stringify(users), at, at);
       return id;
