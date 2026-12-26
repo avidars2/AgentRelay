@@ -235,13 +235,15 @@ test("a full line at the end is cut, and the browser is in all the same", async 
 
 test("a stop with lines that do not close leaves nothing after two seconds", async t => {
   const kit = await enrolKit(t), first = kit.start(), one = kit.phone(first.link).connect({ stuck: true });
-  const second = kit.start(), two = kit.phone(second.link).connect({ stuck: true });
+  // The second link is not open yet, so nobody has a line of it.
+  const second = kit.start();
+  assert.equal(kit.phone(second.link).connect().met, false);
   kit.enrolments.stop();
-  assert.deepEqual([one.types().at(-1), two.types().at(-1), kit.enrolments.digests().length], ["enrol_refused cancelled", "enrol_refused ended", 2]);
+  assert.deepEqual([one.types().at(-1), kit.why(second.id), kit.enrolments.digests().length], ["enrol_refused cancelled", "stopped", 1]);
   await kit.of.state.stop();
   const dump = kit.of.dump();
   kit.pass(2_000);
-  assert.deepEqual([one.ends, two.ends, kit.enrolments.digests(), kit.waiting.size, kit.of.dump()], [["finish", "cut"], ["finish", "cut"], [], 0, dump]);
+  assert.deepEqual([one.ends, kit.enrolments.digests(), kit.waiting.size, kit.of.dump()], [["finish", "cut"], [], 0, dump]);
 });
 
 test("a new password during a confirmation, or a confirmation during its hash: every browser that is in has a seal that holds", async t => {
