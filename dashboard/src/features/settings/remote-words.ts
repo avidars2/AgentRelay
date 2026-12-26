@@ -1,6 +1,6 @@
 // What Settings says about remote access, in one place.
 import type { RemoteAnswer, RemoteDo, RemoteLink, RemoteWhy, WeakPassword } from "../../live/contracts/remote";
-import type { Known, Told } from "../../shared/remote-access";
+import { badAddress, hasNoLink, type Known, type Told } from "../../shared/remote-access";
 
 export type Said = { tone: "warn" | "danger" | "unknown"; text: string };
 
@@ -14,7 +14,7 @@ export const stateText = (now: Known): string => {
   if (now.damaged) return "Something stored is damaged. No remote browser gets in.";
   switch (now.mode) {
     case "off": return now.addresses ? "Off. No remote browser gets in." : "Not set up.";
-    case "on": return now.open ? "On. The remote browsers that you added can get in."
+    case "on": return hasNoLink(now) ? "On, but without a connection. No remote browser gets in." : now.open ? "On. The remote browsers that you added can get in."
       : "On, but closed. It could not be opened when the service started. No remote browser gets in.";
     case "revoked": return "Ended, by a revoke or by other addresses. No remote browser gets in.";
     case "locked": return "Locked after five wrong passwords. No remote browser gets in.";
@@ -27,7 +27,8 @@ export const linkText: Record<RemoteLink, string> = {
   waiting: "The relay cannot be reached. The service tries again by itself.",
   replaced: "Another copy of this service has the place at the relay, so this one is not connected.",
   refused: "The relay does not know this computer yet. Put the workspace id into the configuration of the relay.",
-  broken: "The connection is over and does not come back before the service starts again."
+  bad_address: badAddress,
+  broken: "Remote access has stopped because of a fault. Start AgentRelay again. It does not come back before the service starts again."
 };
 export const trust = {
   alone: "One server is the relay and serves the page. Whoever runs that server could change the page. A changed page can read what you see and act as you.",

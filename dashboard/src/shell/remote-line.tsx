@@ -13,10 +13,10 @@ export function RemoteLine() {
   if (now && !closed.every(lasts)) setClosed(closed.filter(lasts));
   const open = problems.filter(item => !closed.includes(item.key));
   if (!open.length) return null;
-  return <div role="status" className="remote-line">
+  return <div role="status" className="remote-line"><div>
     <p><strong>Remote access.</strong> {open.map(item => item.text).join(" ")}</p>
     <button type="button" className="bar-button" onClick={() => go("Settings")}>Show in Settings</button>
     <button type="button" className="bar-button" aria-label="Close this line about remote access"
       onClick={() => setClosed([...new Set([...closed, ...problems.map(item => item.key)])])}>Close</button>
-  </div>;
+  </div></div>;
 }

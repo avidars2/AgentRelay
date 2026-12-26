@@ -57,6 +57,7 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     ["The relay cannot be reached", ["The service tries again by itself."], ["Turn off"], never],
     ["Another copy has the place at the relay", ["Another copy of this service has the place"], ["Turn off"], never],
     ["The connection is over", ["does not come back before the service starts again"], ["Turn off"], never],
+    ["The stored addresses cannot be used", ["The stored addresses cannot be used, so there is no connection."], ["Turn off", "Change addresses", "Start over"], never],
     ["The credential store did not answer at the start", ["On, but closed. It could not be opened when the service started."], ["Try again", "Turn off"], ["Turn on"]],
     ["No credential store", ["This computer has no credential store that can be used."], ["Set up"], ["Turn on"]],
     ["Revoked", ["Only “Let back in” opens it again"], ["Change addresses", "Start over"], [...never, "Turn off"]],
@@ -75,7 +76,71 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     for (const name of offers) expect(buttons(), situation).toContain(name);
     for (const name of not) expect(buttons(), situation).not.toContain(name);
   }
-  expect(source.remoteSituations!.names).toHaveLength(22);
+  expect(source.remoteSituations!.names).toHaveLength(23);
+});
+
+const badText = "The stored addresses cannot be used, so there is no connection. Enter other ones with “Change addresses”.";
+const brokenText = "Remote access has stopped because of a fault. Start AgentRelay again.";
+
+test("without a link that can come back the page says why, and nowhere that a browser gets in", async () => {
+  for (const [link, situation, says] of [["bad_address", "The stored addresses cannot be used", badText], ["broken", "The connection is over", brokenText]] as const) {
+    for (const open of [true, false]) {
+      const what = `${link} ${open}`;
+      await show(situation, (wanted, double) => wanted ? null : double().then(answer => ({ status: 200, body: { ...answer!.body as RemoteAccess, open } })));
+      expect(row("Relay"), what).toHaveTextContent(says);
+      // Once in Settings, however the line above says it.
+      expect(panel().textContent!.match(/stored addresses cannot be used, so|has stopped because/g), what).toHaveLength(1);
+      expect(row("Access"), what).toHaveTextContent("No connection On, but without a connection. No remote browser gets in.");
+      expect(panel(), what).not.toHaveTextContent(/can get in|Connected\.|Connecting\./);
+      expect(panel(), what).toHaveTextContent("No browser can be added while there is no connection.");
+      expect(buttons(), what).not.toContain("Try again");
+      for (const name of ["Turn off", "Start over", "Change addresses"]) expect(isOff(button(name)), `${what} ${name}`).toBe(false);
+      cleanup();
+      source.close();
+    }
+  }
+  await show("On, connecting to the relay");
+  expect(panel()).toHaveTextContent("can get in");
+  expect(panel()).not.toHaveTextContent("No browser can be added");
+});
+
+test("other addresses lead out of bad ones, and nothing but a restart out of a fault", async () => {
+  const { user } = await show("The stored addresses cannot be used");
+  await user.click(button("Change addresses"));
+  await addresses(user, "https://new.example.com", "wss://new.example.com");
+  await user.click(button("Change and remove", dialog()));
+  expect(line()).toBeNull();
+  expect(row("Relay")).toHaveTextContent("No connection, because access is closed.");
+  await act(async () => source.remoteSituations!.show("The connection is over"));
+  await user.click(button("Turn off"));
+  expect(row("Access")).toHaveTextContent("Off. No remote browser gets in.");
+  expect(row("Relay")).toHaveTextContent(brokenText);
+  await user.click(button("Turn on"));
+  expect(dialog()).toHaveTextContent(brokenText);
+  expect(dialog()).not.toHaveTextContent(/can get in|connects to the relay/);
+  await user.click(button("Turn on", dialog()));
+  expect(row("Access")).toHaveTextContent("On, but without a connection.");
+  expect(panel()).not.toHaveTextContent("can get in");
+});
+
+test("the line above every page tells of both and leads to Settings, also from another page", async () => {
+  for (const [situation, says] of [["The stored addresses cannot be used", badText], ["The connection is over", "It has stopped because of a fault. Start AgentRelay again."]] as const) {
+    location.hash = "#/A/overview";
+    const { user } = await show(situation);
+    expect(line(), situation).toHaveTextContent(`Remote access. ${says}`);
+    await user.click(button("Show in Settings", line()!));
+    expect(panel()).toBeInTheDocument();
+    await user.click(button("Close this line about remote access", line()!));
+    expect(line()).toBeNull();
+    // Closed until it was over.
+    await act(async () => source.remoteSituations!.show("On and connected"));
+    await act(async () => source.remoteSituations!.show(situation));
+    expect(line(), situation).toHaveTextContent(says);
+    cleanup();
+    source.close();
+  }
+  await show();
+  expect(line()).toBeNull();
 });
 
 test("the workspace id, what this way trusts and the two warnings about proofs are there", async () => {
@@ -340,9 +405,10 @@ test("the line stands above every page until it is closed, and comes again for s
   expect(line()).not.toBeNull();
 });
 
-test("the line is for damage, for what is not saved or not deleted and for an unknown computer, and for nothing else", async () => {
+test("the line is for damage, for what is not saved or not deleted and for an unknown computer and for a link that cannot come back, and for nothing else", async () => {
   await show();
-  const loud = ["The relay does not know this computer", "Revoked, the old key is still there", "Not saved", "Not saved, the folder does not confirm", "Damaged entry of a browser", "Damaged numbers", "Damaged numbers and no addresses"];
+  const loud = ["The relay does not know this computer", "Revoked, the old key is still there", "Not saved", "Not saved, the folder does not confirm", "Damaged entry of a browser", "Damaged numbers", "Damaged numbers and no addresses",
+    "The stored addresses cannot be used", "The connection is over"];
   for (const name of source.remoteSituations!.names) {
     await act(async () => source.remoteSituations!.show(name));
     expect(line() !== null, name).toBe(loud.includes(name));

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { RemoteAccess, RemoteRequest } from "../live/contracts/remote";
-import { createRemoteAccess, lookAgainMs, type SendRemote } from "./remote-access";
+import { canAddBrowser, createRemoteAccess, hasNoLink, lookAgainMs, type SendRemote } from "./remote-access";
 
 const now = (more: Partial<RemoteAccess> = {}): RemoteAccess => ({
   mode: "on", open: true, epoch: 1, damaged: null, unsaved: false, folderSyncs: true, undeleted: [], deleting: [], store: true,
@@ -107,4 +107,10 @@ test("it looks again while somebody watches and the page is in sight, and never 
   expect(calls).toHaveLength(3);
   leave();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a browser can be added only while access is open and a link can come", () => {
+  for (const [link, is] of [["connected", true], ["connecting", true], ["waiting", true], ["refused", true], ["replaced", true], ["bad_address", false], ["broken", false]] as const) {
+    expect([canAddBrowser({ open: true, link }), canAddBrowser({ open: false, link }), hasNoLink({ link })], link).toEqual([is, false, !is]);
+  }
 });

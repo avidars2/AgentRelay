@@ -136,6 +136,13 @@ export function useRemoteAccess() {
   return store && { ...state, ask: store.ask, read: store.read, latest: () => store.state().now };
 }
 
+// With either of these there is no link, whatever the mode says, and none comes by itself. So no
+// browser gets in, and none can be added.
+export const hasNoLink = ({ link }: Pick<Known, "link">) => link === "bad_address" || link === "broken";
+// Whether "Add a browser" can do anything now. How many there can be is not looked at here.
+export const canAddBrowser = (now: Pick<Known, "open" | "link">) => now.open && !hasNoLink(now);
+export const badAddress = "The stored addresses cannot be used, so there is no connection. Enter other ones with “Change addresses”.";
+
 export type RemoteProblem = { key: string; text: string };
 const still = (what: string) => `The credential store still has ${what}.`;
 const oldKeys: Record<OldRemoteEntry, string> = {
@@ -149,5 +156,7 @@ export const remoteProblems = (now: Known): RemoteProblem[] => [
   ...now.unsaved ? [{ key: "unsaved", text: now.folderSyncs ? "Something is not saved yet. A restart could undo it."
     : "Something is not saved for sure, because the folder of the service does not confirm it. A power cut could undo it." }] : [],
   ...now.undeleted.map(kind => ({ key: `undeleted:${kind}`, text: oldKeys[kind] })),
-  ...now.link === "refused" ? [{ key: "link", text: "The relay does not know this computer yet." }] : []
+  ...now.link === "refused" ? [{ key: "link", text: "The relay does not know this computer yet." }] : [],
+  ...now.link === "bad_address" ? [{ key: "link:address", text: badAddress }] : [],
+  ...now.link === "broken" ? [{ key: "link:broken", text: "It has stopped because of a fault. Start AgentRelay again." }] : []
 ];

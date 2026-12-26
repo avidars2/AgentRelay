@@ -29,6 +29,7 @@ const situations: Record<string, () => Situation> = {
   "The relay does not know this computer": () => ({ link: "refused", browsers: [], password: { set: false, works: false } }),
   "The relay cannot be reached": () => ({ link: "waiting" }),
   "Another copy has the place at the relay": () => ({ link: "replaced" }),
+  "The stored addresses cannot be used": () => ({ ...closed, addresses: { ...addresses, relayAddress: "ws://agents.example.com" }, link: "bad_address" }),
   "The connection is over": () => ({ link: "broken" }),
   "The credential store did not answer at the start": () => ({ ...closed }),
   "No credential store": () => ({ ...closed, mode: "off", store: false, addresses: null, epoch: 0, password: { set: false, works: false }, browsers: [] }),
@@ -126,7 +127,10 @@ export function remoteDouble(isOnline: () => boolean) {
     if (!isOnline()) return null;
     // As the real one answers it: nothing of it is shared with the page.
     if (!wanted) return { status: 200, body: structuredClone(now) };
-    const answer = act(wanted), isLost = lost;
+    const wasBroken = now.link === "broken", answer = act(wanted), isLost = lost;
+    // Whatever is switched, only a restart ends a fault, and bad addresses get no link.
+    if (wasBroken) now = { ...now, link: "broken" };
+    else if (now.mode === "on" && answer.ok && ["on", "start"].includes(wanted.do) && good(now.addresses!)) now = { ...now, link: "bad_address" };
     lost = false;
     return isLost ? { status: 500, body: { error: "internal" } } : { status: 200, body: structuredClone({ answer, now }) };
   };
