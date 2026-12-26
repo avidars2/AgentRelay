@@ -6,10 +6,10 @@
   @media (max-width: 48rem), (pointer: coarse) {
     :is(.skip, .btn, .bar-button, .control, .nav-item, .cc-nav, .c-tab, .d-nav-item, .menu-item, .check, .ap-flag, .agent-pick, .agent-check, .alerts-done, .cc-closed, .cc-row:not(.cc-columns), .b-name, .c-list-row,
       .designs label, .c-forms label, .task-layouts label, .agent-toggle label, .agent-clients label, .history-views label),
-    .scenario select, .gate-double select, .field :is(textarea, select, input:not([type=checkbox], [type=radio])) { min-height: 2.75rem; }
+    .scenario select, .field :is(textarea, select, input:not([type=checkbox], [type=radio])) { min-height: 2.75rem; }
     .shell-bar :is(.ap-freeze .btn, .ap-flag, .bar-button), .scenario select { min-height: 2.75rem; }
     /* The phone zooms into a field with smaller letters and leaves the page wider than its window. */
-    .control, .scenario select, .gate-double select, .field :is(input, textarea, select) { font-size: 1rem; }
+    .control, .scenario select, .field :is(input, textarea, select) { font-size: 1rem; }
     .menu-item { align-content: center; }
     :is(.designs, .c-forms, .task-layouts, .agent-toggle, .agent-clients, .history-views) label { display: inline-flex; align-items: center; }
     :is(.check, .agent-check) { align-items: center; }
