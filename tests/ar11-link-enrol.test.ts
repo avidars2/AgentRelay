@@ -312,7 +312,6 @@ test("the shared key that the enrolments hold is overwritten in every way in whi
     wrong_fingerprint: async ({ confirm }) => { for (let i = 0; i < 3; i++) await confirm("0000-0000"); },
     not_added: ({ it, confirm }) => { it.kit.of.failing.add("store"); return confirm(); },
     revoked: ({ it }) => { it.kit.of.state.revoke(); },
-    locked: ({ it }) => { it.kit.of.state.lock(); },
     off: ({ it }) => { it.kit.of.state.turnOff(); },
     changed: ({ it }) => it.kit.of.state.removePassword(),
     stopped: ({ it }) => it.enrolments.stop(),

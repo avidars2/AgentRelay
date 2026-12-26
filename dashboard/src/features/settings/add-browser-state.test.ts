@@ -196,7 +196,7 @@ test("wrong groups say how many tries are left, and an older answer gives none b
 
 test("each end has its words, and a replacement that changed says what to do first", async () => {
   for (const [why, words] of [["used_twice", /^Two browsers used this link\. Somebody else may have seen it\./], ["left", /gave up/], ["refused", /not right/], ["unwatched", /heard nothing from this page/],
-    ["another", /Another link was made/], ["locked", /five wrong passwords/], ["off", /turned off/], ["changed", /changed meanwhile/], ["stopped", /comes back only when you start AgentRelay again/]] as const) {
+    ["another", /Another link was made/], ["off", /turned off/], ["changed", /changed meanwhile/], ["stopped", /comes back only when you start AgentRelay again/]] as const) {
     const at = world();
     await at.link();
     await at.show(over(why));

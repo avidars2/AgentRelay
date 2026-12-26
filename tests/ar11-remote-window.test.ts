@@ -400,7 +400,7 @@ const endings: [string, (kit: Kit, page: Tab) => unknown, "stays" | "goes"][] = 
   ["End now on the page", (_, page) => page.send({ type: "end_window" }), "stays"],
   ["another view", kit => kit.switchView(), "goes"], ["the end of the session", kit => kit.door.end(kit.begun[0]!), "goes"],
   ["a sign-out", (kit, page) => kit.of.state.signOut(page.browser), "goes"], ["a removal", (kit, page) => void kit.of.state.remove(page.browser), "goes"],
-  ["a lock", kit => kit.of.state.lock(), "goes"], ["a revoke", kit => kit.of.state.revoke(), "goes"], ["off", kit => kit.of.state.turnOff(), "goes"], ["a stop", kit => void kit.browsers.stop(), "goes"]
+  ["a revoke", kit => kit.of.state.revoke(), "goes"], ["off", kit => kit.of.state.turnOff(), "goes"], ["a stop", kit => void kit.browsers.stop(), "goes"]
 ];
 test("each ending ends it, before the next use and between the frame and the action", async t => {
   for (const [what, end, after] of endings) for (const between of [false, true]) {
@@ -422,6 +422,20 @@ test("each ending ends it, before the next use and between the frame and the act
     }
     await kit.of.idle();
   }
+});
+
+test("five wrong passwords of another browser leave the minutes of this one", async t => {
+  const kit = await windowKit(t), page = kit.at(1), laptop = kit.at(2), value = await kit.opened(page), own = await kit.opened(laptop);
+  assert.equal(kit.list().length, 2);
+  for (let i = 0; i < 5; i++) await kit.prove(laptop, null, wrong);
+  assert.deepEqual([laptop.ends, page.ends, kit.list().map(({ browser }) => browser)], [["locked"], [], [phoneId]]);
+  ok(await kit.cover(page, unpause, value));
+  // Its own minutes are over for good, also after it was let back in.
+  assert.deepEqual(await kit.of.state.letBackOne(laptopId), { ok: true });
+  const back = kit.tab(2);
+  await kit.prove(back);
+  back.view();
+  await kit.over(back, own, "let back in");
 });
 
 test("another view leaves no window for the pages that come back", async t => {

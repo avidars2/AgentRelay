@@ -441,14 +441,14 @@ test("a counter that went back is refused, kept and shown at the machine", async
   assert.equal(events().length, 2);
 });
 
-type Event = "revoke" | "lock" | "turnOff" | "remove" | "signOut" | "setPassword" | "removePassword" | "startOver" | "stop" | "close";
+type Event = "revoke" | "turnOff" | "remove" | "signOut" | "setPassword" | "removePassword" | "startOver" | "stop" | "close";
 async function happen({ of }: Kit, on: Tab, what: Event) {
   if (what === "close") on.open = false;
   else if (what === "remove" || what === "signOut") await of.state[what](on.browser);
   else if (what === "setPassword") assert.deepEqual(await of.state.setPassword("another quiet morning"), { ok: true });
   else await of.state[what]();
 }
-const events: Event[] = ["revoke", "lock", "turnOff", "remove", "signOut", "setPassword", "removePassword", "startOver", "stop", "close"];
+const events: Event[] = ["revoke", "turnOff", "remove", "signOut", "setPassword", "removePassword", "startOver", "stop", "close"];
 
 test("waits 6, 7 and 9: what happens before the answer or before the action wins", async t => {
   for (const what of events) for (const browser of [phoneId, laptopId]) {

@@ -169,7 +169,7 @@ const lost: [string, string, (kit: Kit) => Promise<void>][] = [
   ["locked", "Your sign-in has ended", kit => kit.account("locked")],
   ["removed", "This browser was removed", kit => kit.bye("removed")],
   ["revoked", "Remote access is revoked", kit => kit.bye("revoked")],
-  ["five wrong passwords", "Remote access is locked", kit => kit.bye("locked")],
+  ["five wrong passwords", "This browser is suspended", kit => kit.bye("locked")],
   ["off", "Remote access is switched off", kit => kit.bye("off")],
   ["idle", "This page has waited too long", kit => kit.bye("idle")],
   ["expired", "Your session has ended", kit => kit.bye("expired")],
@@ -301,7 +301,7 @@ test("a refused request is asked for again only at the operator's tap", async ()
 test.each<[ByeReason, string | null, string[]]>([
   ["removed", null, ["only at the machine"]],
   ["revoked", "Try again", ["The machine shows whether this is saved.", "Let back in"]],
-  ["locked", "Try again", ["five wrong passwords", "Let back in"]],
+  ["locked", "Try again", ["remote access has ended for this browser", "five wrong passwords", "Let back in"]],
   ["off", "Try again", ["Switch it on again there"]],
   ["idle", "Continue", ["Nobody signed in for ten minutes"]]
 ])("%s says what he can do, and the page connects again only when he asks", async (reason, again, texts) => {
@@ -470,6 +470,28 @@ test("access that is switched off and on again does not bring the workspace back
   await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
   nothingOf(kit);
 }, 15_000);
+
+test("five wrong passwords in another tab end a lost sign-out once this browser is let back in", async () => {
+  // told: let back in it needs a proof. Not saved, and undone by a restart, the sign-in is still there.
+  for (const told of ["locked", "signed_in"] as const) {
+    localStorage.clear();
+    const kit = open();
+    await signOut(kit);
+    await kit.bye("locked");
+    await heading("This browser is suspended");
+    expect(keptSignOut()).not.toBeNull();
+    nothingOf(kit);
+    await user.click(button("Try again"));
+    await kit.connect(2);
+    await kit.account(told, "no_proof");
+    await heading(told === "locked" ? "You are signed out" : "The sign-out is not confirmed");
+    if (told === "locked") expect([keptSignOut(), signOuts(kit)]).toEqual([null, [1, 0]]);
+    else await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
+    nothingOf(kit);
+    cleanup();
+    kit.source.close();
+  }
+}, 20_000);
 
 test("a sign-in after a lost sign-out stays, also after a reload and in the tab that had asked", async () => {
   const kit = open();
@@ -1341,7 +1363,7 @@ test("after ten minutes the page stops and says that it was never confirmed", as
 }, 20_000);
 
 test.each([
-  ["revoked", revokedTitle, "The machine shows whether this is saved.", true], ["locked", "Remote access is locked", "five wrong passwords", true],
+  ["revoked", revokedTitle, "The machine shows whether this is saved.", true], ["locked", "This browser is suspended", "Your “Revoke all” is not confirmed. Other browsers may still get in.", true],
   ["off", "Remote access is switched off", "Your “Revoke all” is not confirmed.", false], ["removed", "This browser was removed", "Your “Revoke all” is not confirmed.", false],
   ["idle", "This page has waited too long", "Your “Revoke all” is not confirmed.", false]
 ] as const)("a goodbye “%s” without the answer is never told as done", async (reason, title, text, stops) => {

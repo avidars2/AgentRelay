@@ -212,8 +212,6 @@ test("off suspends nobody, and cannot undo a revoke", async t => {
   of.state.turnOff();
   assert.equal(of.state.mode, "revoked");
   assert.deepEqual(await of.state.turnOn(), no("not_now"));
-  of.state.lock();
-  assert.deepEqual(await of.state.turnOn(), no("not_now"));
   closed(of);
 });
 
@@ -390,16 +388,16 @@ test("a commit that fails leaves the database usable", async t => {
 
 // Every combination of the three places that can fail at a revoke, each with a restart.
 test("after a revoke one of the three places is enough", async t => {
-  for (let mask = 0; mask < 8; mask++) for (const kind of ["revoke", "lock"] as const) {
+  for (let mask = 0; mask < 8; mask++) {
     const failing = (["permit", "database", "store"] as Place[]).filter((_, index) => mask & (1 << index));
-    const label = `${kind}, failing: ${failing.join(", ") || "none"}`;
+    const label = `failing: ${failing.join(", ") || "none"}`;
     const all = failing.length === 3;
     const of = await ready(t);
     for (const place of failing) of.failing.add(place);
-    const ended = of.state[kind]();
+    const ended = of.state.revoke();
     // In the same turn, whatever failed.
     closed(of);
-    assert.deepEqual([of.state.mode, of.state.epoch], [kind === "lock" ? "locked" : "revoked", 2], label);
+    assert.deepEqual([of.state.mode, of.state.epoch], ["revoked", 2], label);
     assert.deepEqual(of.rows(), { [id(1)]: "suspended", [id(2)]: "suspended" }, label);
     assert.deepEqual([ended.permit, ended.database], [!failing.includes("permit"), !failing.includes("database")], label);
     assert.equal(await ended.store, !failing.includes("store"), label);
@@ -416,7 +414,7 @@ test("after a revoke one of the three places is enough", async t => {
     // The start has put the other places in order.
     assert.equal(of.hasPermit(), false, label);
     assert.deepEqual(of.entries("remote.access"), [], label);
-    assert.equal(of.self().mode, kind === "lock" && !failing.includes("database") ? "locked" : "revoked", label);
+    assert.equal(of.self().mode, "revoked", label);
     assert.deepEqual(await of.restart(), ok, label);
     closed(of);
   }
@@ -852,7 +850,7 @@ test("a crash while the first keys are made leaves all of them or none", async t
 
 // The rule for every wait. The store is held at each of its calls in turn, something else
 // happens, and the store goes on.
-type Meanwhile = "revoke" | "lock" | "turnOff" | "stop" | "remove" | "startOver";
+type Meanwhile = "revoke" | "turnOff" | "stop" | "remove" | "startOver";
 async function meanwhile(of: World, what: Meanwhile) {
   if (what === "remove") return void of.state.remove(id(1));
   if (what === "startOver") return void of.state.startOver();
@@ -891,16 +889,16 @@ async function everyWait(make: () => Promise<World>, run: (of: World) => Promise
 }
 
 test("wait 1: what happens while the secrets are read wins over switching on and a start", async t => {
-  await everyWait(() => ready(t, 2, false), of => of.state.turnOn(), ["revoke", "lock", "turnOff", "stop"], async (of, what, result) => {
+  await everyWait(() => ready(t, 2, false), of => of.state.turnOn(), ["revoke", "turnOff", "stop"], async (of, what, result) => {
     assert.deepEqual(result, no("changed"));
     closed(of);
     assert.equal(of.hasPermit(), false);
     await of.restart();
     closed(of);
-    assert.equal(of.self().mode, what === "revoke" ? "revoked" : what === "lock" ? "locked" : "off");
+    assert.equal(of.self().mode, what === "revoke" ? "revoked" : "off");
   });
   const started = async () => { const of = await ready(t); of.abandon(); of.open(); return of; };
-  await everyWait(started, of => of.state.start(), ["revoke", "lock", "turnOff", "stop"], async (of, what, result) => {
+  await everyWait(started, of => of.state.start(), ["revoke", "turnOff", "stop"], async (of, what, result) => {
     assert.deepEqual(result, no("changed"));
     closed(of);
     // A stop is no end of access.
@@ -945,14 +943,14 @@ test("wait 2: a start that finds the secret missing writes only over what it rea
 
 test("waits 3 and 4: first keys and new keys are deleted when something else happened", async t => {
   const fresh = async () => { const of = world(t); of.open(); return of; };
-  await everyWait(fresh, of => of.state.setUp(addresses), ["revoke", "lock", "turnOff", "stop"], async (of, what, result) => {
+  await everyWait(fresh, of => of.state.setUp(addresses), ["revoke", "turnOff", "stop"], async (of, what, result) => {
     assert.deepEqual(result, no("changed"));
     // After a stop the store is left alone. The next start deletes what was noted.
     if (what === "stop") await of.restart();
     assert.deepEqual(of.entries(), []);
     assert.equal(of.self().keySet, 0);
   });
-  await everyWait(() => ready(t), of => of.state.startOver(), ["revoke", "lock", "turnOff", "stop"], async (of, _, result) => {
+  await everyWait(() => ready(t), of => of.state.startOver(), ["revoke", "turnOff", "stop"], async (of, _, result) => {
     assert.deepEqual(result, no("changed"));
     await of.restart();
     assert.deepEqual(of.entries(), []);
@@ -965,7 +963,7 @@ test("waits 3 and 4: first keys and new keys are deleted when something else hap
 
 test("waits 12 and 13: what happens during a return wins over it", async t => {
   const suspended = async () => { const of = await ready(t); await revoked(of); return of; };
-  await everyWait(suspended, of => of.state.letBackIn(both), ["revoke", "lock", "turnOff", "stop", "remove", "startOver"],
+  await everyWait(suspended, of => of.state.letBackIn(both), ["revoke", "turnOff", "stop", "remove", "startOver"],
     async (of, what, result) => {
       assert.deepEqual(result, no("changed"));
       closed(of);
@@ -977,7 +975,7 @@ test("waits 12 and 13: what happens during a return wins over it", async t => {
       if (what === "remove") assert.deepEqual(of.rows(), { [id(1)]: "removed", [id(2)]: "suspended" });
     });
   const one = async () => { const of = await suspended(); assert.deepEqual(await of.state.letBackIn([id(2)]), ok); await of.idle(); return of; };
-  await everyWait(one, of => of.state.letBackOne(id(1)), ["revoke", "lock", "turnOff", "stop", "remove"], async (of, what, result) => {
+  await everyWait(one, of => of.state.letBackOne(id(1)), ["revoke", "turnOff", "stop", "remove"], async (of, what, result) => {
     assert.deepEqual(result, no("changed"));
     assert.ok(!of.inside().includes(id(1)));
     assert.equal(of.rows()[id(1)], what === "remove" ? "removed" : "suspended");
@@ -1140,13 +1138,13 @@ test("a ticket is lost by everything that it names, and by a condition that is n
   assert.equal(before.holds(), false);
 });
 
-test("the epoch rises at a revoke, a lock and a return, also when the database fails", async t => {
+test("the epoch rises at a revoke and a return, also when the database fails", async t => {
   const of = await ready(t);
   const epochs = [of.state.epoch];
   const next = () => { epochs.push(of.state.epoch); };
   of.state.revoke(); next();
   await of.state.letBackIn(both); next();
-  of.state.lock(); next();
+  of.state.revoke(); next();
   await of.state.letBackIn(both); next();
   of.state.turnOff();
   await of.state.turnOn(); next();
@@ -1155,7 +1153,7 @@ test("the epoch rises at a revoke, a lock and a return, also when the database f
   assert.deepEqual(epochs, [1, 2, 3, 4, 5, 5, 6]);
   assert.equal(of.self().epoch, 5);
   assert.deepEqual(of.state.log().map(({ event, browser }) => browser ? event + " one" : event),
-    ["revoked", "returned", "returned one", "returned one", "locked", "returned", "returned one", "returned one"]);
+    ["revoked", "returned", "returned one", "returned one", "revoked", "returned", "returned one", "returned one"]);
 });
 
 test("the list keeps 50 removed browsers and the log 200 events", t => {
@@ -1303,12 +1301,11 @@ test("a database that already has other tables keeps them", t => {
 test("what is told as saved holds after a restart and switching on, from every mode", async t => {
   const places = ["permit", "database", "store"] as Place[];
   const lost: string[] = [];
-  for (const from of ["on", "off", "locked", "revoked"] as const) for (const act of ["revoke", "lock", "turnOff", "remove"] as const) {
+  for (const from of ["on", "off", "revoked"] as const) for (const act of ["revoke", "turnOff", "remove"] as const) {
     for (let mask = 0; mask < 8; mask++) {
       const failing = places.filter((_, index) => mask & (1 << index));
       const label = `${act} from ${from}, failing: ${failing.join(", ") || "none"}`;
       const of = await ready(t, 2, from !== "off");
-      if (from === "locked") of.state.lock();
       if (from === "revoked") of.state.revoke();
       await of.idle();
       for (const place of failing) of.failing.add(place);
@@ -1328,7 +1325,7 @@ test("what is told as saved holds after a restart and switching on, from every m
       await of.restart();
       if (saved && act === "turnOff") closed(of);
       if (of.state.mode === "off") await of.state.turnOn();
-      if (saved && (act === "revoke" || act === "lock")) closed(of);
+      if (saved && act === "revoke") closed(of);
       if (saved && act !== "turnOff") {
         assert.ok(!of.inside().includes(id(1)), label);
         // A removed browser cannot be let back in either.
@@ -1341,11 +1338,11 @@ test("what is told as saved holds after a restart and switching on, from every m
   }
   // Nothing more than these is told as not saved.
   const both_ = "database, store", all = "permit, database, store";
-  assert.deepEqual(lost, [`revoke from on, failing: ${all}`, `lock from on, failing: ${all}`,
+  assert.deepEqual(lost, [`revoke from on, failing: ${all}`,
     `turnOff from on, failing: permit, database`, `turnOff from on, failing: ${all}`,
     `remove from on, failing: ${both_}`, `remove from on, failing: ${all}`,
-    ...["revoke", "lock"].flatMap(act => [both_, all].map(what => `${act} from off, failing: ${what}`)),
-    ...["off", "locked", "revoked"].flatMap(from => [both_, all].map(what => `remove from ${from}, failing: ${what}`))]
+    ...[both_, all].map(what => `revoke from off, failing: ${what}`),
+    ...["off", "revoked"].flatMap(from => [both_, all].map(what => `remove from ${from}, failing: ${what}`))]
     .sort((a, b) => lost.indexOf(a) - lost.indexOf(b)));
 });
 
@@ -1402,43 +1399,22 @@ test("a second revoke deletes the secret of the saved epoch, and only one that c
   await of.pass();
   // The end is stored, so there is nothing left that could be deleted.
   const [epoch, dump] = [of.state.epoch, of.dump()];
-  for (const end of [of.state.revoke(), of.state.lock(), of.state.turnOff()]) assert.deepEqual([end.database, await end.store], [true, false]);
+  for (const end of [of.state.revoke(), of.state.turnOff()]) assert.deepEqual([end.database, await end.store], [true, false]);
   assert.equal(of.calls.length, 1);
   assert.deepEqual([of.state.epoch, of.dump()], [epoch, dump]);
   assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked"]);
-  // After a lock that was stored, this one is written. The secret is gone already.
-  const locked = await ready(t);
-  await locked.state.lock().store;
-  locked.calls.length = 0;
-  assert.equal(await locked.state.revoke().store, true);
-  await locked.idle();
-  assert.deepEqual([locked.self().mode, locked.calls], ["revoked", []]);
 });
 
-test("a later lock or off never weakens a revoke, in memory or in what is repeated", async t => {
-  for (const later of ["lock", "turnOff"] as const) {
-    const of = await ready(t);
-    of.failing.add("database");
-    of.state.revoke();
-    of.state[later]();
-    assert.equal(of.state.mode, "revoked");
-    of.failing.clear();
-    await of.pass();
-    assert.equal(of.self().mode, "revoked");
-    of.state[later]();
-    assert.equal(of.self().mode, "revoked");
-  }
-  // The other way round it gets stronger. The lock holds while that is not saved.
+test("a later off never weakens a revoke, in memory or in what is repeated", async t => {
   const of = await ready(t);
-  of.state.lock();
-  await of.idle();
+  of.failing.add("database");
+  of.state.revoke();
   of.state.turnOff();
-  assert.equal(of.self().mode, "locked");
-  of.failing.add("database").add("store").add("permit");
-  assert.equal(of.state.revoke().database, true);
-  assert.deepEqual([of.state.mode, of.state.unsaved, of.self().mode], ["revoked", false, "locked"]);
+  assert.equal(of.state.mode, "revoked");
   of.failing.clear();
   await of.pass();
+  assert.equal(of.self().mode, "revoked");
+  of.state.turnOff();
   assert.equal(of.self().mode, "revoked");
   // From off the permit holds nobody back, so an answer to a later call may not say so.
   const off = await ready(t, 2, false);
@@ -2006,8 +1982,7 @@ test("the log has every end and removal once, also when the first write failed",
   const at = of.clock.now;
   await of.state.remove(id(1));
   of.clock.now += 5;
-  await of.state.lock().store;
-  of.state.revoke();
+  await of.state.revoke().store;
   of.state.revoke();
   await of.pass();
   assert.deepEqual(of.state.log(), []);
@@ -2015,8 +1990,7 @@ test("the log has every end and removal once, also when the first write failed",
   of.failing.clear();
   await of.pass();
   await of.pass();
-  assert.deepEqual(of.state.log(), [{ at, event: "removed", browser: id(1) }, { at: at + 5, event: "locked", browser: null },
-    { at: at + 5, event: "revoked", browser: null }]);
+  assert.deepEqual(of.state.log(), [{ at, event: "removed", browser: id(1) }, { at: at + 5, event: "revoked", browser: null }]);
 });
 
 test("a number that is too large closes remote access and stops nothing else", async t => {
@@ -2082,17 +2056,17 @@ test("a name, a removal and a link that was used twice leave the lock of a damag
   }
 });
 
-test("a revoke, a lock and off lead out of a damaged row in every mode, and nobody gets in by that", async t => {
-  const ways = { revoked: (of: World) => of.state.revoke(), locked: (of: World) => of.state.lock(), off: (of: World) => of.state.turnOff() };
-  const strength = ["on", "off", "locked", "revoked"];
-  for (const from of ["on", "off", "locked", "revoked"] as const) for (const way of ["off", "locked", "revoked"] as const) {
+test("a revoke and off lead out of a damaged row in every mode, and nobody gets in by that", async t => {
+  const ways = { revoked: (of: World) => of.state.revoke(), off: (of: World) => of.state.turnOff() };
+  const strength = ["on", "off", "revoked"];
+  for (const from of ["on", "off", "revoked"] as const) for (const way of ["off", "revoked"] as const) {
     const of = await ready(t), label = `${way} from ${from}`;
     if (from !== "on") await ways[from](of).store;
     await of.idle();
     of.db.exec(`UPDATE dash_remote_browsers SET provenAt=1.5 WHERE id='${id(1)}'`);
     assert.deepEqual(await of.restart(), no("damaged"), label);
     const mode = strength[Math.max(strength.indexOf(from), strength.indexOf(way))];
-    // A database that did not get it leaves the lock where it is.
+    // A database that did not get it changes nothing there.
     of.failing.add("database");
     await ways[way](of).store;
     closed(of);
@@ -2137,7 +2111,7 @@ test("a removal while the numbers of the database are none takes the pin and wri
 
 const madeUp = "seven quiet otters by the lake";
 test("whoever hears of a change and throws stops nothing, and the log says so without its words", async t => {
-  const acts: [string, (of: World) => unknown][] = [["revoke", of => of.state.revoke()], ["lock", of => of.state.lock()], ["remove", of => of.state.remove(id(1))],
+  const acts: [string, (of: World) => unknown][] = [["revoke", of => of.state.revoke()], ["remove", of => of.state.remove(id(1))],
     ["signOut", of => of.state.signOut(id(1))], ["removePassword", of => of.state.removePassword()], ["turnOff", of => of.state.turnOff()], ["stop", of => of.state.stop()]];
   for (const [what, act] of acts) {
     const seen: unknown[] = [];

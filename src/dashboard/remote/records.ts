@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
-export type Mode = "off" | "on" | "revoked" | "locked";
+export type Mode = "off" | "on" | "revoked";
 export type Way = "attached" | "alone" | "apart";
 export type Addresses = { page: string; relayAddress: string; way: Way };
 
@@ -59,7 +59,9 @@ export type Stored = { self: Self; browsers: Browser[] };
 // that are not are left out. dropped: their ids, as far as they can be ids.
 export type Loaded = { stored: Stored; sound: boolean; whole: boolean; dropped: string[] };
 
-export type RemoteEvent = "enrolled" | "removed" | "revoked" | "locked" | "returned" | "wrong_password" |
+export type RemoteEvent = "enrolled" | "removed" | "revoked" | "returned" | "wrong_password" |
+  // Five wrong passwords, so this browser is out.
+  "locked" |
   "link_used_twice" | "counter_went_back" |
   // A try that counts although its hash gave no answer.
   "unchecked_password" |
@@ -73,7 +75,7 @@ export type Entry = { at: number; event: RemoteEvent; browser: string | null };
 
 export const keptEvents = 200;
 // What a browser can cause from far away, as often as it likes. Of each kind the newest ones
-// of each browser stay, as many as tries lead to a lock. So nobody pushes out what the
+// of each browser stay, as many as tries put it out. So nobody pushes out what the
 // operator and the machine did, or what another browser did.
 const causedFromAfar: readonly RemoteEvent[] = ["wrong_password", "unchecked_password", "counter_went_back", "link_used_twice",
   "session_not_ended", "watcher_failed"];
@@ -109,7 +111,7 @@ const flag = (value: unknown) => value === 1n;
 // changed it, and "there is nothing to end" would be wrong.
 const soundOf = ({ self, browsers }: { self: Self & { revision: number }; browsers: readonly Browser[] }) =>
   [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
-  ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked", "locked"].includes(self.mode) &&
+  ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked"].includes(self.mode) &&
   self.lastEpoch >= self.epoch && self.lastKeySet >= self.keySet &&
   // Otherwise the next password would get the name of this one.
   (!self.password || (self.password.number > 0 && self.password.number <= self.lastPassword)) &&
@@ -128,7 +130,7 @@ export class RemoteRecords {
   private create() {
     this.db.exec(`CREATE TABLE IF NOT EXISTS dash_remote_self (
       slot INTEGER PRIMARY KEY CHECK(slot = 1),
-      mode TEXT NOT NULL CHECK(mode IN ('off','on','revoked','locked')), epoch INTEGER NOT NULL, lastEpoch INTEGER NOT NULL,
+      mode TEXT NOT NULL CHECK(mode IN ('off','on','revoked')), epoch INTEGER NOT NULL, lastEpoch INTEGER NOT NULL,
       keySet INTEGER NOT NULL, lastKeySet INTEGER NOT NULL, page TEXT, relayAddress TEXT, way TEXT,
       passwordNumber INTEGER, passwordSalt TEXT, passwordCost TEXT, passwordCheck TEXT, lastPassword INTEGER NOT NULL,
       leftovers TEXT NOT NULL, revision INTEGER NOT NULL);

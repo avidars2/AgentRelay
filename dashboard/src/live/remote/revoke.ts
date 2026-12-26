@@ -231,7 +231,7 @@ export function openRevoke(epoch: () => number | null, renew: () => void, { cloc
       look();
       return true;
     },
-    // A sealed goodbye. These two end access for every browser and raise the epoch, so nothing is left to send.
+    // A sealed goodbye. After these two this browser comes back only at the machine, so it sends nothing more.
     goodbye(reason: ByeReason) {
       line = null;
       connected = false;

@@ -3488,3 +3488,30 @@ reload in between, and in one that lets no new connection through. The old view 
 Not tried: Safari, a phone and a screen reader. The counts of the runs on the merged revision are in the pull request.
 
 Next permitted step: the review of this step.
+
+## 2026-12-26 · AR11.4: five wrong passwords end only their own browser
+
+The owner decided that five wrong passwords end remote access only for the browser they came from. Before, five of all
+browsers together ended it for everyone. That mode of all remote access, "locked", is gone.
+
+- The fifth wrong password suspends its browser. Its connections all hear `locked`, its sign-in and the time after a proof end, and
+  the relay's next list leaves it out. No password of it is checked any more.
+- The other browsers keep their connections, sign-ins and minutes. Remote access, its epoch and its access secret stay.
+- The count belongs to the browser. A new connection, a second tab, the proof of an action and a restart do not start it again. A count of
+  five that a crash left behind suspends that browser at the next start.
+- It comes back only by "Let back in" at the machine, with no proof and no tries. The bound of five passwords that wait or are being
+  hashed for all browsers together is as before.
+- When the database cannot take the suspension, the machine says that it is not saved, and it is repeated each minute. The others are not
+  touched, also not by a restart. At first the permit was destroyed then, as for a removal, and the review found that one browser could
+  so end access for all. The permit protected nothing: a try is stored before its password is checked.
+- A browser that is out keeps its count until it is let back in. The list of "Let back in" says it there too.
+- Settings says at that browser why it is suspended, and the log names it. The page of the browser says that access ended for this
+  browser. Nothing else of the pages changed.
+
+ADR 0003 has this decision and the owner's answer that a one-time key counts as a sign-in, if not more. No one-time key is built.
+
+What it costs: each browser with a password has five guesses of its own now.
+
+Expectations of older tests changed where they stated the old rule. The pull request names each.
+
+Next permitted step: the security review.

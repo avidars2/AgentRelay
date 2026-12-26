@@ -319,18 +319,16 @@ test("a return is for the revoke that the page has shown, and not for a later on
 });
 
 test("a page that still shows the old addresses opens nothing at the new ones", async t => {
-  for (const end of ["revoke", "lock"] as const) {
-    const { of, at } = await full(t);
-    of.state[end]();
-    await of.idle();
-    const { epoch } = await at.read();
-    const changed = await at.ask({ do: "change_addresses", addresses: moved });
-    assert.deepEqual([changed.answer, changed.now.epoch, changed.now.mode], [ok, epoch + 1, "revoked"], end);
-    const late = await at.ask({ do: "let_back_in", epoch, browsers: [] });
-    assert.deepEqual([late.answer, late.now.open], [no("changed"), false], end);
-    const back = await at.ask({ do: "let_back_in", epoch: epoch + 1, browsers: [] });
-    assert.deepEqual([back.answer, back.now.open], [ok, true], end);
-  }
+  const { of, at } = await full(t);
+  of.state.revoke();
+  await of.idle();
+  const { epoch } = await at.read();
+  const changed = await at.ask({ do: "change_addresses", addresses: moved });
+  assert.deepEqual([changed.answer, changed.now.epoch, changed.now.mode], [ok, epoch + 1, "revoked"]);
+  const late = await at.ask({ do: "let_back_in", epoch, browsers: [] });
+  assert.deepEqual([late.answer, late.now.open], [no("changed"), false]);
+  const back = await at.ask({ do: "let_back_in", epoch: epoch + 1, browsers: [] });
+  assert.deepEqual([back.answer, back.now.open], [ok, true]);
 });
 
 test("what was carried out is told, also when the state of the link cannot be read", async t => {
@@ -372,13 +370,13 @@ test("start opens access when the store answers again, and says ok for nothing e
     assert.deepEqual([answer, now.open, of.calls], [no("not_now"), false, []], end);
   }
 
-  // Five wrong passwords, and the service ended before it could lock.
+  // Five wrong passwords, and the service ended before it could suspend that browser. Nobody else waits for it.
   const tried = await ready(t, 2, true, { password: right }), there = await bare(t, tried);
-  tried.db.exec("UPDATE dash_remote_browsers SET tries=5");
+  tried.db.exec("UPDATE dash_remote_browsers SET tries=5 WHERE method='password'");
   tried.abandon();
   tried.open();
   const { answer, now } = await there.ask({ do: "start" });
-  assert.deepEqual([answer, now.mode, now.open], [no("locked"), "locked", false]);
+  assert.deepEqual([answer, now.mode, now.open, now.browsers.map(({ state }) => state)], [ok, "on", true, ["active", "suspended"]]);
 });
 
 test("the link of an enrolment is in one answer and nowhere else, and only the right groups add the browser", async t => {
@@ -580,7 +578,7 @@ test("try again never says done for what it does not know, and writes nothing ov
   // The database could not be read at the end, so it can name another secret.
   const unread = await ready(t);
   unread.failing.add("store");
-  await unread.state.lock().store;
+  await unread.state.revoke().store;
   const prepare = unread.db.prepare.bind(unread.db);
   const mocked = t.mock.method(Object.getPrototypeOf(unread.db) as { prepare: typeof prepare }, "prepare", () => { throw Error("Simulated failure"); });
   await unread.state.revoke().store;
@@ -865,8 +863,8 @@ test("only local.ts calls what checks nothing itself, and only the route of the 
     assert.deepEqual(calling(new RegExp(`\\b${name}\\b`)), [local], name);
   }
   // Words that other parts use too. Here the object is named.
-  for (const [name, more] of [["check", []], ["remove", []], ["rename", []], ["revoke", ["dashboard/remote/revoke.ts"]], ["lock", []]] as const) {
-    assert.deepEqual(calling(new RegExp(`\\bstate\\s*\\??\\.\\s*${name}\\b`)), name === "lock" ? [] : [local, ...more], name);
+  for (const [name, more] of [["check", []], ["remove", []], ["rename", []], ["revoke", ["dashboard/remote/revoke.ts"]]] as const) {
+    assert.deepEqual(calling(new RegExp(`\\bstate\\s*\\??\\.\\s*${name}\\b`)), [local, ...more], name);
   }
   assert.deepEqual(calling(/\benrolments\s*\??\.\s*(start|show|confirm|cancel)\b/), [local]);
   // The joining makes it, and the assembly hands it to the host and to nobody else.

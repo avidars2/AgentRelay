@@ -135,8 +135,8 @@ machine. It asks for one proof at most every 30 days and for each approval.
 *Answered by the owner, 23 December 2026.* The operator sets the password at the
 machine. It works only in an enrolled browser and travels only inside the sealed
 channel. The local service checks it against a slow salted hash. Five wrong
-tries end remote access until someone unlocks it at the machine. The dashboard
-says where the password is set that it is weaker. A passkey stays the default.
+tries end remote access for the browser they came from, until the operator lets it back in
+at the machine. The dashboard says where the password is set that it is weaker. A passkey stays the default.
 
 - **Reason.** The brief gives none for allowing both, or for the default. It says
   why a password is weaker: a false page or a key logger can take it, and it
@@ -148,9 +148,18 @@ says where the password is set that it is weaker. A passkey stays the default.
 - **Answered by the owner, 26 December 2026.** A one-time key can stand in for a passkey
   that is not available or does not work. One key is one proof, and the password is not
   asked for with it, see [point 10](#open). This is not built.
-- **Changed by the owner, 26 December 2026.** After five wrong passwords a one-time key also
-  brings a browser back, besides the unlocking at the machine, see [point 9](#open). This is
-  not built.
+- **Changed by the owner, 26 December 2026.** Five wrong passwords end remote access only for
+  the browser they came from. Before, they ended it for all. The others keep their connections,
+  their sign-ins and the time after a proof. That browser is suspended, and it comes back at the
+  machine. Later a one-time key is to bring it back too, see [point 9](#open). The key is not built.
+- **As built.** A password that could not be checked counts as a wrong one. When the suspension
+  cannot be stored, the browser is out as long as the service runs, the machine says that it is
+  not saved, and the service tries again each minute. No restart gives a free guess,
+  because each try is stored before the password is checked, and otherwise it is not checked.
+- **Accepted cost.** The five tries were for all browsers together. Now each browser with a password
+  has five, so eight of them have 40. After a restart before the suspension is stored, a browser whose
+  tries could not be stored either is back, with the sign-in it had. Somebody who puts an
+  older copy of the database in place undoes a suspension, as he undoes a sign-out.
 
 ### 6. One button revokes all remote access
 
@@ -184,10 +193,11 @@ machine.
 - **Changed by the owner, 26 December 2026.** A remote browser whose sign-in has ended can
   neither freeze all work nor revoke all remote access. Both need a sign-in, and still no
   proof of their own. Before, a locked page could revoke. The two buttons at the machine
-  stay as they are. What this means for "or revoke again" in [point 9](#open), which is not
-  built, is not said.
-- **Not said.** What wrong passwords do while access is revoked, and whether the password
-  stays as it is, see [point 9](#open).
+  stay as they are.
+- **Answered by the owner, 26 December 2026.** A one-time key gives the same rights as a sign-in, if
+  not more. A browser that used one can freeze all work, revoke all, revoke all and cancel the
+  keys, and sign other browsers out, see [point 9](#open). This is not built.
+- **Not said.** Whether the password stays as it is after a revoke, see [point 9](#open).
 
 ### 7. A working session lasts up to seven days and never renews itself
 
@@ -456,9 +466,13 @@ issue it has to be answered before.
    *The first is answered by the owner, 26 December 2026.* At the machine the operator
    chooses each browser that comes back, as item 11.4 assumed.
 
-   The other two are still open. **Assumed in 11.4 until he answers:** no password is checked
-   while access is revoked, so such tries do not count. The password stays as it is. It
-   brings no access back.
+   *The second is answered in part by the owner, 26 December 2026.* Five wrong passwords end
+   remote access only for the browser they came from, so they lock nothing for the others.
+   **Assumed in 11.4 until he answers the rest:** no password is checked while access is
+   revoked, or from a browser that is suspended. Such tries do not count and tell nothing.
+
+   The third is still open. **Assumed in 11.4 until he answers:** the password stays as it is.
+   It brings no access back.
 
    **One-time keys.** *Decided by the owner, 26 December 2026.* They are a way back from
    afar, which item 11.4 had ruled out.
@@ -469,12 +483,17 @@ issue it has to be answered before.
      The owner first chose a tick beside one button. A security review found that a tick can
      be lost when a request is repeated.
    - While unused one-time keys exist, the machine stays reachable through the relay after a
-     revoke. Only enrolled browsers reach it, and all they can do there is use a one-time key
-     or revoke again. Without one-time keys a revoke stays a full cut.
-   - A one-time key also works after five wrong passwords have ended remote access. So
-     somebody who plays with the phone cannot lock the operator out until he is home. The
+     revoke. Only enrolled browsers reach it. One that has only connected can do nothing there
+     but use a one-time key. One that used a key or is signed in can also revoke again. Without
+     one-time keys a revoke stays a full cut.
+   - *Answered by the owner, 26 December 2026.* A one-time key counts as a sign-in, if not more. A
+     browser that used one can freeze all work, revoke all, revoke all and cancel the keys, and
+     sign other browsers out.
+   - A one-time key also works in a browser that five wrong passwords have suspended. So
+     somebody who plays with the phone cannot lock the operator out of it until he is home. The
      cost is that somebody with the browser and the one-time keys can guess the password more
-     often.
+     often. As built, a suspended browser is not on the relay's list and reaches nothing. How it
+     reaches the place for its key belongs to that step.
    - Bringing access back keeps [a proof of its own](0004-remote-browser-moves.md#16-after-one-proof-most-actions-need-no-other-for-five-minutes).
      In a browser with a passkey that is the passkey. When it does not work, a second one-time
      key takes its place. That it takes two then comes from the design and is not an answer of

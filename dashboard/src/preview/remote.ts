@@ -40,7 +40,8 @@ const situations: Record<string, () => Situation> = {
   "The credential store did not answer at the start": () => ({ ...closed }),
   "No credential store": () => ({ ...closed, mode: "off", store: false, addresses: null, epoch: 0, password: { set: false, works: false }, browsers: [] }),
   "Revoked": () => ended(),
-  "Locked after five wrong passwords": () => ended({ mode: "locked" }),
+  "One browser is suspended after five wrong passwords": () => ({ browsers: [browser(1, "Pocket phone"), browser(2, "Kitchen tablet", { state: "suspended", method: "password", synchronised: false, tries: 5 })],
+    events: [...past(), event(1, "wrong_password", 2), event(1, "locked", 2)] }),
   "Revoked, the old key is still there": () => ended({ undeleted: ["access", "browser"] }),
   "Revoked, the old key is being deleted": () => ended({ deleting: ["access"] }),
   "Not saved": () => ended({ unsaved: true }),
@@ -54,7 +55,7 @@ const situations: Record<string, () => Situation> = {
     browser(4, "\u05d8\u05dc\u05e4\u05d5\u05df 4", { synchronised: false }), browser(5, "Old desk", { state: "suspended", method: "password", synchronised: false, tries: 3 }),
     browser(6, "Hall screen", { state: "suspended", method: "password", synchronised: false, tries: 1 }), browser(7, "Lost phone", { state: "removed", removedAt: start - day }), browser(8, "Borrowed laptop", { state: "removed", removedAt: start - 2 * day })],
   events: [...past(), event(23, "removed", 7), event(20, "wrong_password", 5), event(19, "unchecked_password", 5), event(18, "counter_went_back", 1), event(17, "link_used_twice"),
-    event(16, "session_not_ended", 6), event(15, "watcher_failed"), event(14, "altered", 6), event(9, "locked"), event(8, "returned"), event(8, "returned", 1), event(7, "revoked"), event(6, "returned"), event(5, "removed", 99)] }),
+    event(16, "session_not_ended", 6), event(15, "watcher_failed"), event(14, "altered", 6), event(9, "locked", 5), event(8, "returned"), event(8, "returned", 1), event(7, "revoked"), event(6, "returned"), event(5, "removed", 99)] }),
   "On, and one browser is suspended": () => ({ browsers: [browser(1, "Pocket phone"), browser(6, "Hall screen", { state: "suspended" })] }),
   "Revoked, and one entry was changed": () => ended({ bad: { [String(2).padStart(32, "0")]: "altered" } }),
   "Revoked, and the key of one browser is missing": () => ended({ bad: { [String(1).padStart(32, "0")]: "no_pin" } }),
@@ -194,7 +195,7 @@ export function remoteDouble(isOnline: () => boolean) {
           log("revoked");
         }
         if (wanted.epoch !== now.epoch) return no("changed");
-        if (wanted.do === "let_back_one" ? !now.open : now.mode !== "revoked" && now.mode !== "locked") return no("not_now");
+        if (wanted.do === "let_back_one" ? !now.open : now.mode !== "revoked") return no("not_now");
         for (const id of chosen) {
           const item = now.browsers.find(item => item.id === id), flaw = hidden.bad?.[id];
           if (item?.state !== "suspended") return no("not_now", { browser: id });

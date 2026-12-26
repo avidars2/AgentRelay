@@ -63,7 +63,7 @@ export function createLocalRemote({ state, enrolments, link, localAddresses }: L
       if (mode() !== "on") return notNow;
       const started = await state.start();
       // The start can find that access has to end, and others can have ended it since.
-      return !started.ok || state.open ? started : { ok: false, why: mode() === "locked" ? "locked" : "changed" };
+      return !started.ok || state.open ? started : { ok: false, why: "changed" };
     },
     revoke: () => ended(state.revoke()),
     start_over: wanted => state.startOver(wanted.addresses),
