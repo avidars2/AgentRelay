@@ -928,7 +928,8 @@ const codeOf = (said: unknown) => (said as { code?: string }).code;
 test("a name and a delete are offered only when the last word of the sender was heard and nothing works on it", long, async t => {
   const { a, b } = await sites(t), { ask } = await folderOf(a, 2);
   let id = "", part = "", go = () => {};
-  const held = new Promise<void>(open => { go = open; }), refused = async () => {
+  // It opens by itself after a while, so a failed test ends too.
+  const held = new Promise<void>(open => { go = open; setTimeout(open, 20_000).unref(); }), refused = async () => {
     assert.deepEqual([waiting(b), codeOf(await b.folderDesk.actions.name(part)), codeOf(await b.folderDesk.actions.remove(part))], [[], "held", "held"]);
   };
   // All files are there, and the sender still looks at its folder.
