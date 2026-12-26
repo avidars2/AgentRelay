@@ -54,6 +54,9 @@
   :is(.callout, .notice)[data-tone=unknown] { --tone: var(--unknown); }
   :is(.callout, .notice)[data-tone=ok] { --tone: var(--ok); }
 
+  /* The dialog library sets the attribute and adds a style with the same rule. The policy of a
+     served page stops that style. */
+  body[data-scroll-locked] { overflow: hidden; overscroll-behavior: contain; }
   .overlay { position: fixed; inset: 0; z-index: 40; background: rgb(8 12 10 / .5); }
   .dialog {
     position: fixed; z-index: 41; top: 50%; left: 50%; translate: -50% -50%;
