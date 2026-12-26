@@ -103,14 +103,16 @@ export function openLedger(db: DatabaseSync) {
 
   return {
     // The newest choice of a tier for each of these agents. The operation of an action begins with
-    // the transport that brought it.
+    // relay: when a remote browser sent it. Only a stored origin that is the machine's counts as that.
+    // afar is null for every other row, also for one from before origins were stored.
     lastTiers(agentIds: readonly string[]) {
-      return new Map(db.prepare(`SELECT asked.value AS agent, a.operation GLOB 'relay:*' AS afar,
+      return new Map(db.prepare(`SELECT asked.value AS agent, CASE WHEN a.operation GLOB 'relay:*' THEN 1
+            WHEN json_valid(a.detail) AND json_extract(a.detail, '$.origin.transport') = 'local' THEN 0 END AS afar,
           CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.tier') END AS tier
         FROM json_each(?) AS asked JOIN dash_actions AS a
           ON a.seq = (SELECT seq FROM dash_actions WHERE kind = 'tier' AND target = asked.value ORDER BY seq DESC LIMIT 1)`)
         .all(JSON.stringify(agentIds)).map(({ agent, afar, tier }) =>
-          [String(agent), { tier: tier === "A" || tier === "B" || tier === "C" ? tier as Tier : null, afar: afar === 1 }]));
+          [String(agent), { tier: tier === "A" || tier === "B" || tier === "C" ? tier as Tier : null, afar: afar === null ? null : afar === 1 }]));
     },
 
     find(operationId: string) {

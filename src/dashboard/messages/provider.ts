@@ -6,7 +6,8 @@ import {
 } from "../../../dashboard/src/contracts.js";
 import type { MessageProvider, SecretProof } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
-import { mostNamed, openPlaces, placesFromAfar } from "./afar.js";
+import { mostNamed } from "../../../dashboard/src/shared/remote-role.js";
+import { openPlaces, placesFromAfar } from "./afar.js";
 import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted

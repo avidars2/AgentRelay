@@ -7,10 +7,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { IntentBody, Outcome, WorkspaceView } from "../dashboard/src/contracts.js";
-import { factsOfView, ruleOf } from "../dashboard/src/shared/remote-role.js";
+import { factsOfView, mostNamed, ruleOf } from "../dashboard/src/shared/remote-role.js";
 import { plainSent, stricterSent } from "../dashboard/src/shared/remote-view.js";
 import { openLedger } from "../src/dashboard/actions/ledger.js";
-import { mostNamed } from "../src/dashboard/messages/afar.js";
 import { people } from "../src/dashboard/state/view.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour } from "./ar4-assembly-fixture.js";
@@ -74,6 +73,17 @@ test("the number of waiting messages is the one that the action counts, and ever
   await iris.reads();
   assert.deepEqual(waits(s), all(0));
   assert.deepEqual([s.pages.full.gaps, s.pages.stricter.gaps], [0, 0]);
+});
+
+test("a message that nobody can get now counts, as the action counts it", slow, async t => {
+  const s = await start(t), { f, mossId, free, proven } = s;
+  assert.equal(await free({ ...message([mossId], "For the role"), to: { kind: "role", role: "builder" } }), "confirmed");
+  assert.deepEqual(waits(s), all(1));
+  confirmed(await f.submit({ kind: "role", agentId: mossId, role: "reviewer", primary: false }));
+  assert.equal(f.view().agents.find(agent => agent.id === mossId)!.textsWaiting, 0);
+  assert.deepEqual(waits(s), all(1));
+  assert.equal(await proven(letsGo(0)), "stale");
+  assert.equal(await proven(letsGo(1)), "confirmed");
 });
 
 test("the number tells nothing of a hidden message but that there is one more", slow, async t => {
@@ -168,6 +178,21 @@ test("the page at the machine learns that a tier was last set from a remote brow
     f.app.state.invalidate();
     now(null, damaged);
   }
+  // The tier is whole, but nothing says where it was set. What a remote browser sent says "relay".
+  const edits = db.prepare("UPDATE dash_actions SET operation = ?, detail = ? WHERE seq = (SELECT max(seq) FROM dash_actions WHERE kind = 'tier')");
+  const from = (transport: unknown) => JSON.stringify({ tier: "A", origin: { transport, session: "s" } });
+  for (const operation of ["", "RELAY:f1", "other:f1", "f1"]) for (const detail of [from("relay"), from("Local"), from(null), from(["local"]), '{"tier":"A"}', '{"tier":"A","origin":"local"}']) {
+    edits.run(operation, detail);
+    f.app.state.invalidate();
+    now(null, `${operation} ${detail}`);
+  }
+  // An id of the page at the machine may look like anything.
+  edits.run("RELAY:f1", from("local"));
+  f.app.state.invalidate();
+  now(false, "a stored origin of the machine");
+  edits.run("relay:edited", '{"tier":"A"}');
+  f.app.state.invalidate();
+  now(true, "the prefix of a remote browser");
   db.exec("ALTER TABLE dash_actions RENAME TO dash_lost");
   f.app.state.invalidate();
   assert.deepEqual(says(), [null, null]);

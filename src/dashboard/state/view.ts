@@ -31,7 +31,8 @@ export type SessionFacts = {
 };
 
 // The newest tier that the operator chose for an agent. tier: null for a record that is damaged.
-export type LastTiers = ReadonlyMap<string, { tier: Tier | null; afar: boolean }>;
+// afar: null when it does not say where he chose it.
+export type LastTiers = ReadonlyMap<string, { tier: Tier | null; afar: boolean | null }>;
 
 // An approval request is one task version waiting for the operator.
 export const approvalId = (taskId: string, taskVersion: number) => `gate-${taskId}-${taskVersion}`;
@@ -149,7 +150,7 @@ export function people(
   const fromAfar = ({ session, tier }: { session: string; tier: Tier }) => {
     if (chosen === undefined) return {};
     const last = chosen?.get(session);
-    return { tierFromAfar: chosen === null || last?.tier === null ? null : !!last && last.afar && last.tier === tier };
+    return { tierFromAfar: chosen === null || last?.tier === null || last?.afar === null ? null : !!last?.afar && last.tier === tier };
   };
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
   const texts = (session: string) => ({ ...waiting && { textsWaiting: waiting.get(session) ?? 0 }, ...fromOwn?.has(session) && { textsFromOwn: fromOwn.get(session)! },
