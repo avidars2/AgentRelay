@@ -220,6 +220,16 @@ test("a computer can lose its trust here and get none", async () => {
   expect(dialog()).toHaveTextContent(needsProof);
 });
 
+test("a computer without trust cannot be forgotten from here either", async () => {
+  const view = fixture("Normal day");
+  for (const machine of view.machines) if (!machine.host) machine.trust = "revoked";
+  await at(plainSent.view(view), "Machines");
+  await act(async () => { screen.getAllByRole("button", { name: /Laptop|mobile/i })[0]!.click(); });
+  const forget = screen.getAllByRole("button", { name: /^Forget / })[0]!;
+  expect(isOff(forget)).toBe(true);
+  expect(reasonOf(forget)).toHaveTextContent(/^Only at the machine\./);
+});
+
 test("a session says when it would end, and only a later end needs a proof", async () => {
   await at("Normal day", "Machines");
   await act(async () => { screen.getAllByRole("button", { name: /^Extend the working session of/ })[0]!.click(); });
@@ -273,7 +283,7 @@ test("a hidden part is never copied into the new instruction, and its mark canno
   expect(isOff(use)).toBe(true);
   await user.click(use);
   expect(field).toHaveValue("");
-  await user.type(field, "Use [[redacted] to pack");
+  await user.type(field, "Use [[redacted] to pack both");
   expect(isOff(button("Change instruction", dialog()))).toBe(true);
   expect(dialog()).toHaveTextContent("This text has the mark of a hidden part.");
   await user.clear(field);
