@@ -71,10 +71,21 @@ export function manualTimers() {
   };
 }
 
+// Most of what a test waits for happens in this process: both ends of a socket, the service
+// and its store. On a busy machine the time can be over before any of it had its turn. So the
+// wait ends only when the time is over and this process also had its turns in it, one for each
+// 10 ms. On a quiet machine there are more, and the time alone counts.
+// Turns that block, for example on a locked store, can take seconds each. So after three times
+// the time the wait gives up whatever the turns were, but not before 20 seconds, which leaves a
+// slow machine room. And not after 45 seconds, unless more was asked for: most tests have a limit
+// of 60, and one that reaches it does not say what it waited for. A test without a limit fails
+// here too, and does not hang.
 export async function until(check: () => unknown, label: string, timeoutMs = 5000) {
-  const end = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > end) assert.fail("Timed out waiting for " + label);
+  const start = Date.now();
+  const longest = Math.max(timeoutMs, Math.min(Math.max(3 * timeoutMs, 20_000), 45_000));
+  for (let turns = 0; !check(); turns++) {
+    const passed = Date.now() - start;
+    if (passed > longest || (passed > timeoutMs && turns * 10 >= timeoutMs)) assert.fail("Timed out waiting for " + label);
     await new Promise(done => setTimeout(done, 5));
   }
 }

@@ -77,8 +77,8 @@ work that depends on unconfirmed authority.
 
 ## Chats that join through the connector
 
-Built for [AR12](milestones/AR12.md) on the branch `epic/ar12`, not in main and not
-accepted yet. The [decision record](adr/0002-existing-chats.md) has the reasons.
+Built for [AR12](milestones/AR12.md) and merged into main. The owner accepted it
+for macOS on 2026-12-25. The [decision record](adr/0002-existing-chats.md) has the reasons.
 
 An agent can take messages in two ways. A **managed guest**, built in AR4, is a
 model conversation that a person starts for AgentRelay with `coordinate.js join`.
@@ -132,8 +132,10 @@ calls of 80 seconds.
 three four times, the last after about 3.5 idle hours in Claude Code and almost four in the
 others. That was the kit, not the built plugin and service.
 In terminal sessions the built wake-up worked in all three clients, and none started
-a turn without a message. An idle Claude Code chat spent none in almost 13 minutes. The
-built wake-up was not tried in the panel, nor for hours anywhere. Stop, a window reload and `/clear` in the panel are
+a turn without a message. An idle Claude Code chat spent none in almost 13 minutes. In the
+panel the built wake-up woke an idle Codex chat and an idle Claude Code chat when the owner ran the
+gate on 2026-12-25, see the [build log](BUILD-LOG.md). Antigravity was not tried there with the built parts.
+The built wake-up was not tried for hours anywhere. Stop, a window reload and `/clear` in the panel are
 not proven, also not with the kit.
 [wake.md](ar12/wake.md#what-was-seen) has the details.
 

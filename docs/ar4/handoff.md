@@ -10,7 +10,7 @@ For the owner, who decides whether AR4 is accepted, and for later contributors.
 draft pull request is [#55](https://github.com/avidars2/AgentRelay/pull/55). The
 [hosted checks](#hosted-checks) found one fault of the service and two tests that
 depended on timing. All three are corrected. Nothing has run on Windows. No real
-credential store, second computer or model was used.
+credential store, second computer or model was used. The owner accepted AR4 for macOS on 2026-12-24.
 
 "Run" below means run on one Mac with macOS 26.5, Node 24.19.0 and headless
 Chromium. Everything else is marked **not run here**.
