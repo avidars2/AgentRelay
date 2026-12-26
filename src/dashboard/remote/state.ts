@@ -178,7 +178,9 @@ export class RemoteState {
   #end: End | null = null;
   // Removals that the database did not get: the browser, its pin, and whether that is gone. Also a
   // browser that is out after five wrong passwords. Its pin is null, because it stays for its return.
-  readonly #unsavedRemovals = new Map<string, { pin: string | null; gone: boolean }>();
+  // closes: the permit has to go for it. Not for the one that is only out, and no more once the operator has
+  // opened access again, because that wrote a permit of its own.
+  readonly #unsavedRemovals = new Map<string, { pin: string | null; gone: boolean; closes: boolean }>();
   // What the log has to say about them once the database works again.
   #events: Entry[] = [];
   // A write that has to last was committed, and the folder could not be synced after it.
@@ -310,7 +312,7 @@ export class RemoteState {
   // the operator hears of it.
   #removalLasts(browsers: readonly string[]): boolean {
     if (this.#lasts()) return true;
-    for (const id of browsers) this.#unsavedRemovals.set(id, { pin: this.#names.pin(id), gone: false });
+    for (const id of browsers) this.#unsavedRemovals.set(id, { pin: this.#names.pin(id), gone: false, closes: true });
     this.#plan();
     return false;
   }
@@ -366,6 +368,7 @@ export class RemoteState {
       this.turnOff();
       return no("permit");
     }
+    this.#returned();
     this.#enter(loaded);
     void this.#clean();
     return done;
@@ -536,6 +539,13 @@ export class RemoteState {
     // do not need it.
     if (pass.secret === null && pass.why === "locked") return no("store_locked");
     return { key: key.secret, room: room.secret, pass: pass.secret };
+  }
+
+  // The operator opened access, and the database has every removal by now, in the same write. Where the folder
+  // cannot be synced a removal stays noted, and its repeat would take the new permit without a word. It goes on
+  // being told as not saved until its pin is gone or the folder was synced.
+  #returned() {
+    for (const item of this.#unsavedRemovals.values()) item.closes = false;
   }
 
   // The last step of every opening. The permit is on disk by now.
@@ -778,6 +788,7 @@ export class RemoteState {
         this.revoke();
         return no("permit");
       }
+      this.#returned();
       this.#enter({ keys: { ...keys, access }, pins, unusable: [] });
       void this.#clean();
       return done;
@@ -878,7 +889,7 @@ export class RemoteState {
     this.#strike(next, next.browsers.find(item => item.id === id)!);
     this.#stored = next;
     this.#report("removed", id);
-    const unsaved = { pin, gone: false };
+    const unsaved = { pin, gone: false, closes: true };
     let permit: Removed["permit"] = "kept";
     // It leaves this list when the database has it and the folder was synced.
     this.#unsavedRemovals.set(id, unsaved);
@@ -1042,7 +1053,7 @@ export class RemoteState {
     else {
       // Told as not saved, and repeated. The permit stays, or one browser could end access for all at the next
       // start. A restart gives no free guess: nothing was hashed whose count the database did not have.
-      this.#unsavedRemovals.set(id, { pin: null, gone: false });
+      this.#unsavedRemovals.set(id, { pin: null, gone: false, closes: false });
       this.#plan();
     }
     this.#lost([id]);
@@ -1345,12 +1356,12 @@ export class RemoteState {
   }
 
   // What the database did not get, or what is not sure to last there, once more. It writes only over what
-  // this object left there. A return of access clears both notes in the turn in which it
+  // this object left there. A return of access clears the end and what closes in the turn in which it
   // takes effect, so this can never undo one.
   async #repeat(): Promise<void> {
     const end = this.#end, removals = [...this.#unsavedRemovals.values()];
     // The permit first, here too. Not for one that is only out after five wrong passwords.
-    if ((end && !end.destroyed) || removals.some(({ pin }) => pin !== null)) {
+    if ((end && !end.destroyed) || removals.some(({ closes }) => closes)) {
       const destroyed = this.#destroyPermit();
       if (end) end.destroyed ||= destroyed;
     }

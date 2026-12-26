@@ -3461,3 +3461,18 @@ What it costs: each browser with a password has five guesses of its own now.
 Expectations of older tests changed where they stated the old rule. The pull request names each.
 
 Next permitted step: the security review.
+
+## 2026-12-26 · AR11.4: an unsaved removal takes no later permit
+
+The review of the step above found an older fault. Where the folder of the service cannot be synced, a removed browser stays noted as
+not saved for sure. When the operator then opened access again, the repeat a minute later destroyed the new permit, and nothing said so.
+The next restart ended access for everyone.
+
+Now a removal takes only the permit that was there before it. Once "On" or "Let back in" has written a new one, the repeat leaves it. The
+removal goes on being repeated, and it is told as not saved until its key is gone from the credential store or the folder was synced. A removal
+after that closes as before.
+
+What it costs: when the store cannot delete the key either, and the power fails before the folder was synced, that browser can be back. Before, the
+missing permit prevented that a minute after the return. The machine says "A power cut could undo it" as long as that is so.
+
+Next permitted step: the security review.

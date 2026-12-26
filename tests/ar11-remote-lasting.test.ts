@@ -142,6 +142,64 @@ test("a return whose permit was synced settles what was not, and its repeat take
   assert.deepEqual(of.inside(), [id(2)]);
 });
 
+test("a removal that the folder never confirmed takes no permit that was written after it", async t => {
+  const returns: [string, (of: World) => Promise<unknown>][] = [
+    ["off and on", async of => { of.state.turnOff(); return of.state.turnOn(); }],
+    ["a revoke and a return", async of => { of.state.revoke(); await of.idle(); return of.state.letBackIn([id(2)]); }]
+  ];
+  for (const [how, back] of returns) for (const store of [true, false]) {
+    const of = await ready(t), label = `${how}, ${store ? "" : "no "}store`;
+    of.failing.add("folder");
+    if (!store) of.failing.add("store");
+    const removed = await of.state.remove(id(1)) as Removed;
+    assert.deepEqual([removed.permit, of.hasPermit(), of.state.unsaved], ["destroyed", false, !store], label);
+    // The return needs the store. The pin is asked for in each repeat.
+    of.failing.delete("store");
+    const real = of.store.delete;
+    if (!store) of.store.delete = async () => { throw Error("Simulated failure"); };
+    assert.deepEqual(await back(of), ok, label);
+    assert.equal(of.hasPermit(), true, label);
+    for (let minutes = 0; minutes < 3; minutes++) {
+      await of.pass();
+      // It is told as long as the pin is there.
+      assert.deepEqual([of.hasPermit(), of.state.open, of.inside(), of.state.unsaved], [true, true, [id(2)], !store], label);
+    }
+    of.store.delete = real;
+    await of.pass();
+    assert.deepEqual([of.hasPermit(), of.state.unsaved, of.vault.has(names.pin(id(1)))], [true, false, false], label);
+    // A removal after the return closes as any other.
+    if (how === "off and on" && store) {
+      const after = await ready(t, 3);
+      after.failing.add("folder");
+      await after.state.remove(id(1));
+      after.state.turnOff();
+      assert.deepEqual(await after.state.turnOn(), ok);
+      assert.deepEqual([(await after.state.remove(id(3)) as Removed).permit, after.hasPermit()], ["destroyed", false]);
+      assert.deepEqual(await after.restart(), no("revoked"));
+    }
+    assert.deepEqual(await of.restart(), ok, label);
+    assert.deepEqual([of.inside(), of.rows()[id(1)]], [[id(2)], "removed"], label);
+  }
+});
+
+test("after such a return a power cut brings back only what was told as not saved", async t => {
+  for (const store of [true, false]) {
+    const of = await ready(t), before = fs.readFileSync(file(of));
+    of.failing.add("folder");
+    const real = of.store.delete;
+    if (!store) of.store.delete = async () => { throw Error("Simulated failure"); };
+    await of.state.remove(id(1));
+    of.state.turnOff();
+    assert.deepEqual(await of.state.turnOn(), ok);
+    await of.pass();
+    assert.equal(of.state.unsaved, !store);
+    of.store.delete = real;
+    assert.deepEqual(await powerCut(of, before), ok);
+    // Without its pin the old row gets nobody in.
+    assert.deepEqual(of.inside(), store ? [id(2)] : both);
+  }
+});
+
 test("a sign-out says that it is not saved when the folder was not synced, and a new password syncs it too", async t => {
   const of = await ready(t, 2, true, { password: right });
   of.failing.add("folder");
