@@ -37,7 +37,7 @@ if (options.help) {
   process.exit(0);
 }
 // The sign-in link must reach the operator's terminal, never a pipe or a file.
-if (!process.stdout.isTTY) refuse("Run this in a terminal. The sign-in link is shown only there.");
+if (!process.stdout.isTTY) refuse(options.remove ? "Run this in a terminal. It asks there before it removes anything." : "Run this in a terminal. The sign-in link is shown only there.");
 
 // Under a name of its own, so nothing of a try lies among the entries of the real one, and what is
 // left of it can be told apart.
@@ -51,7 +51,6 @@ if (options.remove) {
     return false;
   };
   const done = await removePractice(folder, { credentials, sure, say: text => console.log(text) }).catch(error => refuse(error instanceof Error ? error.message : "It could not be removed."));
-  if (done) console.log("A passkey for “localhost” is not touched. Remove it where you saved it.");
   process.exit(done ? 0 : 1);
 }
 

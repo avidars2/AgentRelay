@@ -19,6 +19,8 @@ test("a service that was not started for a practice try gives no such fact and r
   for (const claim of [{ do: "set_up", addresses: here, localAddresses: true }, { do: "set_up", addresses: { ...here, localAddresses: true } }]) {
     assert.equal((await call(it.app, paths.remote, json(claim, it.session.write))).status, 400);
   }
+  // With nothing stored yet it is the address that this is refused for.
+  assert.deepEqual(await it.ask({ do: "start_over", addresses: here }), { ok: false, why: "address" });
   await it.on();
   assert.deepEqual(await it.ask({ do: "change_addresses", addresses: here }), { ok: false, why: "address" });
   // This one takes other addresses only when the stored ones cannot be used.
