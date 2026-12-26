@@ -254,7 +254,7 @@ export async function assemble(options: AssemblyOptions) {
     const state = createStateProvider({
       workspace: { id: "ar3", name: options.name }, runsFrom: options.runsFrom, tasks, devices, messages, clock, timers,
       clients: { list: sessions.connected, onChange: sessions.onChange, awaySince: sessions.awaySince },
-      sessionFacts, capabilities: actions.capabilities,
+      sessionFacts, capabilities: actions.capabilities, lastTiers: actions.lastTiers,
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,

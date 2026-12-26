@@ -9,7 +9,7 @@ import type { Report, Waking } from "../wake/index.js";
 import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { fit, viewBytes } from "./fit.js";
 import { createHistory, type EntrySource } from "./history.js";
-import { approval, people, taskView, type Connected, type SessionFacts } from "./view.js";
+import { approval, people, taskView, type Connected, type LastTiers, type SessionFacts } from "./view.js";
 
 export type { EntrySource } from "./history.js";
 export { approvalId, type Connected, type SessionFacts } from "./view.js";
@@ -38,6 +38,8 @@ export type StateOptions = {
     lapsed?(): ReadonlyMap<string, number>;
     chains?(): NonNullable<WorkspaceView["chains"]>;
     remotePlaces?(): NonNullable<WorkspaceView["remotePlaces"]>;
+    // How many messages from remote browsers wait. See MessageService.
+    waitingFromAfar?(): number | null;
     textWait?(): Pick<NonNullable<WorkspaceView["textWait"]>, "hours" | "mostHours"> };
   // What connected clients say about themselves, by key, and the agents that
   // name the same chat for waking as another one.
@@ -66,6 +68,9 @@ export type StateOptions = {
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
   sessionFacts?: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>;
+  // Whether the last tier that the operator chose for each agent came from a remote browser, and
+  // which it was. No entry: he chose none since its session began. Null: that cannot be read.
+  lastTiers?(agentIds: readonly string[]): LastTiers | null;
   // More history besides tasks and messages, by a short name, at most three.
   history?: Record<string, EntrySource>;
   // The same clock as the task service, so both agree on what has expired.
@@ -95,7 +100,6 @@ const machine = ({ identityWarning: warning, ...row }: Machine): Machine => ({
 export function createStateProvider(options: StateOptions): StateProvider {
   const { workspace, tasks, devices, messages, clients, capabilities, clock } = options;
   const timers = options.timers ?? systemTimers;
-  const sessionFacts = options.sessionFacts ?? (() => new Map());
   const listeners = new Set<Listener>();
   let cached: WorkspaceView | null = null;
   // Set by a commit that nobody was listening to. The next reader rebuilds.
@@ -117,9 +121,9 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const rows = facts.tasks.map(taskView);
     const texts = messages.waitingTexts?.();
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
-      agentId => structuredClone(messages.capability(agentId)), sessionFacts,
+      agentId => structuredClone(messages.capability(agentId)), options.sessionFacts,
       { waiting: texts?.counts, fromOwn: texts?.fromOwn, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
-        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, ownClient: options.own?.client });
+        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, lastTiers: options.lastTiers, ownClient: options.own?.client });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
@@ -140,6 +144,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
       ...options.remoteView && { remoteView: options.remoteView() }, ...options.remoteMinutes && { remoteMinutes: options.remoteMinutes() },
+      ...messages.waitingFromAfar && { waitingFromAfar: messages.waitingFromAfar() },
       ...messages.remotePlaces && { remotePlaces: messages.remotePlaces() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())

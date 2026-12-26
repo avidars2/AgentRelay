@@ -108,6 +108,8 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   // that the origin is not known. Nothing may take that for a local one.
   submit(input: unknown, origin?: ActionOrigin): Promise<Outcome>;
   audit: Ledger["page"]; history: ActionHistory;
+  // For the view. Null when it cannot be read.
+  lastTiers(agentIds: readonly string[]): ReturnType<Ledger["lastTiers"]> | null;
 } {
   const { db, tasks, messages, devices, sessions, waking, own, prompts, remoteView: shown, remoteMinutes: proofTime, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
@@ -458,6 +460,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     capabilities,
     audit: ledger.page,
     history: createActionHistory(ledger),
+    lastTiers(agentIds) { try { return ledger.lastTiers(agentIds); } catch { return null; } },
     // Never rejects. A fault that nobody expected is reported as unknown.
     async submit(input, origin) {
       try {

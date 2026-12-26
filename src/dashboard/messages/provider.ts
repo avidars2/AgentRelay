@@ -6,7 +6,7 @@ import {
 } from "../../../dashboard/src/contracts.js";
 import type { MessageProvider, SecretProof } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
-import { openPlaces, placesFromAfar } from "./afar.js";
+import { mostNamed, openPlaces, placesFromAfar } from "./afar.js";
 import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
@@ -121,6 +121,8 @@ export type MessageService = MessageProvider & {
   // it lets none go. messages and chats: those that are new. Stored, and safe inside the
   // transaction of an action. The next change that is told wakes their chats.
   letWaitingPass(most: number): { waiting: number; messages: number; chats: number };
+  // The number that letWaitingPass() compares, for the view. Null: not known, or more than the action takes.
+  waitingFromAfar(): number | null;
   // No chain is stopped for the next hours, from now on, and all counts start
   // again. null ends that at once. Only an operator channel may call this. Stored,
   // and safe inside the transaction of an action. The freeze action ends it too.
@@ -836,6 +838,12 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       const found = store.fromAfar();
       if (found.waiting <= most) store.letGo();
       return found;
+    },
+    waitingFromAfar() {
+      try {
+        const { waiting } = store.fromAfar();
+        return Number.isSafeInteger(waiting) && waiting >= 0 && waiting <= mostNamed ? waiting : null;
+      } catch { return null; }
     },
     letWork(hours: number | null) {
       if (hours === null) chains.endWindow();

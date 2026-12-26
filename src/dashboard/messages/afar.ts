@@ -6,6 +6,8 @@ import { bounds } from "./input.js";
 
 // most: as many as those that he writes at the machine have.
 export const placesFromAfar = { first: 10, least: 1, most: bounds.waiting } as const;
+// The most waiting messages that one action can let go. It has to name how many wait.
+export const mostNamed = 10_000;
 const allowed = z.int().min(placesFromAfar.least).max(placesFromAfar.most);
 const strictest = { places: placesFromAfar.least, damaged: true } as const;
 

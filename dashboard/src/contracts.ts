@@ -177,6 +177,13 @@ export type Agent = {
   // Absent: nothing, or that computer is not linked.
   worksAt?: { machine: string; tasks: number; running: number; primary: boolean; paused: boolean }[];
   name: string;
+  // Whether a name is stored for its working session. false: name is only a label that the
+  // service made, as for a session that was started from a terminal. Absent: not known.
+  named?: boolean;
+  // Whether its tier of now was last set from a remote browser, which can lower one and never
+  // raise it. Null: the record of that could not be read. Absent: not reported, which is not
+  // known either. Only for the page at the machine.
+  tierFromAfar?: boolean | null;
   // Only of a chat that joined on this computer: the key that has the session.
   fingerprint?: string;
   // Only of such a chat while it is not connected: since when, at the latest. The
@@ -462,6 +469,11 @@ export type WorkspaceView = {
   // waitingSince: when each text that waits on this machine was written, oldest
   // first, once for each reader, at most 500.
   textWait?: { hours: number; mostHours: number; waitingSince: number[] };
+  // How many messages that the operator wrote in remote browsers wait now, each counted once,
+  // however many read it. Those for paused agents count, and those that were let go before.
+  // chain_resume of a remote browser names this number. Null: it could not be read, or that
+  // action takes no number as high. Absent: not reported. Neither is zero.
+  waitingFromAfar?: number | null;
   // Other computers of the operator. Sent on once it was sent, like chains.
   // restarts: how often in an hour his messages from there may lift a limit here: let
   // the chains start again, or wake a chat past the limits on wakes. One message counts
