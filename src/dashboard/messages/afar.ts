@@ -14,13 +14,11 @@ const strictest = { places: placesFromAfar.least, damaged: true } as const;
 // is open.
 export function openPlaces(db: DatabaseSync) {
   const table = "dash_text_afar";
-  const create = "CREATE TABLE IF NOT EXISTS dash_text_afar (slot INTEGER PRIMARY KEY CHECK(slot = 1), places INTEGER NOT NULL)";
+  const create = "CREATE TABLE dash_text_afar (slot INTEGER PRIMARY KEY CHECK(slot = 1), places INTEGER NOT NULL)";
   const put = "INSERT INTO dash_text_afar (slot, places) VALUES (1, ?) ON CONFLICT (slot) DO UPDATE SET places = excluded.places";
   const has = () => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
-  function isRight() {
-    const columns = new Map(db.prepare(`PRAGMA table_info(${table})`).all().map(({ name, pk }) => [name, pk]));
-    return columns.get("slot") === 1 && columns.has("places");
-  }
+  // Exactly as it is made here. Another key or type could refuse a number or change it.
+  const isRight = () => db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)?.sql === create;
   // The table and its row together, so a table without a row is always one that lost it.
   function begin() {
     if (has()) return;
@@ -38,23 +36,27 @@ export function openPlaces(db: DatabaseSync) {
   }
   try { begin(); } catch { /* now() says that nothing is there */ }
 
+  // The number that counts, for everybody who asks. Whatever is missing, cannot be read or is no
+  // such number means the fewest.
+  function now(): { places: number; damaged?: true } {
+    try {
+      const stored = allowed.safeParse(db.prepare("SELECT places FROM dash_text_afar WHERE slot = 1").get()?.places);
+      return stored.success ? { places: stored.data } : strictest;
+    } catch { return strictest; }
+  }
+
   return {
-    // The number that counts, for everybody who asks. Whatever is missing, cannot be read or is no
-    // such number means the fewest.
-    now(): { places: number; damaged?: true } {
-      try {
-        const stored = allowed.safeParse(db.prepare("SELECT places FROM dash_text_afar WHERE slot = 1").get()?.places);
-        return stored.success ? { places: stored.data } : strictest;
-      } catch { return strictest; }
-    },
-    // In the transaction of the action. It also repairs what is damaged. A message that waits already
-    // stays, also with fewer places than wait.
+    now,
+    // In the transaction of the action. It also repairs what is damaged, and throws when the number
+    // would not count afterwards. A message that waits already stays, also with fewer places than wait.
     set(places: number) {
       if (!db.isTransaction) throw Error("The places for messages from afar are written outside a transaction");
       const value = allowed.parse(places);
-      if (has() && !isRight()) db.exec(`DROP TABLE ${table}`);
-      db.exec(create);
+      if (has() && (!isRight() || now().damaged)) db.exec(`DROP TABLE ${table}`);
+      if (!has()) db.exec(create);
       db.prepare(put).run(value);
+      const stored = now();
+      if (stored.places !== value || stored.damaged) throw Error("The places for messages from afar were not stored");
     }
   };
 }

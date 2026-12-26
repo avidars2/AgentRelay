@@ -435,9 +435,10 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     if ([...waiting.values()].filter(({ transport }) => transport === origin?.transport).length >= waitingLimit) {
       return denied("failed", "Too many actions wait for an answer. Nothing was sent. Try again in a moment.");
     }
-    // The receipt names who asked first, also when a repeat brings the answer.
-    const same = `${intent.operationId} ${request}`;
-    const by = unsure.has(same) ? unsure.get(same) : origin;
+    // The receipt names who asked first, also when a repeat brings the answer. But an attempt without
+    // a proof cannot have sent a confirmed secret from afar, so then it names the one that had it.
+    const same = `${intent.operationId} ${request}`, earlier = unsure.get(same);
+    const by = !unsure.has(same) || (intent.kind === "message" && secretProof(intent, origin) && !secretProof(intent, earlier)) ? origin : earlier;
     const answer = delegated(intent, request, by, origin);
     waiting.set(intent.operationId, { request, answer, transport: origin?.transport });
     try {

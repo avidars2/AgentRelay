@@ -95,7 +95,7 @@ export const coveredMoves = {
   freeze_off: true, pause_off: true,
   // Two ways to confirm the same result, so both have the same rule.
   approve: "by_work", verify: "by_work",
-  // After each of these a deploy has to be approved again before it starts.
+  // After each of these a deploy has to be approved again before it starts, or its result confirmed.
   resolve: true, reconcile: true, handoff_stopped: true, handoff_looser: true,
   correct_looser: true, deliver_looser: true,
   // It only takes away.
@@ -107,9 +107,12 @@ export const coveredMoves = {
   message_secret: false
 } as const satisfies Record<ProofMove, Covered>;
 
-// For by_work. That a merge is covered is a decision of the owner. A kind that is not known counts
-// as a deploy. The service starts no spend and no upload.
-const uncovered: ReadonlySet<Work | null> = new Set([null, "deploy", "destructive", "spend", "upload"]);
+// For by_work. A kind that has no entry stops the build, and at run time only one that says true is
+// covered. That a merge is covered is a decision of the owner. The service starts no spend and no upload.
+const coveredWork = {
+  research: true, documentation: true, edit: true, build: true, commit: true, assign: true, push: true, merge: true, security: true,
+  upload: false, spend: false, deploy: false, destructive: false
+} as const satisfies Record<Work, boolean>;
 
 // The same value again counts as the stricter move, so a retry is judged like the first attempt.
 const notMore = (asked: number, stored: number | null) => stored !== null && asked <= stored;
@@ -191,14 +194,14 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
 }
 
 // All that the page and the service have to know of an action. They ask this one function.
-// covered is false for a move that costs no proof.
+// covered is false for a move that costs no proof. An action that is not known is at the machine.
 export type Rule = { move: Move; need: Need; covered: boolean };
 export function ruleOf(body: IntentBody, facts: Facts): Rule {
-  const move = moveOf(body, facts), need: Need = remoteNeeds[move];
+  const move = moveOf(body, facts), need: Need = (remoteNeeds as Partial<Record<Move, Need>>)[move] ?? "machine";
   const covered = (coveredMoves as Partial<Record<Move, Covered>>)[move] ?? false;
   if (covered !== "by_work") return { move, need, covered };
   const work = "taskId" in body && body.taskId !== null ? facts.taskOf(body.taskId)?.work ?? null : null;
-  return { move, need, covered: !uncovered.has(work) };
+  return { move, need, covered: work !== null && coveredWork[work] === true };
 }
 
 // The same facts as far as a view has them. The view keeps the last role and tier of an agent

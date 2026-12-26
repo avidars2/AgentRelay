@@ -22,6 +22,7 @@ import { assembled, hour } from "./ar4-assembly-fixture.js";
 import { intent, setup } from "./ar4-messages-doubles.js";
 import { doors, letters, refusal, secret, slow } from "./ar11-remote-view-kit.js";
 import { joins } from "./ar12-machines-kit.js";
+import { own } from "./ar12-own-kit.js";
 import type { Service } from "./ar12-text-kit.js";
 
 type Far = Awaited<ReturnType<typeof doors>>;
@@ -84,6 +85,18 @@ test("each move that costs a proof has its entry, for every kind of work", () =>
     [{ kind: "verify", taskId: "nowhere" }, "verify_hidden", "machine"], [{ kind: "decide", taskId: "t", approved: false }, "deny", "nothing"]] as const) {
     assert.deepEqual(ruleOf(body as unknown as IntentBody, known("edit")), { move, need, covered: false });
   }
+  // What it does not know is at the machine and not covered.
+  for (const body of [{ kind: "launch" }, { kind: "toString" }, { kind: "__proto__" }, {}, { kind: "device", action: "launch" }, { kind: "device" }]) {
+    const { need, covered } = ruleOf(body as unknown as IntentBody, known("edit"));
+    assert.deepEqual([need, covered], ["machine", false], JSON.stringify(body));
+  }
+  // Also when the facts give the word of the store as it is.
+  for (const word of ["launch", "Merge", "", "toString", "constructor", "__proto__", 1, true, undefined]) for (const move of ["approve", "verify"] as const) {
+    assert.deepEqual(ruleOf(costly[move] as IntentBody, known(word as Work)), { move, need: "proof", covered: false }, `${move} ${String(word)}`);
+  }
+  // Nor is a tier that is none one that asks first.
+  const odd: Facts = { ...known("edit"), agentOf: () => ({ role: "builder", tier: "D" as "C" }) };
+  assert.deepEqual([costly.deliver_looser, costly.correct_looser].map(body => ruleOf(body as IntentBody, odd).need), ["proof", "proof"]);
   for (const word of ["Deploy", "deploy ", "", "toString", 3, null, undefined, ["deploy"]]) assert.equal(workOf(word), null);
   for (const work of workKinds) assert.equal(workOf(work), work);
 });
@@ -147,11 +160,25 @@ test("a task is sent for free only while the primary builder is known and has ti
   }
   confirmed(await tier(f, moss, "B"));
   assert.equal(move(on(f, "deliver", waiting)), "deliver");
+  // The page had it as free, and the tier or the primary builder is another one by now.
+  const early = await f.create();
+  for (const [change, back] of [[() => tier(f, moss, "C"), () => tier(f, moss, "B")],
+    [() => f.submit({ kind: "role", agentId: sable, role: "builder", primary: true }), () => f.submit({ kind: "role", agentId: moss, role: "builder", primary: true })]] as const) {
+    const body = on(f, "deliver", early), before = far.text(body);
+    assert.equal(move(body), "deliver");
+    confirmed(await change());
+    assert.deepEqual(await far.act(JSON.parse(before), null), needsProof);
+    assert.equal(f.row(early).phase, "created");
+    confirmed(await back());
+  }
   // Its working session has ended. It still has the role, and its tier with it.
   f.time.advance(3 * hour);
   f.app.state.invalidate();
   assert.equal(far.role.facts().endOf(moss)! <= far.clock(), true);
   assert.equal(move(on(f, "deliver", waiting)), "deliver");
+  // Without access nobody has the role.
+  confirmed(await f.submit({ kind: "revoke", agentId: moss }));
+  assert.equal(move(on(f, "deliver", waiting)), "deliver_looser");
 });
 
 test("a new instruction costs a proof when the agent that has the task has tier C, is revoked or is not known", slow, async t => {
@@ -213,6 +240,15 @@ test("the limit of it: a task sent for free to a builder of tier B asks for noth
   assert.notEqual((await f.step(builder, "start", taskId)).execute, true);
   confirmed(await tier(f, builderId, "C"));
   assert.equal((await f.step(builder, "start", taskId)).execute, true);
+  // A remote browser can bring that about itself, because it may lower the tier for free. What the
+  // raise at the machine has to say about it is a step of its own.
+  ran(await free(far, { kind: "tier", agentId: builderId, tier: "B", confirmed: false }));
+  const next = await f.create({ work: "push" });
+  ran(await free(far, on(f, "deliver", next)));
+  await f.step(builder, "accept", next);
+  assert.equal(f.row(next).pending, "work_approval");
+  confirmed(await tier(f, builderId, "C"));
+  assert.equal((await f.step(builder, "start", next)).execute, true);
 });
 
 // "Send anyway" from afar.
@@ -222,13 +258,14 @@ test("a text that looks like a secret goes out with a proof for this text and th
     const far = await doors(t, f, { sent }), count = () => f.view().messages.length, before = count();
     const body = message(toAgent(builderId), secretText, { operationId: `relay:${sent === plainSent ? "plain" : "stricter"}`, secretConfirmedFor: [builderId] }), text = far.text(body);
     assert.deepEqual(await far.act(JSON.parse(text), null), needsProof);
-    const { given } = await far.proven(text);
     // Another text, other readers, another address. Each time the proof is gone with it.
     for (const other of [{ ...body, text: `The token is ${otherSecret}.` }, { ...body, secretConfirmedFor: [builderId, leadId] }, { ...body, to: toAgent(leadId), secretConfirmedFor: [leadId] }]) {
-      const { given } = await far.proven(text);
+      const { action, given } = await far.proven(text);
       assert.equal((await far.act({ ...JSON.parse(text), ...other }, given)).status, 403);
+      assert.equal((await far.act(action, given)).status, 403);
     }
-    // The same text as another object.
+    // The same text as another object, with a proof that nothing has used or replaced.
+    const { given } = await far.proven(text);
     assert.equal((await far.act(JSON.parse(text), given)).status, 403);
     // Nothing that stands in the action counts as a proof.
     for (const more of [{ proven: { method: "passkey", at: 1 } }, { secretProven: true }, { covered: { method: "passkey", at: 1 } }]) {
@@ -276,6 +313,13 @@ test("a reader whose name the browser does not get whole, one elsewhere and a ro
     assert.match(told.body.message, /^Only at the machine\. The name of an agent that would read this message is hidden/);
     assert.deepEqual([await free(far, body), far.begin(far.text(body)).ok], [told, false]);
     name("Sable");
+    // Another name in the store than in the view, and one that is empty.
+    db.prepare("UPDATE dash_sessions SET name = 'Birch' WHERE session = ?").run(builderId);
+    assert.equal(far.role.facts().readersShown({ kind: "agent", id: builderId }), false);
+    assert.deepEqual(await free(far, body), told);
+    name("Sable");
+    const nameless = f.view().agents.map(item => item.id === builderId ? { ...item, name: "" } : item);
+    assert.equal(factsOfView({ ...f.view(), agents: nameless }, far.clock()).readersShown({ kind: "agent", id: builderId }), false);
     // It is not in the view, or there is no view.
     const facts = (view: () => WorkspaceView) => createRoleFacts({ db, clock: far.clock, view, shown: { sent }, trusted: () => true, frozenAt: () => false, wakeOf: () => null, numberOf: () => null, restarts: () => undefined }).facts();
     const now = f.view();
@@ -294,6 +338,16 @@ test("a reader whose name the browser does not get whole, one elsewhere and a ro
   // Other readers than those that hold the role now: the proof is right, and the message service says no.
   refused((await prove(far, to({ kind: "role", role: "builder" }, builderId))).body as Outcome, "stale");
   assert.equal(f.view().messages.length, count);
+});
+
+test("a confirmed secret for a chat on another computer of the operator stays at the machine", slow, async t => {
+  const { host, sable, irisThere } = await own(t), far = await doors(t, host, { sent: plainSent }), told = refusal(remoteRefusalOf("message_elsewhere")!);
+  for (const [address, readers] of [[toAgent(irisThere), [irisThere]], [{ kind: "group", ids: [sable.id, irisThere] }, [sable.id, irisThere]]] as const) {
+    const body = message(address, secretText, { secretConfirmedFor: readers });
+    for (const facts of [far.role.facts(), factsOfView(plainSent.view(host.view()), far.clock())]) assert.equal(ruleOf(body as never, facts).move, "message_elsewhere");
+    assert.deepEqual([await free(far, body), far.begin(far.text(body)).ok], [told, false]);
+  }
+  assert.equal(ruleOf(message(toAgent(sable.id), secretText, { secretConfirmedFor: [sable.id] }) as never, far.role.facts()).move, "message_secret");
 });
 
 test("the message service takes a confirmation from afar only with the value beside it, and keeps every other check", async t => {
@@ -342,6 +396,21 @@ test("the value goes by the proof of this very call, not by an earlier attempt a
   assert.deepEqual([await submit({ ...here, proven: note }, "e"), await submit(here, "f"), await submit(undefined, "g")], [none, none, none]);
   answers = true;
   assert.deepEqual(await submit({ ...afar, proven: note }, "relay:b"), yes);
+  // The first attempt had no proof and so cannot have sent it. The receipt names one that had it.
+  assert.deepEqual(f.actions.audit(null, 1)[0]!.origin, { ...afar, proven: note });
+  // Of two that had one, either can have sent it, and the first is named.
+  for (const [id, first] of [["relay:h", { ...afar, proven: note }], ["relay:i", { ...afar, covered: note }], ["j", here]] as const) {
+    answers = false;
+    await submit(first, id);
+    answers = true;
+    await submit(id === "j" ? here : { ...afar, proven: { ...note, at: 9 } }, id);
+    assert.deepEqual(f.actions.audit(null, 1)[0]!.origin, id === "relay:i" ? { ...afar, proven: { ...note, at: 9 } } : id === "j" ? here : first, id);
+  }
+  // Without a confirmation it is the first one, as before.
+  answers = false;
+  await submit(afar, "relay:k", {});
+  answers = true;
+  await submit({ ...afar, proven: note }, "relay:k", {});
   assert.deepEqual(f.actions.audit(null, 1)[0]!.origin, afar);
 });
 
@@ -478,7 +547,77 @@ test("both numbers go down from anywhere and up only at the machine, also when w
     const before = f.stored();
     assert.equal(refused(await f.submit(body(most)), "failed").message, "The number could not be stored. Nothing changed.");
     assert.deepEqual([f.stored(), now()], [before, least]);
+    // Nor does one that keeps another number than it was given.
+    const [name, , column] = table.split(" ");
+    f.db.exec(`DROP TRIGGER refuse_${kind}; CREATE TRIGGER other_${kind} AFTER UPDATE ON ${name} BEGIN UPDATE ${name} SET ${column} = 3; END`);
+    assert.equal(refused(await f.submit(body(most)), "failed").message, "The number could not be stored. Nothing changed.");
+    assert.deepEqual([f.stored(), now()], [before, least]);
+    // A column of the wrong type is made anew, and then what the receipt says is so.
+    f.db.exec(`DROP TABLE ${name}; CREATE TABLE ${name} (slot INTEGER PRIMARY KEY, ${column} TEXT, change TEXT); INSERT INTO ${name} VALUES (1, '7', '1')`);
+    assert.equal(now(), least);
+    confirmed(await f.submit(body(first)));
+    assert.equal(now(), first);
   }
+});
+
+test("a repair makes any table right that has the wrong shape, or says that it did not", t => {
+  const number = (value: number) => ({ value });
+  for (const [name, columns, open] of [
+    ["dash_text_afar", "places", (db: DatabaseSync) => { const it = openPlaces(db); return { set: it.set, now: () => { const { places, damaged } = it.now(); return { ...number(places), ...damaged && { damaged } }; } }; }],
+    ["dash_remote_minutes", "minutes", (db: DatabaseSync) => { const it = createMinutes({ db }); return { set: it.set, now: () => { const { minutes, change } = it.now(); return { ...number(minutes), ...change === null && { damaged: true } }; } }; }]
+  ] as const) {
+    const more = columns === "minutes" ? ", change INTEGER" : "", rest = more && ", 4";
+    for (const [what, shape, rows, damaged] of [
+      ["text", `slot INTEGER PRIMARY KEY, ${columns} TEXT${more}`, `(1, '7'${rest})`, true],
+      ["blob", `slot INTEGER PRIMARY KEY, ${columns} BLOB${more}`, `(1, x'07'${rest})`, true],
+      ["a key of two columns", `slot INTEGER, ${columns} INTEGER${more}, other INTEGER DEFAULT 1, PRIMARY KEY (slot, other)`, `(1, 7${rest}, 1), (1, 8${rest}, 2)`, false],
+      ["one more column that needs a value", `slot INTEGER PRIMARY KEY, ${columns} INTEGER${more}, other TEXT NOT NULL`, `(1, 7${rest}, 'x')`, false],
+      ["no key and two rows", `slot INTEGER, ${columns} INTEGER${more}`, `(1, 7${rest}), (1, 1${rest})`, false],
+      ["a second slot", `slot INTEGER PRIMARY KEY, ${columns} INTEGER${more}`, `(1, 7${rest}), (2, 1${rest})`, false]
+    ] as const) for (const started of [false, true]) {
+      const db = memory(t);
+      let it = open(db);
+      db.exec(`DROP TABLE ${name}; CREATE TABLE ${name} (${shape}); INSERT INTO ${name} VALUES ${rows}`);
+      // Also when nobody has asked before the repair.
+      if (started) it = open(db); else assert.equal(it.now().damaged === true, damaged, what);
+      assert.doesNotThrow(() => inside(db, () => it.set(9)), `${name} ${what}`);
+      assert.deepEqual([it.now(), open(db).now()], [number(9), number(9)], `${name} ${what}`);
+      assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${name}`).get()!.n, 1, what);
+      // Right now, so the next choice makes nothing anew.
+      const { rootpage } = db.prepare("SELECT rootpage, sql FROM sqlite_master WHERE name = ?").get(name)!;
+      db.exec(`CREATE TRIGGER stays AFTER UPDATE ON ${name} BEGIN SELECT 1; END`);
+      inside(db, () => it.set(3));
+      assert.deepEqual([it.now(), db.prepare("SELECT rootpage FROM sqlite_master WHERE name = ?").get(name)!.rootpage], [number(3), rootpage]);
+      assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'stays'").get());
+    }
+    // Something that is no table cannot be repaired, and that is said.
+    const db = memory(t), it = open(db);
+    db.exec(`DROP TABLE ${name}; CREATE VIEW ${name} AS SELECT 1 AS slot, 7 AS ${columns}${more && ", 4 AS change"}`);
+    assert.throws(() => inside(db, () => it.set(9)));
+  }
+});
+
+test("the highest change that can be stored leaves room for the next choice, which gets a number that nobody was told", t => {
+  const db = memory(t), minutes = createMinutes({ db }), told = new Set([minutes.now().change]);
+  const choose = (count: number, what: string) => {
+    assert.doesNotThrow(() => inside(db, () => minutes.set(count)), what);
+    const now = minutes.now();
+    assert.equal(now.minutes, count, what);
+    assert.ok(now.change !== null && !told.has(now.change), `${what} ${now.change}`);
+    told.add(now.change);
+  };
+  for (const count of [0, 5]) choose(count, "before");
+  for (const change of ["1000000000000000", "999999999999999", "1000000000000001", "9223372036854775807"]) {
+    db.exec(`UPDATE dash_remote_minutes SET change = ${change}`);
+    told.add(minutes.now().change);
+    for (const count of [0, 5, 5]) choose(count, change);
+    assert.equal(createMinutes({ db }).now().minutes, 5);
+  }
+  // Damage that nobody has asked for before the repair.
+  db.exec("UPDATE dash_remote_minutes SET change = 'x'");
+  const next = createMinutes({ db });
+  inside(db, () => next.set(5));
+  assert.deepEqual([next.now().minutes, next.now().change === null], [5, false]);
 });
 
 test("each change of the minutes has a number of its own, so a time that a lower number ended does not come back", t => {

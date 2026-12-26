@@ -250,17 +250,22 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
   destructive work. With a free task, somebody with the unlocked phone could have it push
   and merge without any proof.
 - **Turned down.** Keeping it free. A proof for every task.
-- **As built.** The tier of the primary builder itself counts. What the role communication
-  limits or the tier of the orchestrator make of it can be more tomorrow. While nobody is
-  the primary builder a task costs a proof too, because whoever takes the role next gets
-  it. A new instruction for a task that somebody with tier C has costs the same, by a
-  [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
+- **As built.** By [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm), the
+  builder's own tier counts, a task costs a proof while nobody is the primary builder, and
+  so does a new instruction for a task that somebody with tier C has.
 - **What stays free.** A message to a builder of tier C, and one to the orchestrator, who
-  can make and send a task himself. Both may act on it. So the proof makes misuse harder
-  and does not rule it out.
+  can make and send a task himself. Both may act on it. A handoff from one builder of
+  tier C to another is free too, and the new one reads the note that comes with it. So the
+  proof makes misuse harder and does not rule it out.
 - **What it does not reach.** A task that was sent for free while its builder had tier B
-  stays with him when the machine raises him to tier C later. Then it can push and merge
-  without asking. The page at the machine does not say so yet.
+  stays there when the machine raises the builder to tier C later. Then the builder can
+  push and merge without asking. Somebody with the unlocked phone can prepare that:
+  lowering a tier is free, so they lower a builder of tier C to B and send it a push for
+  free. Once the owner raises it again at the machine, the push starts without asking.
+  This is to be closed where the machine raises a tier, and not in the rule for a remote
+  browser. Before remote access can be turned on, the button for it has to say how many of
+  the builder's open tasks were sent or changed from a remote browser. So does the button
+  that makes a builder of tier C the primary one. Neither is built.
 
 ### 16. After one proof most actions need no other for five minutes
 
@@ -307,13 +312,15 @@ the proof arrives, it is refused and nothing changes.
 ### 19. Messages from remote browsers have ten places for each chat, as a setting
 
 *Answered by the owner, 26 December 2026.* Ten was a ruling of the orchestrator. The owner
-confirmed it as the default and wants a setting. The number is how many messages from all remote browsers together can wait for one chat.
+confirmed it as the default and wants a setting. The number is how many messages from all
+remote browsers together can wait for one chat.
 
 - **Reason.** They take no places from messages written at the machine, so nobody with the
   phone can fill those.
-- **As built.** Any number from 1 to 50. A message that waits already stays when the number
-  goes down. If the stored number is missing or damaged, 1 counts. The number is also
-  how many of these messages one "let them go on" can let through for each chat.
+- **As built.** Any number from 1 to 50, by a
+  [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm). A message that waits
+  already stays when the number goes down. The number is also how many of these messages
+  one "let them go on" can let through for each chat.
 - **Not decided.** Where the number is changed is a [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm) for now.
 
 ### 20. The search looks only into the text that a page shows
@@ -334,8 +341,8 @@ orchestrator, under which it was possible only at the machine.
 
 - **Reason.** The owner gave none.
 - **As built.** The proof is for this text and these readers, and no earlier proof covers
-  it. A message to another computer, or to a role that nobody holds, stays at the machine.
-  So does one to an agent whose name the browser did not get whole.
+  it. Some such messages stay at the machine, by a
+  [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
 - **Turned down.** Only at the machine. Free, as at the machine.
 
 ## Rulings of the orchestrator, for the owner to confirm
@@ -346,6 +353,14 @@ These are no decisions of the owner. He can change each of them.
   can be raised only at the machine. A remote browser may lower them freely. Zero minutes
   mean one proof for one action. The minutes go up to 15, and if the stored number is
   missing or damaged, 0 counts. Lowering is never refused because a page is out of date.
+- **The range of the places** is 1 to 50. That is as many as messages from the machine
+  have. If the stored number is missing or damaged, 1 counts.
+- **A task costs a proof while nobody is the primary builder.** Whoever takes the role next
+  gets it, and that can be a builder of tier C.
+- **The builder's own tier counts** for decision 15. What the role communication limits or
+  the tier of the orchestrator make of it can be more tomorrow.
+- **A confirmed secret stays at the machine** when it would go to another computer or to a
+  role that nobody holds, and when the browser did not get the name of a reader whole.
 - **A new instruction for a task that an agent of tier C has** costs one proof. So does one
   for a task whose owner has no access any more or is not known. For an owner of tier A or
   B it is free, and for a task that nobody has taken. That one goes back and has to be sent

@@ -2260,3 +2260,33 @@ them only after an assertion was added.
 Not run: a browser, a real passkey, the browser checks, Windows, and the minutes in the assembled program.
 
 Next permitted step: the review of this revision.
+
+## 2026-12-26 · AR11.5: the fixes after the review of the table of moves
+
+Scope: the security review of `f3a737c`, which found nothing that has to be fixed before the merge and four smaller
+points, and a second reading by another model. `epic/ar11` with the one journal file of the stores is merged into the
+branch.
+
+- `ruleOf` is closed by itself. An action that it does not know is only at the machine. Each kind of work has an
+  entry that says whether an earlier proof covers it, so a new kind stops the build, and an unknown word is not covered.
+- A repair of the two stored numbers makes the table anew whenever it is not exactly the table that belongs there or
+  its number does not count. Then it reads the number back, and the receipt says "could not be stored" when it is
+  another one. Before, a column of the wrong type gave a receipt that said "done", and the stricter number stayed.
+- A choice of the minutes gets a number that nobody was told since the start of the service, also after the highest
+  one that can be stored.
+- The name of a reader has to be the stored one and not empty, or the confirmation of a secret stays at the machine.
+- When a first attempt had no proof and a later one with the same id had it, the receipt names the later one. This
+  is only for a confirmed secret, which the first cannot have sent.
+- ADR 0004 names two more free ways to a builder of tier C, and four rulings for the owner that stood there as settled.
+
+Open, and a condition before remote access can be turned on: the button at the machine that raises a builder to tier C,
+or makes one of tier C the primary builder, has to say how many of its open tasks were sent or changed from a remote
+browser. Somebody with the unlocked phone can lower the builder first, send it a push for free and wait for the raise.
+
+Checks: both typechecks pass, all 1,244 unit tests of the dashboard and all 2,103 tests of the full root suite, 828 of
+them `ar11`, none skipped. 27 planted faults, one at a time in a copy of the built files, were each caught by a failed
+assertion, three of them only after assertions were added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the minutes in the assembled program.
+
+Next permitted step: the merge into `epic/ar11`.

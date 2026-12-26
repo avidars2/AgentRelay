@@ -24,10 +24,11 @@ export function partsOf(view: Pick<WorkspaceView, "agents">, task: Texts & Pick<
   return shown.some(isCut) ? { hidden: true, cut: true } : { hidden: shown.some(hasMark) };
 }
 
-// Whether it got the name of each of these agents whole. One that it did not get has none.
+// Whether it got the name of each of these agents whole. One that it did not get, or
+// that is empty, is none.
 export const areReadersShown = (view: Pick<WorkspaceView, "agents">, ids: readonly (string | undefined)[]): boolean => ids.length > 0 && ids.every(id => {
   const name = id === undefined ? undefined : view.agents.find(item => item.id === id)?.name;
-  return typeof name === "string" && !hasMark(name) && !isCut(name);
+  return typeof name === "string" && name !== "" && !hasMark(name) && !isCut(name);
 });
 
 // The receipt of the switch at the machine.

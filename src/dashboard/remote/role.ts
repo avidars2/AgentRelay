@@ -26,6 +26,8 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
 }): { facts(): Facts; policy(): number } {
   const agent = db.prepare(`SELECT g.role, g.tier, g.expires, s.machine, s.paused, c.paused AS home FROM task_grants AS g
     LEFT JOIN dash_sessions AS s ON s.session = g.session LEFT JOIN dash_own_chats AS c ON c.session = g.session WHERE g.session = ?`);
+  // It stays after the access was revoked, as in the view.
+  const nameOf = db.prepare("SELECT name FROM dash_sessions WHERE session = ?");
   const limit = db.prepare("SELECT tier FROM task_routes WHERE sender = ? AND recipient = ?");
   // evidence is the one that the view shows: the last note that was not a result report,
   // which can be older than the newest version. See latest() in task-journal.ts.
@@ -76,7 +78,13 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
           return readers.length > 0 && readers.every(isHere) ? "no" : "yes";
         },
         primaryOf(role) { return (primary.get(role)?.session ?? null) as string | null; },
-        readersShown(to) { try { return areReadersShown(seen(), readersOf(to, now)); } catch { return false; } },
+        // The shown name has to be the stored one, as with the texts of a task.
+        readersShown(to) {
+          try {
+            const sent = seen(), readers = readersOf(to, now);
+            return areReadersShown(sent, readers) && readers.every(id => sent.agents.find(item => item.id === id)!.name === nameOf.get(id!)?.name);
+          } catch { return false; }
+        },
         // The service stores 0 once it has seen the end. Before that the end itself is there.
         endOf(id) { const row = agent.get(id); return row ? Number(row.expires) : null; },
         agentOf(id) { const row = agent.get(id); return row ? { role: row.role as Role, tier: row.tier as Tier } : null; },
