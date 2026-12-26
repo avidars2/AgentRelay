@@ -1,16 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Connection, WorkspaceSource, WorkspaceView } from "../contracts";
 import { OverlayRoot } from "../components/overlay";
 import { createActions, type Actions } from "../shared/actions";
 import { isLive } from "../shared/live";
 import { findDesign } from "../shared/registry";
-import { useWorkspace, WorkspaceProvider } from "../shared/workspace";
+import { pageOf } from "../shared/remote-page";
+import { readHash, useWorkspace, WorkspaceProvider } from "../shared/workspace";
 import { ShellBar } from "./bar";
 import { Boundary } from "./boundary";
 import { LiveGate, type Gone } from "./gate";
 import { Notices, Unresolved } from "./notices";
 import { PlainLayout } from "./plain";
 import { reloadPage } from "./reload";
+import { RemoteGate } from "./remote-gate";
+
+const unwatched = () => () => {};
+const nothing = () => null;
 
 export function App({ source }: { source: WorkspaceSource }) {
   const [view, setView] = useState<WorkspaceView>();
@@ -23,6 +28,11 @@ export function App({ source }: { source: WorkspaceSource }) {
   const kept = useRef<{ id: string | null; actions: Actions }>(null);
   kept.current ??= { id: null, actions: createActions() };
   const [gone, setGone] = useState<Gone>();
+  // What a remote page shows instead of the workspace, in the design of its address.
+  const page = pageOf(source), screen = useSyncExternalStore(page?.watch ?? unwatched, page?.screen ?? nothing);
+  const theme = page && findDesign(readHash(location.hash).variation)?.theme || "theme-plain";
+  const instead = page && screen && <RemoteGate page={page} screen={screen} gone={gone} theme={theme}
+    reason={"reason" in connection ? connection.reason : undefined} />;
   useEffect(() => {
     let current = true;
     // A snapshot that was asked for before a goodbye must not bring the view back.
@@ -74,14 +84,14 @@ export function App({ source }: { source: WorkspaceSource }) {
       {/* Another workspace on the same address starts clean. The same one keeps
           drafts and unanswered actions, also through a new sign-in. */}
       <WorkspaceProvider key={view.id} source={source} view={view} connection={connection} actions={kept.current.actions}>
-        {covered && isLive(source)
+        {instead ? <>{instead}<div className={theme}><Notices unresolvedOnly /></div></> : covered && isLive(source)
           ? <><LiveGate source={source} connection={connection} /><div className="theme-plain"><Notices unresolvedOnly /></div></>
           : <Frame />}
       </WorkspaceProvider>
     </Boundary>;
   }
-  if (isLive(source)) return <><LiveGate source={source} connection={connection} gone={gone} />
-    <div className="theme-plain"><Unresolved actions={kept.current.actions} /></div></>;
+  if (isLive(source)) return <>{instead ?? <LiveGate source={source} connection={connection} gone={gone} theme={theme} />}
+    <div className={theme}><Unresolved actions={kept.current.actions} /></div></>;
   const reason = failure ?? ("reason" in connection ? connection.reason : undefined);
   return <div className="theme-plain gate"><main>
     <h1>AgentRelay</h1>

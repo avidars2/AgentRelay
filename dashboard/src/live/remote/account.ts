@@ -6,7 +6,10 @@ import type { Connection, Intent, Outcome } from "../../contracts.js";
 import { ageMs, earlyTexts, type WindowFrame } from "../contracts/channel.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
 import { limits } from "../contracts/wire.js";
+import type { RemotePage } from "../../shared/remote-page.js";
+import { openEnrol, type EnrolOutside } from "./enrol.js";
 import { bytesOf, readRecord } from "./keys.js";
+import { joinPage } from "./page.js";
 import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Attempts } from "./proof.js";
 import { openRemote, remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener, type Outside, type RemoteSource, type RemoteStore } from "./source.js";
 
@@ -621,19 +624,36 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
   };
 }
 
-// The source of a remote page with its account, so that a dialog can prove what it shows.
-export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {}, outside: Partial<AccountOutside> = {}): RemoteSource & Pick<Account, "proof"> {
+// The source of a remote page with its account and its screens. A dialog proves through it what it shows.
+export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {}, outside: Partial<AccountOutside> = {},
+  enrolling: Partial<EnrolOutside> = {}): RemoteSource & Pick<Account, "proof"> & { readonly page: RemotePage } {
+  // Before anything else, because it takes a one-time link out of the address.
+  const enrol = openEnrol(enrolling);
   const read = given.record ?? (timers => readRecord(indexedDB, timers));
   let browser: string | null = null;
   const account = openAccount({ browser: () => browser, forget: () => store.clear() }, outside);
-  const source = openRemote(store, account.listener, { ...given, async record(timers) {
+  let joined: ReturnType<typeof joinPage> | null = null;
+  const listener: AccountListener = { ...account.listener, goodbye(reason) {
+    const next = account.listener.goodbye(reason);
+    joined?.goodbye(reason);
+    return next;
+  } };
+  const source = openRemote(store, listener, { ...given, async record(timers) {
     const found = await read(timers);
-    // The enrolment does not keep the id yet. Until it does, a passkey is refused in words.
     const { browser: id } = fields(found);
     browser = isBrowserId(id) ? id : null;
     return found;
   } });
   // The first watcher, so the account knows of an end before any screen does.
   source.watchConnection(account.connection);
-  return { ...source, proof: account.proof, close() { source.close(); account.close(); } };
+  joined = joinPage(source, account, enrol, now => now.state !== "error" ? null
+    : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null);
+  const { page, watchConnection, close } = joined;
+  return { ...source, proof: account.proof, page, watchConnection, signOut: async () => await page.signOut() === null,
+    close() {
+      close();
+      enrol.close();
+      source.close();
+      account.close();
+    } };
 }

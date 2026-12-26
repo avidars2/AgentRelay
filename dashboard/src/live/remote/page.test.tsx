@@ -44,7 +44,7 @@ async function remote(method: "passkey" | "password" = "passkey", id: string | u
   const source = openRemotePage(createViewStore(), {
     framed: () => false, able: () => true, random: () => 0,
     page: () => ({ querySelectorAll: (name: string) => [{ getAttribute: () => name.includes("agentrelay-relay") ? "wss://agents.example.com" : "A".repeat(43) }] }) as never,
-    record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43), ...id && { browser: id } }),
+    record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43), ...id && { browser: id } } as never),
     socket() {
       const socket = { protocol: "agentrelay.channel.1", extensions: "", send() {}, close() {} } as unknown as WebSocket;
       queueMicrotask(() => socket.onopen!({} as never));

@@ -109,7 +109,7 @@ test("without a record the page says so, makes no connection and leaves no datab
   const page = await context.newPage();
   await page.goto(`${served.origin}/#launch=abc`);
   await expect(page.getByText(remoteText.notEnrolled)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Connection problem" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This browser has not been added yet" })).toBeVisible();
   // Longer than the first wait for a new attempt.
   await page.waitForTimeout(2_000);
   expect([served.offers, served.asked.filter(path => path === "/")]).toEqual([[], ["/"]]);

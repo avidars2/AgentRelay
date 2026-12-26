@@ -2826,3 +2826,26 @@ sealed channel, because the new test did. The test was changed and the rule stay
 Not run: a prompt of a real browser, a password manager, Safari, a phone, and the assembled program.
 
 Next permitted step: the review of this step.
+
+## 2026-12-26 · AR11.4 step 6c: the screens of the remote page
+
+Scope: what the page of a remote browser shows instead of the workspace, for
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49). It joins the enrolment (6b), the account (6a) and the dialogs (6d).
+
+- `dashboard/src/live/remote/page.ts` decides which screen stands there. The screens are in `dashboard/src/shell/remote-gate.tsx`, and
+  their words in `remote-words.ts`. They read `dashboard/src/shared/remote-page.ts` and never import the live client.
+- **The screen follows the account and not the store.** After a lock, a removal, a revoke, a switch-off or ten idle minutes the
+  page drops the view, the drafts, the selection and an open dialog. Before this step the last view stayed on the screen.
+- The page takes a one-time link out of the address before anything else reads it, or takes a pasted one. Each step of the
+  enrolment and each way to fail has a sentence. The operator is asked to compare all five groups.
+- The page asks the browser to keep the screen on while the fingerprint is there, and says not to lock the device when it cannot.
+- The sign-in opens no prompt by itself. The password leaves its field with each try, before any answer.
+- A sign-out that was not saved says so on the page after it.
+- The preview shows every screen with invented data, for example at `?remote&screen=compare#/A/overview`.
+
+Two tests expected the heading "Connection problem" in a browser without an entry. It is now "This browser has not been added yet".
+No other expectation changed.
+
+Not run: a prompt of a real browser, a real wake lock, a password manager, Safari, a phone and a real relay.
+
+Next permitted step: the review of this step.

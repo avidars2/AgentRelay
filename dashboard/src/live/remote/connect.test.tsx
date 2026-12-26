@@ -67,7 +67,7 @@ test("with the tag it has the remote source, which asks no other tab, no page ad
   const source = await opened();
   render(<App source={source} />);
   expect(await screen.findByText(remoteText.notEnrolled)).toBeInTheDocument();
-  expect(screen.getByRole("heading")).toHaveTextContent("Connection problem");
+  expect(screen.getByRole("heading")).toHaveTextContent("This browser has not been added yet");
   expect(screen.queryByText(/terminal/)).not.toBeInTheDocument();
   expect([made, sessionStorage.length]).toEqual([["indexedDB agentrelay-remote"], 1]);
 });
