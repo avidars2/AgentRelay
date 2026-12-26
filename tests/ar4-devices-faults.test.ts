@@ -136,11 +136,48 @@ test("a dialed address that never answers is given up, and closing waits for nob
   assert.ok(Date.now() - closing < 1000);
 });
 
+// The timers of quiet links, run only by the test. With a short real one a machine that
+// stands still for a moment misses the answer, and the link is closed although it is alive.
+const idleMs = 61_000;
+function quietTimers(t: TestContext) {
+  type Quiet = { armed: boolean; run(): void };
+  // Those of open links, oldest first.
+  const running = new Set<Quiet>();
+  const { setTimeout: real, clearTimeout: clear } = globalThis;
+  const set = (run: () => void, ms?: number, ...rest: never[]) => {
+    if (ms !== idleMs) return real(run, ms, ...rest);
+    const timer = { armed: true, run, unref: () => timer, refresh: () => { timer.armed = true; return timer; } };
+    running.add(timer);
+    return timer;
+  };
+  t.mock.method(globalThis, "setTimeout", Object.assign(set, real) as unknown as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", (timer: never) => { if (!running.delete(timer)) clear(timer); });
+  // Nothing came for the whole time. Returns whether the service would notice the next time.
+  const pass = (timer: Quiet) => {
+    assert.equal(timer.armed, true, "the time runs");
+    timer.armed = false;
+    timer.run();
+    return timer.armed;
+  };
+  return { running, pass,
+    // The same, and then something comes. That starts the time again.
+    async answered(timer: Quiet) {
+      assert.equal(pass(timer), true);
+      timer.armed = false;
+      await until(() => timer.armed, "the answer");
+    } };
+}
+
 test("a quiet link must answer, and one that does not is closed", { timeout: 30_000 }, async t => {
-  const a = await station(t, "Studio Mac", { idleMs: 150 }).open();
-  const b = await station(t, "Build laptop", { idleMs: 150 }).open();
+  const quiet = quietTimers(t);
+  const a = await station(t, "Studio Mac", { idleMs }).open();
+  const b = await station(t, "Build laptop", { idleMs }).open();
   await pair(a, b);
-  await pause(1000);
+  // Both ends may have dialed. Then one of the two connections still ends.
+  const connections = (of: Station) => (of.devices as unknown as { links: { slots: Set<unknown> } }).links.slots.size;
+  await until(() => connections(a) === 1 && connections(b) === 1 && quiet.running.size === 2, "one link");
+  // One end asks at a time, so what it hears is the answer.
+  for (let round = 0; round < 3; round++) for (const timer of [...quiet.running]) await quiet.answered(timer);
   for (const side of [a, b]) assert.equal(side.events().includes("disconnected"), false);
   assert.ok(a.row(b.id)!.connected && b.row(a.id)!.connected);
 
@@ -149,9 +186,17 @@ test("a quiet link must answer, and one that does not is closed", { timeout: 30_
   const link = await peer.open();
   assert.deepEqual(await link.hear(), { op: "ready" });
   link.say({ op: "ready" });
+  await until(() => quiet.running.size === 3, "the link");
+  const timer = [...quiet.running][2]!;
+  const answer = quiet.answered(timer);
   assert.deepEqual(await link.hear(), { op: "beat" });
   link.say({ op: "alive" });
+  await answer;
+  assert.equal(quiet.pass(timer), true);
   assert.deepEqual(await link.hear(), { op: "beat" });
+  assert.equal(a.row(peer.machine)!.connected, true);
+  // No answer to that one.
+  quiet.pass(timer);
   await link.closed;
   await until(() => a.row(peer.machine)!.connected === false, "the dead link");
 });
@@ -645,6 +690,10 @@ test("many unproven addresses cannot end or keep out a handshake with an approve
   relay.listen(0, loopback);
   await once(relay, "listening");
   t.after(() => relay.close());
+  // An unproven place may be given to another after two seconds. That time does not pass while
+  // the handshake is held, or a slow machine uses it up with the flood.
+  const now = performance.now();
+  const still = t.mock.method(performance, "now", () => now);
   next = "10.9.9.9";
   const { size } = sources;
   const opening = peer.open((relay.address() as AddressInfo).port);
@@ -655,6 +704,7 @@ test("many unproven addresses cannot end or keep out a handshake with an approve
   assert.deepEqual(await link.hear(), { op: "ready" });
   link.say({ op: "ready" });
   await until(() => a.row(peer.machine)!.connected, "the link");
+  still.mock.restore();
 
   // A new handshake gets a place while all of them are still open.
   assert.ok(alive > 16);
