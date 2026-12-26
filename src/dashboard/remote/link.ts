@@ -55,6 +55,8 @@ export const linkBounds = {
   // Pieces of one message, as at the relay.
   fragments: 64,
   chunks: 1_024,
+  // Answers to pings that wait to be written, as at the relay. The next ping ends the link.
+  pongs: 10,
   headerBytes: 8_192
 } as const;
 export const turnBounds = {
@@ -200,9 +202,10 @@ export function dialRelay(address: RelayAddress, given: { clocks: Clocks; timers
     let phase: "waiting" | "open" | "over" = "waiting";
     let status: number | null = null;
     // ws reads two of these that its types do not name.
-    const options: ClientOptions & { closeTimeout: number } = {
+    const options: ClientOptions & { closeTimeout: number; maxPendingAutoPongs: number } = {
       ...network, headers: { Host: name, [claimHeader]: claim }, perMessageDeflate: false, followRedirects: false,
-      maxPayload: relayLimits.toService, maxFragments: linkBounds.fragments, maxBufferedChunks: linkBounds.chunks, closeTimeout: 2_000
+      maxPayload: relayLimits.toService, maxFragments: linkBounds.fragments, maxBufferedChunks: linkBounds.chunks,
+      maxPendingAutoPongs: linkBounds.pongs, closeTimeout: 2_000
     };
     const socket = new WebSocket(`${secure ? "wss" : "ws"}://${host}:${port}/`, [subprotocols.room], options);
     const cut = () => {

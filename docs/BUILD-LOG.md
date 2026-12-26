@@ -1875,6 +1875,9 @@ all ten fail.
 Next permitted step: the pull request to `epic/ar11`. A limit of our own for the answers that wait on a relay
 that pings (`maxPendingAutoPongs`) is a product change and a step of its own.
 
+Later the same day, `feat/ar11-link-pongs`: `link.ts` now sets that limit itself, to the relay's own 10 in place of
+the library's 60, `channel.md` names it, and a test holds the tenth and the eleventh ping.
+
 ## 2026-12-25 · AR11.5 step 2: what a remote browser gets
 
 Scope: section E of the design of #50, on `feat/ar11-50-step2-sent`, for `epic/ar11`. Nothing in the

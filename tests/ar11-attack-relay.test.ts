@@ -12,7 +12,7 @@ import { connect, createServer, type Socket as NetSocket } from "node:net";
 import { test, type TestContext } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
 import { claimHeader, subprotocols } from "../dashboard/src/live/contracts/channel.js";
-import type { Dial, Dialled } from "../src/dashboard/remote/link.js";
+import { linkBounds, type Dial, type Dialled } from "../src/dashboard/remote/link.js";
 import { createRelayCore, type Receiver } from "../relay/src/core.js";
 import { createRelay } from "../relay/src/server.js";
 import { encode, relayLimits } from "../relay/src/wire.js";
@@ -275,21 +275,31 @@ test("a freeze is confirmed while four tabs of another browser ask for 400 pages
   await Promise.all(asked);
 });
 
-test("a false relay that pings and beats at full speed is answered, and let go when it reads none of the answers", async t => {
+// A relay that takes every claim and that the test writes for. next() is the next link of a service.
+async function falseRelay(t: TestContext) {
   const server = http.createServer((_, answer) => { answer.end(randomBytes(56)); });
   const sockets = new WebSocketServer({ server, perMessageDeflate: false, handleProtocols: () => subprotocols.room });
   await new Promise<void>(done => { server.listen(0, "127.0.0.1", done); });
   t.after(() => { for (const socket of sockets.clients) socket.terminate(); server.close(); });
-  const next = () => new Promise<WebSocket & { _socket: NetSocket }>(done => { sockets.once("connection", socket => { socket.on("error", () => {}); done(socket as never); }); });
+  return {
+    port: (server.address() as { port: number }).port,
+    next: () => new Promise<WebSocket & { _socket: NetSocket }>(done => { sockets.once("connection", socket => { socket.on("error", () => {}); done(socket as never); }); })
+  };
+}
+
+test("a false relay that beats at full speed and pings is answered, and let go when it sends too many pings at once", async t => {
+  const { port, next } = await falseRelay(t);
   let coming = next();
-  const service = await serve(t, (server.address() as { port: number }).port);
+  const service = await serve(t, port);
   const relay = await coming;
   let pongs = 0;
   relay.on("pong", () => { pongs++; });
   for (let i = 0; i < 20_000; i++) relay.send(encode({ kind: "beat" }));
-  for (let i = 0; i < 50; i++) relay.ping();
   // It still hears what follows.
-  await eventually(() => pongs === 50, "each ping has its answer");
+  for (let i = 1; i <= 50; i++) {
+    relay.ping();
+    await eventually(() => pongs === i, "each ping has its answer");
+  }
   assert.equal(service.remote.state, "connected");
 
   relay._socket.pause();
@@ -304,6 +314,31 @@ test("a false relay that pings and beats at full speed is answered, and let go w
   service.time.pass(1);
   await coming;
   await online(service);
+});
+
+test("ten answers to pings may wait for a false relay, and the eleventh ping ends the link", async t => {
+  const { port, next } = await falseRelay(t);
+  const coming = next();
+  const service = await serve(t, port);
+  const relay = await coming;
+  let pongs = 0;
+  relay.on("pong", () => { pongs++; });
+  // In one piece. The service then reads them all before the first answer counts as written.
+  const together = (count: number) => {
+    relay._socket.cork();
+    for (let i = 0; i < count; i++) relay.ping();
+    relay._socket.uncork();
+  };
+  assert.equal(linkBounds.pongs, 10);
+  // Twice, because an answer that was written gives its place back.
+  for (const all of [10, 20]) {
+    together(10);
+    await eventually(() => pongs === all, "each ping has its answer");
+    assert.equal(service.remote.state, "connected");
+  }
+  together(11);
+  await eventually(() => service.remote.state === "waiting", "the link ends");
+  assert.deepEqual(service.log.at(-1), { event: "lost", why: "closed" });
 });
 
 test("two services for a simulated day: one change for each start, and two at most for each lost link", async () => {
