@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Connection, WorkspaceSource, WorkspaceView } from "../contracts";
 import { OverlayRoot } from "../components/overlay";
+import { createActions, type Actions } from "../shared/actions";
 import { isLive } from "../shared/live";
 import { findDesign } from "../shared/registry";
 import { useWorkspace, WorkspaceProvider } from "../shared/workspace";
 import { ShellBar } from "./bar";
 import { Boundary } from "./boundary";
-import { LiveGate } from "./gate";
-import { Notices } from "./notices";
+import { LiveGate, type Gone } from "./gate";
+import { Notices, Unresolved } from "./notices";
 import { PlainLayout } from "./plain";
 import { reloadPage } from "./reload";
 
@@ -18,20 +19,47 @@ export function App({ source }: { source: WorkspaceSource }) {
   const [attempt, setAttempt] = useState(0);
   // The session is gone, so what it could see is covered until a new view comes.
   const [covered, setCovered] = useState(false);
+  // What the operator sent outlives the view, and belongs to the workspace with this id.
+  const kept = useRef<{ id: string | null; actions: Actions }>(null);
+  kept.current ??= { id: null, actions: createActions() };
+  const [gone, setGone] = useState<Gone>();
   useEffect(() => {
     let current = true;
+    // A snapshot that was asked for before a goodbye must not bring the view back.
+    let dropped = false;
+    const own = kept.current!;
     setFailure(undefined);
+    const take = (next: WorkspaceView) => {
+      if (own.id !== null && own.id !== next.id) own.actions = createActions();
+      own.id = next.id;
+    };
     const offView = source.subscribe(next => {
       if (!current) return;
+      take(next);
       setView(next);
       setCovered(false);
+      setGone(undefined);
     });
     const offConnection = source.watchConnection(next => {
       if (!current) return;
       setConnection(next);
-      if (next.state === "signed_out" && isLive(source)) setCovered(true);
+      if (next.state !== "signed_out" || !isLive(source)) return;
+      if (!source.remote) return setCovered(true);
+      // Drafts and the selection go with the view.
+      dropped = true;
+      const over = next.cause === "removed" || next.cause === "revoked";
+      const lost = over && own.actions.unresolved();
+      if (over) own.actions = createActions();
+      else own.actions.keepUnresolved();
+      const texts = own.id !== null;
+      setGone(old => ({ texts: texts || !!old?.texts, actions: lost || !!old?.actions }));
+      setView(undefined);
     });
-    source.snapshot().then(next => { if (current) setView(old => old ?? next); },
+    source.snapshot().then(next => {
+      if (!current || dropped) return;
+      if (own.id === null) take(next);
+      setView(old => old ?? next);
+    },
       () => { if (current) setFailure("The workspace could not be read."); });
     return () => { current = false; offView(); offConnection(); };
   }, [source, attempt]);
@@ -45,14 +73,15 @@ export function App({ source }: { source: WorkspaceSource }) {
     </main></div>}>
       {/* Another workspace on the same address starts clean. The same one keeps
           drafts and unanswered actions, also through a new sign-in. */}
-      <WorkspaceProvider key={view.id} source={source} view={view} connection={connection}>
+      <WorkspaceProvider key={view.id} source={source} view={view} connection={connection} actions={kept.current.actions}>
         {covered && isLive(source)
           ? <><LiveGate source={source} connection={connection} /><div className="theme-plain"><Notices unresolvedOnly /></div></>
           : <Frame />}
       </WorkspaceProvider>
     </Boundary>;
   }
-  if (isLive(source)) return <LiveGate source={source} connection={connection} />;
+  if (isLive(source)) return <><LiveGate source={source} connection={connection} gone={gone} />
+    <div className="theme-plain"><Unresolved actions={kept.current.actions} /></div></>;
   const reason = failure ?? ("reason" in connection ? connection.reason : undefined);
   return <div className="theme-plain gate"><main>
     <h1>AgentRelay</h1>

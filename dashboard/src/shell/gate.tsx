@@ -4,8 +4,11 @@ import type { LiveSource } from "../shared/live";
 import { reloadPage } from "./reload";
 
 const signedOut = {
-  link: "Sign in from the terminal", expired: "Your session has ended", operator: "You are signed out"
+  link: "Sign in from the terminal", expired: "Your session has ended", operator: "You are signed out",
+  locked: "Your sign-in has ended", removed: "This browser was removed", revoked: "Remote access is revoked"
 };
+// What went with the view: texts that were not sent, and actions that had no answer.
+export type Gone = { texts: boolean; actions: boolean };
 function heading(connection: Connection) {
   const cause = "cause" in connection ? connection.cause : undefined;
   if (cause === "tabs") return "Too many open tabs";
@@ -21,7 +24,7 @@ function heading(connection: Connection) {
 
 // What a live page shows while it has no view that it may show: before the
 // first one, and after the session is gone. It never shows workspace data.
-export function LiveGate({ source, connection }: { source: LiveSource; connection: Connection }) {
+export function LiveGate({ source, connection, gone }: { source: LiveSource; connection: Connection; gone?: Gone }) {
   const title = heading(connection);
   const main = useRef<HTMLElement>(null);
   useEffect(() => { document.title = `${title} · AgentRelay`; }, [title]);
@@ -34,7 +37,10 @@ export function LiveGate({ source, connection }: { source: LiveSource; connectio
       <p>{"reason" in connection ? connection.reason
         : connection.state === "connecting" && connection.signingIn ? "Checking the link from the terminal."
         : "Connecting to the workspace service on this computer."}</p>
-      {out && <p>Open a new link from the terminal. Run the dashboard command there again, with --link if the
+      {out && gone?.texts && <p>Agents keep working. Texts that you had not sent are gone.</p>}
+      {out && gone?.actions && <p>An action that you sent had no answer. It may have happened. You can check it only at
+        the machine.</p>}
+      {out && !source.remote && <p>Open a new link from the terminal. Run the dashboard command there again, with --link if the
         service is still running. Then open the link that it prints in this browser, also in this tab.</p>}
     </div>
     {connection.state === "error"

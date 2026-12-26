@@ -173,7 +173,7 @@ export type AccountListener = {
   // A sealed goodbye. "stay": the page connects again only when the operator asks for it.
   goodbye(reason: (typeof byeReasons)[number]): "again" | "stay";
 };
-export type RemoteSource = WorkspaceSource & { signOut(): Promise<boolean>; reconnect(): void };
+export type RemoteSource = WorkspaceSource & { signOut(): Promise<boolean>; reconnect(): void; readonly remote: true };
 
 type SocketLike = Pick<WebSocket, "protocol" | "extensions" | "binaryType" | "send" | "close"> & {
   onopen: ((event: never) => void) | null;
@@ -641,6 +641,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
   start().catch(() => { if (!connected()) stop(remoteText.failed); });
 
   return {
+    remote: true,
     snapshot() {
       const view = store.current();
       if (view) return Promise.resolve(view);
