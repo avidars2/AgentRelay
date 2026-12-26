@@ -290,6 +290,28 @@ test("a request older than two minutes opens no prompt, by either clock", async 
   }
 });
 
+test("a prompt that is answered after the two minutes sends nothing and says that it took too long", async () => {
+  for (const [wall, steady] of [[accountTiming.requestMs, 0], [0, accountTiming.requestMs]] as const) {
+    for (const late of [false, true]) {
+      const k = kit(), { use } = await k.ready(), result = watch(use.touch());
+      k.time.sleep(wall - (late ? 0 : Math.sign(wall)), steady - (late ? 0 : Math.sign(steady)));
+      k.prompts[0]!.touch();
+      await turn();
+      expect([k.line.last.type, result.is]).toEqual(late ? ["prove_begin", untouched("old")] : ["prove", null]);
+    }
+  }
+  const k = kit();
+  k.hello(false);
+  k.account.signIn.open();
+  await k.give();
+  const result = watch(k.account.signIn.touch());
+  k.time.sleep(accountTiming.requestMs, accountTiming.requestMs);
+  k.prompts[0]!.touch();
+  await turn();
+  expect([result.is, k.signIn?.message]).toEqual([untouched("old"), accountText.old]);
+  expect(k.line.sent.map(({ type }) => type)).toEqual(["prove_begin", "prove_begin"]);
+});
+
 test("how long a request holds is counted by the clocks of this page, whatever the clock of the service says", async () => {
   for (const expires of [1, 9_000_000_000_000]) {
     const k = kit();
@@ -325,6 +347,26 @@ test("while one request has no answer, no second one is sent", async () => {
   // Only somebody who asks for it again gets another try.
   k.pass(600_000);
   expect(k.line.sent).toHaveLength(3);
+});
+
+test("while a sign-out waits for its answer no tap counts, and under an open prompt no sign-out goes", async () => {
+  const k = kit(), { use } = await k.ready();
+  const out = watch<SignedOut>(k.account.signOut());
+  expect(use.stands()).toBe(false);
+  expect(await use.touch()).toEqual(untouched("busy"));
+  expect([k.prompts.length, k.line.sent.map(({ type }) => type)]).toEqual([0, ["prove_begin", "sign_out"]]);
+  k.say({ type: "signed_out", saved: true });
+  await turn();
+  expect(out.is).toEqual({ status: "signed_out", saved: true });
+
+  const open = kit(), result = watch((await open.ready()).use.touch());
+  expect(await open.account.signOut()).toEqual(untouched("busy"));
+  expect(open.line.sent.map(({ type }) => type)).toEqual(["prove_begin"]);
+  open.prompts[0]!.touch();
+  await turn();
+  open.say({ type: "outcome", ref: "ref-1", status: 200, body: confirmed });
+  await turn();
+  expect(result.is).toEqual(confirmed);
 });
 
 test("a text that never got its place is taken back, and the next request may go", async () => {
@@ -541,16 +583,16 @@ test("a sign-out tells whether it is saved, and an unsaved one stays in the stat
 // --- A connection that breaks ---
 
 test("a connection that breaks during the prompt asks for one more touch, and nothing opens by itself", async () => {
-  const breaks: [string, (k: ReturnType<typeof kit>) => void][] = [
-    ["told by the source", k => k.broken()], ["a goodbye", k => { k.account.listener.goodbye("shutdown"); }], ["found at the send", k => { k.line.dead = true; k.prompts[0]!.touch(); }],
+  const breaks: [string, (k: ReturnType<typeof kit>) => void, string?][] = [
+    ["told by the source", k => k.broken()], ["a goodbye", k => { k.account.listener.goodbye("shutdown"); }], ["found at the send", k => { k.line.dead = true; k.prompts[0]!.touch(); }, accountText.not_sent],
     ["the next connection", k => { k.next(2); k.hello(); }]
   ];
-  for (const [what, end] of breaks) {
+  for (const [what, end, message = "The connection was lost. Please touch once more."] of breaks) {
     const k = kit(), old = await k.ready(), first = k.line;
     const result = watch(old.use.touch());
     end(k);
     await turn();
-    expect(result.is, what).toEqual({ status: "untouched", message: "The connection was lost. Please touch once more." });
+    expect(result.is, what).toEqual({ status: "untouched", message });
     expect(first.sent.map(({ type }) => type), what).toEqual(["prove_begin"]);
     // The dialog asks at once, and the request goes as soon as there is a connection.
     if (k.line === first) k.broken();
@@ -625,6 +667,17 @@ test("an action whose proof has left is never said not to have happened, also af
     k.say({ type: "outcome", ref: k.line.last.ref, status: 200, body: confirmed });
     await turn();
     expect(third.is).toEqual(confirmed);
+  }
+  // The service itself may not know, and nothing else has marked the action before.
+  for (const body of [{ error: "internal" }, { status: "unknown", message: "Nobody knows." }]) {
+    const k = kit({ method: "password" }), first = watch((await k.ready()).use.touch(right));
+    k.say({ type: "outcome", ref: "ref-1", status: 500, body });
+    await turn();
+    expect(first.is?.status).toBe("unknown");
+    const second = watch((await k.ready()).use.touch(right));
+    k.say(refused());
+    await turn();
+    expect(second.is).toEqual({ status: "unknown", message: remoteText.uncertain });
   }
   // A proof that never left can be told as such.
   const k = kit({ method: "password" }), { use } = await k.ready();

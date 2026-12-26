@@ -370,6 +370,8 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
         if (!mine.prompt || current !== mine) return;
         const passkey = answerOf(credential);
         if (!passkey) return drop(mine, "failed");
+        // The time given to the prompt is only a hint to the browser, and a computer can sleep under it.
+        if (since(use.at) >= accountTiming.requestMs) return drop(mine, "old");
         mine.prompt = null;
         send(mine, use, { passkey }, resolve);
       }, (error: unknown) => drop(mine, fields(error).name === "NotAllowedError" ? "dismissed" : "failed"));
@@ -383,7 +385,8 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
     // A larger one would end the connection, also after the first view.
     if (sizeOf(text) > earlyTexts.bodyBytes) return say(untouched("too_long"));
     const pressed = clocks.wall(), said = line.say(text);
-    if (!said) return say(untouched("lost"));
+    // Too much waits just now, or the connection is over. The source does not say which.
+    if (!said) return say(untouched("not_sent"));
     begin({ kind: "prove", text: mine.text, ref, pressed, said, timer: undefined, tell: say });
   }
 
