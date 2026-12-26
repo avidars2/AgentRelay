@@ -15,7 +15,7 @@ const actions: Record<string, string> = {
   report: "Result reported", acknowledge: "Change taken on", approve: "Approved", reject: "Rejected",
   verify: "Checked", correct: "Instruction changed", block: "Blocked", conflict: "Conflict found",
   resolve: "Hold resolved", cancel: "Cancellation", interrupt: "Interrupted", transferOrigin: "Direction passed on",
-  handoff: "Handoff", reconcile: "Outcome settled", fail: "Closed as failed", supersede: "Closed as replaced",
+  handoff: "Handoff", keep: "Question kept", reconcile: "Outcome settled", fail: "Closed as failed", supersede: "Closed as replaced",
   touch: "Changed elsewhere", freeze: "Frozen", resume: "Resumed", grant: "Working session granted", role: "Role changed",
   replace: "Agent replaced", tier: "Tier changed", route: "Role communication limit changed", pause: "Paused", unpause: "Unpaused",
   session: "Working session extended", revoke: "Access removed", wake: "Waking changed", wake_all: "Waking changed for all", wake_total: "Total of wake-ups changed",

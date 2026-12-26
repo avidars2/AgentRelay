@@ -18,17 +18,18 @@ from tests with simulated clients. In the VS Code panel the owner [tried](eviden
 the setup prompt, a join, a working session and messages between a Claude Code chat and a Codex chat, first with an
 earlier state and again on 2026-12-25, when he also tried "Freeze all". The [build log](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos)
 names what was not run there. Nothing is recorded about the other steps in the panel, and Antigravity was not tried there.
-**Nobody has tried any step** on Windows, on Linux or with two real computers.
+On Windows the owner tried [some of the steps](#on-windows). **Nobody has tried any step** on Linux or with two real computers.
 
 ## Install
 
-Do the first four steps once. They are the same for every client.
+Do the first four steps once. They are the same for every client. On Windows read [this part](#on-windows) first.
 
 1. In the checkout of AgentRelay, with Node 24.19.0: `npm ci`, `npm run build`,
    and the page with `npm --prefix dashboard ci --ignore-scripts` and
    `npm --prefix dashboard run build`.
 2. Start the dashboard in a terminal: `npm run dashboard`. Leave it running. When
-   it does not run, no chat can join and no message moves.
+   it does not run, no chat can join and no message moves. For the command on
+   Windows, see [On Windows](#on-windows).
 
    **For Codex** the service itself starts a Codex program to wake a chat. It looks for one on the PATH and in the newest
    Codex extension of VS Code, and prefers the one with the version of the chat. The page shows it under Agents, "Waking and
@@ -98,6 +99,36 @@ For a chat on another computer, go on with [two computers](#chats-on-two-compute
 To undo the install, see the end of each client's part in
 [connector.md](connector.md#before). For the connector in one folder that was *seen* in all
 three clients. For the plugin it was *not tried*.
+
+### On Windows
+
+The owner tried this on one Windows 11 computer, with a list of steps in
+[#119](https://github.com/avidars2/AgentRelay/issues/119): build and start, a new sign-in link, the setup prompt, a join, a working
+session, and a stop and restart of the service. A Claude Code chat and a Codex chat, both in VS Code, were each woken while idle.
+
+- The first join of the Codex chat failed until its window was restarted. If the chat says that the connector is not there, restart the window.
+- *Not tried on Windows:* two real computers, a checkout on a network share, a home folder that a client names in its short form such
+  as `NAME~1`, and the root tests. By reading, the command of the setup prompt fails in Git Bash when the checkout is on a share.
+
+What to do differently there:
+
+- PowerShell can refuse to run `npm`, because its script policy blocks `npm.ps1`. Type `npm.cmd` in its place, or use
+  cmd.exe.
+- Start the dashboard without npm, because PowerShell can swallow the first `--` of a command, and then the options after it do not arrive:
+
+  ```powershell
+  node dist/src/dashboard.js
+  node dist/src/dashboard.js --codex "C:\...\codex.exe"
+  ```
+
+  The second line names the Codex program. The path has to be a full one with its drive and end in `.exe`. The service does not start the
+  `codex.cmd` that npm installs. In the try, the package had a `codex.exe` inside it, under
+  `vendor\x86_64-pc-windows-msvc\bin`. Named with `--codex`, it woke the Codex chat.
+- A checkout in a path with `$`, `%` or a backtick is not supported. The shells change such a path, and the page shows `<node>` and
+  `<checkout>` in the place of the real paths.
+- Copy the JSON or TOML for a client from the page, under Agents, "Add an agent". A path of Windows needs each backslash doubled there, and
+  the page writes it so.
+- Start the dashboard and the client as the same normal user, neither of them as administrator.
 
 ## When something does not work
 

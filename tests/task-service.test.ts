@@ -103,7 +103,11 @@ test("a directed rule narrows trusted grants and A needs assignment approval", t
   f.operator({ ...route, tier: "B" });
   assert.throws(() => f.call(builder, "start", 4), /approval_required/);
   f.operator({ ...route, tier: null });
-  assert.equal(f.call(builder, "start", 4).execute, true);
+  assert.throws(() => f.call(builder, "start", 4), /approval_required/);
+  f.call("", "approve", 4, receipt);
+  assert.equal(f.call(builder, "start", 5).execute, true);
+  f.prepare("push", {}, "later");
+  assert.equal(f.call(builder, "start", 3, {}, "later").execute, true);
 });
 
 test("merged revision requires a fresh owner acknowledgment and conflict resolution", t => {

@@ -1266,3 +1266,54 @@ test("a free earlier end never lands later than the end before, also when the cl
   ran(await far.plain(far.text(until(short))), "earlier");
   assert.equal(end(), f.time.clock() + short);
 });
+
+// Lowering a tier is free, and so is sending to a builder at B or changing what one has. The task
+// service keeps the tier of that moment, so a raise at the machine lets none of it start.
+test("what was sent or changed for free asks before it starts, also after the machine gives the builder tier C", slow, async t => {
+  const f = await assembled(t), one = await f.peer(), two = await f.peer();
+  await f.start(await f.peer(), "Fable", "orchestrator", { tier: "C", confirmed: true });
+  const teal = await f.start(one, "Teal", "builder", { tier: "C", confirmed: true }), sable = await f.start(two, "Sable", "builder");
+  const far = await remote(t, f);
+  const tier = async (agentId: string, to: Tier) => confirmed(await f.submit({ kind: "tier", agentId, tier: to, confirmed: true }));
+  const primary = async (agentId: string) => confirmed(await f.submit({ kind: "role", agentId, role: "builder", primary: true }));
+  const free = async (body: Body, move: Move) => { assert.equal(far.move(body), move); ran(await far.plain(far.text(body)), move); };
+  const send = async () => {
+    const taskId = await f.create({ work: "push" });
+    await free({ kind: "deliver", taskId, taskVersion: f.row(taskId).version }, "deliver");
+    return taskId;
+  };
+  const asks = async (peer: typeof one, taskId: string, what: string) => {
+    assert.equal(f.row(taskId).pending, "work_approval", what);
+    assert.match(JSON.stringify(await f.step(peer, "start", taskId).catch(String)), /approval_required/, what);
+    // Both forms of the view say it, so the page of a remote browser can give the reason.
+    for (const sent of [plainSent, stricterSent]) assert.deepEqual(sent.view(f.view()).tasks.find(item => item.id === taskId)!.under, { assign: "C", work: "B" }, what);
+    assert.deepEqual(await far.plain(far.text(decide(f, taskId, true))), refusal, what);
+    ran(await far.prove(far.text(decide(f, taskId, true))), what);
+    assert.equal((await f.step(peer, "start", taskId)).execute, true, what);
+    await f.step(peer, "report", taskId, { evidence: "Pushed" });
+    confirmed(await f.operate("verify", taskId, { evidence: "Seen" }));
+  };
+  await primary(teal);
+
+  const changed = await f.delivered({ work: "push" });
+  await f.step(one, "accept", changed);
+  assert.equal(f.row(changed).pending, null);
+  await free({ kind: "tier", agentId: teal, tier: "B", confirmed: false }, "tier_lower");
+  const sent = await send();
+  await free({ kind: "correct", taskId: changed, taskVersion: f.row(changed).version, instruction: "Push something else" }, "correct");
+  await tier(teal, "C");
+  await f.step(one, "accept", sent);
+  await asks(one, sent, "sent");
+  await f.step(one, "acknowledge", changed);
+  await asks(one, changed, "changed");
+
+  // The other way to a builder at C: it takes the role from one at B.
+  await primary(sable);
+  const taken = await send();
+  await primary(teal);
+  await f.step(one, "accept", taken);
+  await asks(one, taken, "taken by the new primary builder");
+  // A send to a builder at C still costs a proof, also of a task that asks anyway.
+  const next = await f.create({ work: "push" });
+  assert.equal(far.move({ kind: "deliver", taskId: next, taskVersion: f.row(next).version }), "deliver_looser");
+});

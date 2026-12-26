@@ -13,6 +13,7 @@ import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { assemble } from "../src/dashboard/assembly.js";
 import { linkRequests, requestLink } from "../src/dashboard/host/relaunch.js";
 import { lockName } from "../src/dashboard/host/lock.js";
+import { taskEndpoint, windowsScripts } from "../src/dashboard/sessions/ipc.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { loopback, station } from "./ar4-devices-kit.js";
@@ -142,6 +143,35 @@ test("a new sign-in link appears only in the terminal of the service, at most on
   await assert.rejects(requestLink(join(f.root, "elsewhere")), /No dashboard is running/);
   assert.equal(existsSync(join(f.root, "elsewhere")), false);
 });
+
+// It shows what is said and sent for each answer of the checks, not what Windows answers.
+test("on Windows a request without a dashboard says so, and one to a pipe that is not private is refused",
+  { skip: process.platform === "win32" && "A socket file stands in for the pipe, and here it would be a real one" }, async t => {
+    const before = process.cwd();
+    const { root } = place(t);
+    process.chdir(root);
+    t.after(() => process.chdir(before));
+    const state = "C:\\state", answers = { folder: "", pipe: "" };
+    let pipes = ["another pipe"];
+    const host = { platform: "win32" as const, env: { SystemRoot: "C:\\Windows" }, pipes: () => pipes, run: (_file: string, args: readonly string[]) =>
+      ({ code: 0, stdout: args.at(-1) === windowsScripts.pipe ? answers.pipe : answers.folder }) };
+    await assert.rejects(requestLink(state, host), /No dashboard is running/);
+    mkdirSync(join(state, "launch"), { recursive: true });
+    await assert.rejects(requestLink(state, host), { message: "Private user-owned directory required" });
+    answers.folder = "private";
+    await assert.rejects(requestLink(state, host), /No dashboard is running/);
+    let came = 0;
+    const server = createServer(socket => { came++; socket.on("error", () => {}); socket.on("data", () => { socket.end('{"shown":true}\n'); }); });
+    t.after(() => { server.close(); });
+    const { address } = taskEndpoint(join(state, "launch"), host);
+    server.listen(address);
+    await once(server, "listening");
+    pipes = [address.split("\\").at(-1)!];
+    await assert.rejects(requestLink(state, host), { message: "Private user-owned pipe required" });
+    assert.equal(came, 0);
+    answers.pipe = "private";
+    assert.equal(await requestLink(state, host), true);
+  });
 
 test("silent clients cannot hold the place of one that asks for a link", async t => {
   const f = await assembled(t);

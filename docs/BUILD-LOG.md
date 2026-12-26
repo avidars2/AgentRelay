@@ -2315,6 +2315,8 @@ that the tests made were a suspected cause. Avi decided to change the setting in
   journal file exists. Before, it failed. The task service still refuses to start there.
 - **Not run.** Windows, and a real power cut. It is not shown that these journal files made the
   system service grow, or that it now stops. A write still changes files.
+- **Added on 2026-12-26.** The journal check has since been run on Windows 11 with Node 24.19.0, at the
+  revision of the pull request (#162). Every expected line matched.
 
 ## 2026-12-25 · AR11.5: what the answers of 26 December change in the table of moves
 
@@ -2466,3 +2468,57 @@ is joined, and until then the group is not shown. The preview shows it.
   again.
 - When another page changes the view while the dialog is open, the dialog says so and nothing can be saved before a new
   choice.
+
+## 2026-12-26 · A raise keeps the questions of waiting tasks
+
+A push or merge that waited for an approval started without one once the builder, the
+orchestrator or the role communication limit was raised (#165). Avi chose that such a task
+keeps its question and that new tasks follow the new tier.
+
+- **The rule.** Each task records the strictest tiers that applied to it: one for its assignment
+  and one for its work. A check uses the stricter of these and today's. They are set when the
+  task is created and sent, and can only become stricter: at the acceptance, an approval, a
+  correction, a handoff or a new orchestrator. While nobody owns the task, a builder without a
+  running working session counts as tier B, or as tier A if that is the tier it had. So a push
+  that is sent then asks once, also if a builder at tier C takes it later. A builder whose
+  session runs counts with its own tier, also while its chat is closed.
+- **A question that is open at a change stays open.** Before a tier, role communication limit,
+  role or working session changes, each task that asks is compared with the same task after the
+  change. If its tier would be looser or unknown, the task takes in the tier that asks. That is
+  a new version of the task with an entry of its own in the history. A further lowering, a
+  stricter limit or a new session of another agent writes nothing. A hold, or an ended working
+  session of the builder or the orchestrator, only hides the question of an accepted task, so
+  that question is kept too.
+- **Once for each start.** An approval counts for one start, as before. A task that asked
+  because of a stricter tier asks again before another start, also at tier C.
+- **What the pages say.** The task and the request say why they still ask. The dialogs for a tier
+  and a limit, and the history of a raise, say that waiting tasks still ask. The dialogs for a
+  handoff and for replacing an agent say whether the new builder may start without an approval.
+- **After an update.** There is no migration. A push or merge that was sent before this version
+  and has not started counts as sent at tier B. So it asks once for each start, also if it was
+  sent at tier C. An older version on the same store does not know the rule, so the old gap is
+  open while it runs.
+- **Two computers.** Only the computer of the orchestrator keeps these tiers and checks them.
+  Nothing new crosses to the other one.
+- **Not closed here.** A new push for a builder at tier C starts without a question, as that
+  tier says. So does a corrected instruction for a task that was sent there.
+- **Known limits.** Two tasks that were accepted at tier C start without a question after a
+  lowering and a raise. One had a correction that waited to be taken on all that time. The other
+  had lost its orchestrator before the lowering, because its working session was revoked. In both
+  no request was ever shown.
+
+## 2026-12-26 · AR11: main with the kept questions is merged in
+
+Scope: `main` at `06a0847` is merged into the epic, with the kept questions of waiting tasks (#165) and the
+changes for Windows. Only this log conflicted, and both sides stay.
+
+- **What a remote browser gets.** The strictest tiers of a task are sent in both views, as every other tier is. They are
+  two fixed words. Without them the page could not say why a task still asks. The mark that npm's launcher of Codex was
+  found goes along where the paths of the programs do, so not in the stricter view.
+- **The table of moves stays as it is.** It reads the tier that a builder has now. The kept tier of a task can only make
+  the task ask more, so it is no reason to make a move free: a send to a builder of tier C costs a proof, also for a task
+  that asks anyway.
+- **One way around the approval is closed.** Somebody with the unlocked phone could lower a builder to tier B, send it a
+  push for free and wait until the owner raised it again. Now that push asks before it starts. The same holds for a free
+  correction, and when a builder of tier C takes the role from one of tier B. A test does all three through the door
+  for remote browsers. The sentence at the machine that names such tasks before a raise is still to be built.
