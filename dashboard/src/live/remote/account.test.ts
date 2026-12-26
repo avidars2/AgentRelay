@@ -894,6 +894,7 @@ test("a proof that never left puts nothing in doubt, and an answer that comes to
   late.pass(accountTiming.answerMs);
   await turn();
   expect(told.is?.status).toBe("unknown");
+  expect([...late.account.listener.attempts!.values()]).toEqual([{ marked: true }]);
   // It was done, and the operator still reads that nobody knows.
   late.say({ type: "outcome", ref: "ref-1", status: 200, body: confirmed });
   const retry = watch((await late.ready()).use.touch(right));

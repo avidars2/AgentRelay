@@ -6,9 +6,9 @@ import type { Connection, Intent, Outcome } from "../../contracts.js";
 import { ageMs, earlyTexts, type WindowFrame } from "../contracts/channel.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
 import { limits } from "../contracts/wire.js";
-import { bytesOf } from "./keys.js";
+import { bytesOf, readRecord } from "./keys.js";
 import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Attempts } from "./proof.js";
-import { remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener } from "./source.js";
+import { openRemote, remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener, type Outside, type RemoteSource, type RemoteStore } from "./source.js";
 
 export const accountTiming = {
   // The service lets a request live so long. It is counted from the moment in which the page asked, which is
@@ -619,4 +619,21 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
       drop(current, "ended");
     }
   };
+}
+
+// The source of a remote page with its account, so that a dialog can prove what it shows.
+export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {}, outside: Partial<AccountOutside> = {}): RemoteSource & Pick<Account, "proof"> {
+  const read = given.record ?? (timers => readRecord(indexedDB, timers));
+  let browser: string | null = null;
+  const account = openAccount({ browser: () => browser, forget: () => store.clear() }, outside);
+  const source = openRemote(store, account.listener, { ...given, async record(timers) {
+    const found = await read(timers);
+    // The enrolment does not keep the id yet. Until it does, a passkey is refused in words.
+    const { browser: id } = fields(found);
+    browser = isBrowserId(id) ? id : null;
+    return found;
+  } });
+  // The first watcher, so the account knows of an end before any screen does.
+  source.watchConnection(account.connection);
+  return { ...source, proof: account.proof, close() { source.close(); account.close(); } };
 }
