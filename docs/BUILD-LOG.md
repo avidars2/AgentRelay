@@ -2689,3 +2689,26 @@ touch always holds.
 - A retry that needs a proof asks in a dialog that shows what was sent and the message, the request or the task that it is
   about.
 - The page names the passkey or the password, whichever this browser has. Both are named only while it does not know.
+
+## 2026-12-26 · AR11.5: the minutes after a proof
+
+Scope: the slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50) for the time in which one
+proof covers other actions in the same browser. The page side is `shared/cover.ts`. The sign-in part of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) feeds it with the frames of the channel, and until then the
+preview has a double.
+
+- The dialog says before the tap whether a touch will be asked for, and for how many minutes it would count. What is never
+  covered asks for its own touch and says why.
+- The page takes the end of the time from the service and never from its own clock. Nothing is shown as covered before the
+  service has said so. When the time ends while a dialog is open, the dialog says so and waits for a new request.
+- The time left and "End now" stand above every page while the time runs, also when only another tab can use it. An end
+  without an answer is shown as not confirmed and is asked for again.
+- A reload ends the time for every tab of the browser. The value goes to other tabs only when it arrives. No tab can ask
+  for it.
+- "End the time when I leave this page" is off at first and is kept in the browser. A stored choice that cannot be read
+  counts as on.
+- The source of a remote page now lets the frame `window` in, with exactly the fields of the channel, and `end_window` out
+  after the first view. Every other new kind still ends the connection.
+- A covered action goes out beside `submit()`, with the same size, time limits and doubt. The source takes its outcome out
+  by its name, because the account ends the connection at an outcome that it did not ask for.
+- What the dialog says about the touch stands below the part that scrolls, so it is in sight on a phone.

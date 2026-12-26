@@ -66,6 +66,7 @@ export function useProof(action: IntentBody | Intent | null, seen: WorkspaceView
   return {
     ready: !!run?.ready,
     refused: run?.refused ?? null,
+    minutes: run?.ready?.minutes ?? 0,
     method: run?.ready?.method ?? proofMethod(),
     // For the tap. It gives the request away, so nothing drops it, and the caller passes no action
     // until its answer is there: another request would end this one. Null when it does not count any
