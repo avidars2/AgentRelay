@@ -2190,3 +2190,37 @@ each. Both typechecks passed, the full root suite passed with 2,048 tests, 803 o
 dashboard's 1,241 unit tests passed.
 
 Next permitted step: the security review of step 4b.
+
+## 2026-12-25 · AR11.4 step 4b: the fixes after the review
+
+A security review found four things that had to change before anything joins this step, and Gemini read it too.
+`epic/ar11` is merged into the branch. All four need somebody who can write to the database, mostly together
+with a credential store that does not answer.
+
+- Every revoke and lock reads the stored mode first. Before, only a second one did. So an edited or older
+  database no longer makes a revoke say "saved" when nothing is. When the database holds another epoch than
+  the service, the access secrets of both are deleted.
+- A revoke also ends access while the address or the key set is missing. Only when nothing was ever set up
+  is there nothing to end.
+- An entry of the credential store that is noted for deletion counts as gone. So a removed browser is not
+  let in with its old row while the deletion is still owed, neither at a start nor by "Let back in".
+- Only a whole number of the database counts as a number. A text that looks like one blocked every write.
+- **A changed address now closes with a revoke.** Access is "revoked" afterwards, and the operator uses "Let
+  back in" where it was "On" before. An older database then cannot open access at the old address. This is
+  the stricter way, and Avi has not confirmed it yet.
+- A second end keeps the secret that is not deleted yet and tries it again at once.
+- When a browser is replaced and the removal of the old one is not sure to last, the answer now says what
+  happened to the permit.
+- A sign-out or a password whose folder was not synced is told as "not saved" and repeated each minute. The
+  folder is also synced once at the start of the program, because an earlier run may have failed at that.
+- "Let back in" suspends every browser that was not chosen, also one whose row was edited to "active". A
+  second end over an edited one can be written.
+
+An entry of a password whose number was lost to damage stays in the store. Whoever puts the old fields back
+into the database makes that password count again. It lets no browser in by itself.
+
+In copies of the built files 36 protections of this round were taken out or weakened, one at a time, and a named
+test fails for each. Both typechecks passed, the full root suite passed with 2,093 tests, 836 of them for `ar11`, and
+the dashboard's 1,241 unit tests passed. Not run: a real power cut, a browser, a phone, the real credential store and Windows.
+
+Next permitted step: a look at these fixes.

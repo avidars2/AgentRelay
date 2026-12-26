@@ -316,9 +316,9 @@ test("whoever has the freeze can only freeze, whatever they give it", async t =>
   const { real, frozen, make } = work(t);
   const freezeAll = make(() => 3), before = real.stored();
   const values = ["", "x", "../x", id(1) + " ", id(1).toUpperCase().replace(/0/g, "A"), `${id(1)}","enabled":false,"x":"`, null, undefined, 7, {}, [id(1)], { toString: () => id(1) }] as string[];
-  for (const value of values.filter(value => typeof value !== "object" || value === null)) {
-    assert.deepEqual(await freezeAll(value, newRequest()), { frozen: false }, String(value));
-    assert.deepEqual(await freezeAll(id(1), value), { frozen: false }, String(value));
+  for (const value of values) {
+    assert.deepEqual(await freezeAll(value, newRequest()), { frozen: false }, typeof value);
+    assert.deepEqual(await freezeAll(id(1), value), { frozen: false }, typeof value);
   }
   assert.deepEqual([frozen(), real.stored() === before], [false, true]);
   // While work is frozen no value lifts it.
@@ -326,6 +326,10 @@ test("whoever has the freeze can only freeze, whatever they give it", async t =>
   for (const value of values) await (freezeAll as (...given: unknown[]) => Promise<unknown>)(value, value, { enabled: false }, false);
   assert.equal(frozen(), true);
   assert.ok(real.actions.audit(null, 50).every(({ kind, detail }) => kind !== "freeze" || detail.enabled === true));
+  // A confirmed action is no freeze when the work, or what has to follow it, says otherwise.
+  const said: string[] = [];
+  const half = createFreezeAll({ submit: async (input, origin) => { said.push((await real.actions.submit(input, origin)).status); }, epoch: () => 1, frozen: () => false });
+  assert.deepEqual([await half(id(1), newRequest()), said, frozen()], [{ frozen: false }, ["confirmed"], true]);
   // An action layer or a state that throws is no freeze.
   const broken = () => { throw Error("SECRET"); };
   assert.deepEqual(await createFreezeAll({ submit: broken, epoch: () => 1, frozen: () => false })(id(1), id(2)), { frozen: false });
@@ -340,5 +344,12 @@ test("the action of the freeze is written in one file, and the remote folder doe
   assert.equal(text.match(/submit\(\{/g)?.length, 1);
   assert.match(text, /kind: "freeze", enabled: true,/);
   assert.doesNotMatch(text, /enabled: false/);
-  assert.doesNotMatch(fs.readFileSync("src/dashboard/remote/revoke.ts", "utf8"), /submit|kind:|enabled/);
+  const folder = "src/dashboard/remote/", files = fs.readdirSync(folder, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".ts"));
+  assert.ok(files.includes("revoke.ts") && files.includes("state.ts"));
+  for (const name of files) {
+    const source = fs.readFileSync(folder + name, "utf8");
+    assert.doesNotMatch(source, /freeze-all|["'`]freeze["'`]|enabled: /, name);
+    // Only the pages hand an action on, and it is the one that came with the frame.
+    assert.equal(source.match(/submit/g)?.length ?? 0, name === "browsers.ts" ? 1 : 0, name);
+  }
 });

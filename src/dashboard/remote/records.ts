@@ -101,7 +101,7 @@ export const wholeTime = (time: number) => count(time) && time > 0;
 const shape = ({ self, browsers }: Stored) => JSON.stringify([self, [...browsers].sort((a, b) => a.id < b.id ? -1 : 1)],
   (_, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value);
-const flag = (value: unknown) => Number(value) === 1;
+const flag = (value: unknown) => value === 1n;
 // Whether the numbers are numbers, and fit each other.
 const soundOf = (self: Self & { revision: number }) => [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
   ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked", "locked"].includes(self.mode) &&
@@ -183,9 +183,11 @@ export class RemoteRecords {
 
   private read(): { self: Self & { revision: number }; browsers: Browser[] } {
     const row = this.all("SELECT * FROM dash_remote_self")[0]!;
-    const number = (value: unknown) => Number(value);
+    // A text or a blob can have the value of a number for JavaScript, and SQLite compares it as
+    // a text. Then no write would ever fit it. So only a whole number of the database is one.
+    const number = (value: unknown) => typeof value === "bigint" ? Number(value) : NaN;
     const text = (value: unknown) => String(value);
-    const maybe = (value: unknown) => value === null ? null : Number(value);
+    const maybe = (value: unknown) => value === null ? null : number(value);
     return {
       self: {
         mode: row.mode as Mode, epoch: number(row.epoch), lastEpoch: number(row.lastEpoch),

@@ -14,12 +14,12 @@ export function createFreezeAll({ submit, epoch, frozen, run = randomBytes(16).t
   // id of an earlier one. The ledger would then call it a repeat, and work would go on.
   run?: string;
 }) {
-  const id = /^[a-f0-9]{32}$/;
+  const isId = (value: unknown) => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
   // Never rejects. The answer is read from the state of the work and never from the outcome of the
   // action, because a repeat is confirmed also when work goes on again since.
   return async (browserId: string, requestId: string): Promise<{ frozen: boolean }> => {
     try {
-      if (id.test(browserId) && id.test(requestId)) {
+      if (isId(browserId) && isId(requestId)) {
         // Freezing works from an old view, so no version is asked for. The same ones each time,
         // or a repeat would be another action under the same id.
         await submit({ operationId: `relay:revoke-${epoch()}-${run}-${requestId}`, expectedVersion: 0, kind: "freeze", enabled: true, policyVersion: 1 },
