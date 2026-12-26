@@ -33,6 +33,7 @@ export type ReceivedOptions = Pick<ReaderOptions, "onWindows" | "program" | "mou
   checked?: number;
 };
 type Answer<T> = Promise<T | ReceivedRefusal>;
+const GB = 1_000_000_000n;
 
 export type { Offer };
 
@@ -71,6 +72,8 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
   // Accepted in this run, and their first byte is still to come. Only these and the active ones keep space for
   // themselves. One that is paused is asked about its space again when it goes on.
   const awaited = new Set<string>();
+  // Folders of an offer that was refused or stopped may lie there without a record.
+  let litter = false;
   // Those that are being dropped, so nothing may begin with them.
   const dropping = new Set<string>();
   // The database can be closed while something still works, and the caller gets an answer all the same.
@@ -89,11 +92,14 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     return going;
   }
   // What is still to come of all transfers that are not paused, with the space that has to stay free (M45).
-  function room(free: bigint, more = 0): ReceivedRefusal | null {
+  // more: what another computer asks about. Then all is compared in whole GB, the needs rounded up and the free
+  // space down. So its questions find no border that is finer than that.
+  function room(free: bigint, more?: number): ReceivedRefusal | null {
     const { reserve } = store.setting();
-    const needed = store.parts().reduce((sum, { id, state, bytes, got }) => state === "open" && (active.has(id) || awaited.has(id)) ? sum + bytes - (active.get(id)?.got ?? got) : sum, more);
-    const short = BigInt(needed) + BigInt(reserve) - free;
-    return short > 0n ? receivedRefusal("space", { needed, reserve, missing: Number(short) }) : null;
+    const coming = store.parts().reduce((sum, { id, state, bytes, got }) => state === "open" && (active.has(id) || awaited.has(id)) ? sum + BigInt(bytes - (active.get(id)?.got ?? got)) : sum, 0n);
+    const needed = coming + BigInt(more ?? 0), up = (bytes: bigint) => (bytes + GB - 1n) / GB;
+    const short = more === undefined ? needed + BigInt(reserve) - free : (up(coming) + up(BigInt(more)) + up(BigInt(reserve)) - free / GB) * GB;
+    return short > 0n ? receivedRefusal("space", { needed: Number(needed), reserve, missing: Number(short) }) : null;
   }
 
   const look = (path: string, signal?: AbortSignal) => run<Place>(null, step => step<Place>({ do: "judge", path, nearby: nearby() }, most.look, "slow"), signal);
@@ -171,11 +177,11 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       return added ? step<{ ok: true; mark: string }>({ do: "begin", place, id }, most.write, "slow") : receivedRefusal("unknown");
     }, signal);
     // What was made of it before a refusal has no record then, so the next cleaning removes it.
-    if (!said.ok) { awaited.delete(id); if (added) store.remove(id); return said; }
+    if (!said.ok) { awaited.delete(id); if (added) { litter = true; store.remove(id); } return said; }
     const { mark } = said, folders = twigs(offer.rows.filter(row => row.kind === "folder"));
     return { ok: true, going: alone(id, 0, signal, async both => {
       const made = folders.length ? await run<{ ok: true }>(place, step => step<{ ok: true }>({ do: "folders", place, id, mark, folders }, most.folders, "slow"), both, "folders") : said;
-      if (!made.ok) { awaited.delete(id); store.remove(id); return made; }
+      if (!made.ok) { awaited.delete(id); litter = true; store.remove(id); return made; }
       // Only now, so a part without all its folders has no mark in the record.
       store.setMark(id, mark);
       return { ok: true, id };
@@ -219,8 +225,11 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     }),
     // Takes an offered transfer: the list, the folder, the space, and a folder for its parts.
     accept: answered(async (offer: Offer, signal?: AbortSignal): Answer<{ ok: true; id: string }> => {
-      const begun = await inTurn(() => begin(offer, signal))();
-      return begun.ok ? begun.going : begun;
+      const offerPlace = chosen()!, begun = await inTurn(() => begin(offer, signal))();
+      const said = begun.ok ? await begun.going : begun;
+      // Before the answer, so whoever breaks off again and again waits for it each time.
+      if (!said.ok && litter) { litter = false; await untilGone(async () => tidied(offerPlace)); }
+      return said;
     }),
     // Writes the files that are missing, one after another. After a stop it goes on with the first
     // file that is not complete, from its beginning. rows has to be the accepted list.
@@ -307,7 +316,7 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     }),
     // The connection ended before the first byte came. The part stays, but keeps no space for itself.
     rest(id: string) { awaited.delete(id); },
-    // Whether so many more bytes would fit now. free: what check() said.
+    // Whether so many more bytes would fit now, in whole GB. free: what check() said.
     fits: (bytes: number, free: number) => room(BigInt(free), bytes),
     // Ends a transfer and removes its parts: cancelled, revoked, switched off, or the original changed.
     // strange: what could not be removed.

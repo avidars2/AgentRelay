@@ -4,12 +4,13 @@
 // the received folder or the record sees it, and no frame asks for a file.
 import { stateOfRefusal, type ReceivedRefusal } from "../../../dashboard/src/shared/received.js";
 import { toldStates, type SpaceTold, type ToldState, type TransferEnd } from "../../../dashboard/src/shared/progress.js";
-import type { TransferKind, TransferRow, TransferSize } from "../../../dashboard/src/shared/transfer.js";
+import { shownPath, type TransferKind, type TransferRow, type TransferSize } from "../../../dashboard/src/shared/transfer.js";
 import { z } from "zod";
 import type { DeviceService, FileSocket } from "../devices/index.js";
 import { listDigest, listParts, transferIdShape } from "./contract.js";
+import { badName } from "./names.js";
 import type { Received } from "./received.js";
-import { noCodes, openWire, sizeOnWire, sound, spaceShape, WireFault, type Frame, type Named, type NoCode, type Offered, type Op, type Wire } from "./wire.js";
+import { mostGigabytes, noCodes, openWire, sizeOnWire, sound, spaceShape, WireFault, wireLimits as standardLimits, type Frame, type Named, type NoCode, type Offered, type Op, type Wire } from "./wire.js";
 
 const GB = 1_000_000_000, minute = 60_000, hour = 60 * minute;
 // For each other computer, unless it says otherwise. Times are in milliseconds.
@@ -20,42 +21,51 @@ export const talkLimits = {
   opens: 20,
   // Going on after a break and asking how something ended, in an hour.
   returns: 120,
+  // Connections in an hour that say a first word, whatever it is.
+  visits: 400,
   // Questions about the size in a minute: of one computer, and of one chat here before the other one is asked.
   sizes: 30, sizesOfChat: 6,
-  // Lists that are in memory at a time, of all computers together. One for each.
+  // Lists that are read at a time, of all computers together. Each computer has one at most, also while it
+  // waits for its folders.
   lists: 2, list: 41_943_040, listTime: minute,
   first: 5_000, wish: 30_000,
   // The answer about the size comes in this time, whatever the disk does. A look at the disk counts for a moment.
   look: 10_000, told: 15_000, looked: 5_000,
-  // How often the receiver says that it is still at work, and how long the sender waits: for its turn, and then.
-  working: 10_000, turn: 15 * minute, work: 330_000
+  // How often the receiver says that it is still at work, and how long the sender waits: for its turn, before and
+  // after the list together, then for the work. all: from the offer to the answer, the list included.
+  working: 10_000, turn: 15 * minute, work: 330_000, all: 22 * minute,
+  // The same for going on. rest: how long the receiver waits there until its own work on the transfer has ended.
+  back: minute, rest: 20_000
 };
 // Over the link that is there anyway. Whoever does not know these drops them.
 const said = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("files_size"), n: z.int().positive(), files: z.int().nonnegative(), bytes: z.int().nonnegative() }),
-  z.strictObject({ op: z.literal("files_told"), n: z.int().positive(), state: z.enum(["ready", ...toldStates, "crowded"]), space: spaceShape.optional() }),
+  z.strictObject({ op: z.literal("files_told"), n: z.int().positive(), state: z.enum(["ready", ...toldStates, "limit", "held", "crowded"]), space: spaceShape.optional() }),
   // Please make a connection for this transfer. It holds nothing but the id: where to is known already.
   z.strictObject({ op: z.literal("files_call"), id: transferIdShape }),
   z.strictObject({ op: z.literal("files_not"), id: transferIdShape, code: z.enum(noCodes) })
 ]);
 type Said = z.infer<typeof said>;
 
-// silent: it does not know transfers. away: no connection came about, or it ended.
-export type FailCode = NoCode | "protocol" | "stalled" | "stopped" | "away" | "silent";
+// silent: it does not know transfers. away: no connection came about, or it ended. rules: this computer does not
+// let it leave any more.
+export type FailCode = NoCode | "rules" | "protocol" | "stalled" | "stopped" | "away" | "silent";
 export type Failed = { ok: false; code: FailCode; space: SpaceTold | null };
 const failed = (code: FailCode, space: SpaceTold | null = null): Failed => ({ ok: false, code, space });
-// Why a transfer ends with that. Null: it does not end with it, but is tried again.
-export function endOf(code: FailCode): TransferEnd | null {
+// Why a transfer ends with that. Null: it does not end with it, but is tried again. again: it was going on after a
+// break. Then neither a full place nor the limit of new transfers ends it.
+const passing = ["away", "silent", "stopped", "unknown", "held"] as const;
+export function endOf(code: FailCode, again = false): TransferEnd | null {
   const told = toldStates.find(state => state === code);
   if (told) return `there_${told}`;
-  return code === "away" || code === "silent" || code === "stopped" || code === "unknown" ? null : code as Exclude<FailCode, ToldState | "away" | "silent" | "stopped" | "unknown">;
+  return passing.some(other => other === code) || again && (code === "crowded" || code === "limit") ? null : code as Exclude<FailCode, ToldState | typeof passing[number]>;
 }
 // What the other computer is told when the received folder refuses. Never the code itself.
 export const toldOf = ({ code }: ReceivedRefusal): NoCode => {
   const state = stateOfRefusal(code);
   return code === "list" || code === "long" ? "list" : state === "ready" ? "blocked" : state;
 };
-const gigabytes = (bytes: number) => Math.min(Math.ceil(bytes / GB), GB);
+const gigabytes = (bytes: number) => Math.min(Math.ceil(bytes / GB), mostGigabytes);
 const spaceOf = ({ code, reserve, missing }: ReceivedRefusal): { space?: z.infer<typeof spaceShape> } =>
   code === "space" && reserve !== undefined && missing !== undefined ? { space: { reserve: gigabytes(reserve), missing: gigabytes(missing) } } : {};
 const toldSpace = (needed: number, space?: z.infer<typeof spaceShape>): SpaceTold | null =>
@@ -73,16 +83,24 @@ export type Came = { key: string; offered: Offered; state: "paused" | "running" 
 export type Host = {
   // The other computer is one of the operator, both sides have said so, and the link of now confirmed it.
   counts(machine: string): boolean;
-  // Whether anything may come from there at all: the switch, a freeze, the limits.
-  takes(machine: string): ToldState | null;
-  // Whether these two chats may have this transfer now, asked after takes(). It has to look at both chats and the role communication limits.
+  // Whether anything may come from there at all: the switch, a freeze, and for a new transfer the limit of
+  // transfers in a row. again: it was accepted before and goes on, so that limit does not count.
+  takes(machine: string, again: boolean): ToldState | "limit" | "held" | null;
+  // Whether these two chats may have this transfer now, asked after takes(). It has to look at both chats and the
+  // role communication limits. The first name in offered is as it can be read, not as it came.
   may(machine: string, offered: Offered): NoCode | null;
+  // running only while begin() works on it. So it is paused after add(), after a break and after a start of the service.
   came(machine: string, id: string): Came | null;
+  // Settles when nothing works on this transfer any more and came() says so. Its connection has ended before.
+  rests(machine: string, id: string): Promise<unknown>;
+  // Whether a transfer may leave this computer now: its chat, the approved folder that allowed it, a freeze, the tier.
+  // Asked before anything goes, also when it goes on after a break, and once more when it was taken.
+  leaves(id: string, again: boolean): "rules" | "held" | null;
   // The other computer of a transfer that goes out from here and is running, and the key it had when it was allowed.
   going(id: string): { machine: string; key: string } | null;
   // Writes the accepted transfer in one step. False when its id was used before.
   add(machine: string, key: string, offered: Offered, rows: TransferRow[], part: string): boolean;
-  // The connection waits for the first file now. rows is null when it goes on after a break.
+  // The connection waits for the next file now, and the other end may stay silent for ever. rows is null when it goes on after a break.
   begin(channel: Channel, offered: Offered, rows: TransferRow[] | null): void;
 };
 export type Out = { machine: string; id: string; from: string; to: string; kind: TransferKind; first: string; rows: TransferRow[] };
@@ -140,9 +158,9 @@ export const offeredOf = ({ id, from, to, kind, first, rows }: Out): Offered => 
 };
 
 export function createTalk({ devices, received, host, limits, wire: wireLimits, now = () => performance.now() }: TalkOptions) {
-  const most = { ...talkLimits, ...limits };
+  const most = { ...talkLimits, ...limits }, frameTime = (wireLimits ?? standardLimits).frame;
   const opens = pace(most.opens, hour, now), returns = pace(most.returns, hour, now), sizes = pace(most.sizes, minute, now), sizesOfChat = pace(most.sizesOfChat, minute, now);
-  const reading = turns(most.lists), making = turns(1);
+  const own = turns(Infinity), reading = turns(most.lists), making = turns(1), visits = pace(most.visits, hour, now);
   const channels = new Set<Channel>();
   // Connections of this side that are on their way.
   const coming = new Map<string, number>();
@@ -157,8 +175,10 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
 
   // Asked again at each frame. The key is that of the connection, so one from before a new key counts no more.
   const stands = (machine: string, key: string) => !over && devices.keyOf(machine) === key && devices.filesRoute(machine) !== null && host.counts(machine);
-  const may = (machine: string, offered: Offered) => host.takes(machine) ?? host.may(machine, offered);
-  const openWith = (machine: string) => [...channels].filter(channel => channel.machine === machine).length + (coming.get(machine) ?? 0);
+  const may = (machine: string, offered: Offered, again: boolean) => host.takes(machine, again) ?? host.may(machine, { ...offered, first: shownPath(offered.first) });
+  // again: a transfer that came in and goes on. Its older connection is closed for the new one, so it does not count.
+  const openWith = (machine: string, again?: string) =>
+    [...channels].filter(channel => channel.machine === machine && !(channel.id === again && channel.direction === "in")).length + (coming.get(machine) ?? 0);
 
   function channelOf({ machine, key }: FileSocket, wire: Wire, id: string, direction: Channel["direction"]): Channel {
     const still = async <T>(work: Promise<T>) => {
@@ -169,7 +189,8 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     };
     const channel: Channel = { machine, key, id, direction, wire,
       next: (ops, ms) => still(wire.next(ops, ms)), piece: (want, ops) => still(wire.piece(want, ops)),
-      send: async frame => { await still(Promise.resolve()); await wire.send(frame); }, close: last => wire.close(last) };
+      // It gives its place back with its last word, also when the other end does not let go.
+      send: async frame => { await still(Promise.resolve()); await wire.send(frame); }, close: last => { channels.delete(channel); wire.close(last); } };
     channels.add(channel);
     if (wire.closed.aborted) channels.delete(channel);
     else wire.closed.addEventListener("abort", () => channels.delete(channel), { once: true });
@@ -178,8 +199,21 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   // Ends the connection after something went wrong and says what it was.
   function fault(error: unknown, wire: Wire): FailCode {
     const code = error instanceof WireFault ? error.code : "stopped";
+    for (const channel of channels) if (channel.wire === wire) channels.delete(channel);
     wire.close(code === "closed" ? undefined : { op: "stop", code });
     return code === "closed" ? "away" : code;
+  }
+
+  const onEnd = (wire: Wire, run: () => void) => { if (wire.closed.aborted) run(); else wire.closed.addEventListener("abort", run, { once: true }); };
+  // Ends the connection when the work on it takes longer than this, whatever it waits for.
+  async function within<T>(ms: number, wire: Wire, work: () => Promise<T>): Promise<T> {
+    let late = false;
+    const timer = setTimeout(() => { late = true; wire.close({ op: "stop", code: "stalled" }); }, ms);
+    try {
+      const done = await work();
+      if (!late) return done;
+    } catch (error) { if (!late) throw error; } finally { clearTimeout(timer); }
+    throw new WireFault("stalled");
   }
 
   // The side that receives ------------------------------------------------------------------------------
@@ -196,12 +230,14 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     }
   }
   // After it: whether the other end is still there and waits.
-  const waits = (channel: Channel) => !channel.wire.unread && !channel.wire.closed.aborted && stands(channel.machine, channel.key);
+  const waits = (channel: Channel) => !channel.wire.unread && !channel.wire.gone && stands(channel.machine, channel.key);
 
   async function rowsOf(channel: Channel, offered: Offered): Promise<TransferRow[] | null> {
     const rows: TransferRow[] = [], until = performance.now() + most.listTime, before = channel.wire.bytes;
     do {
-      const { part } = await channel.next(["list"], Math.max(1, until - performance.now()));
+      const left = until - performance.now();
+      if (left <= 0) throw new WireFault("stalled");
+      const { part } = await channel.next(["list"], Math.min(left, frameTime));
       if (channel.wire.bytes - before > most.list || part.from !== rows.length || part.total !== offered.rows || part.digest !== offered.digest ||
         !part.rows.length && offered.rows > 0 || rows.length + part.rows.length > offered.rows) throw new WireFault("protocol");
       rows.push(...part.rows);
@@ -215,21 +251,29 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     const { machine, key, id } = channel;
     const no = (code: NoCode, more: ReturnType<typeof spaceOf> = {}) => channel.close({ op: "no", code, ...more });
     if (host.came(machine, id)) return no("known");
-    const barred = may(machine, offered);
+    // It goes no further with a name that no list could have.
+    if (badName([offered.first])) return no("list");
+    const barred = may(machine, offered, false);
     if (barred) return no(barred);
-    const done = await during(channel, false, signal => reading(machine, signal));
+    const done = await during(channel, false, signal => own(machine, signal));
     try {
-      // One list after another for each computer, so this number is exact here.
-      if (unfinished(machine) >= most.unfinished) return no("crowded");
-      if (!waits(channel)) throw new WireFault("protocol");
-      await channel.send({ op: "go" });
-      const rows = await rowsOf(channel, offered);
+      const read = await during(channel, false, signal => reading(machine, signal));
+      let rows: TransferRow[] | null;
+      try {
+        // One offer after another for each computer, so both answers are exact here.
+        if (host.came(machine, id)) return no("known");
+        if (unfinished(machine) >= most.unfinished) return no("crowded");
+        if (!waits(channel)) throw new WireFault("protocol");
+        await channel.send({ op: "go" });
+        rows = await rowsOf(channel, offered);
+        // A slow computer that waits for its folders keeps nobody else from a list.
+      } finally { read(); }
       if (!rows) return no("list");
       // Making many folders takes long. One list after another, so the time of each begins with its turn.
       const made = rows.some(row => row.kind === "folder") ? await during(channel, false, signal => making("all", signal)) : () => {};
       let part: Awaited<ReturnType<Received["accept"]>>;
       try {
-        const changed = may(machine, offered);
+        const changed = may(machine, offered, false);
         if (changed) return no(changed);
         // The sender learns that its turn has come before the work begins.
         await channel.send({ op: "working", turn: true });
@@ -243,13 +287,14 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       // From here on something lies on the disk. It stays only when the record has it too.
       let kept = false;
       try {
-        const last = waits(channel) ? may(machine, offered) : "unknown";
+        const last = waits(channel) ? may(machine, offered, false) : "unknown";
         kept = last === null && host.add(machine, key, offered, rows, part.id);
         if (!kept) return no(last ?? "known");
       } finally { if (!kept) await received.drop(part.id); }
       try { await channel.send({ op: "take", done: 0, at: 0, digest: null }); } catch (error) { received.rest(part.id); throw error; }
       const its = part.id;
-      channel.wire.closed.addEventListener("abort", () => received.rest(its), { once: true });
+      onEnd(channel.wire, () => received.rest(its));
+      if (channel.wire.gone) return;
       host.begin(channel, offered, rows);
     } finally { done(); }
   }
@@ -264,29 +309,36 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     // The other end knows best that the connection before this one is gone.
     const older = [...channels].filter(other => other !== channel && other.machine === machine && other.id === id && other.direction === "in");
     for (const { wire } of older) wire.close();
-    await Promise.all(older.map(({ wire }) => wire.closed.aborted || new Promise(done => wire.closed.addEventListener("abort", done, { once: true }))));
+    // Its end is not the end of the work: a child may still write the last piece.
+    let timer: NodeJS.Timeout | undefined;
+    await during(channel, false, signal => Promise.race([
+      Promise.all([...older.map(({ wire }) => new Promise<void>(done => onEnd(wire, done))), host.rests(machine, id)]),
+      new Promise(done => { timer = setTimeout(done, most.rest); signal.addEventListener("abort", done, { once: true }); })
+    ])).finally(() => clearTimeout(timer));
+    if (!waits(channel)) throw new WireFault(channel.wire.unread ? "protocol" : "closed");
     came = host.came(machine, id);
     if (came?.state !== "paused") return no(came?.state === "running" ? "crowded" : "known");
-    const barred = may(machine, offered);
+    const barred = may(machine, offered, true);
     if (barred) return no(barred);
     await channel.send({ op: "take", done: came.done, at: 0, digest: null });
-    host.begin(channel, offered, null);
+    // A newer connection for the same transfer may have closed this one just now.
+    if (!channel.wire.gone) host.begin(channel, offered, null);
   }
 
   // The other end has something to send. expected: this side came because of that transfer, and it was counted.
-  async function receives(opened: FileSocket, wire: Wire, expected: string | null) {
+  async function receives(opened: FileSocket, wire: Wire, expected: string | null, there = () => {}) {
     const { machine, key } = opened;
     const head = await wire.next(["open", "again", "ask"], most.first);
     if (!stands(machine, key)) return wire.close();
     if (expected !== null && head.id !== expected || head.op !== "ask" && !sound(head)) throw new WireFault("protocol");
     if (expected === null && !(head.op === "open" ? opens : returns)(machine)) return wire.close({ op: "no", code: "crowded" });
-    // An older connection for the same transfer is closed below, so it does not count.
-    const others = [...channels].filter(other => other.machine === machine && !(head.op === "again" && other.id === head.id && other.direction === "in")).length + (coming.get(machine) ?? 0);
-    if (others >= most.open) return wire.close({ op: "no", code: "crowded" });
+    // From here on it counts as open and not as on its way.
+    there();
+    if (openWith(machine, head.op === "again" ? head.id : undefined) >= most.open) return wire.close({ op: "no", code: "crowded" });
     opened.agreed();
     const channel = channelOf(opened, wire, head.id, "in");
     if (head.op === "ask") {
-      const came = host.came(machine, head.id), state = came?.key !== key ? "unknown" : came.state === "arrived" || came.state === "over" ? came.state : "open";
+      const came = host.came(machine, head.id), state = came?.key !== key || came.state === "arrived" && came.digest === null ? "unknown" : came.state === "arrived" || came.state === "over" ? came.state : "open";
       return channel.close({ op: "ended", state, digest: state === "arrived" ? came!.digest : null });
     }
     const { op, ...offered } = head;
@@ -296,15 +348,15 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   // Somebody made a connection to here. Its key is that of a machine whose link is up.
   async function arrived(opened: FileSocket) {
     const { machine, key, socket } = opened;
-    if (!stands(machine, key)) return void socket.destroy();
+    if (!stands(machine, key) || !visits(machine)) return void socket.destroy();
     const wire = openWire(socket, wireLimits);
     try {
       const first = await wire.next(["bring", "fetch"], most.first);
       if (!stands(machine, key)) return wire.close();
       if (first.op === "bring") return await receives(opened, wire, null);
       // It says that it was asked to come. That holds once, for a wish of this side and a transfer that is its own.
-      const wish = wishes.get(machine), going = host.going(first.id);
-      if (wish?.id !== first.id || now() > wish.until || going?.machine !== machine || going.key !== key) return wire.close({ op: "no", code: "unknown" });
+      const wish = wishes.get(machine), going = wish?.id === first.id && now() <= wish.until ? host.going(first.id) : null;
+      if (!wish || going?.machine !== machine || going.key !== key) return wire.close({ op: "no", code: "unknown" });
       wishes.delete(machine);
       opened.agreed();
       wish.done(channelOf(opened, wire, first.id, "out"));
@@ -315,21 +367,27 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   // It asks this side to come, because it cannot reach it. One at a time.
   async function comes(machine: string, id: string) {
     const no = (code: NoCode) => void tell(machine, { op: "files_not", id, code });
-    if (!(host.came(machine, id) ? returns : opens)(machine)) return no("crowded");
-    const barred = host.takes(machine);
+    // One from before a new key does not go on.
+    const again = host.came(machine, id)?.key === devices.keyOf(machine);
+    if (!(again ? returns : opens)(machine)) return no("crowded");
+    const barred = host.takes(machine, again);
     if (barred) return no(barred);
-    if (called.has(machine) || openWith(machine) >= most.open || devices.filesRoute(machine) !== "dial") return no("crowded");
+    if (called.has(machine) || openWith(machine, again ? id : undefined) >= most.open || devices.filesRoute(machine) !== "dial") return no("crowded");
     called.add(machine);
     coming.set(machine, (coming.get(machine) ?? 0) + 1);
-    let opened: FileSocket | null;
-    try { opened = await devices.openFiles(machine); } finally { called.delete(machine); left(machine); }
-    if (!opened) return;
-    if (!stands(machine, opened.key)) return void opened.socket.destroy();
-    const wire = openWire(opened.socket, wireLimits);
+    // Until the other end has said what it wants, so silent ones do not add up.
+    let away = true;
+    const there = () => { if (away) { away = false; called.delete(machine); left(machine); } };
     try {
-      await wire.send({ op: "fetch", id });
-      await receives(opened, wire, id);
-    } catch (error) { fault(error, wire); }
+      const opened = await devices.openFiles(machine);
+      if (!opened) return;
+      if (!stands(machine, opened.key)) return void opened.socket.destroy();
+      const wire = openWire(opened.socket, wireLimits);
+      try {
+        await wire.send({ op: "fetch", id });
+        await receives(opened, wire, id, there);
+      } catch (error) { fault(error, wire); }
+    } finally { there(); }
   }
   const left = (machine: string) => {
     const still = (coming.get(machine) ?? 1) - 1;
@@ -340,8 +398,10 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
 
   const tell = (machine: string, body: Said) => devices.send(machine, body);
   async function connected(machine: string, id: string): Promise<Channel | FailCode> {
-    // The question about the size went before this. An older version never answers it, so it is not dialed.
-    if (speaks.get(machine) !== true) return "silent";
+    // An older version never answers the question about the size, so it is not dialed. When nobody has asked it on
+    // this link, such as after a break, this asks for nothing. Any answer will do, also that the limit is reached.
+    if (!speaks.has(machine)) await question(machine, { files: 0, bytes: 0 });
+    if (speaks.get(machine) !== true) return speaks.has(machine) ? "silent" : "away";
     const route = devices.filesRoute(machine), key = devices.keyOf(machine);
     if (!route || key === null || !stands(machine, key)) return "away";
     if (host.going(id)?.key !== key) return "key";
@@ -368,22 +428,27 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       return channel;
     } finally { left(machine); }
   }
-  // Waits until one of these comes, as long as the other end says that it is at work.
-  async function answer<O extends Op>(channel: Channel, op: O): Promise<Named<O> | Named<"no">> {
-    let turn = false, until = performance.now() + most.turn;
+  // Waits until one of these comes, as long as the other end says that it is at work. queue: when its patience
+  // for a turn ends, the same for the whole offer. Without a list there is no work to wait for.
+  async function answer<O extends Op>(channel: Channel, op: O, queue: number): Promise<Named<O> | Named<"no">> {
+    let turn = false, until = queue;
     for (;;) {
-      const next = await channel.next<O | "working" | "no" | "stop">([op, "working", "no", "stop"]);
+      const left = until - performance.now();
+      if (left <= 0) throw new WireFault("stalled");
+      const next = await channel.next<O | "working" | "no" | "stop">([op, "working", "no", "stop"], Math.min(left, frameTime));
       if (next.op === "stop") throw new WireFault("closed");
       if (next.op !== "working") return next as Named<O> | Named<"no">;
       const { turn: its } = next as Named<"working">;
-      if (turn && !its) throw new WireFault("protocol");
+      if (turn && !its || its && op !== "take") throw new WireFault("protocol");
       if (its && !turn) { turn = true; until = performance.now() + most.work; }
-      if (performance.now() > until) throw new WireFault("stalled");
     }
   }
-  // sent: how many files have ever left this computer for this transfer. The other end cannot have more.
-  async function offer(out: Out, sent: number | null): Promise<Begun> {
-    const list = sent === null ? listParts(out.rows).map(part => ({ op: "list" as const, part })) : [];
+  // before: for one that goes on. sent: how many files have ever left this computer for it, and the other end cannot
+  // have more. there: how many the other end has said that it has, and it cannot go back behind that.
+  async function offer(out: Out, before: { sent: number; there: number } | null): Promise<Begun> {
+    const again = before !== null, barred = host.leaves(out.id, again);
+    if (barred) return failed(barred);
+    const list = !again ? listParts(out.rows).map(part => ({ op: "list" as const, part })) : [];
     // 20,000 very long names can be more than a computer takes. The transfer is refused here, before a connection.
     if (list.reduce((sum, part) => sum + sizeOnWire(part), 0) > most.list) return failed("list");
     const channel = await connected(out.machine, out.id), offered = offeredOf(out);
@@ -392,16 +457,21 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       channel.close();
       return failed(code, code === "space" ? toldSpace(offered.bytes, space) : null);
     };
+    const { wire } = channel, queue = performance.now() + Math.min(most.turn, again ? most.back : most.all);
     try {
-      await channel.send({ op: sent === null ? "open" : "again", ...offered });
-      if (sent === null) {
-        const go = await answer(channel, "go");
-        if (go.op === "no") return no(go);
-        for (const part of list) await channel.send(part);
-      }
-      const take = await answer(channel, "take");
+      const take = await within(again ? most.back : most.all, wire, async () => {
+        await channel.send({ op: again ? "again" : "open", ...offered });
+        if (!again) {
+          const go = await answer(channel, "go", queue);
+          if (go.op === "no") return go;
+          await within(most.listTime, wire, async () => { for (const part of list) await channel.send(part); });
+        }
+        return answer(channel, "take", queue);
+      });
       if (take.op === "no") return no(take);
-      if (take.done > Math.min(sent ?? 0, offered.files) || take.at !== 0 || take.digest !== null) throw new WireFault("protocol");
+      const changed = host.leaves(out.id, again);
+      if (changed) { channel.close({ op: "stop", code: "stopped" }); return failed(changed); }
+      if (take.done > Math.min(before?.sent ?? 0, offered.files) || take.done < (before?.there ?? 0) || take.at !== 0 || take.digest !== null) throw new WireFault("protocol");
       return { ok: true, channel, done: take.done };
     } catch (error) { return failed(fault(error, channel.wire)); }
   }
@@ -420,7 +490,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   }
   async function sizeOf(machine: string, bytes: number): Promise<Omit<Extract<Said, { op: "files_told" }>, "op" | "n">> {
     if (!sizes(machine)) return { state: "crowded" };
-    const barred = host.takes(machine);
+    const barred = host.takes(machine, false);
     if (barred) return { state: barred };
     let timer: NodeJS.Timeout | undefined;
     const state = await Promise.race([look().catch(() => null), new Promise<"late">(done => { timer = setTimeout(() => done("late"), most.look); })]);
@@ -449,36 +519,41 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   function review() {
     for (const channel of [...channels]) if (!stands(channel.machine, channel.key)) channel.close();
     for (const machine of [...speaks.keys()]) if (devices.filesRoute(machine) === null) speaks.delete(machine);
-    for (const [machine, wish] of [...wishes]) if (devices.filesRoute(machine) === null) wish.done("away");
-    for (const { machine, done } of [...asked.values()]) if (devices.filesRoute(machine) === null) done(null);
+    const gone = (machine: string) => devices.filesRoute(machine) === null || !host.counts(machine);
+    for (const [machine, wish] of [...wishes]) if (gone(machine)) wish.done("away");
+    for (const { machine, done } of [...asked.values()]) if (gone(machine)) done(null);
+  }
+
+  async function question(machine: string, { files, bytes }: TransferSize): Promise<{ ok: true } | Failed> {
+    const key = devices.keyOf(machine);
+    if (key === null || !stands(machine, key)) return failed("away");
+    const n = ++number;
+    let timer: NodeJS.Timeout | undefined;
+    const told = await new Promise<Extract<Said, { op: "files_told" }> | null | "silent">(done => {
+      asked.set(n, { machine, done });
+      timer = setTimeout(() => done("silent"), most.told);
+      if (!tell(machine, { op: "files_size", n, files, bytes })) done(null);
+    });
+    clearTimeout(timer);
+    asked.delete(n);
+    if (told === null || !stands(machine, key)) return failed("away");
+    if (told === "silent") { if (!speaks.has(machine)) speaks.set(machine, false); return failed("silent"); }
+    speaks.set(machine, true);
+    return told.state === "ready" ? { ok: true } : failed(told.state, told.state === "space" ? toldSpace(bytes, told.space) : null);
   }
 
   return {
-    // Whether the other computer can take so much now. This is all that it hears before the yes, and it comes first
-    // on each link. chat: of this computer, so one chat does not use up the questions of all.
-    async size(machine: string, chat: string, { files, bytes }: TransferSize): Promise<{ ok: true } | Failed> {
+    // Whether the other computer can take so much now. This is all that it hears before the yes. chat: of this computer, so one chat does not use up the questions of all.
+    async size(machine: string, chat: string, size: TransferSize): Promise<{ ok: true } | Failed> {
       const key = devices.keyOf(machine);
       if (key === null || !stands(machine, key)) return failed("away");
       if (speaks.get(machine) === false) return failed("silent");
-      if (!sizesOfChat(chat)) return failed("crowded");
-      const n = ++number;
-      let timer: NodeJS.Timeout | undefined;
-      const told = await new Promise<Extract<Said, { op: "files_told" }> | null | "silent">(done => {
-        asked.set(n, { machine, done });
-        timer = setTimeout(() => done("silent"), most.told);
-        if (!tell(machine, { op: "files_size", n, files, bytes })) done(null);
-      });
-      clearTimeout(timer);
-      asked.delete(n);
-      if (told === null || !stands(machine, key)) return failed("away");
-      if (told === "silent") { if (!speaks.has(machine)) speaks.set(machine, false); return failed("silent"); }
-      speaks.set(machine, true);
-      return told.state === "ready" ? { ok: true } : failed(told.state, told.state === "space" ? toldSpace(bytes, told.space) : null);
+      return sizesOfChat(chat) ? question(machine, size) : failed("crowded");
     },
     // Offers a new transfer. When it is taken, the connection waits for the first file.
     open: (out: Out) => offer(out, null),
     // Goes on with one that was interrupted.
-    again: (out: Out, sent: number) => offer(out, sent),
+    again: (out: Out, before: { sent: number; there: number }) => offer(out, before),
     // How a transfer ended there. The other computer says so, and nothing here proves it.
     async ask(machine: string, id: string): Promise<{ ok: true; state: Named<"ended">["state"]; digest: string | null } | Failed> {
       const channel = await connected(machine, id);

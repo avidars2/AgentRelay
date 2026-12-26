@@ -30,10 +30,11 @@ export const sound = ({ kind, files, bytes, rows }: Offered) =>
   files <= rows && (files > 0 || bytes === 0) && (kind === "folder" || rows === files && (kind === "file" ? files === 1 : files > 0 && files <= transferLimits.files));
 
 // What a computer says no with. Of its received folder it tells one of the five states and never the finer code.
-// unknown: the same answer whether there is no such transfer or it is one with another computer.
-export const noCodes = [...toldStates, "route", "crowded", "known", "list", "key", "unknown"] as const;
+// limit: only for a new transfer. held: that computer is stopped for now. unknown: the same answer whether there is no such transfer or it is one with another computer.
+export const noCodes = [...toldStates, "limit", "held", "route", "crowded", "known", "list", "key", "unknown"] as const;
 export type NoCode = typeof noCodes[number];
-const gigabytes = z.int().nonnegative().max(1_000_000_000);
+export const mostGigabytes = 1_000_000;
+const gigabytes = z.int().nonnegative().max(mostGigabytes);
 // In whole GB, rounded up.
 export const spaceShape = z.strictObject({ reserve: gigabytes, missing: gigabytes });
 const frames = [
@@ -50,7 +51,9 @@ const frames = [
   z.strictObject({ op: z.literal("working"), turn: z.boolean() }),
   // done: complete files. at and digest: the place in the next one and what lies there. Not used yet.
   z.strictObject({ op: z.literal("take"), done: count, at: count, digest: digest.nullable() }),
-  z.strictObject({ op: z.literal("ended"), state: z.enum(["open", "arrived", "over", "unknown"]), digest: digest.nullable() }),
+  // Only what arrived has a digest, and it always has one.
+  z.strictObject({ op: z.literal("ended"), state: z.enum(["open", "arrived", "over", "unknown"]), digest: digest.nullable() })
+    .refine(({ state, digest: its }) => (state === "arrived") === (its !== null)),
   z.strictObject({ op: z.literal("no"), code: z.enum(noCodes), space: spaceShape.optional() }),
   z.strictObject({ op: z.literal("stop"), code: z.enum(["protocol", "stalled", "stopped"]) })
 ] as const;
@@ -119,15 +122,18 @@ export function openWire(socket: TLSSocket, limits = wireLimits) {
     for (const part of [head, ...parts]) socket.write(part);
     socket.uncork();
     const until = performance.now() + limits.frame;
-    while (socket.writableNeedDrain) {
-      if (socket.destroyed) throw new WireFault("closed");
-      await stirred(until);
-    }
+    // A connection that is gone needs no drain either, so it is looked at last.
+    while (socket.writableNeedDrain && !socket.destroyed) await stirred(until);
+    if (socket.destroyed) throw new WireFault("closed");
   }
 
   return {
     // Aborted when the connection is gone.
     closed: closed.signal,
+    // At once when this side ended it, before closed says so.
+    get gone() { return socket.destroyed || socket.writableEnded; },
+    // The other end takes nothing now.
+    get stuck() { return socket.writableNeedDrain; },
     // All bytes that came so far.
     get bytes() { return bytes; },
     // Something came that nobody has read.

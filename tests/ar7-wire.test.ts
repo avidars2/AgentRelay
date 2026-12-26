@@ -82,6 +82,14 @@ test("a writer waits for the other end only for so long, and a closed connection
   socket.pause();
   const data = randomBytes(4_194_304), one = { sha256: sha(data), data };
   await assert.rejects((async () => { for (let number = 0; number < 20; number++) await wire.sendPiece({ file: 0, number }, one); })(), fails("stalled"));
+  // It waits for the other end, and then the connection is gone. That is no yes, though nothing waits any more.
+  const cut = await line(t, { frame: 5_000 });
+  cut.socket.pause();
+  const sending = assert.rejects((async () => { for (let number = 0; number < 20; number++) await cut.wire.sendPiece({ file: 0, number }, one); })(), fails("closed"));
+  await until(() => cut.wire.stuck, "a full connection");
+  cut.wire.close();
+  assert.equal(cut.wire.gone, true);
+  await sending;
   const other = await line(t), waiting = assert.rejects(other.wire.next(["go"]), fails("closed"));
   other.socket.destroy();
   await waiting;

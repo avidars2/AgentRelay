@@ -12,6 +12,10 @@ export const wireEnds = {
   protocol: "The other computer sent something that does not belong to this transfer.",
   route: "The other computer does not let these two chats send files to each other.",
   crowded: "Too many transfers between the two computers are open, or were asked for in the last hour.",
+  // Only for a new transfer. One that goes on after a break is never stopped by it.
+  limit: "The other computer reached its limit of transfers in a row. Its operator has to act before more can come.",
+  // No end: the transfer is tried again later.
+  held: "The other computer is stopped for now. The transfer is tried again when it goes on.",
   known: "The other computer had a transfer with this number before.",
   list: "The other computer did not take the list of files.",
   lost: "The two computers were not connected for seven days."

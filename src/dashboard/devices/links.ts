@@ -61,7 +61,7 @@ export type TakeFiles = (opened: FileSocket) => void;
 type Link = {
   // The key that this link was proven with, and the address it was made to when this side dialed.
   key: string; route: { host: string; port: number } | null;
-  // The connections for files that live only as long as this link. dials: those on their way.
+  // The connections for files that live only as long as this link. dials: those that this side made.
   files: Set<TLSSocket>; dials: number;
   socket: TLSSocket; dialed: boolean; since: number; up: boolean; sent: number; received: number;
   // Runs out when the other end says nothing. asked: a beat is unanswered.
@@ -92,8 +92,9 @@ const maxShared = 16;
 const handshakeMs = 2000;
 const maxYoung = 256;
 const maxDials = 96;
-// Connections for files that are on their way to one machine.
-const maxFileDials = 2;
+// Connections for files that this side made to one machine, open or on their way: two transfers, and one that
+// takes the place of a connection that the other end knows is gone.
+const maxFileDials = 3;
 
 type Place = Pick<Slot, "group" | "shared" | "since">;
 // The connection that must go after this one was added. An address over its
@@ -231,7 +232,7 @@ export class Links {
   }
 
   // Nothing is read here. Whoever is not the machine of a link that is up now, with the key of that link, is gone
-  // before a frame could be read, and leaves no trace in what the operator sees.
+  // before a frame could be read. The operator sees no machine and no warning of it, only the counts of refused ones.
   private attachFiles(socket: TLSSocket, slot: Slot, expected: string | null, take: TakeFiles) {
     slot.socket = socket;
     const key = peerFingerprint(socket);

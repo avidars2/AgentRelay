@@ -83,7 +83,8 @@ After a stop the complete files stay. The file that was being written starts aga
 
 Up to four transfers write at once, and more wait. Marking holds up no other transfer. Folders are made for one
 transfer at a time, so another one with folders waits for that, but never for a slow sender. Removing a large
-part pauses every five seconds to let others in.
+part pauses every five seconds to let others in. An offer that is broken off while its folders are made is
+removed before it is answered.
 
 A transfer can be dropped until it has its final name. A drop first ends the work on it. If nobody heard how the last
 step ended, the drop looks at the disk. When the final name is there, the transfer has arrived and stays. When the

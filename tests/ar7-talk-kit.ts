@@ -42,11 +42,11 @@ export async function computer(t: TestContext, name: string, more: Partial<Omit<
   self.create();
   const host: Host = {
     counts: machine => state.counts && self.devices.proven(machine) && !!self.row(machine)?.connected,
-    takes: () => null, may: (_, { id }) => { asked.push(id); return null; },
+    takes: () => null, may: (_, { id }) => { asked.push(id); return null; }, rests: async () => {}, leaves: () => null,
     came: (machine, id) => came.get(machine + id) ?? null, going: id => going.get(id) ?? null,
     add(machine, key, offered, _, part) {
       if (came.has(machine + offered.id)) return false;
-      came.set(machine + offered.id, { key, offered, state: "running", done: 0, digest: null, part });
+      came.set(machine + offered.id, { key, offered, state: "paused", done: 0, digest: null, part });
       return true;
     },
     begin(channel, offered, rows) {

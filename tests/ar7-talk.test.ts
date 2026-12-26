@@ -13,7 +13,7 @@ import { endOf, talkLimits, type FailCode } from "../src/dashboard/transfer/talk
 import { noCodes, type Named, type NoCode } from "../src/dashboard/transfer/wire.js";
 import { decision, loopback, pause, scripted, station } from "./ar4-devices-kit.js";
 import { file, folder, need } from "./ar7-received-kit.js";
-import { anyFolder, chats, computer, confirmed, couple, device, filesTo, linkFrom, lists, long, offerOf, out, plain, ready, server, stranger, talker, until, type Computer } from "./ar7-talk-kit.js";
+import { anyFolder, chats, computer, confirmed, couple, device, filesTo, linkFrom, lists, long, offerOf, out, plain, raw, ready, server, stranger, talker, until, type Computer } from "./ar7-talk-kit.js";
 
 const no = (code: NoCode) => ({ op: "no", code }), fails = (code: FailCode) => ({ ok: false, code, space: null });
 const bring = { op: "bring" }, take = { op: "take", done: 0, at: 0, digest: null };
@@ -83,8 +83,8 @@ test("a key that is not that of a link that is up is closed before a frame is re
 });
 
 // The operator trusts a server that this computer dialed. Its link is the second connection.
-async function dialedStranger(t: TestContext) {
-  const a = await computer(t, "Studio"), first = await server(t), hello = { op: "hello", machine: "d".repeat(32), name: "Server", platform: "Linux", port: 0 };
+async function dialedStranger(t: TestContext, more: Parameters<typeof computer>[2] = {}) {
+  const a = await computer(t, "Studio", more), first = await server(t), hello = { op: "hello", machine: "d".repeat(32), name: "Server", platform: "Linux", port: 0 };
   const lines = (socket: TLSSocket, ...frames: object[]) => { for (const frame of frames) socket.write(JSON.stringify(frame) + "\n"); };
   assert.equal(a.devices.dial(loopback, first.port), true);
   await until(() => first.taken.length === 1, "the first visit");
@@ -395,8 +395,10 @@ test("missing space is told in whole GB with the size of this transfer alone, an
   const said = await a.talk.size(b.id, chats.from, { files: 1, bytes: 1_500_000_000 });
   assert.deepEqual({ ...said }, { ok: false, code: "space", space: { needed: 1_500_000_000, reserve: 20_000_000_000, missing: 4_000_000_000 } });
   assert.equal(receivedTold("space", said.ok ? undefined : said.space!), "1.5 GB and a reserve of 20 GB are needed. 4 GB are missing.");
-  for (const code of [...noCodes, "protocol", "stalled"] as const) { const end = endOf(code); assert.ok(code === "unknown" ? end === null : end && isTransferEnd(end) && endWords(end), code); }
-  assert.deepEqual((["away", "silent", "stopped"] as const).map(endOf), [null, null, null]);
+  for (const code of [...noCodes, "rules", "protocol", "stalled"] as const) { const end = endOf(code); assert.ok(code === "unknown" || code === "held" ? end === null : end && isTransferEnd(end) && endWords(end), code); }
+  assert.deepEqual((["away", "silent", "stopped", "held"] as const).map(code => [endOf(code), endOf(code, true)]), Array(4).fill([null, null]));
+  // What only means "not now" for one that goes on. For a new one they are ends, with their own reason.
+  assert.deepEqual([endOf("limit"), endOf("crowded"), endOf("limit", true), endOf("crowded", true), endOf("route", true)], ["limit", "crowded", null, null, "route"]);
 });
 
 // The list ----------------------------------------------------------------------------------------------
@@ -580,7 +582,7 @@ test("both services go on after a break and ask how it ended", long, async t => 
     first.channel.close();
     await until(() => mine.state === "paused" && !to.talk.channels().length, "the break");
     mine.done = 2;
-    const second = need(await from.talk.again(what, 2));
+    const second = need(await from.talk.again(what, { sent: 2, there: 1 }));
     assert.deepEqual([second.done, to.begun.at(-1)!.rows], [2, null]);
     second.channel.close();
     await until(() => mine.state === "paused" && !to.talk.channels().length, "the second break");
@@ -588,7 +590,7 @@ test("both services go on after a break and ask how it ended", long, async t => 
     Object.assign(mine, { state: "arrived", digest: what.id.length.toString().repeat(32) });
     assert.deepEqual(await from.talk.ask(to.id, what.id), { ok: true, state: "arrived", digest: "36".repeat(32) });
     from.going.set(what.id, { machine: to.id, key: "0".repeat(64) });
-    assert.deepEqual(await from.talk.again(what, 2), fails("key"));
+    assert.deepEqual(await from.talk.again(what, { sent: 2, there: 1 }), fails("key"));
   }
 });
 
@@ -600,10 +602,12 @@ test("a receiver can name only files that were sent, and no place inside one yet
   await peer.told();
   peer.tell({ op: "files_told", n: 1, state: "ready" });
   need(await known);
-  const cases: [number | null, object, boolean][] = [[null, take, true], [null, { ...take, done: 1 }, false], [2, { ...take, done: 2 }, true], [2, { ...take, done: 3 }, false], [9, { ...take, done: 4 }, false],
-    [2, { ...take, at: 1 }, false], [2, { ...take, digest: "0".repeat(64) }, false], [2, { op: "go" }, false], [2, { op: "ended", state: "arrived", digest: null }, false]];
-  for (const [sent, said, good] of cases) {
-    const what = a.allow(out(peer.machine, rows)), going = sent === null ? a.talk.open(what) : a.talk.again(what, sent);
+  const cases: [number | null, object, boolean, number?][] = [[null, take, true], [null, { ...take, done: 1 }, false], [2, { ...take, done: 2 }, true], [2, { ...take, done: 3 }, false], [9, { ...take, done: 4 }, false],
+    [2, { ...take, at: 1 }, false], [2, { ...take, digest: "0".repeat(64) }, false], [2, { op: "go" }, false], [2, { op: "ended", state: "over", digest: null }, false],
+    // It said before that it has two, so it does not get them again.
+    [3, { ...take, done: 2 }, true, 2], [3, { ...take, done: 1 }, false, 2], [3, take, false, 1]];
+  for (const [sent, said, good, there = 0] of cases) {
+    const what = a.allow(out(peer.machine, rows)), going = sent === null ? a.talk.open(what) : a.talk.again(what, { sent, there });
     assert.deepEqual(await peer.told(), { op: "files_call", id: what.id });
     const it = await peer.files();
     it.say({ op: "fetch", id: what.id });
@@ -624,7 +628,7 @@ test("a sender waits for its turn and for the work, each only so long", long, as
   peer.tell({ op: "files_told", n: 1, state: "ready" });
   need(await known);
   for (const [turns, code] of [[[false], "stalled"], [[true], "stalled"], [[true, false], "protocol"]] as const) {
-    const what = a.allow(out(peer.machine)), going = a.talk.again(what, 0), began = performance.now();
+    const what = a.allow(out(peer.machine)), going = a.talk.again(what, { sent: 0, there: 0 }), began = performance.now();
     await peer.told();
     const it = await peer.files();
     it.say({ op: "fetch", id: what.id });
@@ -636,6 +640,61 @@ test("a sender waits for its turn and for the work, each only so long", long, as
     clearInterval(beat);
     const took = performance.now() - began;
     assert.ok(turns[0] ? took < 390 : took >= 400, `${took}`);
+    await until(() => !a.talk.channels().length, "the end");
+  }
+});
+
+// The stranger is asked to come and answers as a receiver.
+async function asReceiver(peer: Awaited<ReturnType<typeof stranger>>, what: { id: string }) {
+  for (;;) { const said = await peer.told(); if (said.op === "files_size") peer.tell({ op: "files_told", n: said.n, state: "ready" }); else { assert.deepEqual(said, { op: "files_call", id: what.id }); break; } }
+  const it = await peer.files();
+  it.say({ op: "fetch", id: what.id });
+  return it;
+}
+
+test("the whole talk of a sender has one end, and its two waits share one patience", long, async t => {
+  const a = await computer(t, "Studio", { limits: { wish: 3_000, turn: 600, work: 600, listTime: 500, all: 5_000 } }), peer = await stranger(a);
+  // Working for its turn before the list and after it. Together it is not more than once.
+  const waits = async (turnBefore: boolean) => {
+    const what = a.allow(out(peer.machine)), going = a.talk.open(what), it = await asReceiver(peer, what), began = performance.now();
+    await it.hear();
+    const beat = setInterval(() => { if (!it.socket.destroyed) it.say({ op: "working", turn: turnBefore }); }, 40);
+    t.after(() => clearInterval(beat));
+    await pause(350);
+    if (!turnBefore) it.say({ op: "go" });
+    const said = await going;
+    clearInterval(beat);
+    await it.closed;
+    return [said, performance.now() - began] as const;
+  };
+  const [shared, took] = await waits(false);
+  assert.deepEqual(shared, fails("stalled"));
+  assert.ok(took > 550 && took < 900, `${took}`);
+  // There is no work before the list is there.
+  assert.deepEqual((await waits(true))[0], fails("protocol"));
+  // It takes the list so slowly that each frame is in time.
+  const long = plain(...Array.from({ length: 6_000 }, (_, at) => String(at).padStart(5, "0") + "\u4e2d".repeat(200))), slow = a.allow(out(peer.machine, long, { kind: "folder", first: "Rock" })), going = a.talk.open(slow), it = await asReceiver(peer, slow);
+  await it.hear();
+  it.socket.pause();
+  const sip = setInterval(() => { it.socket.resume(); setImmediate(() => it.socket.pause()); }, 50), began = performance.now();
+  t.after(() => clearInterval(sip));
+  it.say({ op: "go" });
+  assert.deepEqual(await going, fails("stalled"));
+  assert.ok(performance.now() - began < 1_500);
+  it.socket.destroy();
+});
+
+test("the end of the whole talk counts also when everything else is in time", long, async t => {
+  const a = await computer(t, "Studio", { limits: { wish: 3_000, all: 400, back: 400 } }), peer = await stranger(a);
+  for (const again of [false, true]) {
+    const what = a.allow(out(peer.machine)), going = again ? a.talk.again(what, { sent: 0, there: 0 }) : a.talk.open(what), it = await asReceiver(peer, what), began = performance.now();
+    await it.hear();
+    const beat = setInterval(() => { if (!it.socket.destroyed) it.say({ op: "working", turn: false }); }, 40);
+    t.after(() => clearInterval(beat));
+    assert.deepEqual(await Promise.race([going, pause(3_000).then(() => "it still waits")]), fails("stalled"));
+    clearInterval(beat);
+    assert.ok(performance.now() - began < 800);
+    it.socket.destroy();
     await until(() => !a.talk.channels().length, "the end");
   }
 });
@@ -657,4 +716,250 @@ test("nothing goes to a computer that does not count, and nothing it says is hea
   assert.deepEqual([heard, b.talk.channels().length, a.handed, rules], [1, 0, [], 0]);
   a.state.counts = false;
   assert.deepEqual([await a.talk.size(b.id, chats.from, size), await a.talk.open(a.allow(out(b.id)))], Array(2).fill(fails("away")));
+});
+
+// Fix round of 4a ----------------------------------------------------------------------------------------
+
+test("thirty questions find the free space to the GB and no further", long, async t => {
+  const real = await ready(t), free = 87_654_321_098;
+  const a = await computer(t, "Studio", { received: { ...anyFolder(), fits: real.received.fits, check: async () => ({ state: "ready", path: "/r", problem: null, near: [], cloud: false, reserve: 0, free }) } }), peer = await stranger(a);
+  let fit = 0, not = 1e12, n = 0;
+  while (n < talkLimits.sizes && not - fit > 1) {
+    const bytes = Math.floor((fit + not) / 2);
+    peer.tell({ op: "files_size", n: ++n, files: 1, bytes });
+    const said = await peer.told() as { state: string; space?: { missing: number } };
+    if (said.state === "ready") fit = bytes; else { assert.equal(said.state, "space"); not = bytes; }
+  }
+  // 87 whole GB are free and 20 stay, so the border is at 67 GB, whatever lies behind the 87.
+  assert.ok(n === talkLimits.sizes && fit <= 67e9 && not > 67e9 && not - fit < 2_000, `${fit} ${not}`);
+});
+
+test("whether a transfer is new or goes on is told to the rules, at each of the five places", long, async t => {
+  const calls: boolean[] = [], { a: far, peer, link } = await dialedStranger(t, { host: { takes: (_, again) => { calls.push(again); return null; } } }), offered = offerOf();
+  const last = () => calls.splice(0), key = far.devices.keyOf("d".repeat(32))!;
+  // 1: the question about the size.
+  peer.tell({ op: "files_size", n: 1, files: 1, bytes: 1 });
+  await until(() => calls.length, "the question");
+  assert.deepEqual(last(), [false]);
+  // 2 and 3: a wish for one that is not known, and its offer.
+  peer.tell({ op: "files_call", id: offered.id });
+  await until(() => peer.taken.length === link + 1, "the visit");
+  assert.deepEqual(last(), [false]);
+  const it = talker(peer.taken[link]!);
+  await it.hear();
+  it.say({ op: "open", ...offered });
+  assert.deepEqual(await it.answer(), { op: "go" });
+  it.say(...lists(plain("river.png")));
+  assert.deepEqual(await it.answer(), take);
+  assert.deepEqual(last(), [false, false, false]);
+  it.socket.destroy();
+  await until(() => far.came.get("d".repeat(32) + offered.id)!.state === "paused", "the break");
+  // 4 and 5: a wish for one that is known, and going on.
+  peer.tell({ op: "files_call", id: offered.id });
+  await until(() => peer.taken.length === link + 2, "the second visit");
+  assert.deepEqual(last(), [true]);
+  const second = talker(peer.taken[link + 1]!);
+  await second.hear();
+  second.say({ op: "again", ...offered });
+  assert.deepEqual([await second.answer(), last()], [take, [true]]);
+  second.socket.destroy();
+  await until(() => far.came.get("d".repeat(32) + offered.id)!.state === "paused", "the break");
+  // One that was accepted with an older key does not go on, so it is no way around the limit.
+  far.came.get("d".repeat(32) + offered.id)!.key = key.replace(/^./, first => first === "0" ? "1" : "0");
+  peer.tell({ op: "files_call", id: offered.id });
+  await until(() => calls.length, "the wish");
+  assert.deepEqual(last(), [false]);
+});
+
+test("the limit stops a new transfer and never one that goes on, and a computer that is stopped is asked again later", long, async t => {
+  let bars: "limit" | "held" | null = null;
+  const { a: c, b: d } = await couple(t, {}, { host: { takes: (_, again) => bars === "limit" && again ? null : bars } });
+  const goes = c.allow(out(d.id)), begun = need(await c.talk.open(goes));
+  begun.channel.close();
+  await until(() => d.came.get(c.id + goes.id)!.state === "paused" && !d.talk.channels().length, "the break");
+  bars = "limit";
+  assert.deepEqual([await c.talk.size(d.id, chats.from, size), await c.talk.open(c.allow(out(d.id)))], Array(2).fill(fails("limit")));
+  const on = need(await c.talk.again(goes, { sent: 0, there: 0 }));
+  on.channel.close();
+  await until(() => d.came.get(c.id + goes.id)!.state === "paused" && !d.talk.channels().length, "the break");
+  bars = "held";
+  assert.deepEqual([await c.talk.size(d.id, chats.from, size), await c.talk.open(c.allow(out(d.id))), await c.talk.again(goes, { sent: 0, there: 0 })], Array(3).fill(fails("held")));
+  // From the side that needs no wish the no comes over the connection.
+  bars = null;
+  for (const bar of ["limit", "held"] as const) {
+    const e = await computer(t, "Other", { host: { takes: (_, again) => bar === "limit" && again ? null : bar } }), peer = await stranger(e);
+    assert.deepEqual(await (await offers(peer)).answer(), no(bar));
+  }
+});
+
+test("going on and asking need no question of a chat, also when the only answer is that the limit is reached", long, async t => {
+  const { a: far, peer, link } = await dialedStranger(t), id = "d".repeat(32), what = far.allow(out(id));
+  const lines: { body?: { op: string; n: number } }[] = [];
+  peer.taken[1]!.on("data", chunk => { for (const line of String(chunk).split("\n").filter(Boolean)) lines.push(JSON.parse(line)); });
+  const going = far.talk.again(what, { sent: 0, there: 0 });
+  await until(() => lines.some(({ body }) => body?.op === "files_size"), "its own question");
+  const { body } = lines.find(({ body }) => body?.op === "files_size")!;
+  assert.deepEqual(body, { op: "files_size", n: 1, files: 0, bytes: 0 });
+  peer.tell({ op: "files_told", n: 1, state: "limit" });
+  await until(() => peer.taken.length === link + 1, "the visit");
+  const it = talker(peer.taken[link]!);
+  assert.deepEqual(await it.hear(), { op: "bring" });
+  assert.equal((await it.hear())!.op, "again");
+  it.say(take);
+  need(await going).channel.close();
+  const asking = far.talk.ask(id, what.id);
+  await until(() => peer.taken.length === link + 2, "the second visit");
+  const second = talker(peer.taken[link + 1]!);
+  await second.hear();
+  assert.deepEqual(await second.hear(), { op: "ask", id: what.id });
+  second.say({ op: "ended", state: "over", digest: null });
+  assert.deepEqual([await asking, lines.filter(({ body }) => body?.op === "files_size").length], [{ ok: true, state: "over", digest: null }, 1]);
+});
+
+test("an answer about the end that contradicts itself is none, and this side never gives one", long, async t => {
+  const a = await computer(t, "Studio", { limits: { wish: 3_000 } }), peer = await stranger(a), some = "5".repeat(64);
+  for (const [state, digest, good] of [["arrived", null, false], ["open", some, false], ["over", some, false], ["unknown", some, false], ["arrived", some, true], ["open", null, true]] as const) {
+    const what = a.allow(out(peer.machine)), asking = a.talk.ask(peer.machine, what.id), it = await asReceiver(peer, what);
+    assert.deepEqual(await it.hear(), { op: "ask", id: what.id });
+    it.say({ op: "ended", state, digest });
+    assert.deepEqual(await asking, good ? { ok: true, state, digest } : fails("protocol"));
+    await until(() => !a.talk.channels().length, "the end");
+  }
+  const offered = offerOf();
+  a.came.set(peer.machine + offered.id, { key: a.devices.keyOf(peer.machine)!, offered, state: "arrived", done: 1, digest: null, part: "" });
+  const it = await peer.files();
+  it.say(bring, { op: "ask", id: offered.id });
+  assert.deepEqual(await it.hear(), { op: "ended", state: "unknown", digest: null });
+});
+
+test("going on waits until the work of the connection before has ended, and only for so long", long, async t => {
+  let rest = Promise.resolve(), begun = 0;
+  const a = await computer(t, "Studio", { limits: { rest: 500 }, host: { rests: () => rest, begin: channel => { begun++; const mine = a.came.get(channel.machine + offered.id)!; mine.state = "running"; } } }), peer = await stranger(a), offered = offerOf();
+  const again = async () => { const it = await peer.files(); it.say(bring, { op: "again", ...offered }); return it; };
+  const it = await offers(peer, offered);
+  assert.deepEqual(await it.answer(), { op: "go" });
+  it.say(...lists(plain("river.png")));
+  assert.deepEqual(await it.answer(), take);
+  const mine = a.came.get(peer.machine + offered.id)!;
+  // The child writes on for a moment after the connection has ended.
+  rest = pause(200).then(() => { mine.state = "paused"; });
+  assert.deepEqual([await (await again()).answer(), begun], [take, 2]);
+  // Three at once. The last one stays, and nothing begins on a connection that is gone.
+  let end = () => {};
+  rest = new Promise<void>(done => { end = done; }).then(() => { mine.state = "paused"; });
+  const first = await again();
+  await until(() => a.talk.channels().length === 1 && begun === 2, "the first");
+  await pause(50);
+  const last = await again();
+  await first.closed;
+  await pause(50);
+  end();
+  assert.deepEqual([await last.answer(), begun, first.heard.some(({ op }) => op === "take")], [take, 3, false]);
+  // It never ends. The sender is told that there is no place now, and that is no end for it.
+  rest = new Promise(() => {});
+  assert.deepEqual(await (await again()).answer(), no("crowded"));
+  assert.equal(begun, 3);
+});
+
+test("a computer that is dialed can have a half-open connection replaced while two are open, and silent visits do not add up", long, async t => {
+  const { a, peer, link } = await dialedStranger(t), ids: ReturnType<typeof offerOf>[] = [offerOf(), offerOf()], told: { body?: object }[] = [];
+  peer.taken[1]!.on("data", chunk => { for (const line of String(chunk).split("\n").filter(Boolean)) told.push(JSON.parse(line)); });
+  for (const [at, offered] of ids.entries()) {
+    peer.tell({ op: "files_call", id: offered.id });
+    await until(() => peer.taken.length === link + at + 1, "the visit");
+    const it = talker(peer.taken[link + at]!);
+    await it.hear();
+    it.say({ op: "open", ...offered });
+    assert.deepEqual(await it.answer(), { op: "go" });
+    it.say(...lists(plain("river.png")));
+    assert.deepEqual(await it.answer(), take);
+  }
+  peer.tell({ op: "files_call", id: ids[0]!.id });
+  await until(() => peer.taken.length === link + 3, "the third visit");
+  const it = talker(peer.taken[link + 2]!);
+  await it.hear();
+  // While this one is silent there is no other visit.
+  peer.tell({ op: "files_call", id: ids[1]!.id });
+  await until(() => told.some(({ body }) => body && (body as { op: string }).op === "files_not"), "the no");
+  assert.deepEqual(told.find(({ body }) => (body as { op?: string })?.op === "files_not")!.body, { op: "files_not", id: ids[1]!.id, code: "crowded" });
+  it.say({ op: "again", ...ids[0]! });
+  assert.deepEqual(await it.answer(), take);
+  assert.deepEqual([a.talk.channels().length, peer.taken.length], [2, link + 3]);
+});
+
+test("two computers with folders do not keep a third one from a plain file", long, async t => {
+  const folderOf = anyFolder(), rows = [folder("art"), file(4, "art", "a")], ends: (() => void)[] = [];
+  t.after(() => { for (const end of ends) end(); });
+  const a = await computer(t, "Studio", { received: { ...folderOf, accept: async offer => { if (offer.kind === "folder") await new Promise<void>(done => { ends.push(done); }); return folderOf.accept(offer); } } });
+  for (const letter of ["c", "d"]) {
+    const it = await offers(await stranger(a, { machine: letter.repeat(32) }), offerOf(rows, { kind: "folder", first: "Rock" }));
+    assert.deepEqual(await it.answer(), { op: "go" });
+    it.say(...lists(rows));
+  }
+  await until(() => ends.length === 1, "the first folders");
+  await pause(50);
+  const third = await offers(await stranger(a, { machine: "e".repeat(32) }));
+  assert.deepEqual(await third.answer(), { op: "go" });
+  third.say(...lists(plain("river.png")));
+  assert.deepEqual(await third.answer(), take);
+});
+
+test("the rules see the first name as it can be read, and a name that no list could have ends the offer", long, async t => {
+  const seen: string[] = [], kept: string[] = [];
+  const a = await computer(t, "Studio", { host: { may: (_, { first }) => { seen.push(first); return null; } } }), peer = await stranger(a);
+  for (const first of ["../x", "a/b", "line\nbreak", ".."]) assert.deepEqual(await (await offers(peer, offerOf(plain("a"), { kind: "folder", first }))).answer(), no("list"), first);
+  assert.equal(seen.length, 0);
+  const odd = "Rock\u202egnp", offered = offerOf(plain("a"), { kind: "folder", first: odd }), it = await offers(peer, offered);
+  const said = await it.answer();
+  if (said?.op === "go") { it.say(...lists(plain("a"))); assert.deepEqual(await it.answer(), take); kept.push(a.begun[0]!.offered.first); }
+  assert.ok(!seen.some(name => name.includes("\u202e")), JSON.stringify(seen));
+  assert.deepEqual([said, kept], said?.op === "go" ? [{ op: "go" }, [odd]] : [no("list"), []]);
+});
+
+test("whether a transfer may leave is asked before anything goes, when it goes on, and when it was taken", long, async t => {
+  const calls: [string, boolean][] = [];
+  let bad = 0, code: "rules" | "held" = "rules";
+  const { a, b } = await couple(t, { host: { leaves: (id, again) => { calls.push([id, again]); return calls.length === bad ? code : null; } } });
+  await sized(a, b.id);
+  const what = a.allow(out(b.id)), before = { sent: 0, there: 0 };
+  bad = 1;
+  assert.deepEqual([await a.talk.open(what), b.asked.length, calls.splice(0)], [fails("rules"), 0, [[what.id, false]]]);
+  bad = 2;
+  assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), [[what.id, false], [what.id, false]]]);
+  // The other end reads that it was stopped, and lets go.
+  assert.deepEqual(await b.begun[0]!.channel.next(["stop"]), { op: "stop", code: "stopped" });
+  b.begun[0]!.channel.close();
+  await until(() => b.came.get(a.id + what.id)!.state === "paused" && !a.talk.channels().length, "the end");
+  code = "held";
+  bad = 1;
+  const visits = b.handed.length;
+  assert.deepEqual([await a.talk.again(what, before), calls.splice(0), b.handed.length, b.begun.length], [fails("held"), [[what.id, true]], visits, 1]);
+  bad = 2;
+  assert.deepEqual([await a.talk.again(what, before), calls.splice(0)], [fails("held"), [[what.id, true], [what.id, true]]]);
+});
+
+test("first words are counted, a last word gives the place back, and a wish ends with the mark", long, async t => {
+  const a = await computer(t, "Studio", { limits: { visits: 6 } }), peer = await stranger(a);
+  for (let at = 0; at < 2; at++) { const it = await peer.files(); it.socket.write(raw(JSON.stringify(bring))); it.say({ op: "ask", id: crypto.randomUUID() }); assert.equal((await it.hear())!.op, "ended"); }
+  // Neither of them was closed by the other end yet, and there is still a place.
+  const good = await offers(peer);
+  assert.deepEqual([await good.answer(), a.talk.channels().length], [{ op: "go" }, 1]);
+  for (let at = 0; at < 3; at++) { const it = await peer.files(); it.say({ op: "fetch", id: crypto.randomUUID() }); assert.deepEqual(await it.hear(), no("unknown")); }
+  const more = await peer.files();
+  more.say({ op: "fetch", id: crypto.randomUUID() });
+  assert.equal(await more.hear(), null);
+  const b = await computer(t, "Second"), other = await stranger(b), what = b.allow(out(other.machine)), going = b.talk.open(what);
+  for (;;) { const said = await other.told(); if (said.op === "files_call") break; other.tell({ op: "files_told", n: said.n, state: "ready" }); }
+  b.state.counts = false;
+  const began = performance.now();
+  b.talk.review();
+  assert.deepEqual(await going, fails("away"));
+  assert.ok(performance.now() - began < 1_000);
+});
+
+test("the same number twice at the same moment is known the second time", long, async t => {
+  const a = await computer(t, "Studio"), peer = await stranger(a), offered = offerOf(), one = await offers(peer, offered), two = await offers(peer, offered);
+  assert.deepEqual(await one.answer(), { op: "go" });
+  one.say(...lists(plain("river.png")));
+  assert.deepEqual([await one.answer(), await two.answer()], [take, no("known")]);
 });
