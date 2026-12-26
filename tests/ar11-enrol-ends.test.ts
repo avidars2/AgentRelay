@@ -8,10 +8,10 @@ import { inspect } from "node:util";
 import { beatText, earlyTexts, enrolNoiseName, handshakeMs, kinds, rememberedKeys } from "../dashboard/src/live/contracts/channel.js";
 import type { Ending } from "../dashboard/src/live/contracts/ends.js";
 import { openBrowserEnd, openEnrolEnd, type BrowserEnd, type EnrolEnd as PageEnd, type EnrolEndOptions as PageOptions } from "../dashboard/src/live/remote/channel.js";
-import { createEnrolInitiator, openFrame as openInBrowser, sealFrame as sealInBrowser, type Bytes } from "../dashboard/src/live/remote/seal.js";
+import { createEnrolInitiator, createInitiator, openFrame as openInBrowser, sealFrame as sealInBrowser, type Bytes } from "../dashboard/src/live/remote/seal.js";
 import { createServiceEnds, type EnrolEnd, type EnrolEndOptions, type ServiceEnd } from "../src/dashboard/remote/channel.js";
 import { fromSecret } from "../src/dashboard/remote/enrol-link.js";
-import { createEnrolResponder, openFrame, privateKeyOf, sealFrame } from "../src/dashboard/remote/seal.js";
+import { createEnrolResponder, createResponder, openFrame, privateKeyOf, sealFrame } from "../src/dashboard/remote/seal.js";
 import { browser, frame, hex, keyPair, service, shake, shown, spoiled, twoClocks, unsealed, vectors, webCrypto } from "./ar11-ends-kit.js";
 
 type Shake = typeof shake;
@@ -182,6 +182,9 @@ test("without the shared key of the link nobody is asked about, at the last tag 
   // The browser has another one.
   const stranger = await page({ options: { psk: otherShared }, second: true });
   assert.deepEqual([stranger.out.length, shown(stranger.out[0]!)], [2, enrol.messages[0]!.bytes]);
+  // Its name is sealed as with the right one. Only the last 16 bytes differ.
+  const [name, tag] = [stranger.out[1]!.slice(0, 48), stranger.out[1]!.slice(48)].map(shown);
+  assert.ok(enrol.messages[2]!.bytes.startsWith(name!) && !enrol.messages[2]!.bytes.endsWith(tag!));
   const here = home({ upTo: 1 });
   here.end.receive(stranger.out[1]!);
   assert.deepEqual([here.endings, here.arrivals, here.out.length], [[{ by: "tag", check: "H3" }], [], 1]);
@@ -359,6 +362,144 @@ test("an enrolment has no door, no goodbye and no large action", () => {
   assert.deepEqual([here.texts.length, here.endings], [1, [{ by: "early", check: 7 }]]);
 });
 
+// --- The handshake code alone, without an end that would stop it ---
+
+// Both kinds, because they share the code.
+const kindsOf = [["enrolment", enrol, enrol.psk], ["channel", shake, null]] as const;
+const gone = /once and in order/, dropped = /was dropped/;
+// Web Crypto with the ephemeral key of the vectors. during is called at the start and at the end of each operation.
+async function initiatorOf([, of, psk]: typeof kindsOf[number], during: (moment: number, name: string) => void = () => {}) {
+  let moment = 0;
+  const subtle = new Proxy(crypto.subtle, { get: (target, name) => async (...args: unknown[]) => {
+    during(moment++, String(name));
+    const result = name === "generateKey" ? await keyPair(of.scalars.browserEphemeral, null, of.points.browserEphemeral)
+      : await (Reflect.get(target, name) as (...given: unknown[]) => Promise<unknown>).apply(target, args);
+    during(moment++, String(name));
+    return result;
+  } });
+  const { privateKey } = await keyPair(of.scalars.browserStatic, null, of.points.browserStatic);
+  const options = { subtle, prologue: hex(of.prologue), servicePublic: hex(of.points.serviceStatic), keys: { privateKey, publicKey: hex(of.points.browserStatic) } };
+  const it = psk ? createEnrolInitiator({ ...options, psk: hex(psk) }) : createInitiator(options);
+  const calls = [() => it.first(), () => it.second(hex(of.messages[1]!.bytes)), () => it.third()];
+  return { it, calls, get moment() { return moment; } };
+}
+
+test("a handshake that is dropped gives no result, whatever Web Crypto was at", async () => {
+  for (const kind of kindsOf) for (const number of [0, 1, 2]) {
+    let count = 1;
+    for (let at = 0; at < count; at++) {
+      let from = Infinity, stopped = "";
+      const made = await initiatorOf(kind, (moment, name) => {
+        if (moment !== from + at) return;
+        stopped = name;
+        made.it.drop();
+      });
+      for (const before of made.calls.slice(0, number)) await before();
+      from = made.moment;
+      await assert.rejects(made.calls[number]!(), dropped, `${kind[0]}, call ${number + 1}, moment ${at}`);
+      assert.ok(stopped);
+      for (const again of made.calls) await assert.rejects(again(), gone);
+      // How many moments the call has when nothing stops it.
+      if (at === 0) {
+        const whole = await initiatorOf(kind);
+        for (const before of whole.calls.slice(0, number)) await before();
+        const start = whole.moment;
+        await whole.calls[number]!();
+        count = whole.moment - start;
+        assert.ok(count > 10);
+      }
+    }
+  }
+});
+
+test("a call out of order is refused before it begins and changes nothing, and one that fails after it began ends the handshake", async () => {
+  for (const kind of kindsOf) {
+    const [name, of, psk] = kind;
+    const { it, calls } = await initiatorOf(kind);
+    const sent: string[] = [];
+    for (const [now, right] of calls.entries()) {
+      for (const [other, wrong] of calls.entries()) if (other !== now) await assert.rejects(wrong(), gone);
+      const given = await right();
+      if (now !== 1) sent.push(shown(now ? (given as { message: Bytes }).message : given as Bytes));
+    }
+    assert.deepEqual(sent, [of.messages[0]!.bytes, of.messages[2]!.bytes], name);
+    await assert.rejects(it.first(), gone);
+
+    const options = { prologue: hex(of.prologue), key: privateKeyOf(hex(of.scalars.serviceStatic)) };
+    const fresh = privateKeyOf(hex(of.scalars.serviceEphemeral));
+    const make = () => psk ? createEnrolResponder({ ...options, psk: hex(psk) }) : createResponder(options);
+    const home = make();
+    const steps = [() => home.first(hex(of.messages[0]!.bytes)), () => shown(home.second(fresh)), () => shown(home.third(hex(of.messages[2]!.bytes)).hash)];
+    const got = steps.map((right, now) => {
+      for (const [other, wrong] of steps.entries()) if (other !== now) assert.throws(wrong, gone);
+      return right();
+    });
+    assert.deepEqual(got.slice(1), [of.messages[1]!.bytes, of.handshakeHash], name);
+
+    // The same message, bad: now the call has begun.
+    const page = await initiatorOf(kind);
+    await page.it.first();
+    await assert.rejects(page.it.second(spoiled(hex(of.messages[1]!.bytes))), { message: "tag" });
+    await assert.rejects(page.calls[2]!(), gone);
+    const failed = make();
+    assert.throws(() => failed.first(spoiled(hex(of.messages[0]!.bytes))), { message: "tag" });
+    assert.throws(() => failed.second(fresh), gone);
+    // A call that begins while the one before is at work ends both.
+    const both = await initiatorOf(kind);
+    const results = await Promise.allSettled([both.calls[0]!(), both.calls[1]!()]);
+    assert.deepEqual(results.map(result => result.status), ["rejected", "rejected"]);
+    for (const again of both.calls) await assert.rejects(again(), gone);
+  }
+});
+
+test("a handshake is over after any call that failed, at both ends", async () => {
+  for (const kind of kindsOf) {
+    const [name, of, psk] = kind;
+    const bytes = (number: 1 | 2 | 3) => hex(of.messages[number - 1]!.bytes);
+    const zero = (number: 1 | 2 | 3) => hex(of.mustFail.find(bad => bad.message === number && bad.check === "H2")!.bytes);
+    for (const bad of [spoiled(bytes(2)), bytes(2).slice(1), zero(2)]) {
+      const { it, calls } = await initiatorOf(kind);
+      await it.first();
+      await assert.rejects(it.second(bad));
+      for (const again of calls) await assert.rejects(again(), gone, name);
+    }
+    // An error of Web Crypto itself, in each call.
+    for (const number of [0, 1, 2]) {
+      let broken = false;
+      const { calls } = await initiatorOf(kind, () => { if (broken) throw Error("Web Crypto is gone"); });
+      for (const before of calls.slice(0, number)) await before();
+      broken = true;
+      await assert.rejects(calls[number]!());
+      broken = false;
+      for (const again of calls) await assert.rejects(again(), gone, name);
+    }
+
+    const fresh = privateKeyOf(hex(of.scalars.serviceEphemeral));
+    const make = () => {
+      const options = { prologue: hex(of.prologue), key: privateKeyOf(hex(of.scalars.serviceStatic)) };
+      const it = psk ? createEnrolResponder({ ...options, psk: hex(psk) }) : createResponder(options);
+      return { it, calls: [() => it.first(bytes(1)), () => it.second(fresh), () => it.third(bytes(3))] };
+    };
+    for (const number of [1, 3] as const) for (const bad of [spoiled(bytes(number)), bytes(number).slice(1), zero(number)]) {
+      const { it, calls } = make();
+      for (const before of calls.slice(0, number - 1)) before();
+      assert.throws(() => number === 1 ? it.first(bad) : it.third(bad));
+      for (const again of calls) assert.throws(again, gone, name);
+    }
+    const wrong = make();
+    wrong.it.first(bytes(1));
+    assert.throws(() => wrong.it.second(generateKeyPairSync("ed25519").privateKey));
+    for (const again of wrong.calls) assert.throws(again, gone, name);
+    // And after drop() between any two calls.
+    for (const number of [0, 1, 2, 3]) {
+      const { it, calls } = make();
+      for (const before of calls.slice(0, number)) before();
+      it.drop();
+      for (const again of calls) assert.throws(again, gone, name);
+    }
+  }
+});
+
 // Never called: the compiler holds that an enrolment is not taken for a channel.
 export function neverCalled(ends: ReturnType<typeof createServiceEnds>, forEnrolment: EnrolEndOptions, enrolment: EnrolEnd, there: PageEnd) {
   // @ts-expect-error It has no arrived().
@@ -393,6 +534,25 @@ async function copiesOf(t: TestContext, run: (psk: Bytes) => unknown) {
   return { psk, copy: copies[0]! };
 }
 const empty = (bytes: Uint8Array) => bytes.every(byte => byte === 0);
+
+test("no copy of the shared key is left when the browser's end does not start", async () => {
+  const good = await pageKeys(), short = new Uint8Array(31);
+  const open = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]) as CryptoKeyPair;
+  const signing = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]) as CryptoKeyPair;
+  const right = { keys: good, servicePublic: hex(enrol.points.serviceStatic), prologue: hex(enrol.prologue) };
+  for (const wrong of [{ keys: { ...good, privateKey: open.privateKey } }, { keys: { ...good, privateKey: signing.privateKey } },
+    { keys: { ...good, publicKey: short } }, { servicePublic: short }]) {
+    const psk = hex(enrol.psk), copies: Uint8Array[] = [];
+    for (const name of ["slice", "subarray"] as const) psk[name] = (...given) => {
+      const copy = Uint8Array.prototype[name].apply(psk, given) as Bytes;
+      copies.push(copy);
+      return copy;
+    };
+    assert.throws(() => createEnrolInitiator({ subtle: crypto.subtle, ...right, ...wrong, psk }), TypeError);
+    assert.ok(copies.every(empty));
+    assert.equal(shown(psk), enrol.psk, "that of the caller is the caller's");
+  }
+});
 
 test("each end has a copy of the shared key of its own and overwrites it, however the handshake goes", async t => {
   for (const [how, run] of Object.entries<(here: ReturnType<typeof home>) => void>({

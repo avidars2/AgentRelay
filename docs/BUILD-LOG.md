@@ -2487,4 +2487,14 @@ again, and one took out an overwriting that happened twice. The second one is go
 
 Not run: a real browser, the relay with an enrolment, and Windows.
 
-Next permitted step: the reviews of this step, then 7b.
+The review found no must and asked for changes, which are in:
+
+- A handshake that failed or was stopped is over. No later call works, and none gives a result after a stop. Before, the
+  code of the browser could still give keys made from an overwritten value. Neither end of the channel used them.
+- The browser's end copies the shared key only after its other checks, so no copy is left when it does not start.
+- `channel.md` says that the browser sees at the welcome whether the service has the shared key. Before, it said never.
+
+Eight more faults, planted for these changes, were each caught. With the epic merged in, both typechecks pass, all 2,185
+tests of the full root suite, 910 of them `ar11`, none skipped, and all 1,272 unit tests of the dashboard.
+
+Next permitted step: the check of these changes, then 7b.

@@ -237,17 +237,21 @@ The checks are H1 to H3 in the same order. **H4** is another one here: the brows
 in the list, in any state, and no other key has used this link. If either is false the connection
 ends, and the browser learns no reason.
 
-A wrong shared key shows only at the last tag of message 3. The browser cannot see that the
-service has it. It knows the service by its key, as in a channel.
+The service sees a wrong shared key only at the last tag of message 3. The browser sees that the
+service has the right one only when the welcome opens, because both transport keys depend on it. Until
+then it knows the service by its key alone, as in a channel, and a page shows nothing as proven.
 
 **No byte says which handshake starts.** The service knows it from the digest of the knock, before
 message 1, and runs only that one. If a relay swaps the two, message 1 fails. The service
 remembers its ephemeral keys of both kinds together, see
 [below](#a-nonce-never-repeats-under-one-key). Both ends drop the shared key with the other keys of the
-handshake. All 32 bytes 0 are no shared key, and an end does not start with them.
+handshake, also when it fails or is stopped. All 32 bytes 0 are no shared key, and an end does not
+start with them.
 
-The frames afterwards are those of a channel. There is no door, so no text of the browser is
-larger than 8,192 bytes, and no `bye` is sent.
+The frames afterwards are those of a channel. There is no door, so the service ends the
+connection at a text of the browser with more than 8,192 bytes. The page has to keep to that. The
+service sends no `bye`. If one arrives, the connection ends as in a channel, and the browser is not
+enrolled by it.
 
 ## Sealed frames
 
@@ -1089,7 +1093,8 @@ number of frames the receiver had sent. Their age is 0.
 
 **One fault each.** `madeWith` and `signedAs` hold the value with which a bad message or claim
 would have been right. The rows named "Order" have two faults, and the check that comes first must
-be the one that fails. A second value of `serviceEphemeral` is that of the receiving service.
+be the one that fails. In `enrol` the row "Message 1 of a channel" is wrong in several ways: name,
+prologue and the mixing of the ephemeral key. A relay can really send it. A second value of `serviceEphemeral` is that of the receiving service.
 
 **Claims.** `now` is the relay's steady clock since its start. It is large so that the end needs
 more than four bytes. `holder` is who has the room: nobody, a process, by its id. `status` is the

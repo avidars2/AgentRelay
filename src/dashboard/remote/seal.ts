@@ -73,9 +73,14 @@ function responder(options: ResponderOptions, psk: Buffer | null) {
   let peer: Buffer = nothing;
   // The last of the three calls that began. drop() goes past all of them.
   let stage = 0;
-  function enter(next: number) {
+  // One of the three calls. A call out of order does nothing. After one that failed the handshake is over.
+  function call<T>(next: number, run: () => T): T {
     if (stage !== next - 1) throw Error("The handshake is called once and in order");
     stage = next;
+    try { return run(); } catch (error) {
+      drop();
+      throw error;
+    }
   }
   function drop() {
     stage = Infinity;
@@ -126,8 +131,7 @@ function responder(options: ResponderOptions, psk: Buffer | null) {
   // Each of the three is called once, in this order. A payload is empty in this protocol. The
   // published vectors have some.
   return {
-    first(message: Uint8Array, payloadBytes = 0) {
-      enter(1);
+    first: (message: Uint8Array, payloadBytes = 0) => call(1, () => {
       checkLength(message, 1, payloadBytes);
       mixHash(options.prologue);
       mixHash(publicBytesOf(options.key));
@@ -135,10 +139,9 @@ function responder(options: ResponderOptions, psk: Buffer | null) {
       mixEphemeral(peer);
       agree(options.key, peer);
       return open(message.subarray(keyBytes));
-    },
+    }),
     // The key is made for this message, after message 1 has passed.
-    second(fresh: KeyObject, payload: Uint8Array = nothing) {
-      enter(2);
+    second: (fresh: KeyObject, payload: Uint8Array = nothing) => call(2, () => {
       ephemeral = fresh;
       const shown = publicBytesOf(fresh);
       mixEphemeral(shown);
@@ -146,9 +149,8 @@ function responder(options: ResponderOptions, psk: Buffer | null) {
       const sealed = encrypt(k!, n++, payload, h);
       mixHash(sealed);
       return Buffer.concat([shown, sealed]);
-    },
-    third(message: Uint8Array, payloadBytes = 0): { browserKey: Buffer; payload: Buffer; hash: Buffer; keys: TransportKeys } {
-      enter(3);
+    }),
+    third: (message: Uint8Array, payloadBytes = 0) => call(3, (): { browserKey: Buffer; payload: Buffer; hash: Buffer; keys: TransportKeys } => {
       checkLength(message, 3, payloadBytes);
       const browserKey = open(message.subarray(0, nameBytes));
       agree(ephemeral!, browserKey);
@@ -163,7 +165,7 @@ function responder(options: ResponderOptions, psk: Buffer | null) {
         both.fill(0);
         drop();
       }
-    },
+    }),
     // The handshake is over, however it went. Overwrites the chaining key and the shared key.
     // Copies that node:crypto and the engine made are out of its reach.
     drop

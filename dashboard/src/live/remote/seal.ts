@@ -47,10 +47,10 @@ export function createEnrolInitiator(options: InitiatorOptions & { psk: Bytes })
   if (options.psk.length !== keyBytes) throw TypeError("A shared key has 32 bytes");
   // One that was overwritten already. Everybody could know it.
   if (options.psk.every(byte => byte === 0)) throw TypeError("The shared key is empty");
-  return initiator(options, options.psk.slice());
+  return initiator(options, options.psk);
 }
 // With a shared key it is XKpsk3, without one XK.
-function initiator(options: InitiatorOptions, psk: Bytes | null) {
+function initiator(options: InitiatorOptions, given: Bytes | null) {
   const { subtle, prologue, keys, servicePublic } = options;
   const { type, algorithm, usages } = keys.privateKey;
   if (type !== "private" || algorithm.name !== "X25519" || !usages.includes("deriveBits")) {
@@ -59,6 +59,8 @@ function initiator(options: InitiatorOptions, psk: Bytes | null) {
   if (keys.privateKey.extractable) throw TypeError("The key of this browser must not be extractable");
   if (keys.publicKey.length !== keyBytes || servicePublic.length !== keyBytes) throw TypeError("A public key has 32 bytes");
 
+  // After the checks, because nobody could overwrite it when one of them throws.
+  const psk = given && given.slice();
   let h: Bytes = new Uint8Array(keyBytes);
   h.set(new TextEncoder().encode(psk ? enrolNoiseName : noiseName));
   let ck: Bytes = h.slice();
@@ -68,9 +70,21 @@ function initiator(options: InitiatorOptions, psk: Bytes | null) {
   let peer: Bytes = nothing;
   // The last of the three calls that began. drop() goes past all of them.
   let stage = 0;
-  function enter(next: number) {
+  // One of the three calls. A call out of order does nothing. After one that failed, or that was dropped
+  // while Web Crypto was at work, the handshake is over: no result, and no key that came late stays.
+  async function call<T>(next: number, run: () => Promise<T>): Promise<T> {
     if (stage !== next - 1) throw Error("The handshake is called once and in order");
     stage = next;
+    try {
+      const result = await run();
+      if (stage !== next) throw Error("The handshake was dropped");
+      if (next === 3) drop();
+      return result;
+    } catch (error) {
+      const dropped = stage !== next;
+      drop();
+      throw dropped ? Error("The handshake was dropped") : error;
+    }
   }
 
   async function mixHash(data: Uint8Array) {
@@ -151,8 +165,7 @@ function initiator(options: InitiatorOptions, psk: Bytes | null) {
   // published vectors have some.
   return {
     // Message 1. The ephemeral key is made here and nowhere else.
-    async first(payload = nothing) {
-      enter(1);
+    first: (payload = nothing) => call(1, async () => {
       await mixHash(prologue);
       await mixHash(servicePublic);
       const pair = await subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]) as CryptoKeyPair;
@@ -161,33 +174,30 @@ function initiator(options: InitiatorOptions, psk: Bytes | null) {
       await mixEphemeral(shown);
       await agree(ephemeral, servicePublic);
       return join(shown, await seal(payload));
-    },
+    }),
     // Message 2 of the service.
-    async second(message: Bytes, payloadBytes = 0) {
-      enter(2);
+    second: (message: Bytes, payloadBytes = 0) => call(2, async () => {
       if (message.length !== handshakeSizes[1] + payloadBytes) throw new Refusal("length", "H1");
       peer = message.slice(0, keyBytes);
       await mixEphemeral(peer);
       await agree(ephemeral!, peer);
       ephemeral = null;
       return open(message.slice(keyBytes));
-    },
+    }),
     // Message 3, and what the connection goes on with. All of it is ready before the
     // message leaves, because the welcome can follow at once.
-    async third(payload = nothing): Promise<{ message: Bytes; hash: Bytes; keys: TransportKeys }> {
-      enter(3);
+    third: (payload = nothing) => call(3, async (): Promise<{ message: Bytes; hash: Bytes; keys: TransportKeys }> => {
       const name = await seal(keys.publicKey);
       await agree(keys.privateKey, peer);
       if (psk) await mixKey(psk, 3);
       const message = join(name, await seal(payload));
       const [toService, toBrowser] = await expand(nothing) as [Bytes, Bytes];
-      drop();
       try {
         return { message, hash: h.slice(), keys: {
           toService: await cipherKey(toService, "encrypt"), toBrowser: await cipherKey(toBrowser, "decrypt")
         } };
       } finally { toBrowser.fill(0); }
-    },
+    }),
     // The handshake is over, however it went. Overwrites the chaining key and the shared key.
     drop
   };
