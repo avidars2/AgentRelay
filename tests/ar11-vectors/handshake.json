@@ -185,5 +185,232 @@
    "check": "H3"
   }
  ],
- "enrol": {"pattern": "Noise_XKpsk3_25519_AESGCM_SHA256", "label": "AgentRelay enrol 1", "issue": 49, "vectors": []}
+ "enrol": {
+  "pattern": "Noise_XKpsk3_25519_AESGCM_SHA256",
+  "label": "AgentRelay enrol 1",
+  "secret": "ae9317b91fcd47554bfb9027f778ab0e3f7d34b2128ff0f62b6ea006eb3d6e38",
+  "psk": "9267d6d7530c757e45671dc721107cefd5c24b8b99d6e187e683a87c34b72538",
+  "knock": "78c31de6fbe114c67d39b317b71d073d2765c5b01347436275b007441c13af68",
+  "knockDigest": "c79b5ca05878fa7840519b99b0699b77c8954cb356217256276403776e6d8cc9",
+  "prologue": "4167656e7452656c617920656e726f6c20310078cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a",
+  "scalars": {
+   "serviceStatic": "9313ca8c0544d3ad395b2e22924cacbcfb9b2806671480411f2986ffc54e80a6",
+   "serviceEphemeral": "5fc4964e402bb029b48366db31eb7c063d7f4b06ddb171d7ed35a21128797abf",
+   "browserStatic": "8a5a2c0f27a2f40a586f712e5320b1ba999c82416936dd831b397eef2b6c11f5",
+   "browserEphemeral": "17ab09596431cb57457c003657b7ea8dc4b1f3d1f258d541b32bc4677d7f0d81"
+  },
+  "points": {
+   "serviceStatic": "b05ad058a7848e9b7976eb1d030d9cfafd9a36a3f8219087c205b3ff4adcab35",
+   "serviceEphemeral": "15da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc4079963",
+   "browserStatic": "06b7430518e62c299f64402f243d573c7746055cd2654f2160ed0bdbda67ce50",
+   "browserEphemeral": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be4226"
+  },
+  "messages": [
+   {
+    "number": 1,
+    "from": "browser",
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be42262da1ea43fddbe8b3cd5f4d1875cd3536",
+    "hashAfter": "091035f3603fa0f5f30e04fcab818629bba2805ced180c69779353290bdb6c06"
+   },
+   {
+    "number": 2,
+    "from": "service",
+    "bytes": "15da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc4079963d20eb76a72345960c75721c783665827",
+    "hashAfter": "2d5a1b74a8a4a9ce049804b41a299838f19bf3340d243fd69ab0b3c777f72079"
+   },
+   {
+    "number": 3,
+    "from": "browser",
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c3923c0bd196fd9288826d12101a022602e0",
+    "hashAfter": "cf9e74d05f2fa5f357a9a8962ac2dfb8c1e9355367b84e5ed1b7d21c43f2fccd"
+   }
+  ],
+  "handshakeHash": "cf9e74d05f2fa5f357a9a8962ac2dfb8c1e9355367b84e5ed1b7d21c43f2fccd",
+  "transport": {
+   "toService": "058c186890357303d1ce1c61d33b7a6637b978eca4de8c156af47116c1c7b772",
+   "toBrowser": "39c9b72d92fc47dff7419885cc145839771296e13de98c4acbdb8021c8211bb8"
+  },
+  "mustFail": [
+   {
+    "name": "Message 1, one byte short",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be42262da1ea43fddbe8b3cd5f4d1875cd35",
+    "check": "H1"
+   },
+   {
+    "name": "Message 1, one byte long",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be42262da1ea43fddbe8b3cd5f4d1875cd353600",
+    "check": "H1"
+   },
+   {
+    "name": "Message 1, last byte changed",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be42262da1ea43fddbe8b3cd5f4d1875cd3537",
+    "check": "H3"
+   },
+   {
+    "name": "Message 1, first byte changed",
+    "message": 1,
+    "bytes": "acc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be42262da1ea43fddbe8b3cd5f4d1875cd3536",
+    "check": "H3"
+   },
+   {
+    "name": "Message 2, one byte short",
+    "message": 2,
+    "bytes": "15da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc4079963d20eb76a72345960c75721c7836658",
+    "check": "H1"
+   },
+   {
+    "name": "Message 2, one byte long",
+    "message": 2,
+    "bytes": "15da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc4079963d20eb76a72345960c75721c78366582700",
+    "check": "H1"
+   },
+   {
+    "name": "Message 2, last byte changed",
+    "message": 2,
+    "bytes": "15da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc4079963d20eb76a72345960c75721c783665826",
+    "check": "H3"
+   },
+   {
+    "name": "Message 2, first byte changed",
+    "message": 2,
+    "bytes": "14da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc4079963d20eb76a72345960c75721c783665827",
+    "check": "H3"
+   },
+   {
+    "name": "Message 3, one byte short",
+    "message": 3,
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c3923c0bd196fd9288826d12101a022602",
+    "check": "H1"
+   },
+   {
+    "name": "Message 3, one byte long",
+    "message": 3,
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c3923c0bd196fd9288826d12101a022602e000",
+    "check": "H1"
+   },
+   {
+    "name": "Message 3, last byte changed",
+    "message": 3,
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c3923c0bd196fd9288826d12101a022602e1",
+    "check": "H3"
+   },
+   {
+    "name": "Message 3, first byte changed",
+    "message": 3,
+    "bytes": "64344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c3923c0bd196fd9288826d12101a022602e0",
+    "check": "H3"
+   },
+   {
+    "name": "The browser's ephemeral key is 0. The tag fits a shared secret of zeros",
+    "message": 1,
+    "bytes": "0000000000000000000000000000000000000000000000000000000000000000c49d3d5ced15e4f2a1477fd1bfbb1759",
+    "check": "H2"
+   },
+   {
+    "name": "The service's ephemeral key is 0",
+    "message": 2,
+    "bytes": "00000000000000000000000000000000000000000000000000000000000000006fb95163f5c6a8b9d3a7708468fb632d",
+    "check": "H2"
+   },
+   {
+    "name": "The browser's static key is 0",
+    "message": 3,
+    "bytes": "638309a017cbf81600e27b78aae3af0df1076aea6f854083355e6bc71557f0913c24a7ade1d79e02bafd964308ec2701ac8cd9c05c931f98c912d7d8f0159b71",
+    "check": "H2"
+   },
+   {
+    "name": "Made with another version in the prologue",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be42265d4d9bbe435f9e258b09897e67173465",
+    "check": "H3",
+    "madeWith": {"prologue": "4167656e7452656c617920656e726f6c20320078cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a"}
+   },
+   {
+    "name": "Made with the label of a channel in the prologue",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be4226e079ec0695b9147383460dd97171becc",
+    "check": "H3",
+    "madeWith": {"prologue": "4167656e7452656c6179206368616e6e656c20310078cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a"}
+   },
+   {
+    "name": "Made with another workspace in the prologue",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be42266eec9932a65e0673115f0a1a7643b27e",
+    "check": "H3",
+    "madeWith": {"prologue": "4167656e7452656c617920656e726f6c2031003aa445d5f6c117944d331f2d36594a8fc04b9f9154e3630b84e37bd2dcaed86b"}
+   },
+   {
+    "name": "Message 1 of a channel",
+    "message": 1,
+    "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e1f49c0ca16658ea1911bb32a86ee1629",
+    "check": "H3"
+   },
+   {
+    "name": "Made with the pattern of a channel",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be422645966e511389101390f5da6a3ba9dad9",
+    "check": "H3"
+   },
+   {
+    "name": "Message 1 without the ephemeral key in the keys",
+    "message": 1,
+    "bytes": "adc8431f9b4a45f4e0c005bb721e0cd8a373ed00eacd989e25fb10dca3be4226705a67352411e66fe1e4afdac6ffcc39",
+    "check": "H3"
+   },
+   {
+    "name": "A service that has another static key",
+    "message": 2,
+    "bytes": "15da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc40799633b979a8882d8966c27ec5d304664f363",
+    "check": "H3",
+    "madeWith": {"serviceStatic": "554f83da8a3dc42ba7ed9a98fb98f1b8292f195fa8af7b8769d51bd24e09b746"}
+   },
+   {
+    "name": "Message 2 without the ephemeral key in the keys",
+    "message": 2,
+    "bytes": "15da76df9ac1b343f46ebb467192a481aeeb9a7efee049da5614ff9cc40799631452d0660ce0a2ac7b42b36486a136ba",
+    "check": "H3"
+   },
+   {
+    "name": "Message 3 of an old connection. This one has a fresh ephemeral key of the service",
+    "message": 3,
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c3923c0bd196fd9288826d12101a022602e0",
+    "check": "H3",
+    "serviceEphemeral": "0b069b91ba8f8f2cdc8a8fd12f4f2825870e857f010d4582430004c5db0acf10"
+   },
+   {
+    "name": "A browser with the secret of another link",
+    "message": 3,
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c392980b84cb3f52da87512d1d36c2b20e5a",
+    "check": "H3",
+    "madeWith": {"psk": "704be274816214c15aa93cf26833c9f2c104888c170785f2d51707659d88837e"}
+   },
+   {
+    "name": "The shared key is not in the hash",
+    "message": 3,
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c39220f0b624e6ac329a20154375074d8138",
+    "check": "H3"
+   },
+   {
+    "name": "The shared key comes before the last agreement",
+    "message": 3,
+    "bytes": "65344aa50f2dd43f9f863b578edef83186416fb6bde00fa255b3601ccf303ec10b1f0ab30e0fba5c75fe312b76d5c39232ade84340c2d532e4e7fc26df52aa57",
+    "check": "H3"
+   },
+   {
+    "name": "A browser whose key is in the list already. The message opens",
+    "message": 3,
+    "bytes": "9e3eb28374972c04d243fd338a94953cbde5f0f158a8bdc6a2d3d149e184dacef2f1d89bbb247709e6bd24d90f3cf92752cead808239f3901d6516db3832e18e",
+    "check": "H4"
+   },
+   {
+    "name": "Order: the last tag before the list",
+    "message": 3,
+    "bytes": "9e3eb28374972c04d243fd338a94953cbde5f0f158a8bdc6a2d3d149e184dacef2f1d89bbb247709e6bd24d90f3cf92752cead808239f3901d6516db3832e18f",
+    "check": "H3"
+   }
+  ]
+ }
 }
