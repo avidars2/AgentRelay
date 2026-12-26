@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import type { TestContext } from "node:test";
 import type { DecidedFile, Seen } from "../src/dashboard/transfer/contract.js";
 import { openDisk, type Disk, type Hooks } from "../src/dashboard/transfer/disk.js";
-import type { Places, System } from "../src/dashboard/transfer/places.js";
+import { keyPlaces, type Places, type System } from "../src/dashboard/transfer/places.js";
 import { disposable } from "./helpers.js";
 
 export const system = process.platform as System;
@@ -37,7 +37,7 @@ export function computer(t: Pick<TestContext, "after">, root = disposable(t)) {
   put("users/other/notes.txt", "closed");
   put("data/relay.txt", "closed");
   put("checkout/src/main.txt", "closed");
-  const places: Places = { system, home, homes: [users], closed: [join(home, "Library"), at("data"), at("checkout")] };
+  const places: Places = { system, home, homes: [users], closed: [join(home, "Library"), at("data"), at("checkout")], keys: keyPlaces(system, home, { claude: [], codex: [at("codex")], gemini: [] }, [at("data")]) };
   const disk = (hooks?: Hooks) => openDisk({ places, mounts: ["/"] }, hooks);
   return { root, home, places, at, put, disk, game: join(home, "work", "game") };
 }

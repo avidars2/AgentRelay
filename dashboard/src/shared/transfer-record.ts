@@ -31,7 +31,7 @@ export type TransferLine = TransferKey & {
   path: string | null; files: number; bytes: number; digest: string;
   // The rows of the list, and whether they are still here.
   rows: number; listKept: boolean;
-  // How many entries were left out and named, and whether a .git folder went along. Absent: none.
+  // How many entries were left out and named, and whether a repository went along. Absent: none.
   notSent?: number; git?: true;
   // What this computer saw arrive or be sent, with the digest of the contents.
   done: { files: number; bytes: number; digest: string | null } | null;
