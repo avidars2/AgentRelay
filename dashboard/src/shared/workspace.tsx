@@ -18,6 +18,8 @@ export type Selection = {
   machine: string | null; message: string | null;
   // A transfer that asks. It stands in the same inbox as an approval, so only one of the two is chosen.
   question: string | null;
+  // A transfer on the page Files, as keyOf() names it.
+  transfer: string | null;
 };
 export type TaskFilters = {
   search: string; agent: string; repository: string; machine: string;
@@ -84,7 +86,7 @@ export type Workspace = {
 };
 
 const Context = createContext<Workspace | null>(null);
-const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null, question: null };
+const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null, question: null, transfer: null };
 const choose = (old: Selection, next: Partial<Selection>): Selection => ({ ...old,
   ...typeof next.approval === "string" && { question: null }, ...typeof next.question === "string" && { approval: null }, ...next });
 const noFilters: TaskFilters = {

@@ -288,3 +288,10 @@ test("a refused key, a changed identity and an approval to repeat are told apart
   machine.identityWarning = null;
   expect(told()).toBe("Build laptop needs approval again");
 });
+
+test("a failed transfer leads to its line with words of its own", async () => {
+  const { user } = await open("Files on the way");
+  const item = needs().find(found => found.textContent!.includes("Arrived. Nothing to do here.zip"))!;
+  await user.click(within(item).getByRole("button", { name: /^See the transfer/ }));
+  expect(await screen.findByRole("main", { name: "Files" })).toBeVisible();
+});

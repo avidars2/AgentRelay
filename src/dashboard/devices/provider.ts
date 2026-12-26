@@ -7,7 +7,7 @@ import { CredentialFailure, pinName, type CredentialStore } from "./credentials.
 import {
   deviceIdentity, newIdentitySecret, newPinSecret, seal, sealed, shortFingerprint, type DeviceIdentity
 } from "./identity.js";
-import { Links, machineName, type Presented, type Refusal } from "./links.js";
+import { Links, machineName, type FileSocket, type Presented, type Refusal, type TakeFiles } from "./links.js";
 import { DeviceRecords, type Commit } from "./records.js";
 import { isMilestone, openWarnings, type WarningEvent } from "./warnings.js";
 
@@ -56,6 +56,13 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // Text transport for a connected paired machine. True is not a receipt.
   send(machineId: string, body: unknown): boolean;
   onMessage(listener: (machineId: string, body: unknown) => void): () => void;
+  // Connections for files (AR7), each for one transfer. Set before start(), or this computer offers none.
+  takeFiles(take: TakeFiles): void;
+  // dial: this side made the present link, so it can make such a connection as well. wait: the other side has to.
+  filesRoute(machineId: string): "dial" | "wait" | null;
+  openFiles(machineId: string): Promise<FileSocket | null>;
+  // The whole fingerprint of the approved key while it counts. Never for the page.
+  keyOf(machineId: string): string | null;
   refusals(): Refusals;
   // Whether the approved key of this machine still counts and the credential
   // store confirmed it. A claim by another key does not change that.
@@ -185,6 +192,7 @@ class Devices implements DeviceService {
   private reason: string | null = starting;
   private identity?: DeviceIdentity;
   private links?: Links;
+  private files?: TakeFiles;
   private savedPort: number | null;
   private stops: (() => void)[] = [];
   private pending?: { due: number; cancel: () => void };
@@ -274,7 +282,7 @@ class Devices implements DeviceService {
       down: machine => this.linked(machine, false),
       message: (machine, body) => this.received(machine, body),
       replay: machine => this.log({ event: "replay", machine })
-    }, this.options.idleMs);
+    }, this.options.idleMs, this.files);
     let port: number;
     try {
       // Peers remember the port, so use the same one again when it is free.
@@ -459,6 +467,24 @@ class Devices implements DeviceService {
   proven(machineId: string) {
     const row = this.rows.get(machineId);
     return !!row && this.approved(row);
+  }
+
+  keyOf(machineId: string) {
+    const row = this.rows.get(machineId);
+    return row && this.approved(row) ? row.fingerprint : null;
+  }
+
+  takeFiles(take: TakeFiles) {
+    if (this.state !== "idle") throw Error("Before the start");
+    this.files = take;
+  }
+
+  filesRoute(machineId: string) {
+    return this.state === "running" ? this.links!.filesRoute(machineId) : null;
+  }
+
+  async openFiles(machineId: string) {
+    return this.state === "running" ? this.links!.dialFiles(machineId) : null;
   }
 
   mark(machineId: string) {

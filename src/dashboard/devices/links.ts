@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Machine } from "../../../dashboard/src/contracts.js";
 import { localAddress } from "../../lan-peer.js";
 import { receive, send } from "../../wire.js";
-import { peerFingerprint, protocol, type DeviceIdentity } from "./identity.js";
+import { filesProtocol, peerFingerprint, protocol, type DeviceIdentity } from "./identity.js";
 
 const frameBytes = 32_768;
 const queuedBytes = 1_048_576;
@@ -53,7 +53,16 @@ export type Hooks = {
   message(machine: string, body: unknown): void;
   replay(machine: string): void;
 };
+// A connection for one transfer. machine comes from the key that the handshake proved, never from a
+// frame. agreed: the first frames were fine, so it is under the limits of the transfers from now on.
+// Until then it has the time and the places of a connection that is not a link yet.
+export type FileSocket = { machine: string; key: string; socket: TLSSocket; agreed(): void };
+export type TakeFiles = (opened: FileSocket) => void;
 type Link = {
+  // The key that this link was proven with, and the address it was made to when this side dialed.
+  key: string; route: { host: string; port: number } | null;
+  // The connections for files that live only as long as this link. dials: those that this side made.
+  files: Set<TLSSocket>; dials: number;
   socket: TLSSocket; dialed: boolean; since: number; up: boolean; sent: number; received: number;
   // Runs out when the other end says nothing. asked: a beat is unanswered.
   quiet?: NodeJS.Timeout; asked: boolean;
@@ -83,6 +92,9 @@ const maxShared = 16;
 const handshakeMs = 2000;
 const maxYoung = 256;
 const maxDials = 96;
+// Connections for files that this side made to one machine, open or on their way: two transfers, and one that
+// takes the place of a connection that the other end knows is gone.
+const maxFileDials = 3;
 
 type Place = Pick<Slot, "group" | "shared" | "since">;
 // The connection that must go after this one was added. An address over its
@@ -118,18 +130,20 @@ export class Links {
     private readonly address: string,
     private readonly clock: () => number,
     private readonly hooks: Hooks,
-    private readonly idleMs = 60_000
+    private readonly idleMs = 60_000,
+    // Without it no connection for files is offered or taken.
+    private readonly takeFiles?: TakeFiles
   ) {
     if (!localAddress(address)) throw Error("Private IPv4 address required");
   }
 
-  private options() {
+  private options(names: string[]) {
     // No certificate authority is involved. present() compares the proven
     // public key with the pin before any application frame is accepted.
     return {
       key: this.identity.key, cert: this.identity.cert,
       minVersion: "TLSv1.3" as const, maxVersion: "TLSv1.3" as const,
-      ALPNProtocols: [protocol], rejectUnauthorized: false
+      ALPNProtocols: names, rejectUnauthorized: false
     };
   }
 
@@ -138,9 +152,10 @@ export class Links {
     // its deadline before it has sent anything.
     const arriving = new Map<string, Slot>();
     const route = (socket: Socket) => socket.remoteAddress + ":" + socket.remotePort;
-    const secure = createServer({ ...this.options(), requestCert: true, handshakeTimeout: settleMs }, socket => {
+    const secure = createServer({ ...this.options(this.takeFiles ? [protocol, filesProtocol] : [protocol]), requestCert: true, handshakeTimeout: settleMs }, socket => {
       const slot = arriving.get(route(socket));
-      if (slot) this.attach(socket, slot, null);
+      if (slot && this.takeFiles && socket.alpnProtocol === filesProtocol) this.attachFiles(socket, slot, null, this.takeFiles);
+      else if (slot) this.attach(socket, slot, null);
       else socket.destroy();
     });
     secure.on("tlsClientError", (_, socket) => {
@@ -181,17 +196,67 @@ export class Links {
         !Number.isInteger(port) || port < 1 || port > 65535) return false;
     this.dialing.add(route);
     // As in LanPeer, the chosen interface is also the source address.
-    const target = { ...this.options(), host, port, localAddress: this.address };
+    const target = { ...this.options([protocol]), host, port, localAddress: this.address };
     const socket = connect(target);
     const state = { linked: false };
     const slot = this.track(socket, null, false);
     socket.on("error", () => socket.destroy());
-    socket.once("secureConnect", () => this.attach(socket, slot, { port, solicited, state }));
+    socket.once("secureConnect", () => this.attach(socket, slot, { host, port, solicited, state }));
     socket.once("close", () => {
       this.dialing.delete(route);
       if (!this.closed) settle(state.linked);
     });
     return true;
+  }
+
+  // Whether this side dialed the link that is up, so it can dial for files too. Null without a link.
+  filesRoute(machine: string): "dial" | "wait" | null {
+    const link = this.links.get(machine);
+    return !link?.up ? null : link.route ? "dial" : "wait";
+  }
+
+  // To the address of the present link and nowhere else. Not in dialing, or the link could not come back
+  // while this one is open. Null when it did not come about or the other end is somebody else.
+  dialFiles(machine: string): Promise<FileSocket | null> {
+    const link = this.links.get(machine), route = link?.route;
+    if (this.closed || !link?.up || !route || link.dials >= maxFileDials) return Promise.resolve(null);
+    link.dials++;
+    return new Promise(done => {
+      const target = { ...this.options([filesProtocol]), ...route, localAddress: this.address };
+      const socket = connect(target);
+      const slot = this.track(socket, null, false);
+      socket.on("error", () => socket.destroy());
+      socket.once("secureConnect", () => this.attachFiles(socket, slot, machine, done));
+      socket.once("close", () => { link.dials--; done(null); });
+    });
+  }
+
+  // Nothing is read here. Whoever is not the machine of a link that is up now, with the key of that link, is gone
+  // before a frame could be read. The operator sees no machine and no warning of it, only the counts of refused ones.
+  private attachFiles(socket: TLSSocket, slot: Slot, expected: string | null, take: TakeFiles) {
+    slot.socket = socket;
+    const key = peerFingerprint(socket);
+    const [machine, link] = [...this.links].find(([, { key: held, up }]) => up && held === key) ?? [];
+    if (this.closed || !key || !machine || !link || expected !== null && machine !== expected || !this.hooks.known(key) ||
+        socket.alpnProtocol !== filesProtocol || !localAddress(socket.remoteAddress ?? "")) return socket.destroy();
+    if (slot.group) {
+      // Places of their own, so they never push out the link itself.
+      Object.assign(slot, { group: "files " + key, shared: false });
+      this.makeRoom(slot);
+      if (socket.destroyed) return;
+    }
+    link.files.add(socket);
+    socket.once("close", () => { link.files.delete(socket); });
+    take({ machine, key, socket, agreed: () => {
+      clearTimeout(slot.late);
+      slot.group = null;
+    } });
+  }
+
+  // A connection for files never outlives the link that vouched for it.
+  private end(link: Link) {
+    link.socket.destroy();
+    for (const socket of [...link.files]) socket.destroy();
   }
 
   private track(socket: Socket, group: string | null, shared: boolean) {
@@ -215,7 +280,7 @@ export class Links {
   }
 
   private attach(socket: TLSSocket, slot: Slot,
-    dialed: { port: number; solicited: boolean; state: { linked: boolean } } | null) {
+    dialed: { host: string; port: number; solicited: boolean; state: { linked: boolean } } | null) {
     slot.socket = socket;
     const fingerprint = peerFingerprint(socket);
     const host = socket.remoteAddress ?? "";
@@ -234,6 +299,7 @@ export class Links {
     socket.once("close", () => {
       if (!link) return;
       clearTimeout(link.quiet);
+      this.end(link);
       if (this.links.get(machine) !== link) return;
       this.links.delete(machine);
       if (this.live.delete(machine) && !this.closed) this.hooks.down(machine);
@@ -245,7 +311,7 @@ export class Links {
         if (peer.machine === this.self.machine) return socket.destroy();
         const verdict = this.hooks.present({ ...peer, fingerprint, host, dialed: !!dialed,
           solicited: !!dialed?.solicited, port: dialed?.port ?? (port || null) });
-        if (verdict === "trusted") link = this.adopt(peer.machine, socket, !!dialed);
+        if (verdict === "trusted") link = this.adopt(peer.machine, socket, fingerprint, dialed);
         if (!link) {
           refused = true;
           send(socket, { op: "pending" });
@@ -286,16 +352,18 @@ export class Links {
     send(socket, { op: "hello", ...this.self, port: this.port });
   }
 
-  private adopt(machine: string, socket: TLSSocket, dialed: boolean): Link | undefined {
+  private adopt(machine: string, socket: TLSSocket, key: string, to: { host: string; port: number } | null): Link | undefined {
+    const dialed = to !== null;
     const current = this.links.get(machine);
     // When both ends dial at once, both keep the connection that the
     // smaller machine id opened. Otherwise the peer has lost the older
     // connection, so the newer one wins.
     if (current && current.dialed !== dialed && dialed !== (this.self.machine < machine) &&
         this.clock() - current.since < crossingMs) return undefined;
-    const link: Link = { socket, dialed, since: this.clock(), up: false, sent: 0, received: 0, asked: false };
+    const link: Link = { key, route: to && { host: to.host, port: to.port }, files: new Set(), dials: 0,
+      socket, dialed, since: this.clock(), up: false, sent: 0, received: 0, asked: false };
     this.links.set(machine, link);
-    current?.socket.destroy();
+    if (current) this.end(current);
     return link;
   }
 
@@ -347,7 +415,7 @@ export class Links {
   drop(machine: string) {
     const link = this.links.get(machine);
     this.links.delete(machine);
-    link?.socket.destroy();
+    if (link) this.end(link);
     return this.live.delete(machine);
   }
 

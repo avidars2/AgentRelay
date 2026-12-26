@@ -147,8 +147,8 @@ Each name in quotation marks is a test that passes. The files are:
 - roles: "no session gives the statement of the operator, and one that did not join here is data"
 - roles: "a copy never directs the chat that reads it, also when its sender became the primary orchestrator"
 
-**Not covered.** What a model does with a hostile message. Since #81 a builder or a reviewer is told to work on what the
-primary orchestrator asks, and to answer questions from other chats. An orchestrator that was misled can so pass that on. The service can only tell a
+**Not covered.** What a model does with a hostile message. Since #81 a builder or a reviewer is told to work on what an
+orchestrator asks, since #196 also a supporting one, and to answer questions from other chats. An orchestrator that was misled can so pass that on. The service can only tell a
 chat what holds, and a model may do something else. The client's own question before a tool is what is left then.
 In the dashboard, Messages can show the full text of a message with characters that reverse
 the reading direction.
@@ -231,7 +231,9 @@ that:** the false agent has a plain "wakes" until the true one is back. The chat
 - threats: "a connector cannot name its own role, tier or session"
 - text: "only a route at tier B or C lets an agent write, in that direction and at that moment"
 - limits: "closing a route fails the text that waits at once, and nobody hears of it"
-- roles: "only the primary orchestrator directs, and one that was replaced no longer does"
+- roles: "every orchestrator directs, one that was replaced too, and the words say which one is primary"
+- every orchestrator: "a supporting orchestrator that lost its role, was paused or was revoked does not direct"
+- every orchestrator: "a chat that was an orchestrator in an earlier working session does not direct by it"
 - roles: "a message of the orchestrator names the lowest tier of the two chats and the route"
 - roles: "no call of a chat reads another role or changes a prompt"
 

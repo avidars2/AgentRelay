@@ -14,7 +14,7 @@ import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
-import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
+import { command, explain, need, nothingChanged, refusalOf, refuse } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
@@ -135,7 +135,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       own_restarts: own ? yes : { available: false, reason: noOwn },
       role_prompt: prompting, role_reminder: prompting,
       folder_look: files, folder_add: files, folder_users: files, folder_secrets: files, folder_remove: files,
-      transfer_allow: files, transfer_refuse: files, record_clear: files, device
+      transfer_allow: files, transfer_refuse: files, record_clear: files,
+      // Not connected in any case, until something sends files.
+      transfer_cancel: { available: false, reason: noFolders }, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -170,6 +172,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const step = { tx, name: commandIds(intent.operationId) };
     // capabilities() refused these already when nothing is injected.
     if (isAboutFiles(intent)) return aboutFiles(step, intent, folders!, prepared);
+    if (intent.kind === "transfer_cancel") return refuse("unavailable", noFolders);
     switch (intent.kind) {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.

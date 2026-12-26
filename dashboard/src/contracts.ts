@@ -1,6 +1,8 @@
 // Shared view data. Never accept a client snapshot as proof of authority.
 // Both adapters (isolated preview and local service) implement WorkspaceSource.
 // Null always means "not reported". Show it as unknown, never as zero or fine.
+import type { TransferProgress } from "./shared/progress.js";
+import type { TransferDetail, TransferRecordPage } from "./shared/transfer-record.js";
 import type { AddBar, OutsideReason, TransferKind } from "./shared/transfer.js";
 
 export const variations = ["A", "B", "C", "D"] as const;
@@ -8,7 +10,7 @@ export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
   "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats", "Paired computers",
-  "Your own computers"
+  "Your own computers", "Files on the way"
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
@@ -548,6 +550,11 @@ export type WorkspaceView = {
   approvedFolders?: ApprovedFolder[];
   folderLook?: FolderLook | null;
   transferQuestions?: TransferQuestion[];
+  // ASSUMED, no service sends these two yet. Transfers that were offered and are not over, and those that
+  // ended a short while ago. recordVersion rises with each change of the record. Progress alone changes neither it nor
+  // a version that an open dialog compares.
+  transfers?: TransferProgress[];
+  recordVersion?: number;
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
@@ -660,6 +667,9 @@ export type IntentBody =
   // Never refused as stale, also after a yes that nothing has started on. silence: this chat
   // asks nothing more in its working session.
   | { kind: "transfer_refuse"; questionId: string; silence: boolean }
+  // Ends one that was offered and is not over, on both computers. machine: the one that sends, because the
+  // id counts only together with it. Only at the machine: no remote browser may send it.
+  | { kind: "transfer_cancel"; machine: string; transferId: string }
   // Clears the record of transfers. What waits or runs stays, and no limit starts again.
   // Only at the machine: no remote browser may ever send it.
   | ({ kind: "record_clear" } & PolicyTarget)
@@ -748,6 +758,10 @@ export interface WorkspaceSource {
   // Never rejects for a refused or lost action. See Outcome.
   submit(intent: Intent): Promise<Outcome>;
   history(query: HistoryQuery): Promise<HistoryPage>;
+  // ASSUMED, no service answers these yet. The record of transfers, and one transfer of it with its files.
+  // Absent: this source cannot read the record. Only for the page at the machine.
+  transferRecord?(before: number | null): Promise<TransferRecordPage>;
+  transferDetail?(key: { machine: string; id: string }, from: number): Promise<TransferDetail>;
   close(): void;
 }
 

@@ -4,6 +4,7 @@ import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOp
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { comeBack, presentOtherKey, setConnected } from "./people";
+import { detailOf, endTransfer, recordPage } from "./transfers";
 import type { PreviewSource, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
@@ -75,6 +76,7 @@ export function previewSource(first: Scenario): PreviewSource {
     writeToOperator: agentId => happen(next => writeToOperator(next, agentId)),
     comeBack: agentId => happen(next => comeBack(next, agentId)),
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
+    endTransfer: (machineId, id, arrives) => happen(next => endTransfer(next, machineId, id, arrives)),
     failNext(next) { failure = next; },
     get failure() { return failure; },
     setService(next) {
@@ -109,6 +111,14 @@ export function previewSource(first: Scenario): PreviewSource {
     async history(query: HistoryQuery): Promise<HistoryPage> {
       if (!online) throw Error("The workspace service is stopped. History is not available.");
       return page(state.history, query);
+    },
+    async transferRecord(before) {
+      if (!online) throw Error("The workspace service is stopped. The record is not available.");
+      return structuredClone(recordPage(state, before));
+    },
+    async transferDetail({ machine, id }, from) {
+      if (!online) throw Error("The workspace service is stopped. The record is not available.");
+      return structuredClone(detailOf(state, machine, id, from));
     },
     close() {
       clearTimeout(timer);

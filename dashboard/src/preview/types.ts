@@ -1,4 +1,5 @@
 import type { Claims, DenialCode, HistoryEntry, Role, Scenario, Tier, WorkspaceSource, WorkspaceView } from "../contracts";
+import type { Recorded } from "./transfers";
 
 // Extra controls that only the synthetic source has. The shell declares the
 // same shape, so neither side has to import the other.
@@ -24,6 +25,8 @@ export interface PreviewSource extends WorkspaceSource {
   comeBack(agentId: string): void;
   // What still waits for an action, so the shell can show that it is armed.
   readonly failure: "lost_reply" | "version_conflict" | null;
+  // A transfer that is not over arrives, or breaks off.
+  endTransfer(machineId: string, id: string, arrives: boolean): void;
   setService(online: boolean): void;
 }
 
@@ -82,6 +85,8 @@ export type State = {
   moving: string[];
   // Tasks the operator touched. Only these move by themselves, so a seed is still.
   following: string[];
+  // Every transfer, also those that wait or run.
+  record: Recorded;
 };
 
 export class Refused extends Error {

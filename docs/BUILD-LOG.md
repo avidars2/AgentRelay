@@ -988,6 +988,53 @@ keeps its question and that new tasks follow the new tier.
   had lost its orchestrator before the lowering, because its working session was revoked. In both
   no request was ever shown.
 
+## 2026-12-26 · A guide to two outside tools for moving files
+
+AgentRelay's own file transfer (AR7) is not finished. Avi decided that the project covers two
+ready-made programs until then, Syncthing and Magic Wormhole.
+
+- **What there is.** [The guide](guides/file-transfer-tools.md) has the install, a careful setup, the
+  use and the removal of each, and one prompt for each to paste into a chat. The README links to it.
+- **What AgentRelay does.** It installs, downloads and bundles neither program. A chat may offer to install one when a
+  person asks, and asks before it does.
+- **What does not apply.** With either tool there are no approved folders, no question before a file leaves and
+  no record of a transfer. The guide says so at its start.
+- **Not run.** Neither program was installed or started, and no chat was given the prompts. The commands come from the
+  documentation, package pages and source code of the two projects, read on this day.
+
+## 2026-12-26 · Every orchestrator directs
+
+Scope: [#196](https://github.com/avidars2/AgentRelay/issues/196), a small step of its own that the owner decided today. Until now
+only a message of the primary orchestrator was work to do for its reader.
+
+- **The rule.** A message of any chat of this computer with the role of orchestrator counts as a request of an orchestrator, for a supporting one
+  too, and also when its reader is an orchestrator. The role, the working session and the pause are looked at when the message is
+  handed over. The service enforces no order between orchestrators.
+- **The words.** A message of a supporting orchestrator says that it is one and not the primary one, and that its request
+  counts unless the role prompt of the reader says otherwise. It names the same limit as before: the lowest of the two tiers and the role communication limit. A chat that is told that
+  its sender does not direct is now told that "an orchestrator" assigns work.
+- **A supporting orchestrator** is told that it may direct within what the operator and the primary orchestrator have set, unless its
+  role prompt says otherwise. Only the limit of its requests stands before the role prompt. To let only the primary one give out
+  work, the prompts of the builder and the reviewer have to say so too.
+- **The default role prompts.** A builder or a reviewer that gets work from two orchestrators that conflicts follows the primary
+  one, tells both and does not do both. The primary orchestrator declines what goes against its plan or the operator's word. Work
+  counts only from an orchestrator of this workspace. The owner allowed the new words into main on the same day.
+- **An orchestrator that was replaced still directs,** as a supporting one, until it is paused, revoked or gets another role, or
+  its working session ends. The dialogs of the page that replace the primary orchestrator say so.
+- **A computer marked as the operator's own.** An orchestrator there has a working session here as a supporting one by
+  itself, without an action of the operator here. So it directs the chats here only from the primary place, as before, and its
+  messages are information otherwise. This is the strict way, chosen while the owner was away, and he can change it. One small
+  function in `sender.ts` holds it. A chat of any other paired machine stays data.
+
+Unchanged: tiers, role communication limits, wakes, chains and copies. Only the primary orchestrator creates tasks on the board.
+
+Not run: a try with real chats. The page was not looked at in a browser by a person.
+
+The security review found no fault in the rule. Its four points about words are in. A second read by
+another model led to one more round about words, two warnings on the page and some tests.
+
+Next permitted step: the owner reads the role prompts and decides about the merge.
+
 ## 2026-12-26 · AR7, first piece: the checks before a file is sent
 
 On the branch `epic/ar7`, as an early start. The owner allowed the pieces that touch only one
@@ -1151,3 +1198,54 @@ It changes only the page and its preview.
 - **Known.** At 390 pixels designs A and B are wider than the window, also in older sections. The menu of design D takes
   several rows there now.
 - **Next.** The received folder and the transfers on the same page.
+
+## 2026-12-26 · AR7, sixth piece: the page Files points to the guide for outside programs
+
+On the branch `feat/ar7-6b2-tools-pointer`, from the second part. The owner chose a pointer on the page and no button.
+
+- **Built.** Below the approved folders the page says that AgentRelay cannot move files yet, names Syncthing and Magic
+  Wormhole, gives the path of the guide in the checkout, and says that none of AgentRelay's rules apply to them. It is only text.
+- **Needs.** The guide `docs/guides/file-transfer-tools.md` is not on this branch. It comes from `docs/file-transfer-tools`.
+- **Later.** When transfers work, take away `dashboard/src/features/files/tools.tsx` and its line in `index.tsx`.
+- **Not run.** Nothing on a real phone.
+
+## 2026-12-26 · AR7, fourth piece, first part: agreeing on a transfer
+
+On the branch `feat/ar7-4a-wire`, from `epic/ar7`. Nothing in the running program uses it yet, and it ends
+before the first byte of a file. [How it works](ar7/transfer.md) is on a page of its own.
+
+- **Built.** A connection for each transfer on the port of the link, the frames, the question about the size, the
+  offer with its list, going on after a break, the question how a transfer ended, and the limits.
+- **Found first.** The reader kept every piece of a file in memory until the file was done. 2 GiB took 2 GiB. It
+  now keeps about 12 MiB, and a test with 512 MiB watches it.
+- **After the design read.** Whoever makes the connection says what for. A row belongs to a key and not only
+  to a machine. A paused transfer keeps no space, and a try that brings nothing does not renew its seven days.
+- **The record.** Each end of a transfer has a fixed code. A chat hears of the
+  received folder only what the other computer hears.
+- **After the security review.** The size question had told the free space to the byte in about 30 tries. It now
+  decides in whole GB. The sender had no end for the whole talk, and has one of 22 minutes. The folders of an offer that is
+  broken off are removed before the answer.
+- **Not run.** Two real computers, Windows, and a browser.
+- **Next.** The files themselves, without packing. Packing and going on inside a file come after the first real transfer.
+
+## 2026-12-26 · AR7, sixth piece, third part: running and past transfers on the page Files
+
+On the branch `feat/ar7-6d-transfers`, from the first part of the fourth piece. It is built against types that no
+service fills yet, so it appears only in the preview, in the new scenario "Files on the way".
+
+- **Built.** Transfers that wait or run stand first on the page, each with its two chats, name, size, state and reason,
+  and how far it is. The record of transfers stands last, in parts of 50 lines. The details of one give its path on this
+  computer, what allowed it, its times, the digests, what was left out, and its files in parts of 500.
+- **Who says it.** On the computer that sends, "arrived" stands there only as the word of the other computer. Missing space is
+  told in whole GB. A pause without a code from the service is explained by what the page knows itself.
+- **Cancel and clear.** Both say what goes and what stays. Pausing by hand comes later, as the owner decided.
+- **The bell.** It rings only for a failed transfer. An arrived one stands under Finished. Designs C and D treated each such
+  entry as a task, and that is corrected.
+- **Approved folders.** A running transfer stops at its next piece when its folder is removed or its chat is taken off. The two
+  dialogs said the opposite until now.
+- **After the review.** The record tells at once that a transfer ended, also when it cannot be read again. A read that
+  failed is made again with the next change. Open details follow the record. Sentences about a `.git` folder, a path and
+  the last check now say only what happened, and when.
+- **In the service.** The action to cancel a transfer exists and is always refused, until something sends files.
+- **Not run.** A real transfer, a real record through the browser, Safari, and Windows.
+- **Next.** The received folder on the same page. The service has to fill the view and answer for the record.

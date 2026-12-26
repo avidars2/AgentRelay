@@ -21,7 +21,7 @@ import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
 import { broad, isGit, touches, type Places } from "./places.js";
 import type { Reader as Disk } from "./reader.js";
-import { openRecord, type AllowedBy, type EndReason } from "./record.js";
+import { openRecord, type AllowedBy } from "./record.js";
 import { openRequests, questionBytes, shownQuestion, type Place, type Reader, type RequestFacts, type StoredRequest } from "./requests.js";
 import { inName } from "./secrets.js";
 
@@ -210,7 +210,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     if (!requests.move(row, to)) return false;
     const state = to.state === "open" ? "asked" : to.state === "ended" ? "cancelled" : to.state, over = state === "refused" || state === "cancelled";
     if (to.state !== row.state && state !== "used" && state !== "clear")
-      record.move({ machine: machine(), id: row.id }, state, to.at, { ...to.by && { by: to.by }, ...over && to.notice && { reason: to.notice as EndReason } });
+      record.move({ machine: machine(), id: row.id }, state, to.at, { ...to.by && { by: to.by }, ...over && to.notice && { reason: to.notice as Exclude<TransferNotice, "allowed"> } });
     return true;
   }
   // Ends what the rules or the time have ended, and keeps the strictest tier. It runs after each

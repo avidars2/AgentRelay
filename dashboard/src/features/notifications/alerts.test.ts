@@ -22,7 +22,8 @@ const expected: Record<Scenario, string[]> = {
   "Completed": [],
   "Joined chats": ["approval:seam-merge:work:1"],
   "Paired computers": ["approval:seam-merge:work:1"],
-  "Your own computers": ["question:question-maps", "question:question-notes", "question:question-river", "approval:seam-merge:work:1"]
+  "Your own computers": ["question:question-maps", "question:question-notes", "question:question-river", "approval:seam-merge:work:1"],
+  "Files on the way": ["transfer:mobile way-failed", "question:question-maps", "question:question-notes", "question:question-river", "approval:seam-merge:work:1"]
 };
 
 test.each(scenarios)("%s raises one alert for each cause, most pressing first", scenario => {

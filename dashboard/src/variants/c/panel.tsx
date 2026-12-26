@@ -6,7 +6,7 @@ import { AgentChats, AgentDetail } from "../../features/agents";
 import { roleName } from "../../features/agents/model";
 import { ApprovalDetail, FrozenWork, QuestionDetail } from "../../features/approvals";
 import { MachineDetail, useMachineChoice } from "../../features/machines";
-import { deriveAlerts, deriveCompletions, type Alert, type AlertKind } from "../../features/notifications/alerts";
+import { deriveAlerts, deriveCompletions, type Alert, type AlertKind, type Completion } from "../../features/notifications/alerts";
 import { TaskDetail } from "../../features/tasks";
 import { TaskMenu, useTaskActions } from "../../features/tasks/actions";
 import { pendingText } from "../../features/tasks/model";
@@ -36,6 +36,8 @@ function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
   const kinds = [...new Set(alerts.map(alert => alert.kind))];
   const running = view.tasks.filter(task => markerOf(task) === "running");
   const done = deriveCompletions(view).slice(0, 4);
+  // An arrived transfer has no place on the map.
+  const taskOf = ({ target }: Completion) => target.selection.task ?? undefined;
   return <>
     {!alerts.length && <p className="c-calm">Nothing waits for your decision.</p>}
     {kinds.map(kind => <section key={kind} className="c-group" aria-label={headings[kind]}>
@@ -70,9 +72,9 @@ function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
     {!alerts.length && !running.length && done.length > 0 && <section className="c-group" aria-label="Finished">
       <h3>Finished</h3>
       <ul>{done.map(item => <li key={item.key}><button type="button" className="c-item" data-tone="ok"
-        data-place={`task:${item.target.selection.task}`} data-task={item.target.selection.task ?? undefined}
-        onClick={() => focus.open({ kind: "task", id: item.target.selection.task! })}>
-        <strong>{item.title}</strong><span className="c-item-top"><Chip tone="ok">Done</Chip>
+        data-place={taskOf(item) && `task:${taskOf(item)}`} data-task={taskOf(item)}
+        onClick={() => taskOf(item) ? focus.open({ kind: "task", id: taskOf(item)! }) : go(item.target.section, item.target.selection)}>
+        <strong>{item.title}</strong>{item.given && <GivenName name={item.given} />}<span className="c-item-top"><Chip tone="ok">{taskOf(item) ? "Done" : "Arrived"}</Chip>
           <span className="text-muted">{ago(view, item.at)}</span></span></button></li>)}</ul>
     </section>}
   </>;
