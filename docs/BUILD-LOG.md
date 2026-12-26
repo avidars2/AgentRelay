@@ -1258,4 +1258,8 @@ side come first. [How it works](ar7/transfer.md) is on the page of the first par
   an offer does not end it.
 - **Tested.** Two services on one Mac, each with its own store, keys and received folder, and a scripted computer that breaks each rule of the frames.
 - **Not run.** Two real computers, a file of many GB, sleep, Windows, and a browser.
+- **From the security review of this part.** Nobody gets confirmed files a second time, and content goes only under the full rules. A
+  transfer that is being completed gets its name whatever the sender says, so the record and the disk agree. An offer can be stopped, and
+  nothing of it stays on the other computer. A secret check that is switched on ends a transfer that went without it. The receiver asks its
+  rules once more before the name. A chat is looked up only on its own side. The word for an end says whether the transfer failed.
 - **Next.** The rules of the receiving side. Then the program can connect this, and the first real transfer can be tried.

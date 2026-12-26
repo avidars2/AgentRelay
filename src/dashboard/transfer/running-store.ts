@@ -54,7 +54,7 @@ export function openRunning(db: DatabaseSync) {
       machine TEXT NOT NULL, id TEXT NOT NULL, ${names.map(name => columns[name]).join(", ")}, lists BLOB, PRIMARY KEY (machine, id)
     );
     CREATE TABLE IF NOT EXISTS dash_transfer_running_files (machine TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (machine, id, n)) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS dash_transfer_over (other TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (other, id));`);
+    CREATE TABLE IF NOT EXISTS dash_transfer_over (other TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, failed INTEGER NOT NULL, PRIMARY KEY (other, id));`);
   type Cell = string | number | null;
   const cell = (name: string, value: unknown): Cell => (flags as readonly string[]).includes(name) ? value ? 1 : 0
     : (objects as readonly string[]).includes(name) ? value === null ? null : JSON.stringify(value) : value as Cell;
@@ -113,13 +113,13 @@ export function openRunning(db: DatabaseSync) {
       db.prepare("DELETE FROM dash_transfer_over WHERE at<?").run(now - runningLimits.kept);
     },
 
-    // To be told at the next link that a transfer is over.
-    tell(other: string, id: string, at: number) {
-      db.prepare("INSERT OR REPLACE INTO dash_transfer_over VALUES (?,?,?)").run(other, id, at);
+    // To be told at the next link that a transfer is over. failed: nobody cancelled it.
+    tell(other: string, id: string, at: number, failed: boolean) {
+      db.prepare("INSERT OR REPLACE INTO dash_transfer_over VALUES (?,?,?,?)").run(other, id, at, Number(failed));
       db.prepare("DELETE FROM dash_transfer_over WHERE other=?1 AND rowid NOT IN (SELECT rowid FROM dash_transfer_over WHERE other=?1 ORDER BY at DESC, rowid DESC LIMIT ?2)").run(other, runningLimits.over);
     },
     told: (other: string, id: string) => { db.prepare("DELETE FROM dash_transfer_over WHERE other=? AND id=?").run(other, id); },
-    toTell: (other: string) => db.prepare("SELECT id FROM dash_transfer_over WHERE other=? ORDER BY at, rowid").all(other).map(({ id }) => String(id))
+    toTell: (other: string) => db.prepare("SELECT id, failed FROM dash_transfer_over WHERE other=? ORDER BY at, rowid").all(other).map(({ id, failed }) => ({ id: String(id), failed: failed === 1 }))
   };
 }
 export type RunningStore = ReturnType<typeof openRunning>;

@@ -39,8 +39,9 @@ export type RunningOptions = {
   ways: () => TransferWays;
   rules: Pick<Host, "counts" | "takes" | "may">;
   // How the two computers name a chat to each other, because a working session is known only where it is. there: the name
-  // of a session for that computer. here: the session of such a name. Null: there is none.
-  names: { there(session: string, machine: string): string | null; here(name: string, machine: string): string | null };
+  // of a session for that computer. mine: the session of such a name for a chat of this computer and no other. theirs: the
+  // same for a chat of exactly that computer. Null: there is none on that side.
+  names: { there(session: string, machine: string): string | null; mine(name: string): string | null; theirs(name: string, machine: string): string | null };
   // Something that the page shows is another one now. progress: only how far it is.
   changed(): void; progress?(): void;
   // A place is free or a link is there, so what the desk has allowed can start.
@@ -64,18 +65,23 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   let closed = false, opened = false, timer: unknown, telling: NodeJS.Timeout | undefined, swept = -Infinity;
   const isOpen = () => !closed && db.isOpen;
   const key = ({ machine, id }: RunningKey): RunningKey => ({ machine, id });
+  // No other computer counts before open() is done, whatever is started first. So nothing comes, goes or ends until then.
+  const counts = (other: string) => opened && rules.counts(other);
 
   const host: Host = {
-    ...rules,
+    ...rules, counts,
+    // It says who writes and who gets it, so each name is looked up on its own side only.
+    may: (from, offered) => chats.mine(offered.to) === null || chats.theirs(offered.from, from) === null ? "route" : rules.may(from, offered),
     came(from, id) {
       const row = store.get({ machine: from, id });
       if (!row || row.out) return null;
-      const state = row.over !== null ? row.state === "arrived" ? "arrived" as const : "over" as const : working.has(nameOf(row)) ? "running" as const : "paused" as const;
+      const state = row.over !== null ? row.state === "arrived" ? "arrived" as const : row.state === "cancelled" ? "over" as const : "failed" as const : working.has(nameOf(row)) ? "running" as const : "paused" as const;
       return { key: row.key, offered: row.offered, state, done: doneIn(row), digest: row.digest };
     },
     rests: (from, id) => {
-      const work = working.get(nameOf({ machine: from, id }));
-      work?.stop.abort();
+      const line = { machine: from, id }, work = working.get(nameOf(line));
+      // One that came whole gets its name first. A step that is broken off there leaves nobody who knows whether it has it.
+      if (!store.get(line)?.checking) work?.stop.abort();
       return work?.over ?? Promise.resolve();
     },
     leaves(id) {
@@ -88,9 +94,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     },
     add(from, peerKey, offered, rows, part, left) {
       const now = clock(), line = { machine: from, id: offered.id };
-      // For a chat there that has no session here, the record keeps the name that its computer gave.
-      const to = chats.here(offered.to, from), writer = chats.here(offered.from, from) ?? offered.from;
-      if (to === null) return false;
+      const to = chats.mine(offered.to), writer = chats.theirs(offered.from, from);
+      if (to === null || writer === null) return false;
       try {
         return tasks.batch(() => {
           const made = store.add({ ...line, ...blank(now), out: false, other: from, key: peerKey, offered, from: writer, to, part, opened: true, state: "offered" }, { rows, left, files: [] }) &&
@@ -103,11 +108,12 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       } catch { return false; } finally { changed(); }
     },
     begin: (channel, offered) => { void takes(channel, { machine: channel.machine, id: offered.id }); },
-    over(from, id) {
+    over(from, id, failed) {
       if (!isOpen()) return;
       // The number of its own transfer or of one that goes there. It ends nothing between other computers.
       for (const row of [store.get({ machine: from, id }), store.get({ machine: machine(), id })]) {
-        if (row && row.over === null && row.other === from) stop(row, "cancelled", { by: "other_computer" });
+        // What came whole is being completed and gets its name, whatever the other computer says now. A question can only be cancelled.
+        if (row && row.over === null && row.other === from && (row.out || !row.checking)) stop(row, failed && !row.asking ? "failed" : "cancelled", { by: "other_computer" });
       }
     },
     overHeard(from, id) { if (isOpen()) store.told(from, id); }
@@ -129,12 +135,13 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
 
   // What the rules say of one that goes out. When everything went, no content leaves any more, so only a freeze counts.
   function barOf(row: Running) {
-    const why = ways().leaves(row.id), away = rules.counts(row.other) ? null : "held";
+    const why = ways().leaves(row.id), away = counts(row.other) ? null : "held";
     // What he took back ends it also while the other computer is away.
     return row.checking ? why === "held" ? why : away : why ?? away;
   }
   // For one that comes in. The codes of the other computer.
-  const closedFor = (row: Running): NoCode | null => !rules.counts(row.other) ? "held" : rules.takes(row.other, true) ?? rules.may(row.other, { ...row.offered, first: shownPath(row.offered.first) });
+  const ruledOut = (row: Running): NoCode | null => rules.takes(row.other, true) ?? host.may(row.other, { ...row.offered, first: shownPath(row.offered.first) });
+  const closedFor = (row: Running): NoCode | null => !counts(row.other) ? "held" : ruledOut(row);
   // Why it ends here, when this computer does not take it any more. Null: it only waits.
   const endHere = (code: NoCode): TransferEnd | null => code === "held" || code === "crowded" || code === "limit" ? null : code === "off" || code === "missing" || code === "space" ? `here_${code}` : "rules";
 
@@ -148,7 +155,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     if (by === "other_computer") ways().claim(line, { state, files: done.files, bytes: done.bytes, digest }, now);
     store.end(line, { over: now, state, reason, space, saidBy: by, digest, doneFiles: done.files, doneBytes: done.bytes, carried: stored.carried + (mine?.bytes ?? 0), nextTry: null, checking: false, asking: false });
     // The other computer is told when it cannot know.
-    if (stored.opened && by === "this_computer" && state !== "arrived") store.tell(row.other, row.id, now);
+    if (stored.opened && by === "this_computer" && state !== "arrived") store.tell(row.other, row.id, now, state !== "cancelled");
+    if (stored.asking) ways().over(row.id, now);
     return true;
   }
   // over: the connection on which the other computer was told how it ended. The word over the link comes after that.
@@ -159,7 +167,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   function after(row: Running, over?: AbortSignal) {
     working.get(nameOf(row))?.stop.abort();
     void drop(row);
-    const tell = () => { if (isOpen() && store.toTell(row.other).includes(row.id)) talk.over(row.other, row.id); };
+    if (row.asking) ways().asked();
+    const tell = () => { const word = isOpen() && store.toTell(row.other).find(({ id }) => id === row.id); if (word) talk.over(row.other, word.id, word.failed); };
     if (over && !over.aborted) over.addEventListener("abort", tell, { once: true }); else tell();
     changed();
     pump();
@@ -182,7 +191,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const tries = again ? 0 : held ? stored.tries : stored.tries + 1, waits = again ? 0 : stored.waits + 1;
       const files = working.get(nameOf(row))?.done ?? stored.doneFiles;
       store.set(line, { reason, space, tries, doneFiles: files, doneBytes: bytesOf(row, files), waits, carried: stored.carried + bytes, ...bytes > 0 && { moved: now }, ...slow && { queued: now }, state: stored.checking ? "checking" : stored.state === "offered" ? "offered" : "paused",
-        nextTry: tries >= most.tries ? null : now + Math.min(most.again * 2 ** Math.min(waits, 10), most.longest) });
+        // Asking how it ended costs little, so that goes on.
+        nextTry: tries >= most.tries && !stored.checking ? null : now + Math.min(most.again * 2 ** Math.min(waits, 10), most.longest) });
     });
     changed();
     plan();
@@ -207,7 +217,11 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   function work<T>(row: Running, run: (mine: Work) => Promise<T>): Promise<T> {
     const mine: Work = { stop: new AbortController(), over: Promise.resolve(), base: row.doneBytes, bytes: 0, done: row.doneFiles, noted: clock() };
     working.set(nameOf(row), mine);
-    const going = run(mine).finally(() => { if (working.get(nameOf(row)) === mine) working.delete(nameOf(row)); });
+    const going = run(mine).finally(() => {
+      if (working.get(nameOf(row)) === mine) working.delete(nameOf(row));
+      // While there was work, no time was set for its next try.
+      plan();
+    });
     mine.over = going.catch(() => {});
     return going;
   }
@@ -222,10 +236,12 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     return tasks.batch(tx => {
       const stored = store.get(key(row));
       if (!stored || stored.over !== null) return "unknown";
+      // Everything went or came before, and it stays so.
+      if (stored.checking) return store.set(key(row), { reason: null, space: null }), "running";
       // After a new yes the line says "allowed" until it goes on.
       ways().move(key(row), "offered", tx.now);
       const said = ways().run(key(row), tx.now);
-      if (said === "running") store.set(key(row), { state: "running", checking: false, reason: null, space: null });
+      if (said === "running") store.set(key(row), { state: "running", reason: null, space: null });
       return said;
     });
   }
@@ -252,36 +268,50 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     ({ machine: row.other, id: row.id, from: row.offered.from, to: row.offered.to, kind: row.offered.kind, first: row.offered.first, rows, left, asked: row.offered.asked });
 
   async function sends(before: Running, mine: Work): Promise<void> {
-    let row = store.get(key(before));
-    const lists = row && store.lists(row);
-    if (!row || row.over !== null || !lists) return;
-    const out = outOf(row, lists), fails = (code: FailCode, space: SpaceTold | null, again: boolean) => {
+    const { signal } = mine.stop, lists = store.lists(before);
+    // Each answer takes time, and the transfer can be over by then. What is over does not change any more.
+    const now = () => { const row = store.get(key(before)); return row?.over === null && !signal.aborted ? row : null; };
+    let row = now();
+    if (!row || !lists) return;
+    const out = outOf(row, lists), fails = (row: Running, code: FailCode, space: SpaceTold | null, again: boolean) => {
+      if (code === "rules") return barred(row, barOf(row) ?? "rules");
       // Two computers can begin at the same moment. Only after some tries it is an end.
-      const end = code === "crowded" && !again && row!.tries + 1 < most.tries ? null : endOf(code, again);
-      if (end) stop(row!, row!.checking ? "outcome_unknown" : "failed", { reason: end, space, ...code !== "rules" && code !== "protocol" && { by: "other_computer" as const } });
-      else pause(row!, { reason: code === "held" || code === "crowded" ? code : null, held: code === "held" || code === "away" });
+      const end = code === "crowded" && !again && row.tries + 1 < most.tries ? null : endOf(code, again);
+      if (end) stop(row, row.checking ? "outcome_unknown" : "failed", { reason: end, space, ...code !== "protocol" && { by: "other_computer" as const } });
+      else pause(row, { reason: code === "held" || code === "crowded" ? code : null, held: code === "held" || code === "away" });
     };
     // Everything went before. How it ended is asked first.
-    if (row.checking && !await asks(row)) return;
+    if (row.checking && !await asks(row, signal)) return;
     let begun: Awaited<ReturnType<typeof talk.open>> | null = null;
     // Whoever may have it is asked to go on. Only an answer that it knows nothing makes this a new offer.
     if (row.opened) {
-      begun = await talk.again(out, { sent: store.digests(row).length, there: row.there });
-      if (!begun.ok && begun.code === "known") return await asks(row) ? pause(row) : undefined;
-      if (!begun.ok && begun.code !== "unknown") return fails(begun.code, begun.space, true);
-      if (!begun.ok) { store.forget(row); store.set(row, { opened: false, there: 0 }); }
+      begun = await talk.again(out, { sent: store.digests(row).length, there: row.there }, signal);
+      row = now();
+      if (row && !begun.ok) {
+        if (begun.code === "known") return await asks(row, signal) ? pause(row) : undefined;
+        if (begun.code !== "unknown") return fails(row, begun.code, begun.space, true);
+        // It had files of it before. A new offer would send those again, and once more after each such answer.
+        if (row.checking || row.there > 0) return stop(row, row.checking ? "outcome_unknown" : "failed", { by: "other_computer" });
+        store.forget(row);
+        store.set(row, { opened: false });
+      }
     }
-    if (!begun?.ok) {
-      tasks.batch(tx => { store.set(row!, { opened: true, offeredAt: tx.now, state: "offered" }); ways().move(key(row!), "offered", tx.now); });
+    if (row && !begun?.ok) {
+      const line = row;
+      tasks.batch(tx => { store.set(line, { opened: true, offeredAt: tx.now, state: "offered" }); ways().move(key(line), "offered", tx.now); });
       changed();
-      begun = await talk.open(out);
-      if (!begun.ok) return fails(begun.code, begun.space, false);
+      begun = await talk.open(out, signal);
+      row = now();
+      if (row && !begun.ok) return fails(row, begun.code, begun.space, false);
     }
-    row = store.get(row);
-    const { channel, done } = begun;
-    if (!row || row.over !== null || mine.stop.signal.aborted) return channel.close({ op: "stop", code: "stopped" });
-    const said = runs(row);
-    if (said !== "running") { channel.close({ op: "stop", code: "stopped" }); return pause(row, { held: true }); }
+    if (!begun?.ok) return;
+    const { channel, done } = begun, close = () => channel.close({ op: "stop", code: "stopped" });
+    if (!row) return close();
+    // Only when no file is left to send, the rules for content do not count any more.
+    row.checking &&= done === row.offered.files;
+    const why = barOf(row);
+    if (why !== null) { close(); return barred(row, why); }
+    if (runs(row) !== "running") { close(); return pause(row, { held: true }); }
     store.set(row, { there: Math.max(row.there, done) });
     Object.assign(mine, { done, base: bytesOf(row, done) });
     connected(row);
@@ -295,40 +325,43 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       again: () => sameFolder(line),
       all() { tasks.batch(tx => { store.set(line, { checking: true, state: "checking" }); ways().move(key(line), "checking", tx.now); }); changed(); }
     });
-    const now = store.get(line), more = { bytes: mine.bytes, again: mine.done > was };
-    if (!now || now.over !== null) return channel.close({ op: "stop", code: "stopped" });
+    const after = store.get(line), more = { bytes: mine.bytes, again: mine.done > was };
+    if (!after || after.over !== null) return close();
     switch (end.how) {
-      case "arrived": return stop(now, "arrived", { by: "other_computer", digest: end.digest });
-      case "digest": return stop(now, "failed", { reason: "digest" });
-      case "over": return stop(now, "failed", { by: "other_computer" });
+      case "arrived": return stop(after, "arrived", { by: "other_computer", digest: end.digest });
+      case "digest": return stop(after, "failed", { reason: "digest" });
+      case "over": return stop(after, "failed", { by: "other_computer" });
       case "no": {
         const why = endOf(end.code, true);
-        return why ? stop(now, "failed", { reason: why, space: end.space && { ...end.space, needed: now.offered.bytes }, by: "other_computer" }) : pause(now, { ...more, reason: end.code === "held" ? "held" : null, held: end.code === "held" });
+        return why ? stop(after, "failed", { reason: why, space: end.space && { ...end.space, needed: after.offered.bytes }, by: "other_computer" }) : pause(after, { ...more, reason: end.code === "held" ? "held" : null, held: end.code === "held" });
       }
       case "refused": {
         const { code } = end.refusal;
         channel.close({ op: "stop", code: passing.includes(code) ? "stopped" : "failed" });
-        return passing.includes(code) ? pause(now, more) : stop(now, "failed", { reason: code }, channel.wire.closed);
+        return passing.includes(code) ? pause(after, more) : stop(after, "failed", { reason: code }, channel.wire.closed);
       }
-      case "barred":
-        if (end.why !== "held" && end.why !== "ask") return stop(now, "cancelled", { reason: end.why });
-        pause(now, { ...more, held: true });
-        return end.why === "ask" ? question(store.get(now)!) : undefined;
-      case "slow": return pause(now, { ...more, reason: "stalled", slow: true });
-      case "fault": return end.code === "protocol" ? stop(now, now.checking ? "outcome_unknown" : "failed", { reason: "protocol" }, channel.wire.closed) : pause(now, { ...more, reason: end.code === "stalled" ? "stalled" : null, held: !linkedNow(now.other) });
+      case "barred": return barred(after, end.why, more);
+      case "slow": return pause(after, { ...more, reason: "stalled", slow: true });
+      case "fault": return end.code === "protocol" ? stop(after, after.checking ? "outcome_unknown" : "failed", { reason: "protocol" }, channel.wire.closed) : pause(after, { ...more, reason: end.code === "stalled" ? "stalled" : null, held: !linkedNow(after.other) });
     }
   }
-  const linkedNow = (other: string) => devices.filesRoute(other) !== null && rules.counts(other);
+  // The rules of now stop it before the next thing that would go.
+  function barred(row: Running, why: NonNullable<ReturnType<typeof barOf>>, more: Parameters<typeof pause>[1] = {}) {
+    if (why !== "held" && why !== "ask") return stop(row, "cancelled", { reason: why });
+    pause(row, { ...more, held: true });
+    if (why === "ask") question(store.get(row)!);
+  }
+  const linkedNow = (other: string) => devices.filesRoute(other) !== null && counts(other);
   async function sameFolder(row: Running): Promise<TransferRefusal | null> {
     if (row.root === null) return null;
     const listed = await disk.list(row.root, false);
     return !listed.ok ? listed : transferPrint(listed.rows, listed.left) === row.print ? null : refusal("changed");
   }
   // How it ended there. True: it did not, so it goes on.
-  async function asks(row: Running): Promise<boolean> {
-    const said = await talk.ask(row.other, row.id), mine = contentsDigest(store.digests(row));
+  async function asks(row: Running, signal: AbortSignal): Promise<boolean> {
+    const said = await talk.ask(row.other, row.id, signal), mine = contentsDigest(store.digests(row));
     const now = store.get(row);
-    if (!now || now.over !== null) return false;
+    if (!now || now.over !== null || signal.aborted) return false;
     if (!said.ok) { pause(now, { held: said.code === "away" }); return false; }
     if (said.state === "open") return true;
     const whole = store.digests(row).length === row.offered.files;
@@ -337,7 +370,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (row.checking && whole && said.digest === mine) stop(now, "arrived", { by: "other_computer", digest: mine });
       else stop(now, "failed", { reason: row.checking ? "digest" : "known" });
     }
-    else if (said.state === "over") stop(now, "cancelled", { by: "other_computer" });
+    else if (said.state === "over" || said.state === "failed") stop(now, said.state === "over" ? "cancelled" : "failed", { by: "other_computer" });
     // It knows nothing of a transfer of which everything went.
     else if (row.checking) stop(now, "outcome_unknown", { by: "other_computer" });
     else return true;
@@ -363,6 +396,12 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       });
       const now = store.get(line), more = { bytes: mine.bytes, again: mine.done > was };
       if (!now || now.over !== null) return channel.close({ op: "stop", code: "stopped" });
+      // It had come whole before this connection. Nothing that is said now takes that back.
+      if (now.checking) {
+        if (mine.stop.signal.aborted) return pause(now);
+        if (end.how !== "whole") channel.close();
+        return names(now, end.how === "whole" ? channel : null, mine.stop.signal);
+      }
       switch (end.how) {
         case "whole":
           tasks.batch(tx => { store.set(line, { checking: true, state: "checking", digest: end.digest, carried: now.carried + mine.bytes, moved: tx.now }); ways().move(line, "checking", tx.now); });
@@ -380,7 +419,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         case "barred": {
           const why = endHere(end.why);
           channel.close({ op: "no", code: end.why });
-          return why ? stop(now, "cancelled", { reason: why }) : pause(now, { ...more, held: true });
+          return why ? stop(now, "cancelled", { reason: why }, channel.wire.closed) : pause(now, { ...more, held: true });
         }
         case "refused": return refused(now, end.refusal, channel, more);
         case "slow": return pause(now, { ...more, reason: "stalled" });
@@ -400,28 +439,36 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     const lists = store.lists(row);
     if (!lists || row.part === null || row.digest === null) return channel?.close({ op: "stop", code: "stopped" });
     const { part, digest } = row;
-    const finishing = async (): Promise<{ ok: true; path: string } | { ok: false; code: ReceivedRefusalCode }> => {
+    const finishing = async (): Promise<{ ok: true; path: string } | { ok: false; code: ReceivedRefusalCode } | { ok: false; barred: NoCode }> => {
       const its = () => received.parts().find(({ id }) => id === part);
       // Nobody heard how the last try ended, so the disk is asked first.
       if (its()?.state === "placing") await received.clean();
       const now = its();
-      return now?.state === "here" ? { ok: true, path: placed(now.place, now.folder!) } : received.finish(part, lists.rows, signal);
+      if (now?.state === "here") return { ok: true, path: placed(now.place, now.folder!) };
+      // Once more before the name, also when the other computer is away. While nobody knows whether it has its name, nothing ends it.
+      const barred = now?.state === "full" ? ruledOut(row) : null;
+      return barred ? { ok: false, barred } : received.finish(part, lists.rows, signal);
     };
     const said = channel ? await busily(channel, pieces.working, finishing) : await finishing();
     if (said.ok) {
       stop(row, "arrived", { path: said.path, digest });
       return channel?.close({ op: "arrived", digest });
     }
+    if ("barred" in said) {
+      const why = endHere(said.barred);
+      channel?.close({ op: "no", code: said.barred });
+      return why ? stop(row, "cancelled", { reason: why }, channel?.wire.closed) : settle("held");
+    }
     // Nothing of it is lost: the files stay, and the other computer hears that it is not over. The operator sees the reason.
     channel?.close({ op: "stop", code: "stopped" });
-    settle(said.code);
-    function settle(code: ReceivedRefusalCode) {
+    settle(`here_${said.code}`);
+    // It is tried again by itself, also when the other computer never comes back.
+    function settle(reason: TransferEnd) {
       const stored = store.get(row);
       if (!stored || stored.over !== null) return;
       const tries = stored.tries + 1;
-      store.set(row, { reason: `here_${code}`, tries, nextTry: tries >= most.tries ? null : clock() + Math.min(most.again * 2 ** tries, most.longest) });
+      store.set(row, { reason, tries, nextTry: clock() + Math.min(most.again * 2 ** Math.min(tries, 10), most.longest) });
       changed();
-      plan();
     }
   }
 
@@ -463,7 +510,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       // A new link: whoever waited for one may try again, and each word that a transfer is over goes once.
       linked.add(other);
       for (const row of live) if (row.other === other) store.set(row, { tries: 0, waits: 0, nextTry: 0 });
-      for (const id of store.toTell(other)) talk.over(other, id);
+      for (const { id, failed } of store.toTell(other)) talk.over(other, id, failed);
       free(other);
     }
     for (const row of store.live()) {
@@ -510,7 +557,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
 
   return {
     port, review, talk,
-    // For the start of the service, before the first link is up. What came whole gets its name, and no row says that it runs.
+    // For the start of the service. What came whole gets its name, and no row says that it runs. Until it is done no other computer counts here.
     async open(): Promise<void> {
       await received.clean().catch(() => {});
       if (!isOpen()) return;
@@ -522,7 +569,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       });
       for (const part of received.parts()) if (part.state !== "here") {
         const row = store.get({ machine: part.machine, id: part.transfer });
-        if (row && row.over !== null) void drop({ part: part.id, state: row.state });
+        // Without a row it was made just before a crash, and nobody goes on with it. One with files that came whole is never removed for that.
+        if (row ? row.over !== null : part.state === "open" || part.files === 0) void drop({ part: part.id, state: row?.state ?? "failed" });
       }
       review();
     },

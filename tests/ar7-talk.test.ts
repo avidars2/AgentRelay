@@ -935,8 +935,13 @@ test("whether a transfer may leave is asked before anything goes, when it goes o
   const what = a.allow(out(b.id)), before = { sent: 0, there: 0 };
   bad = 1;
   assert.deepEqual([await a.talk.open(what), b.asked.length, calls.splice(0)], [fails("rules"), 0, [[what.id, false]]]);
+  // After the word that the list may come, and before a name leaves.
   bad = 2;
   assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), [[what.id, false], [what.id, false]]]);
+  await until(() => !b.talk.channels().length, "the end there");
+  assert.deepEqual([b.begun.length, b.came.size, b.received.parts()], [0, 0, []]);
+  bad = 3;
+  assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), [[what.id, false], [what.id, false], [what.id, false]]]);
   // The other end reads that it was stopped, and lets go.
   assert.deepEqual(await b.begun[0]!.channel.next(["stop"]), { op: "stop", code: "stopped" });
   b.begun[0]!.channel.close();

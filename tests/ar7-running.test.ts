@@ -117,7 +117,7 @@ test("the other computer is away for a while, and the transfer goes on by itself
 });
 
 test("a computer that sees the link later than this one drops the first question, and the next try still goes on", long, async t => {
-  const { a, b } = await sites(t, { talk: { told: 300 } }), { ask } = await folderOf(a, 3);
+  const { a, b } = await sites(t, { talk: { told: 5_000 } }), { ask } = await folderOf(a, 3);
   at(a, 1, () => id, () => b.crash());
   let id = "";
   id = (await ask()).id;
@@ -558,7 +558,7 @@ test("that word ends only a transfer with exactly the computer that says it, and
   const { a, b } = await sites(t), { ask } = await folderOf(a, 3), c = await stranger(b as never);
   at(a, 1, () => id, async () => {
     // Another trusted computer knows the number.
-    const said = async (number: string) => { c.tell({ op: "files_over", id: number }); return c.told(); };
+    const said = async (number: string) => { c.tell({ op: "files_over", id: number, failed: false }); return c.told(); };
     assert.deepEqual(await said(id), { op: "files_over_heard", id });
     const nobody = crypto.randomUUID();
     assert.deepEqual(await said(nobody), { op: "files_over_heard", id: nobody });
@@ -570,7 +570,7 @@ test("that word ends only a transfer with exactly the computer that says it, and
   await done(a, id);
   over(a, b, id, "arrived");
   // For one that arrived it changes nothing either.
-  assert.equal(b.running.talk.over(a.id, id), true);
+  assert.equal(b.running.talk.over(a.id, id, false), true);
   await new Promise(soon => setTimeout(soon, 200));
   over(a, b, id, "arrived");
 });
@@ -580,10 +580,10 @@ test("at most fifty of these words wait for one computer, for seven days, and ea
   await b.stop();
   await waits(a, "", () => !a.row(b.id)?.connected, "the link to go");
   const store = openRunning(a.db), ids = Array.from({ length: 60 }, () => crypto.randomUUID());
-  ids.forEach((id, n) => store.tell(b.id, id, a.clock.now + n));
-  assert.deepEqual(store.toTell(b.id), ids.slice(10));
+  ids.forEach((id, n) => store.tell(b.id, id, a.clock.now + n, false));
+  assert.deepEqual(store.toTell(b.id).map(({ id }) => id), ids.slice(10));
   store.sweep(a.clock.now + 30 + 7 * day);
-  assert.deepEqual(store.toTell(b.id), ids.slice(30));
+  assert.deepEqual(store.toTell(b.id).map(({ id }) => id), ids.slice(30));
   await b.begin();
   const heard: string[] = [], off = b.devices.onMessage((_, body) => { if ((body as { op: string }).op === "files_over") heard.push((body as { id: string }).id); });
   await relinked(a, b);
@@ -596,7 +596,7 @@ test("at most fifty of these words wait for one computer, for seven days, and ea
 
 test("a computer that does not answer such a word hears it once at each new link, until it answers", long, async t => {
   const a = await site(t, "Studio"), c = await stranger(a as never), id = crypto.randomUUID(), said: unknown[] = [];
-  openRunning(a.db).tell(c.machine, id, a.clock.now);
+  openRunning(a.db).tell(c.machine, id, a.clock.now, false);
   // It ends with the link.
   const listen = async () => { for (;;) { const body = await c.told(); if (body.op === "files_over") said.push(body.id); } };
   for (const times of [1, 2]) {
@@ -626,4 +626,209 @@ test("when the received folder cannot give the name, the files stay and it is tr
   for (let n = 0; a.stored(id)!.over === null && n < 100; n++) { for (const one of [a, b]) one.pass(minute); await new Promise(soon => setTimeout(soon, 50)); }
   over(a, b, id, "arrived");
   assert.equal(a.read.length, 2);
+});
+
+test("the word of the sender while the transfer gets its name changes nothing, and the record says where it lies", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2), finish = b.inFolder.finish;
+  let id = "";
+  b.control.finish = async (...what) => {
+    b.control.finish = null;
+    // It has its name on the disk, and nobody here has heard of it.
+    const said = await finish(...what), store = openRunning(a.db);
+    store.tell(b.id, id, a.clock.now, false);
+    a.running.talk.over(b.id, id, false);
+    await waits(b, id, () => a.toTell().length === 0, "the answer");
+    return said;
+  };
+  id = (await ask()).id;
+  await done(b, id);
+  await done(a, id);
+  over(a, b, id, "arrived");
+  assert.deepEqual(readdirSync(arrivedAt(b, id)).sort(), files(2));
+});
+
+test("he cancels while the other computer still makes the folders, and nothing stays there", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2), { accept } = b.inFolder;
+  let id = "";
+  b.inFolder.accept = async (...what) => {
+    const said = await accept(...what);
+    id = a.one().id;
+    assert.equal(a.cancel(a.id, id), null);
+    await waits(b, id, () => a.toTell().length === 0, "the answer");
+    return said;
+  };
+  await ask();
+  await until(() => id && a.running.talk.channels().length === 0 && b.running.talk.channels().length === 0, "the end of the connection");
+  await empty(b);
+  assert.deepEqual([a.one().state, b.view(), b.parts()], ["cancelled", [], []]);
+  // The way to that computer is free at once.
+  b.inFolder.accept = accept;
+  const { id: next } = await ask();
+  await done(b, next);
+  assert.equal(b.stored(next)!.state, "arrived");
+});
+
+test("a secret check that comes on ends a transfer that went without it, and one that began with it goes on", long, async t => {
+  for (const how of ["switched on", "another folder", "before the start"] as const) {
+    const { a, b } = await sites(t), { entry, ask } = await folderOf(a, 3), on = (value: boolean) => {
+      const { version } = a.desk.view().approvedFolders.find(({ id }) => id === entry)!;
+      assert.equal(a.desk.actions.setSecrets(entry, version, value, a.clock.now), null);
+    };
+    a.made.put("users/me/work/art/f2", how === "before the start" ? "no secret" : madeUpToken);
+    on(false);
+    let id = "";
+    if (how === "before the start") {
+      a.control.tier = "A";
+      id = (await ask()).id;
+      on(true);
+      assert.equal(await a.allow(id), "started");
+      await done(b, id);
+      await done(a, id);
+      over(a, b, id, "arrived");
+      continue;
+    }
+    at(a, 1, () => id, () => how === "switched on" ? on(true) : a.approve(join(a.made.home, "work")));
+    id = (await ask()).id;
+    await done(a, id);
+    await done(b, id);
+    over(a, b, id, "cancelled", ["rules", null]);
+    assert.deepEqual(a.read, ["f0"], how);
+    await empty(b);
+  }
+});
+
+test("the rules of the receiver are asked once more after the last file, before the name", long, async t => {
+  for (const set of ["held", "route"] as const) {
+    const { a, b } = await sites(t), { ask } = await folderOf(a, 2);
+    let id = "";
+    // All files are there, and the sender still looks at its folder.
+    a.control.listing = async () => {
+      await waits(b, id, () => b.parts()[0]?.state === "full", "all files");
+      if (set === "held") b.control.takes = "held"; else b.control.may = "route";
+    };
+    id = (await ask()).id;
+    if (set === "route") {
+      await done(b, id);
+      await done(a, id);
+      assert.deepEqual([a.one().state, a.one().reason, b.one().state, b.one().reason], ["failed", "route", "cancelled", "rules"]);
+      await empty(b);
+      continue;
+    }
+    await waits(b, id, () => b.view()[0]?.reason === "held" && b.running.talk.channels().length === 0, "the stop");
+    b.pass(5 * minute);
+    await new Promise(soon => setTimeout(soon, 100));
+    assert.deepEqual([b.one().state, b.parts()[0]!.state, readdirSync(b.inbox.place).filter(name => !name.startsWith("."))], ["checking", "full", []]);
+    b.control.takes = null;
+    await through(a, b, id);
+    over(a, b, id, "arrived");
+  }
+});
+
+test("a name that could not be given is tried again by itself while the sender is away", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2);
+  let id = "", tries = 0;
+  b.control.finish = async () => { if (!tries++) { await waits(a, id, () => a.stored(id)!.state === "checking", "checking"); await a.crash(); } return receivedRefusal("unmarked"); };
+  id = (await ask()).id;
+  await waits(b, id, () => b.view()[0]?.reason === "here_unmarked", "the reason");
+  // Only the clock goes on. Nobody asks for a look, and it does not stop after a few tries.
+  for (let n = 1; n <= 5; n++) {
+    await until(() => tries === n && b.alarms.all.size === 1, `a time for try ${n + 1}`);
+    b.pass(5 * minute);
+  }
+  await until(() => tries === 6 && b.alarms.all.size === 1, "the last refusal");
+  b.control.finish = null;
+  b.pass(5 * minute);
+  await done(b, id);
+  assert.equal(b.line(id).state, "arrived");
+  await a.begin();
+  await relinked(a, b);
+  await through(a, b, id);
+  over(a, b, id, "arrived");
+});
+
+test("when the other computer ends a transfer that waits for his answer, the question goes too", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
+  at(a, 1, () => id, () => { a.control.tier = "A"; });
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "asked");
+  await stands(b, id, "paused");
+  assert.equal(b.cancel(a.id, id), null);
+  await done(a, id);
+  over(a, b, id, "cancelled", [null, "stopped"]);
+  assert.deepEqual([a.desk.view().transferQuestions, await a.desk.begin(id), a.alarms.all.size], [[], "over", 0]);
+});
+
+test("a part that a crash left without a transfer goes at the next start", long, async t => {
+  const { a, b } = await sites(t);
+  for (const rows of [[{ kind: "file" as const, parts: ["a"], bytes: 4 }], [{ kind: "folder" as const, parts: ["a"] }]]) {
+    const said = await b.inFolder.accept({ machine: a.id, transfer: crypto.randomUUID(), kind: "folder", first: "art", rows });
+    assert.ok(said.ok);
+  }
+  assert.deepEqual(b.parts().map(({ state }) => state).sort(), ["full", "open"]);
+  await b.restart();
+  await empty(b);
+  assert.deepEqual(b.parts(), []);
+});
+
+test("when the links are up before the transfers are, nothing comes or ends until then", long, async t => {
+  const { a, b } = await sites(t, { talk: { told: 3_000 } }), { ask } = await folderOf(a, 3), store = openRunning(a.db), nobody = crypto.randomUUID();
+  at(a, 1, () => id, () => b.crash());
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "paused");
+  await b.begin(async () => {
+    await relinked(a, b);
+    store.tell(b.id, nobody, a.clock.now, false);
+    assert.equal(a.running.talk.over(b.id, nobody, false), true);
+    await waits(a, id, () => Number(a.stored(id)!.next_try) > a.clock.now, "a try without an answer");
+    assert.deepEqual([a.toTell(), b.stored(id)!.state], [[nobody], "running"]);
+  });
+  await through(a, b, id);
+  over(a, b, id, "arrived");
+});
+
+test("a digest that was stored just before a crash, without its file, does not count as one", long, async t => {
+  const { a, b } = await sites(t), { path, ask } = await folderOf(a, 3);
+  // The sender has told the end of the second file, and here only its digest was stored.
+  at(a, 1, () => id, () => b.crash());
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "paused");
+  await b.begin();
+  openRunning(b.db).setDigest({ machine: a.id, id }, 1, "0".repeat(64));
+  openRunning(a.db).setDigest({ machine: a.id, id }, 1, "0".repeat(64));
+  await relinked(a, b);
+  await through(a, b, id);
+  over(a, b, id, "arrived");
+  for (const name of files(3)) assert.deepEqual(readFileSync(join(arrivedAt(b, id), name)), readFileSync(join(path, name)));
+});
+
+test("a chat that has its number of questions gets no other one from a lower tier, so its transfer ends", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
+  for (const name of ["one", "two", "three"]) assert.equal((await a.ask(a.made.put(`users/me/work/${name}/lake.txt`))).state, "asked");
+  at(a, 1, () => id, () => { a.control.tier = "A"; });
+  let id = "";
+  id = (await ask()).id;
+  await done(a, id);
+  await done(b, id);
+  over(a, b, id, "cancelled", ["rules", null]);
+  assert.equal(a.desk.view().transferQuestions.length, 3);
+});
+
+test("another key of the other computer ends it, and a new yes is for exactly the stored files", long, async t => {
+  const { a } = await sites(t), { path, ask } = await folderOf(a, 3);
+  at(a, 1, () => id, () => { a.control.tier = "A"; });
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "asked");
+  const again = { id, from: a.sable, to: { session: a.peer.chat, key: a.peer.key, machine: a.peer.machine }, files: [], rows: [], left: [], git: false, print: "another", under: "A" as const, asked: true, root: path };
+  assert.throws(() => a.tasks.batch(() => a.running.port.make(again)), /another one/);
+  a.refuse(id);
+  a.control.tier = "B";
+  const other = await folderOf(a, 3, "maps");
+  before(a, 1, () => { a.peer.key = "k2"; });
+  const { id: next } = await other.ask();
+  await done(a, next);
+  assert.deepEqual([a.stored(next)!.state, a.stored(next)!.reason], ["cancelled", "over"]);
 });

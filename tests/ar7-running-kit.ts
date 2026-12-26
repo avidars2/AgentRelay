@@ -43,6 +43,8 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
     takes: null as ReturnType<Host["takes"]>, may: null as ReturnType<Host["may"]>,
     // Before each piece that is sent, and after each word of the rules on the side that receives.
     before: (_piece: Buffer, _at: number): void | Promise<void> => {}, asked: (_again: boolean): void => {}, free: (_machine: string): void => {},
+    // Before a sent folder is listed again.
+    listing: (): void | Promise<void> => {},
     // Another answer of the received folder.
     finish: null as Received["finish"] | null
   };
@@ -62,7 +64,7 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
     running = createRunning({
       db, tasks, clock: () => self.clock.now, machine: () => self.id, devices: self.devices, received, timers, ways: () => desk.ways,
       disk: {
-        list: (...what) => { seen.lists++; return reader.list(...what); },
+        list: async (...what) => { seen.lists++; await control.listing(); return reader.list(...what); },
         read: (files, take, signal, ended) => reader.read(files, async (piece, at) => {
           await control.before(piece, at);
           if (!signal?.aborted) await take(piece, at);
@@ -72,7 +74,10 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
         counts: machine => control.counts && self.devices.proven(machine) && !!self.row(machine)?.connected,
         takes: (_, again) => { control.asked(again); return control.takes === "limit" && again ? null : control.takes; }, may: () => control.may
       },
-      names: { there: session => peer.names[session] ?? null, here: name => Object.keys(peer.names).find(session => peer.names[session] === name) ?? null },
+      names: {
+        there: session => peer.names[session] ?? null,
+        mine: name => peer.names[sable] === name ? sable : null, theirs: (name, machine) => machine === peer.machine && peer.names[peer.chat] === name ? peer.chat : null
+      },
       changed() { seen.changed++; }, progress() { seen.progress++; }, free: machine => { control.free(machine); void startAll(); }, ...given
     });
     desk = createDesk({
@@ -87,11 +92,13 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
   const waiting = new Set<string>();
   // What waits for its turn starts when a place is free, as the assembled program will do it.
   async function startAll() { for (const id of [...waiting]) if (await desk.begin(id) !== "waiting") waiting.delete(id); }
-  const start = async () => {
+  // late: the links are up before the transfers are, which is the wrong order.
+  const start = async (late?: () => Promise<void>) => {
     build();
     await desk.open();
+    if (late) { await self.devices.start(); await late(); }
     await running.open();
-    await self.devices.start();
+    if (!late) await self.devices.start();
   };
   // A crash: the store is as it was at this moment, and nothing can write to it any more.
   const crash = async () => {

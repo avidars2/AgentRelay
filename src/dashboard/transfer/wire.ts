@@ -62,8 +62,8 @@ const frames = [
   // n: how many pieces and ends of files are on the disk, counted since the take of this connection.
   z.strictObject({ op: z.literal("got"), n: count }),
   z.strictObject({ op: z.literal("arrived"), digest }),
-  // Only what arrived has a digest, and it always has one.
-  z.strictObject({ op: z.literal("ended"), state: z.enum(["open", "arrived", "over", "unknown"]), digest: digest.nullable() })
+  // Only what arrived has a digest, and it always has one. failed: it is over and was not cancelled.
+  z.strictObject({ op: z.literal("ended"), state: z.enum(["open", "arrived", "over", "failed", "unknown"]), digest: digest.nullable() })
     .refine(({ state, digest: its }) => (state === "arrived") === (its !== null)),
   z.strictObject({ op: z.literal("no"), code: z.enum(noCodes), space: spaceShape.optional() }),
   // failed: the transfer is over for whoever says so, and what came of it is worth nothing. It does not say why.

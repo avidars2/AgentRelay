@@ -309,7 +309,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (found.used.some(entry => folders.get(entry.id)?.version !== entry.version) || !sameList(chat, people.chat(now.session)!, found)) return "again";
       // It can have become a question meanwhile, with a check that was on.
       if (now.places.some((place, at) => place.secrets && !found.places[at]!.secrets)) return "again";
-      if (!move(now, { state: "used", at: tx.now })) return "over";
+      // A check that came on since the question was on for these files, so it does not end the transfer later.
+      if (!move(now, { state: "used", at: tx.now, places: withChecks(people.chat(now.session)!, now.places) })) return "over";
       // Names below a sent folder are written only now, so that a question that came to nothing leaves no long list.
       if (now.kind === "folder") record.list({ machine: machine(), id }, sentRows(found.rows), null, found.left);
       port.make({ id, from: now.session, to: now.to, files: found.files, rows: found.rows, left: found.left, git: found.git, print: found.print, under: now.under, asked: now.asked !== null, root: now.kind === "folder" ? paths[0]! : null });
@@ -578,7 +579,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         const chat = people.chat(row.session), to = people.reader(row.to.session);
         if (!chat || !to || to.key !== row.to.key || to.machine !== row.to.machine) return "over";
         const tier = people.limit(row.session, row.to.session);
-        if (tier === null || row.places.some(place => !place.outside && !folders.around(chat, place.real).length)) return "rules";
+        // Files that go without the secret check stop when a folder of now asks for it.
+        if (tier === null || row.places.some(place => !place.outside && !folders.around(chat, place.real).length || !place.secrets && checked(chat, place.real))) return "rules";
         if (row.asked === null && strictest(row.under, tier) === "A") return "ask";
         return [row.session, row.to.session].some(session => people.held(session)) ? "held" : null;
       },
@@ -588,7 +590,12 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         if (row?.state !== "used" || !chat || requests.silent(row.session) || requests.refused(row.session, row.places) || requests.full(row.session, now) || !fits(row)) return false;
         return move(row, { state: "open", at: now, under: "A", ends: now + askLimits.waits, places: withChecks(chat, row.places) });
       },
-      // After the step of ask(), so that the question ends in time.
+      // The transfer ended while it waited for a new yes. So nobody is asked any more, and a yes that is there starts nothing.
+      over(id: string, now: number) {
+        const row = requests.get(id);
+        if (row?.state === "open" || row?.state === "allowed") requests.move(row, { state: "ended", at: now, notice: "over" });
+      },
+      // After the step of ask() or over(), so that the question ends in time and the chat hears of it.
       asked: follow
     },
     // For the view. It reads no disk.

@@ -55,7 +55,13 @@ refuse on it, which stops an honest mistake. Nothing proves it. The names of wha
 those of files, at most 1,000, and nothing is ever made from them.
 
 **Names of chats.** A working session has a number only on its own computer. The two computers use the names for chats that
-they use for messages, and each record has the sessions of its own computer.
+they use for messages, and each record has the sessions of its own computer. The writer has to be a chat of the computer that
+offers, and the reader a chat of this one. A name on the wrong side or one that nobody knows gets the same answer as two chats that
+may not write to each other, and it gets it before the list is asked for.
+
+**An offer that nobody wants any more.** The sender asks its rules once more after `go`, so no name leaves when the yes ended while
+the other computer took its time. A cancel closes the connection at once, also while the other computer is still asked to come. If the
+word that it is over arrives before the other computer has stored the transfer, it is not stored any more, and its folder goes.
 
 After a break the sender says `again` with all that it had offered. Every field has to be the same, and so has
 the key. The connection before it is closed first, and the receiver waits up to 20 seconds until its own work on it has
@@ -72,7 +78,9 @@ computer has named before. A place inside a file and a packed
 piece have their fields, but both are refused until they are built.
 
 When the answer to an offer is lost, nobody knows whether the other computer took it. So the sender first goes on with
-it, and offers it again only when the other one does not know it.
+it, and offers it again only when the other one does not know it. That holds until the other computer has named the first complete file. If
+it knows nothing of the transfer after that, the transfer has failed. If everything had gone, the end is "outcome unknown". So nobody gets
+the same files again and again.
 
 ## The files
 
@@ -92,18 +100,22 @@ the last piece leaves a file that does not count. For the sender a file counts w
 
 **When a transfer has arrived.** The receiver compares the digest of all contents before it gives the final name. The sender
 believes `arrived` only with the digest that it counted itself, and only after it sent `all`. A folder is listed once more before `all`,
-so a file that was added or changed meanwhile ends the transfer.
+so a file that was added or changed meanwhile ends the transfer. From the moment at which the receiver has compared everything, the
+transfer is being completed there. Then it gets its name whatever the sender says, and the record names the place where it lies.
 
 **How much is on the way.** Two pieces without an answer, and at most 64 pieces and ends of files together. So many small files
 do not each wait for an answer.
 
 ## Rules at each piece
 
-Before each piece and each end of a file both computers look at their rules again. The sender asks for the chat, the approved folder, the role
-communication limit, the tier, a freeze and a pause. The receiver asks for its switch, a freeze and the two chats.
+Before each piece and each end of a file both computers look at their rules again. The sender asks for the chat, the approved folder, its secret check, the role
+communication limit, the tier, a freeze and a pause. The receiver asks for its switch, a freeze and the two chats, and once more
+before it gives the final name. When everything went, only a freeze still counts for the sender, because no content leaves any more.
 
 - **A folder is taken off the list, or its chat is.** What has not started ends. What runs stops at the next piece and ends. Neither
   happens when another approved folder of that chat holds the files.
+- **The secret check is switched on.** A transfer that went without it ends. The same happens when another folder with the check on
+  covers its files now. The chat can ask again, and then every file is checked. One that began with the check goes on.
 - **A freeze or a pause.** It stands still and goes on afterwards.
 - **The tier falls to A.** A transfer that went without a question stops between two pieces and becomes one. A yes goes on with the
   same files, and it stays one transfer with one count. If the files changed, the yes comes to nothing. A no ends it. So does a chat
@@ -115,23 +127,28 @@ Every break leaves the complete files on the other computer, and the next try be
 complete. A file of 50 GB begins again from its start. Going on inside a file comes after the first real transfer.
 
 - The first new try comes after about ten seconds, and the time between two grows to five minutes. After three in a row without
-  one new complete file, only a new link begins another. A large file that breaks off again and again is such a case.
+  one new complete file, only a new link begins another. A large file that breaks off again and again is such a case. Tries that end
+  because the other computer is stopped or away do not count, and asking how a transfer ended goes on every five minutes.
 - Less than 64 MB in five minutes pauses a transfer and puts it behind the others that wait.
 - After seven days without a byte it ends on each computer by itself. A yes on which nothing went out ends after ten minutes.
 - The store never says that something runs without work. After a crash every transfer without work is paused. When all files had gone,
   the sender asks how it ended. If the other computer does not know, the end is "outcome unknown".
-- If the received folder cannot give the final name, the files stay, the page shows why, and it is tried again.
+- If the received folder cannot give the final name, the files stay, the page shows why, and it is tried again
+  by itself, at least every five minutes and also while the sender is away.
+- What a crash left between making a folder and storing its transfer is removed at the next start.
+- Until the start of this part is done, no other computer counts for it. So the order in which the service starts its parts cannot do harm.
 
 ## Ending one, and the word that it is over
 
 The operator can end a transfer on either computer. It ends in the same database step as its line in the record. After that the work stops and
-the unfinished part is deleted. One that waits for his answer is refused under Approvals instead. When all files are there, it cannot be cancelled any more.
+the unfinished part is deleted. One that waits for his answer is refused under Approvals instead. When the receiving computer ends that one,
+the question goes too. When everything went, it cannot be cancelled any more, on neither computer.
 
-The other computer hears of each end that it cannot know. The word goes over the link that is there anyway and holds only the number. If that computer is away, the word waits
+The other computer hears of each end that it cannot know. The word goes over the link that is there anyway and holds the number and whether the transfer failed. If that computer is away, the word waits
 for at most seven days, with at most 50 for each computer, and goes once at each new link until it is answered. The receiver of the word ends only a transfer
 of its own with exactly that computer. It gives the same answer for a number that it does not know. So the word opens no new
-way in, and the answer tells nothing. A transfer that ended this way is "cancelled" on the other computer, whatever
-the reason was. When the connection was still there and it failed, both say "failed".
+way in, and the answer tells nothing. The other computer shows the transfer as "failed" or "cancelled", and never why. One that
+waits for an answer there can only become "cancelled".
 
 ## Limits for each other computer
 
@@ -150,7 +167,7 @@ the reason was. When the connection was still there and it failed, both say "fai
 | The sender waits | 15 minutes for its turns, before and after the list together, then five and a half for the work. 22 minutes in all, the list included |
 | Going on | One minute from the word to the answer |
 | Transfers that run, both directions together | 2 |
-| Nothing heard while something is on the way | 30 seconds at the receiver, 90 at the sender |
+| Nothing heard while something is on the way | 30 seconds at the receiver, 90 while it waits for `all`. 90 at the sender |
 | Listing the folder again, or giving the final name | 7 minutes |
 | Words that a transfer is over, and answers to them, in a minute | 200 |
 
