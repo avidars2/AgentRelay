@@ -117,7 +117,7 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
     const asked = revoke.state(), unanswered = revoke.open();
     // Its own answer says more than the goodbye after it. Any other goodbye is no answer.
     if (bye && stays(bye) && asked?.step !== "done") return { at: "ended", reason: bye, ...unanswered && { revoke: unanswered } };
-    if (leaving && asked?.step !== "done") return { at: "sign_out", step: leaving, connected: isUp(), kept: mark.kept };
+    if (leaving) return { at: "sign_out", step: leaving, connected: isUp(), kept: mark.kept };
     // Without a sign-in it is not sent, so the sign-in stands in front and says that it waits.
     if (asked && (is.at !== "locked" || asked.step === "done" || asked.step === "old")) return { at: "revoke", now: asked };
     if (is.at === "locked") return { at: "locked", why: bySelf ? "signed_out" : is.why, needs: is.needs, unsaved: is.signOutUnsaved, signIn: is.signIn,
