@@ -54,7 +54,8 @@ export type Failed = { ok: false; code: FailCode; space: SpaceTold | null };
 const failed = (code: FailCode, space: SpaceTold | null = null): Failed => ({ ok: false, code, space });
 // Why a transfer ends with that. Null: it does not end with it, but is tried again. again: it was going on after a
 // break. Then neither a full place nor the limit of new transfers ends it.
-const passing = ["away", "silent", "stopped", "unknown", "held"] as const;
+// stalled: the answer did not come in time, and nobody knows whether the transfer was taken.
+const passing = ["away", "silent", "stopped", "stalled", "unknown", "held"] as const;
 export function endOf(code: FailCode, again = false): TransferEnd | null {
   const told = toldStates.find(state => state === code);
   if (told) return `there_${told}`;

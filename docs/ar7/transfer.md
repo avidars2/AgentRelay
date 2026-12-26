@@ -42,7 +42,8 @@ anything goes and again when the transfer was taken. All of that holds for going
 **Space.** Whether something fits is decided in whole GB: the needs and the reserve rounded up, the free space
 rounded down. So many questions find no finer border than the number in one answer. That holds for the question
 and for the offer. A transfer can be refused although it would fit by less than about 3 GB. While files come in, each one
-is still compared to the byte.
+is still compared to the byte. So a computer that is sending learns the free space more finely than whole GB, from the moment at
+which the writing stops or an answer changes. A test found it to about 30 MB. That is accepted: whoever may write to a drive can measure it.
 
 **Two answers that are no state of the folder.** `limit`: that computer takes no new transfer until its operator acts. It ends a
 new transfer, and never one that goes on. `held`: that computer is stopped for now. It ends nothing, and the
