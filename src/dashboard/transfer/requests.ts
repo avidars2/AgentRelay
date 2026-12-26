@@ -39,7 +39,8 @@ export function openRequests(db: DatabaseSync, system: System) {
     made INTEGER NOT NULL, asked INTEGER, ends INTEGER NOT NULL, over INTEGER, notice TEXT, told INTEGER NOT NULL DEFAULT 0, facts TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS dash_transfer_by_state ON dash_transfer_requests (state, session);
-  CREATE TABLE IF NOT EXISTS dash_transfer_silence (session TEXT PRIMARY KEY)`);
+  CREATE TABLE IF NOT EXISTS dash_transfer_silence (session TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS dash_transfer_failed_looks (session TEXT NOT NULL, at INTEGER NOT NULL)`);
   const request = (row: Record<string, unknown>): StoredRequest => ({
     ...JSON.parse(String(row.facts)) as RequestFacts, id: String(row.id), session: String(row.session), state: row.state as RequestState,
     version: Number(row.version), under: row.under as Tier, asked: row.asked as number | null, ends: Number(row.ends)
@@ -77,9 +78,21 @@ export function openRequests(db: DatabaseSync, system: System) {
     },
     cleared: (session: string) => count("state='clear' AND session=?", session),
     // Whether the operator refused one of these places to this chat, or one in it or around it,
-    // or the same file under another name. It holds as long as the working session.
+    // or the same file under another name. It holds as long as the working session, also when
+    // the tier is raised or the folder is approved later.
     refused: (session: string, places: readonly Pick<Place, "real" | "file">[]) => rows("state='refused' AND session=?", session)
       .some(old => old.places.some(was => places.some(now => was.file === now.file || touches(was.real, now.real, system)))),
+    // The same for paths as the chat wrote them, before the disk is asked.
+    refusedText: (session: string, paths: readonly string[]) => rows("state='refused' AND session=?", session)
+      .some(old => old.places.some(was => paths.some(path => touches(was.real, path, system) || touches(was.given, path, system)))),
+    // Looks outside the approved folders that ended in a refusal. Each one tells a chat something
+    // about a place, so there is a limit for each hour. At most so many rows are kept.
+    failedLook(session: string, at: number) {
+      db.prepare("DELETE FROM dash_transfer_failed_looks WHERE at<=?").run(at - hour);
+      db.prepare("INSERT INTO dash_transfer_failed_looks VALUES (?,?)").run(session, at);
+    },
+    failedTooOften: (session: string, now: number) =>
+      Number(db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks WHERE session=? AND at>?").get(session, now - hour)!.n) >= askLimits.failedLooks,
     silence(session: string) { db.prepare("INSERT OR IGNORE INTO dash_transfer_silence VALUES (?)").run(session); },
     silent: (session: string) => db.prepare("SELECT 1 FROM dash_transfer_silence WHERE session=?").get(session) !== undefined,
     // What chats have not been told yet. Stored, so a crash after an answer loses none.

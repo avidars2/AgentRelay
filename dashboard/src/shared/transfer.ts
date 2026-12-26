@@ -94,13 +94,15 @@ export const addBars = {
 export type AddBar = keyof typeof addBars;
 
 // Limits for the questions of chats (M30). hourly: new ones of one chat. cleared: transfers of
-// one chat that need no answer and wait for the other computer.
+// one chat that need no answer and wait for the other computer. failedLooks: of one chat in an
+// hour, at places outside its approved folders.
 export const askLimits = {
-  open: 3, openInAll: 10, hourly: 10, cleared: 10, reason: 240,
+  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, reason: 240,
   // How long a question waits, and how long a yes holds while nothing starts.
   waits: 86_400_000, holds: 600_000,
-  // Rows of one question on the page, and the bytes of all questions and of all approved folders in a view.
-  shown: 50, questionBytes: 65_536, folderBytes: 32_768
+  // Files that one question can name. The bytes of all questions, of those of one chat, and of all
+  // approved folders in a view. Three chats with all of their room fit into the whole.
+  shown: 50, questionBytes: 65_536, chatBytes: 21_504, folderBytes: 32_768
 } as const;
 
 // What a chat is told when nothing was asked, beside the refusals above.
@@ -133,9 +135,9 @@ export const transferNotices = {
 export type TransferNotice = keyof typeof transferNotices;
 
 // A path or name as it can be read (M26). Each character that shows nothing, turns the
-// direction of a text or looks like a usual space is written as its number. Stricter than plainText(),
+// direction of a text, or looks like a usual space or a slash is written as its number. Stricter than plainText(),
 // because a name has no need for any of these. An added folder has none of them, so what is shown is what is stored.
-const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}/gu;
+const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}|[\u2800\u2044\u2215\u29f8\uff0f]/gu;
 export const shownPath = (path: string) => path.replace(unseen, found => `\\u{${found.codePointAt(0)!.toString(16)}}`);
 // The start and the end of a long path. The end tells which file it is. The page can open the whole.
 export function shortPath(path: string, most: number) {

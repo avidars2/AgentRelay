@@ -9,12 +9,14 @@ part for this yet, only the actions and the fields that a later piece shows. The
 
 Adding one takes two steps. The first looks at a path and shows where it really leads, how many
 files are in it as far as two seconds allow, and which places in it stay closed. The second names
-that look and the real path. The path is looked at again and refused when it leads elsewhere by now.
+that look and the real path. The path is looked at again and refused when it leads elsewhere by now, or when
+another folder took the place of the one that was shown.
 
 An entry says who may send from it: every chat of this computer with a working session, or named
 roles and chats. The secret check is on when a folder is added, and the operator can switch it off
 for one entry. It is off for a file only when every entry that this chat may use and that holds the
-file has it off. For a sent folder, entries for folders inside it count too. Closed places stay closed.
+file has it off. For a sent folder, entries for folders inside it count too. An entry with the check on counts
+also when the name of its folder got another spelling. Closed places stay closed.
 
 An entry holds the real path. When that path leads to another place later, the entry stops working
 and the page says so. AgentRelay does not follow it.
@@ -29,6 +31,10 @@ its approved folder, or when tier A applies. Before he answers, no outside file 
 computer is told only how many files and bytes would come. A name that the secret check knows is
 refused without a question, and the content is checked when it is read.
 
+The question shows each named file, so he never says yes to one that he did not see. A wish with more than 50
+named files is no question, and a chat has to send the folder or fewer files. For a folder the question shows its path,
+the number of files and their size.
+
 He has these answers:
 
 - **Allow once** is for exactly these files in this state, from this chat to that one. It ends after
@@ -36,13 +42,19 @@ He has these answers:
   another key of the other computer. It is used up in the same database step that makes the transfer.
 - **Allow and add the folder** also approves the real folder of the file, for the role that the
   chat had when it asked. It is not offered for a home folder, Documents, Desktop, Downloads, a cloud folder
-  that is known by its name, the top of a drive, or a folder with a closed place in it.
+  that is known by its name, the top of a drive, or a folder with a closed place in it. When the folder
+  is in the list for this role already with its secret check off, this answer is refused, and only the transfer can be allowed.
 - **Refuse** holds for this place, everything in it and everything around it, as long as the working
-  session of the chat. He can also refuse all further questions about files from this chat. A yes
+  session of the chat. It also holds when a tier is raised or the folder is approved later. He can also refuse all further questions about files from this chat. A yes
   that he gave to another transfer stands.
 
 A chat can have three open questions and ask ten new ones an hour. The whole computer has at most ten open
-ones. These limits are stored, so a restart clears none of them. A question ends after a day.
+ones. All questions together have 64 KB, and those of one chat about a third of it. These limits are stored, so a restart
+clears none of them. A question ends after a day.
+
+A chat that asked too much, or was told to stop, gets that answer before AgentRelay looks at the disk. So the answer does not
+tell whether anything is at a place outside its approved folders. A chat that may still ask learns when nothing is there. After ten such
+looks in an hour that ended in a refusal, it cannot ask about places outside for a while.
 
 When a tier is lowered to A, a transfer that has not started asks. Raising a tier answers no
 question. A freeze holds a transfer back and blocks a yes, and he can still refuse.
@@ -50,8 +62,20 @@ question. A freeze holds a transfer back and blocks a yes, and he can still refu
 The history and the audit list say what was done, without a path or a name of a file. Characters
 that cannot be seen or that turn a text around are shown as their number.
 
+## From another device
+
+`folder_look`, `folder_add`, `folder_users`, `folder_secrets`, `folder_remove` and `transfer_allow` are only for the
+operator at the machine. Removing an entry is one of them, because it can widen what a chat may send: when a folder with the secret check on lies in one
+with the check off, removing the inner entry lets its files go without the check. `transfer_refuse` can also come from
+afar, without the choice to refuse all further questions, because nothing takes that back. The list of these rules is part of AR11 and not built here.
+
+`approvedFolders`, `folderLook` and `transferQuestions` hold full paths. All three are left out of what a remote browser gets.
+
 ## What remains
 
 - A folder is known as a cloud folder by common names only.
 - The state of an entry is looked at when the service starts and when a chat uses it, not all the time.
+- A chat with an approved folder can put a link in it that leads outside. When it may not ask, it can still learn that
+  way whether something is at the other end. It needs a place where it can make links.
+- When another folder takes the place of an approved one later, the entry goes on working for the new one.
 - A refusal holds until the working session of the chat ends. The operator has no action to take it back.

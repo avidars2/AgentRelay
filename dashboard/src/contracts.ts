@@ -450,7 +450,8 @@ export type TransferQuestion = {
   state: "asked" | "allowed";
   kind: TransferKind;
   // The real place of each named file or of the folder, those outside first. given: only
-  // where the chat wrote another path. more: how many are not listed here.
+  // where the chat wrote another path. All of them are here, so more is 0. A wish with too many
+  // to show is no question.
   places: { path: string; given: string | null; outside: OutsideReason | null; bytes: number; modifiedAt: number }[];
   more: number;
   // How many of all places no approved folder covers. tierA: a tier or role communication limit asks as well.

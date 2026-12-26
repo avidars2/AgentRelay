@@ -1,9 +1,9 @@
 // Keeps the JSON of a view inside one frame, whatever its text contains.
 // Row limits do not: JSON writes a control character or a lone surrogate as
 // six bytes. Only the measured size counts. In this order:
-// 0. Transfer questions and the look at a folder list fewer files and closed places, and count
-//    the rest in more and moreClosed. No question and no approved folder leaves, and nothing
-//    that was there before AR7 is cut for the long form of these.
+// 0. The look at a folder lists fewer closed places, and counts the rest in moreClosed. No
+//    transfer question and no approved folder leaves or gets shorter, because the operator says
+//    yes only to files that he was shown. Their room is limited where they are made.
 // 1. The oldest closed tasks leave, then the oldest messages. They count in
 //    omitted and stay readable through history.
 // 2. If that is not enough, the longest texts of the rows that stay are cut.
@@ -23,7 +23,7 @@ const longestCut = 1_024, shortestCut = 64;
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 export function fit(whole: WorkspaceView, budget: number): WorkspaceView {
-  const view = bytes(whole) <= budget ? whole : withShortLists(whole);
+  const view = bytes(whole) <= budget ? whole : withShortLook(whole);
   const small = withoutOldRows(view, budget);
   if (bytes(small) <= budget) return small;
   for (let most = longestCut; most >= shortestCut; most /= 2) {
@@ -34,10 +34,9 @@ export function fit(whole: WorkspaceView, budget: number): WorkspaceView {
 }
 
 const listed = 3;
-function withShortLists(view: WorkspaceView): WorkspaceView {
-  const { transferQuestions: questions, folderLook: look } = view;
+function withShortLook(view: WorkspaceView): WorkspaceView {
+  const { folderLook: look } = view;
   return { ...view,
-    ...questions && { transferQuestions: questions.map(row => ({ ...row, places: row.places.slice(0, listed), more: row.more + Math.max(0, row.places.length - listed) })) },
     ...look && { folderLook: { ...look, closed: look.closed.slice(0, listed), moreClosed: look.moreClosed + Math.max(0, look.closed.length - listed) } } };
 }
 

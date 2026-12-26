@@ -45,7 +45,8 @@ export type SeenRow = SeenFile | { kind: "folder"; parts: NameParts };
 export type Listed = { ok: true; real: string; rows: SeenRow[]; bytes: bigint; leftOut: number };
 // What a folder holds, for the operator before he approves it. Closed places are named here,
 // because only he sees them. whole: everything was looked at in the time that a look may take.
-export type Survey = { ok: true; real: string; volume: boolean; files: number; bytes: bigint; whole: boolean; closed: NameParts[]; moreClosed: number };
+// mark: the numbers of its drive and of the folder itself, so another one in its place is seen.
+export type Survey = { ok: true; real: string; mark: string; volume: boolean; files: number; bytes: bigint; whole: boolean; closed: NameParts[]; moreClosed: number };
 // One file that may be read, as the service decided it. within: a folder that must hold
 // it, on the same drive and with one name only. That is an approved folder or the sent one.
 // Null only for a named file that the operator allowed once. secrets: whether the check is on.
