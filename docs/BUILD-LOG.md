@@ -2834,10 +2834,14 @@ Nothing in the shipped program turns it on. No page changed. The contract of the
 Not run: a browser, a real passkey, a real credential store, a relay on another computer, Windows. The relay of these
 tests is in memory. The rule for a handoff to a chat on another computer was not tried in the joined service.
 
-Next permitted step: the security review of this step, then 7d.
+The security review found no musts. After it: a link that is still connecting, or is lost during the last words, is
+given up when access has ended. When remote access breaks, each stored sign-in ends once, so every browser needs a new
+proof after the restart. "On", "Try again" and
+"Let back in" still ask the credential store before they notice a bad address, and make no link then.
 
-Runs, with the epic merged in: both typechecks, 2,377 of 2,377 root tests and 1,389 of 1,389 of the dashboard. 42
-planted faults: 38 were caught at once, three after their tests were completed, and one makes no difference because
-a second guard holds. Not run: a real browser, passkey, credential store or relay, and Windows.
+Runs, with the epic and step 6b merged in: both typechecks, 2,414 of 2,414 root tests, 1,071 of them in the `ar11` files,
+and 1,394 of 1,394 of the dashboard. 50 planted faults: 44 were caught at once, five after their tests were completed,
+and one makes no difference because a second guard holds.
 
-Next permitted step: the security review of this step.
+Next permitted step: the merge of this step, then 7d. The pages need words for `bad_address` and `broken` before step
+5b can be merged on top.
