@@ -26,6 +26,7 @@
     display: flex; align-items: center; gap: .4rem; padding: .3rem .625rem .5rem; border-bottom: 4px solid transparent;
     font-weight: 600; cursor: pointer; white-space: nowrap;
   }
+  @media (max-width: 1120px) { .d-nav, .d-nav-group > div { flex-wrap: wrap; } .d-nav { gap: 0 1rem; padding: 0 .5rem; } .d-nav-group + .d-nav-group { padding-left: 0; border-left: 0; } }
   .d-nav-item:hover { border-bottom-color: color-mix(in srgb, var(--on-accent) 45%, transparent); }
   .d-nav-item[aria-current=page] { border-bottom-color: var(--on-accent); background: color-mix(in srgb, var(--on-accent) 14%, transparent); }
   .d-nav-item:focus-visible { outline-color: var(--on-accent); outline-offset: -3px; }

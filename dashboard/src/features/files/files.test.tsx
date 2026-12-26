@@ -1,19 +1,22 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
-import { type ApprovedFolder, type Connection, type Intent, type IntentBody, type Outcome, type WorkspaceSource, type WorkspaceView } from "../../contracts";
-import { fixture } from "../../fixtures";
+import { type ApprovedFolder, type Connection, type Intent, type IntentBody, type Outcome, type Role, type WorkspaceSource, type WorkspaceView } from "../../contracts";
+import { fixture, seed } from "../../fixtures";
+import { addFolder, lookAtFolder, setFolderUsers } from "../../preview/files";
 import { previewSource } from "../../preview/source";
 import { App } from "../../shell/app";
-import { canBeNamed, lookFor, lookHolds, losesCheck, sameUsers, takenOff, usersText } from "./model";
+import { lends } from "../../../../src/dashboard/transfer/folders";
+import { holds, touches } from "../../../../src/dashboard/transfer/places";
+import { canBeNamed, lookFor, lookHolds, losesCheck, sameUsers, someoneOnly, usersText } from "./model";
 
 const sources: { close: () => void }[] = [];
 afterEach(() => { cleanup(); for (const source of sources.splice(0)) source.close(); });
 
 const own = () => fixture("Your own computers");
 const get = (view: WorkspaceView, id: string) => view.approvedFolders!.find(item => item.id === id)!;
-const game = "/work/example-game";
+const game = "/work/example-game", source = "/work/art/source", unchecked = "without the check for passwords and keys";
 
 // A source that the test drives, so each answer and each change comes when the test says so.
 async function open(view = own()) {
@@ -21,15 +24,15 @@ async function open(view = own()) {
   const views = new Set<(view: WorkspaceView) => void>();
   const sent: Intent[] = [];
   let now = view, reply: (intent: Intent) => Promise<Outcome> = async () => ({ status: "confirmed", version: now.version, summary: "Done." } as Outcome);
-  const source: WorkspaceSource = {
+  const engine: WorkspaceSource = {
     snapshot: async () => now,
     subscribe: call => { views.add(call); return () => { views.delete(call); }; },
     watchConnection: (call: (line: Connection) => void) => { call({ state: "online" }); return () => {}; },
     submit: intent => { sent.push(intent); return reply(intent); },
     history: async () => ({ entries: [], next: null }), close: () => {}
   };
-  sources.push(source);
-  render(<App source={source} />);
+  sources.push(engine);
+  render(<App source={engine} />);
   await screen.findByRole("heading", { name: "Files", level: 1 });
   return { sent, user: userEvent.setup(), answer: (next: typeof reply) => { reply = next; },
     push: (change: (view: WorkspaceView) => void) => act(async () => {
@@ -53,10 +56,10 @@ test("an entry says who may send, whether the check is on and what is wrong with
   expect(within(entry("/work/art")).getByText("Off")).toBeVisible();
   expect(entry("/work/art")).toHaveTextContent("Every chat of this computer with a working session");
   expect(entry("/work/art/source")).toHaveTextContent("The roles builder and reviewer");
-  expect(entry("/work/old-maps")).toHaveTextContent("This path leads to another folder now, so nothing is sent from it. Remove it and add the right one.");
-  expect(entry("/work/usb-notes")).toHaveTextContent("This folder is missing or cannot be read. Nothing is sent from it.");
+  expect(entry("/work/old-maps")).toHaveTextContent("When AgentRelay last looked, 9 min ago, this path led to another folder. It looks again before each use. If you want that folder, remove this entry and add the right one.");
+  expect(entry("/work/usb-notes")).toHaveTextContent("When AgentRelay last looked, 9 min ago, this folder was missing or could not be read. It looks again before each use.");
   expect(entry("/work/usb-notes")).toHaveTextContent("Iris");
-  expect(entry(game)).not.toHaveTextContent(/nothing is sent/i);
+  expect(entry(game)).not.toHaveTextContent("When AgentRelay last looked");
 });
 
 test("an entry that nobody looked at yet says so, and an empty list says what follows", async () => {
@@ -102,7 +105,8 @@ test("adding takes a look and then a choice, and sends the real path that was sh
   expect(approve).toHaveAttribute("aria-disabled", "true");
   await user.click(within(adding()).getByRole("checkbox", { name: "reviewer" }));
   await user.click(approve);
-  for (const text of ["/work/website", "The role reviewer", "without asking you. Tier A still asks.", "stops its whole transfer"]) expect(dialog()).toHaveTextContent(text);
+  for (const text of ["/work/website", "The role reviewer", "without asking you. Tier A still asks.", "stops its whole transfer",
+    "Files in this folder that you refused to one of these chats before can then be sent by it."]) expect(dialog()).toHaveTextContent(text);
   await press(user, "Approve this folder");
   expect(body(sent[1]!)).toEqual({ kind: "folder_add", lookId: "look-1", path: "/work/website", users: { kind: "named", roles: ["reviewer"], agents: [] }, policyVersion });
   await waitFor(() => expect(field()).toHaveValue(""));
@@ -188,11 +192,11 @@ test("the dialog keeps its direction when the check changes elsewhere", async ()
 test("removing says that transfers stop, and warns when that takes the check from its files", async () => {
   const { user, sent } = await open();
   await press(user, `Remove: ${game}`, entry(game));
-  expect(dialog()).toHaveTextContent("Removing it stops its transfers. The folder and its files stay on the disk.");
-  expect(dialog()).not.toHaveTextContent("without the check");
+  expect(dialog()).toHaveTextContent("A transfer from it that has not started ends, unless another approved folder of that chat holds its files. One that runs goes on.The folder and its files stay on the disk.");
+  expect(dialog()).not.toHaveTextContent(unchecked);
   await press(user, "Keep as is");
   await press(user, "Remove: /work/art/source", entry("/work/art/source"));
-  expect(dialog()).toHaveTextContent("Its files can then go without the check, because the folder around it has the check off.");
+  expect(dialog()).toHaveTextContent("Files in this folder can then go without the check for passwords and keys. Another approved folder around it or in it has that check off:/work/art");
   await press(user, "Remove this folder");
   expect(sent.map(body)).toEqual([{ kind: "folder_remove", folderId: "folder-art-source" }]);
 });
@@ -219,39 +223,233 @@ test("the keyboard opens and leaves a dialog and comes back to its button", asyn
   await waitFor(() => expect(button).toHaveFocus());
 });
 
+type Users = ApprovedFolder["users"];
+const named = (roles: Role[], agents: string[] = []): Users => ({ kind: "named", roles, agents }), every: Users = { kind: "every" };
+const pattern = get(own(), "folder-game");
+const make = (path: string, secrets: boolean, users: Users = named(["builder"])): ApprovedFolder => ({ ...pattern, id: `${path} ${secrets} ${JSON.stringify(users)}`, path, secrets, users });
+const unknown = () => null;
+
 test("which other folders would leave files without the check", () => {
-  const base = get(own(), "folder-game"), role = (...roles: ("builder" | "reviewer")[]) => ({ kind: "named" as const, roles, agents: [] as string[] });
-  const make = (path: string, secrets: boolean, users: ApprovedFolder["users"] = role("builder")): ApprovedFolder => ({ ...base, id: `${path} ${secrets}`, path, secrets, users });
-  const lost = (one: ApprovedFolder, ...others: ApprovedFolder[]) => losesCheck([one, ...others], one);
-  const none = { around: false, inside: [] };
-  const inner = make("/w/art/source", true);
-  expect(lost(inner, make("/w/art", false))).toEqual({ around: true, inside: [] });
-  // The same path for others, another spelling, and Windows.
-  expect(lost(inner, make("/w/art/source", false))).toMatchObject({ around: true });
-  expect(lost(inner, make("/W/Art", false))).toMatchObject({ around: true });
-  expect(lost(make("C:\\w\\art\\source", true), make("C:\\w\\art", false))).toMatchObject({ around: true });
-  expect(lost(make("/w/art", true), inner, make("/w/art/raw", false))).toEqual({ around: false, inside: ["/w/art/raw"] });
-  expect(lost(inner, make("/w/ar", false), make("/w/art", true), make("/w/art", false, role("reviewer")))).toEqual(none);
-  expect(lost(make("/w/art/source", false), make("/w/art", false))).toEqual(none);
-  // Whether a named chat has the role is not looked at, so it warns.
-  expect(lost(inner, make("/w/art", false, { kind: "named", roles: [], agents: ["iris"] }))).toMatchObject({ around: true });
+  const inner = make("/w/art/source", true), all = make("/w/art/source", true, every);
+  const table: [string, ApprovedFolder, Users | null, ApprovedFolder[], string[]][] = [
+    ["around it", inner, null, [make("/w/art", false)], ["/w/art"]],
+    ["the same path for others", inner, null, [make("/w/art/source", false, every)], ["/w/art/source"]],
+    ["another spelling", inner, null, [make("/W/Art", false)], ["/W/Art"]],
+    ["Windows", make("C:\\w\\art\\source", true), null, [make("c:\\w\\art", false)], ["c:\\w\\art"]],
+    ["in it", make("/w/art", true), null, [inner, make("/w/art/raw", false)], ["/w/art/raw"]],
+    ["a name that only starts alike", inner, null, [make("/w/ar", false)], []],
+    ["for another role", inner, null, [make("/w/art", false, named(["reviewer"]))], []],
+    ["its own check is off", make("/w/art/source", false), null, [make("/w/art", false)], []],
+    // The two cases of the review: another one with the check on, and those who are in no other entry.
+    ["one between keeps the check", make("/w/a/b", true), null, [make("/w", false), make("/w/a", true, every)], []],
+    ["who is taken off has no other folder", all, named(["builder"]), [make("/w/art", false)], []],
+    ["one between for other roles keeps nothing", make("/w/a/b", true), null, [make("/w", false), make("/w/a", true, named(["reviewer"]))], ["/w"]],
+    ["one with the check on in it is not enough", make("/w/a", true), null, [make("/w", false), make("/w/a/b", true)], ["/w"]],
+    ["who is taken off has it", all, named(["builder"]), [make("/w/art", false, named(["reviewer"]))], ["/w/art"]],
+    ["who is only added", inner, named(["builder", "reviewer"]), [make("/w/art", false, every)], []],
+    ["who stays by the role", make("/w/art/source", true, named(["builder"], ["iris"])), named(["builder"]), [make("/w/art", false, named([], ["iris"]))], ["/w/art"]]
+  ];
+  for (const [name, one, after, others, want] of table) expect(losesCheck([one, ...others], one, after, unknown), name).toEqual(want);
+  // The role of Iris is known now, and as a builder she stays.
+  const [, one, after, others] = table.at(-1)!;
+  expect(losesCheck([one, ...others], one, after, () => "builder")).toEqual([]);
+  expect(losesCheck([one, ...others], one, after, () => "reviewer")).toEqual(["/w/art"]);
 });
 
-test("a change of who may send warns only for those whom it takes off", async () => {
+test("the warning agrees with the rules of the service for many lists", () => {
+  // A fixed row of numbers, so that a failure comes again.
+  let seed = 7;
+  const pick = (count: number) => { seed = Math.imul(seed ^ seed >>> 15, 2_246_822_519) + 0x9e3779b9 >>> 0; return (seed >>> 8) % count; };
+  const paths = ["/w", "/w/a", "/w/A", "/w/a/b", "/w/a/c", "/w/a/b/d", "/w/x"], roles = ["orchestrator", "builder", "reviewer"] as const;
+  const role = { iris: "builder", sable: "reviewer" } as const;
+  const someone = (): Users => pick(4) === 0 ? every : named(roles.filter(() => pick(3) === 0), (["iris", "sable"] as const).filter(() => pick(4) === 0));
+  const chats = [...roles.map(role => ({ session: "other", role })), { session: "iris", role: role.iris }, { session: "sable", role: role.sable }];
+  const files = [...paths, "/w/A/b", "/w/A/c", "/w/A/b/d"].map(path => `${path}/file`);
+  // What the service would send without the check.
+  const free = (all: ApprovedFolder[]) => new Set(chats.flatMap(chat => files.filter(file => all.some(item => lends(item, chat) && holds(item.path, file, "darwin")) &&
+    !all.some(item => item.secrets && lends(item, chat) && touches(item.path, file, "darwin"))).map(file => `${chat.session} ${chat.role} ${file}`)));
+  let warned = 0, wrong = 0;
+  for (let round = 0; round < 4_000; round++) {
+    const all = Array.from({ length: 2 + pick(4) }, (_, at) => ({ ...make(paths[pick(paths.length)]!, pick(2) === 0, someone()), id: String(at) }));
+    const [one, ...others] = all as [ApprovedFolder, ...ApprovedFolder[]], after = pick(2) ? someone() : null;
+    const before = free(all), then = free(after ? [{ ...one, users: after }, ...others] : others);
+    // Only files that the entry with the check on covered: what somebody gets anew is no loss.
+    const lost = one.secrets && [...then].some(item => !before.has(item) && chats.some(chat => {
+      const start = `${chat.session} ${chat.role} `;
+      return item.startsWith(start) && lends(one, chat) && touches(one.path, item.slice(start.length), "darwin");
+    }));
+    const says = losesCheck(all, one, after, id => role[id as keyof typeof role]).length > 0;
+    if (says) warned++;
+    if (says !== lost) wrong++;
+  }
+  expect(wrong).toBe(0);
+  expect(warned).toBeGreaterThan(200);
+});
+
+test("a change of who may send tells what it means for those who lose and get the folder", async () => {
   const { user } = await open();
-  const warning = "Whoever you take off can then send its files without the check, because the folder around it has the check off.";
-  await press(user, "Change who may send: /work/art/source", entry("/work/art/source"));
-  await user.click(within(dialog()).getByRole("checkbox", { name: "orchestrator" }));
-  expect(dialog()).not.toHaveTextContent("without the check");
-  await user.click(within(dialog()).getByRole("checkbox", { name: "reviewer" }));
-  expect(dialog()).toHaveTextContent(warning);
+  const start = `Change who may send: ${source}`, box = (name: string) => within(dialog()).getByRole("checkbox", { name });
+  await press(user, start, entry(source));
+  await user.click(box("orchestrator"));
+  expect(dialog()).not.toHaveTextContent(unchecked);
+  expect(dialog()).not.toHaveTextContent("has not started ends");
+  expect(dialog()).toHaveTextContent("Whoever you add can then also send files in this folder that you refused to it before.");
+  await user.click(box("orchestrator"));
+  expect(dialog()).not.toHaveTextContent("Whoever you add");
+  await user.click(box("reviewer"));
+  expect(dialog()).toHaveTextContent("For someone whom you take off, a transfer from this folder that has not started ends, unless another approved folder of that chat holds its files. One that runs goes on.");
+  expect(dialog()).toHaveTextContent("Someone whom you take off can then send files in this folder without the check for passwords and keys. Another approved folder around it or in it has that check off:/work/art");
   await user.click(within(dialog()).getByRole("radio", { name: /^Every chat/ }));
-  expect(dialog()).not.toHaveTextContent("without the check");
-  const named = (roles: ("builder" | "reviewer")[], agents: string[] = []) => ({ kind: "named" as const, roles, agents }), every = { kind: "every" as const };
-  expect(takenOff(named(["builder"]), every)).toBeNull();
-  expect(takenOff(every, named(["builder"]))).toEqual(every);
-  expect(takenOff(named(["builder"], ["iris"]), named(["builder", "reviewer"]))).toEqual(named([], ["iris"]));
-  expect(takenOff(named(["builder"]), named(["builder", "reviewer"]))).toBeNull();
+  expect(dialog()).not.toHaveTextContent(unchecked);
+  expect(someoneOnly(named(["builder"]), every, unknown)).toBe(false);
+  expect(someoneOnly(every, named(["builder"]), unknown)).toBe(true);
+  expect(someoneOnly(named([], ["iris"]), named(["builder"]), unknown)).toBe(true);
+  expect(someoneOnly(named([], ["iris"]), named(["builder"]), () => "builder")).toBe(false);
+});
+
+test("the warning follows a change of another folder while the dialog is open", async () => {
+  const { user, push } = await open();
+  await push(view => { get(view, "folder-art").secrets = true; });
+  await press(user, `Remove: ${source}`, entry(source));
+  expect(dialog()).not.toHaveTextContent(unchecked);
+  await push(view => { get(view, "folder-art").secrets = false; });
+  expect(dialog()).toHaveTextContent(unchecked);
+  await push(view => { get(view, "folder-art").secrets = true; });
+  expect(dialog()).not.toHaveTextContent(unchecked);
+  await press(user, "Keep as is");
+  await press(user, `Change who may send: ${source}`, entry(source));
+  await user.click(within(dialog()).getByRole("checkbox", { name: "reviewer" }));
+  expect(dialog()).not.toHaveTextContent(unchecked);
+  await push(view => { view.approvedFolders!.push({ ...make("/work", false, every), id: "folder-new" }); });
+  // The one between has its check on for every chat.
+  expect(dialog()).not.toHaveTextContent(unchecked);
+  await push(view => { view.approvedFolders = view.approvedFolders!.filter(item => item.id !== "folder-art"); });
+  expect(dialog()).toHaveTextContent(unchecked);
+  expect(within(dialog()).getByText("/work")).toBeVisible();
+});
+
+test("the dialog of a folder with its check off says so for those who are added", async () => {
+  const { user } = await open(), off = "The secret check of this folder is off, also for those whom you add.";
+  await press(user, "Change who may send: /work/art", entry("/work/art"));
+  expect(dialog()).toHaveTextContent(off);
+  await press(user, "Keep as is");
+  await press(user, `Change who may send: ${source}`, entry(source));
+  expect(dialog()).not.toHaveTextContent(off);
+});
+
+test("the folder that the dialog showed is the one that is sent, also when a newer look came", async () => {
+  const { user, sent, push } = await open(), first = own().folderLook!;
+  await user.type(field(), "/work/website");
+  await user.click(within(adding()).getByRole("checkbox", { name: "builder" }));
+  await press(user, "Approve this folder", adding());
+  await push(view => { view.folderLook = { ...first, id: "look-2", path: "/work/elsewhere" }; });
+  expect(dialog()).toHaveTextContent("/work/website");
+  expect(dialog()).not.toHaveTextContent("/work/elsewhere");
+  await press(user, "Approve this folder");
+  expect(sent.map(body)).toEqual([{ kind: "folder_add", lookId: first.id, path: "/work/website", users: named(["builder"]), policyVersion }]);
+});
+
+test("while one look runs no second one is sent", async () => {
+  const { user, sent, answer } = await open();
+  let done = (_: Outcome) => {};
+  answer(() => new Promise(resolve => { done = resolve; }));
+  await user.type(field(), "/work/slow{Enter}{Enter}");
+  await press(user, "Looking", adding());
+  expect(sent).toHaveLength(1);
+  await act(async () => done({ status: "denied", code: "unavailable", message: "Too slow." }));
+  await press(user, "Look at the folder", adding());
+  expect(sent).toHaveLength(2);
+});
+
+test("a refused second look takes the older result and its button away, until a newer one", async () => {
+  const { user, answer, push } = await open(), first = own().folderLook!;
+  await user.type(field(), "/work/website");
+  const button = () => within(adding()).queryByRole("button", { name: "Approve this folder" });
+  expect(button()).toBeVisible();
+  answer(async () => ({ status: "denied", code: "unavailable", message: "There is no file or folder with this path." }));
+  await press(user, "Look at the folder", adding());
+  expect(within(adding()).getByText("There is no file or folder with this path.")).toBeVisible();
+  expect(button()).toBeNull();
+  expect(adding()).not.toHaveTextContent("Nothing is approved yet.");
+  await push(view => { view.folderLook = { ...first, id: "look-2", at: view.now }; });
+  expect(button()).toBeVisible();
+  expect(within(adding()).queryByText("There is no file or folder with this path.")).toBeNull();
+});
+
+const end = (id: string) => (view: WorkspaceView) => { view.agents.find(agent => agent.id === id)!.session!.expires = view.now; };
+test("a chosen chat whose session ends is taken out, stays out, and both places say so", async () => {
+  const { user, sent, push } = await open(), told = "The working session of Iris ended, so it is not chosen any more.";
+  await user.type(field(), "/work/website");
+  await user.click(within(adding()).getByRole("checkbox", { name: "builder" }));
+  await user.click(within(adding()).getByRole("checkbox", { name: "Iris" }));
+  await press(user, "Approve this folder", adding());
+  expect(dialog()).toHaveTextContent("The role builder and Iris");
+  await push(end("iris"));
+  expect(dialog()).toHaveTextContent(told);
+  expect(dialog()).not.toHaveTextContent("builder and Iris");
+  await push(view => { view.agents.find(agent => agent.id === "iris")!.session!.expires = view.now + 9_000_000; });
+  expect(dialog()).not.toHaveTextContent("builder and Iris");
+  await press(user, "Keep as is");
+  expect(adding()).toHaveTextContent(told);
+  expect(within(adding()).getByRole("checkbox", { name: "Iris" })).not.toBeChecked();
+  await press(user, "Approve this folder", adding());
+  await press(user, "Approve this folder");
+  expect(sent[0]).toMatchObject({ kind: "folder_add", users: named(["builder"]) });
+});
+
+test("without the only chosen chat the open dialog has nothing to send", async () => {
+  const { user, sent, push } = await open();
+  await user.type(field(), "/work/website");
+  await user.click(within(adding()).getByRole("checkbox", { name: "Iris" }));
+  await press(user, "Approve this folder", adding());
+  await push(end("iris"));
+  expect(dialog()).toHaveTextContent("Nobody is chosen");
+  await press(user, "Approve this folder");
+  expect(sent).toEqual([]);
+});
+
+test("a chat that is chosen in a change and ends is taken out too", async () => {
+  const { user, sent, push } = await open();
+  await press(user, `Change who may send: ${game}`, entry(game));
+  await user.click(within(dialog()).getByRole("checkbox", { name: "Iris" }));
+  await user.click(within(dialog()).getByRole("checkbox", { name: "reviewer" }));
+  await push(end("iris"));
+  expect(dialog()).toHaveTextContent("The working session of Iris ended, so it is not chosen any more.");
+  await press(user, "Save who may send");
+  expect(sent[0]).toMatchObject({ users: named(["builder", "reviewer"]) });
+});
+
+test("a path with characters that hide or turn text is found by what was typed, and shown with their numbers", async () => {
+  const view = own(), typed = "/work/a\u202egnp";
+  view.folderLook = { ...view.folderLook!, given: "/work/a\\u{202e}gnp", path: "/work/plain  name", closed: ["x\\u{200b}/.ssh"] };
+  expect(lookFor(view, typed)?.path).toBe("/work/plain  name");
+  const { user } = await open(view);
+  await user.click(field());
+  await user.paste(typed);
+  expect(adding()).toHaveTextContent("The path that you typed leads here.");
+  expect(adding().querySelector(".fi-found")!.textContent).not.toMatch(/[\u202e\u200b]/);
+  expect(within(adding()).getByText("x\\u{200b}/.ssh").tagName).toBe("BDI");
+  // Two spaces stay two.
+  expect(within(adding()).getByText((_, item) => item?.textContent === "/work/plain  name" && item.tagName === "BDI")).toHaveClass("path");
+});
+
+test("a held key, or two presses, neither removes a folder nor changes who may send", async () => {
+  const { user, sent } = await open();
+  for (const name of [`Remove: ${game}`, `Change who may send: ${game}`, `Turn the secret check off: ${game}`]) {
+    const button = within(entry(game)).getByRole("button", { name });
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(within(dialog()).getByRole("button", { name: "Keep as is" })).toHaveFocus();
+    expect(fireEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true })).toBe(false);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(button).toHaveFocus());
+  }
+  await press(user, `Change who may send: ${game}`, entry(game));
+  const box = within(dialog()).getByRole("checkbox", { name: "reviewer" });
+  await user.click(box);
+  await user.keyboard("{Enter}");
+  expect(dialog()).toBeVisible();
+  expect(sent).toEqual([]);
 });
 
 test("the words for who may send", () => {
@@ -260,6 +458,23 @@ test("the words for who may send", () => {
     ["The role builder", "The roles builder, reviewer and orchestrator", "A and B", "The role builder and A"]);
   expect(sameUsers({ kind: "every" }, { kind: "named", roles: [], agents: [] })).toBe(false);
   expect(sameUsers({ kind: "named", roles: ["builder", "reviewer"], agents: [] }, { kind: "named", roles: ["reviewer", "builder"], agents: [] })).toBe(true);
+});
+
+test("the preview refuses what the service refuses: a missing folder, an old look and a full list", () => {
+  const start = () => { const state = structuredClone(seed("Your own computers")); return { state, look: state.view.folderLook! }; };
+  const users = named(["reviewer"]);
+  const { state, look } = start();
+  expect(() => lookAtFolder(state, { kind: "folder_look", path: "/elsewhere/art" })).toThrow("There is no file or folder with this path.");
+  state.view.now = look.at + lookHolds + 1;
+  const add = (to: typeof state) => addFolder(to, { kind: "folder_add", lookId: look.id, path: look.path, users, policyVersion: to.view.policyVersion });
+  expect(() => add(state)).toThrow("This look at the folder is too old. Look at the folder again.");
+  state.view.now--;
+  add(state);
+  expect(state.view.approvedFolders).toHaveLength(6);
+  const full = start().state;
+  full.view.approvedFolders!.push(...Array.from({ length: 40 }, (_, at) => ({ ...make(`/work/${"long-name-".repeat(60)}${at}`, true), id: `filler-${at}` })));
+  expect(() => add(full)).toThrow("The list of approved folders is full. Remove one first.");
+  expect(() => setFolderUsers(full, { kind: "folder_users", folderId: "folder-game", folderVersion: 1, users, policyVersion: full.view.policyVersion })).toThrow("is full");
 });
 
 test("with the preview engine a folder is looked at, approved, changed and removed", async () => {

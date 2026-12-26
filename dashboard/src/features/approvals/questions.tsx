@@ -90,7 +90,7 @@ function Impact({ seen, id, choice }: { seen: WorkspaceView; id: string; choice:
     {choice === "folder" && add && <>
       <Facts rows={[["Folder to add", <Path>{add.path}</Path>], ["In it", fileCount(add.files)], ["For", `The role ${role}`]]} />
       <p>Every chat of this computer with that role can then send from this folder without a question, but tier A still asks. Its
-        secret check is on. If you want a folder above it, allow this once and add that one in the list of approved folders.</p>
+        secret check is on. If you want a folder above it, allow this once and add that one under Files.</p>
       <p>Files in this folder that you refused to one of these chats before can then be sent by it.</p></>}
     <Facts rows={rows(seen, question, nameOf)} />
     <p>Exactly this, as it is now, to this chat. A change before it starts needs a new answer.</p>

@@ -1126,8 +1126,14 @@ It changes only the page and its preview.
   the check. The dialog says so before he confirms, for the folder around it and for those inside.
 - **Named chats.** Only chats that joined here and have a running session can be named. One whose session is over is
   told of and left out, because the service would refuse the whole change.
+- **After review.** The warning about the secret check follows the list as it is now, and it appears only when somebody
+  really loses the check. A test compares it with the rules of the service for 4,000 invented lists. A refused second
+  look takes the older result away. A chosen chat whose session ends is taken out, and the page says so. Removing a
+  folder no longer promises that running transfers stop. A missing or moved folder is told with the time of the last look.
+  The dialogs say that earlier refusals can end, which needs the branch `feat/ar7-2-approval-lifts`.
 - **Missing in the service.** The state of a folder is renewed only at the start and when a chat uses it. A button to
   look again needs an action of its own.
 - **Not run.** The list with a real disk through the browser, the question of macOS about a folder, and Windows.
-- **Known.** At 390 pixels designs A, B and D are wider than the window, also in older sections.
+- **Known.** At 390 pixels designs A and B are wider than the window, also in older sections. The menu of design D takes
+  several rows there now.
 - **Next.** The received folder and the transfers on the same page.

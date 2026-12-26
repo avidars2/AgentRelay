@@ -1,6 +1,6 @@
 // Approved folders and transfer questions of the simulated workspace. The words are those of
 // src/dashboard/transfer/desk.ts and src/dashboard/actions/transfers.ts. Nothing is sent.
-import type { Capability, FolderUsers, IntentBody, WorkspaceView } from "../contracts";
+import type { ApprovedFolder, Capability, FolderUsers, IntentBody, WorkspaceView } from "../contracts";
 import { askLimits, transferRefusals } from "../shared/transfer";
 import { recordAuthority } from "./people";
 import { need, type State } from "./types";
@@ -56,11 +56,14 @@ function entry(state: State, id: string, version: number | null) {
   need(version === null || found.version === version, "stale", "This approved folder changed after you opened it. Look at it and decide again.");
   return found;
 }
+const roomFor = (all: ApprovedFolder[]) => need(new TextEncoder().encode(JSON.stringify(all)).length <= askLimits.folderBytes, "capacity", "The list of approved folders is full. Remove one first.");
 function add(state: State, path: string, users: FolderUsers) {
   const { approvedFolders } = files(state), { now } = state.view;
   const same = JSON.stringify(users);
   need(!approvedFolders.some(item => item.path === path && JSON.stringify(item.users) === same), "conflict", "This folder is in the list for the same users already.");
-  approvedFolders.push({ id: `folder-${state.sequence}`, version: 1, path, users, secrets: true, state: "works", lookedAt: now, addedAt: now, changedAt: now, usedAt: null });
+  const made: ApprovedFolder = { id: `folder-${state.sequence}`, version: 1, path, users, secrets: true, state: "works", lookedAt: now, addedAt: now, changedAt: now, usedAt: null };
+  roomFor([...approvedFolders, made]);
+  approvedFolders.push(made);
   state.view.folderLook = null;
 }
 const who = (users: FolderUsers) => users.kind === "every" ? "every chat of this computer with a working session" : [
@@ -74,12 +77,14 @@ function usersFit({ view }: State, users: FolderUsers) {
 export function lookAtFolder(state: State, { path }: Body<"folder_look">) {
   files(state);
   need(path.startsWith("/"), "unavailable", transferRefusals.path);
+  // The disk of this workspace has one folder at its top.
+  need(path.startsWith("/work/"), "unavailable", transferRefusals.missing);
   state.view.folderLook = { id: `look-${state.sequence}`, given: path, path, files: 12, bytes: 340_000, whole: true, closed: [], moreClosed: 0, at: state.view.now };
   return recordAuthority(state, "folder_look", "Looked at the folder. Nothing was approved.", null);
 }
 export function addFolder(state: State, { lookId, path, users }: Body<"folder_add">) {
   const { folderLook } = state.view;
-  need(folderLook?.id === lookId, "stale", "This look at the folder is too old. Look at the folder again.");
+  need(folderLook?.id === lookId && state.view.now - folderLook.at <= 600_000, "stale", "This look at the folder is too old. Look at the folder again.");
   need(folderLook.path === path, "stale", "This path leads to another place than the one that you saw. Look at it again.");
   usersFit(state, users);
   add(state, path, users);
@@ -88,6 +93,7 @@ export function addFolder(state: State, { lookId, path, users }: Body<"folder_ad
 export function setFolderUsers(state: State, { folderId, folderVersion, users }: Body<"folder_users">) {
   const found = entry(state, folderId, folderVersion);
   usersFit(state, users);
+  roomFor(files(state).approvedFolders.map(item => item === found ? { ...item, users } : item));
   Object.assign(found, { users, version: found.version + 1, changedAt: state.view.now });
   return recordAuthority(state, "folder_users", `An approved folder is for ${who(users)} now.`, null);
 }

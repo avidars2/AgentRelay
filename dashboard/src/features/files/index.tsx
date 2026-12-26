@@ -9,7 +9,7 @@ function Files() {
     <h1 className="fi-title">Files</h1>
     <section aria-label="Approved folders" className="fi-block">
       <h2 className="fi-heading">Approved folders</h2>
-      <p className="text-muted">A chat at tier B or C sends from these without asking you. For anything else it asks under Approvals.</p>
+      <p className="text-muted">A chat at tier B or C sends from these without asking you. For most other files it asks under Approvals.</p>
       <ApprovedFolders />
     </section>
   </div>;

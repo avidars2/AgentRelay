@@ -1,9 +1,9 @@
 // Who may send from an approved folder. Every chat is a choice of its own, never what is left
 // when nothing is chosen.
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { roles, type FolderUsers } from "../../contracts";
 import { useWorkspace } from "../../shared/workspace";
-import { canBeNamed, mostChats } from "./model";
+import { canBeNamed, list, mostChats } from "./model";
 
 export type Choice = { every: boolean; roles: Extract<FolderUsers, { kind: "named" }>["roles"]; agents: string[] };
 export const noChoice: Choice = { every: false, roles: [], agents: [] };
@@ -11,6 +11,26 @@ export const choiceOf = (users: FolderUsers): Choice => users.kind === "every" ?
 // Null: nobody is chosen yet.
 export const usersOf = (choice: Choice): FolderUsers | null => choice.every ? { kind: "every" }
   : choice.roles.length + choice.agents.length ? { kind: "named", roles: choice.roles, agents: choice.agents } : null;
+
+// The service refuses the whole action when one named chat has no running session. So a chat whose
+// session ends is taken out, and it stays out when it comes back.
+export function useRunning(chosen: Choice, onChange: (next: Choice) => void) {
+  const { view } = useWorkspace();
+  const [ended, setEnded] = useState<string[]>([]);
+  const over = chosen.agents.filter(id => !view.agents.some(agent => agent.id === id && canBeNamed(view, agent)));
+  const choice = over.length ? { ...chosen, agents: chosen.agents.filter(id => !over.includes(id)) } : chosen;
+  useEffect(() => {
+    if (!over.length) return;
+    onChange(choice);
+    setEnded(all => [...new Set([...all, ...over])]);
+  });
+  return { choice, ended: choice.every ? [] : [...new Set([...ended, ...over])].filter(id => !choice.agents.includes(id)), forget: () => setEnded([]) };
+}
+export function Ended({ ids }: { ids: string[] }) {
+  const { nameOf } = useWorkspace();
+  return ids.length ? <p className="callout" data-tone="warn">The working {ids.length === 1 ? "session" : "sessions"} of <bdi>{list(ids.map(nameOf))}</bdi> ended,
+    so {ids.length === 1 ? "it is" : "they are"} not chosen any more.</p> : null;
+}
 
 const flip = <T,>(all: T[], one: T) => all.includes(one) ? all.filter(item => item !== one) : [...all, one];
 export function UsersField({ choice, onChange }: { choice: Choice; onChange: (next: Choice) => void }) {
