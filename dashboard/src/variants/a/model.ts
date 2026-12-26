@@ -1,6 +1,7 @@
 // What the console derives from one workspace view. No React here.
 import type { Agent, TaskView, WorkspaceView } from "../../contracts";
-import { ago, isOpen, left, taskStatus, type Tone } from "../../shared/format";
+import { ago, isOpen, sessionLeft, taskStatus, type Tone } from "../../shared/format";
+import { runs } from "../../shared/session-end";
 import { count, directedWork, hierarchy, ownedWork, type Branch } from "../../features/agents/model";
 import { deriveAlerts, type Alert } from "../../features/notifications/alerts";
 import { pendingText, waitingOn } from "../../features/tasks/model";
@@ -72,7 +73,7 @@ export function currentWork(view: WorkspaceView, agent: Agent): Work | null {
 }
 
 export const sessionLine = (view: WorkspaceView, { session }: Agent) => !session ? "No working session"
-  : session.expires <= view.now ? `Ended ${ago(view, session.expires)}` : left(view, session.expires);
+  : !runs(session.expires, view.now) ? `Ended ${ago(view, session.expires)}` : sessionLeft(view, session.expires);
 
 // One line of the hierarchy. rails says, per level below the top, whether the
 // line of that branch still runs past this row.

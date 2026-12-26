@@ -64,7 +64,7 @@ test("an expired agent stays connected and visible, keeps its work and nothing s
   f.advance(2 * hour);
 
   const facts = f.facts(builderId);
-  assert.deepEqual([facts.state, facts.connected, facts.session!.expires <= f.now], ["expired", true, true]);
+  assert.deepEqual([facts.state, facts.connected, facts.session!.expires! <= f.now], ["expired", true, true]);
   assert.equal(f.service.sessions.mayTakeWork(builderId), false);
   // The authority ended with the session, for new work and for a replay.
   assert.equal((await f.step(builder, "accept", waiting)).error, "unpaired");

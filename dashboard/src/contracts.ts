@@ -35,8 +35,11 @@ export type Capability = { available: true } | { available: false; reason: strin
 // Working session. Separate from device trust and from being connected.
 export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000, 604_800_000] as const;
 export const defaultSession = 28_800_000;
+// null: without an end. Only for a chat of this computer or of another one of the operator.
+export type SessionLength = typeof sessionPresets[number] | null;
 export type WorkSession = {
-  expires: number;
+  // null: it has no end. Compare it only through shared/session-end.ts.
+  expires: number | null;
   paused: boolean;
 };
 
@@ -468,6 +471,9 @@ export type WorkspaceView = {
   // One for each role, in the order of roles. Absent: this service has none. bounds: the
   // most characters of a prompt and of a reminder, and the highest value of every.
   rolePrompts?: { prompts: RolePrompt[]; bounds: { prompt: number; reminder: number; mostEvery: number } };
+  // Whether this service can store a working session without an end. Absent: it is an
+  // older one, which cannot. Which chats may have one is another rule, see Agent.kind.
+  noEnd?: Capability;
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
@@ -515,9 +521,11 @@ export type IntentBody =
   | ({ kind: "handoff"; target: string; evidence: string } & TaskTarget)
   | ({ kind: "retire"; outcome: "failed" | "superseded"; evidence: string } & TaskTarget)
   // Starts a session for a listed client. confirmed is required for tier C.
-  // Without wake the service uses its start values.
+  // Without wake the service uses its start values. noEndConfirmed is required, here and
+  // in session and tier, whenever tier C and a session without an end come together. It
+  // is a second confirmation beside confirmed.
   | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
-      durationMs: typeof sessionPresets[number]; wake?: WakeSetting;
+      durationMs: SessionLength; wake?: WakeSetting; noEndConfirmed?: true;
       // Only for a chat of this machine: no other machine is told of it.
       keepHere?: boolean } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
@@ -525,14 +533,14 @@ export type IntentBody =
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
       tasks: TaskTarget[] } & PolicyTarget)
   // confirmed is required when raising to C.
-  | ({ kind: "tier"; agentId: string; tier: Tier; confirmed: boolean } & PolicyTarget)
+  | ({ kind: "tier"; agentId: string; tier: Tier; confirmed: boolean; noEndConfirmed?: true } & PolicyTarget)
   | ({ kind: "route"; from: Role; to: Role; tier: Tier | null } & PolicyTarget)
   | ({ kind: "pause"; agentId: string; paused: boolean } & PolicyTarget)
-  // Sets the end to now plus duration. Keeps the agent id and its work, also
+  // Sets the end to now plus duration, or takes it away. Keeps the agent id and its work, also
   // after expiry. Never happens on reconnect. confirmed is required to bring
   // back a tier C session that has expired.
   | ({ kind: "session"; agentId: string; confirmed: boolean;
-      durationMs: typeof sessionPresets[number] } & PolicyTarget)
+      durationMs: SessionLength; noEndConfirmed?: true } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
   // Waking of one agent, and of the whole workspace.
   | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)

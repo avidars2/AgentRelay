@@ -181,7 +181,7 @@ export function team(view: WorkspaceView): { shown: Person[]; available: Agent[]
       : agent.state === "usage limited"
         ? `${label}. ${resetText(view, agent.usage?.resetsAt ?? null)}`
       : agent.state === "expired" ? agent.session ? `${label} ${ago(view, agent.session.expires)}` : "No working session"
-      : agent.state === "paused" && agent.session ? `${label}. Working session has ${left(view, agent.session.expires)}`
+      : agent.state === "paused" && agent.session ? `${label}. Working session has ${agent.session.expires === null ? "no end" : left(view, agent.session.expires)}`
       : label;
     shown.push({ agent, text, tone });
   }

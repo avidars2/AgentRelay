@@ -1,12 +1,14 @@
 // #38. Working sessions: how long an agent may work and whether it takes new
 // work. Being connected or trusted never starts, renews or resumes one. The
-// end is stored as a time, so a restart restores it and cannot extend it.
+// end is stored as a time, so a restart restores it and cannot extend it. One without
+// an end is stored as such, and only the operator starts one. See no-end.ts.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
-  sessionPresets, type Agent, type Client, type Machine, type Outcome, type Role, type Tier, type WorkSession
+  defaultSession, sessionPresets, type Agent, type Client, type Machine, type Outcome, type Role, type Tier, type WorkSession
 } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
+import { runs, type End } from "../../../dashboard/src/shared/session-end.js";
 import { Denied } from "../../protocol.js";
 import { Authority } from "../../task-authority.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
@@ -14,6 +16,7 @@ import { Refusal } from "../actions/refusal.js";
 import type { WorkingSessions } from "../actions/sessions.js";
 import type { Commit } from "../devices/records.js";
 import type { MirroredSessions } from "../text/own.js";
+import { checkPlace, noEndCapability, type Asked, type PlaceOf } from "./no-end.js";
 
 // An authenticated client connection. The owner of the channel reports it.
 export type Link = {
@@ -69,6 +72,8 @@ export type SessionOptions = {
   timers?: Timers;
   // Device trust. Needed for work from another machine, and never enough.
   trusted(machineId: string): boolean;
+  // Where a chat joined. Without it nobody knows, so every session has an end.
+  placeOf?: PlaceOf;
 };
 
 const amount = z.number().nonnegative().max(1e15);
@@ -77,7 +82,7 @@ const usageReport = z.strictObject({
   unit: z.string().trim().regex(/^[\p{L}\p{N} %/_.-]{1,24}$/u), resetsAt: z.int().nonnegative().nullable()
 });
 
-export function createWorkingSessions({ db, clock: source, timers = systemTimers, trusted }: SessionOptions) {
+export function createWorkingSessions({ db, clock: source, timers = systemTimers, trusted, placeOf = () => "unknown" }: SessionOptions) {
   const authority = new Authority(db);
   // The end, role and tier stay in task_grants. This holds only the rest.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_sessions (
@@ -203,15 +208,16 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   // The facts, and whether each machine that the session belongs to has trust.
   function inspect(agentIds: readonly string[]): Map<string, { facts: SessionFacts; allowed: boolean }> {
     const now = clock();
-    const rows = db.prepare(`SELECT asked.value AS id, fingerprint, expires, ended, name, machine,
+    const rows = db.prepare(`SELECT asked.value AS id, g.session AS held, fingerprint, expires, ended, name, machine,
       paused, used, quota, unit, resets
       FROM json_each(?) AS asked LEFT JOIN task_grants AS g ON g.session=asked.value
       LEFT JOIN dash_sessions AS s ON s.session=asked.value`).all(JSON.stringify(agentIds));
     return new Map(rows.map(row => {
-      const link = row.expires === null ? undefined : links.get(String(row.fingerprint));
-      const over = Number(row.expires) <= now;
-      const expires = Number(row.expires === 0 ? row.ended : row.expires);
-      const session = row.expires === null ? null : { expires, paused: row.paused === 1 };
+      // No end is NULL in the store, and so is everything of a grant that is not there.
+      const link = row.held === null ? undefined : links.get(String(row.fingerprint));
+      const over = !runs(row.expires as End, now);
+      const expires = row.expires === 0 ? Number(row.ended) : row.expires as End;
+      const session = row.held === null ? null : { expires, paused: row.paused === 1 };
       const usage = row.used === null ? null : { used: Number(row.used), unit: String(row.unit),
         limit: row.quota as number | null, resetsAt: row.resets as number | null };
       const state = !session ? "expired" : !link ? "offline" : over ? "expired"
@@ -244,7 +250,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   function mayTakeWork(agentId: string) {
     const { facts: { session, usage }, allowed } = inspect([agentId]).get(agentId)!;
     // Trust can also go without an operator action, when an identity changes.
-    return !!session && session.expires > clock() && !session.paused && !usedUp(usage) && allowed;
+    return !!session && runs(session.expires, clock()) && !session.paused && !usedUp(usage) && allowed;
   }
 
   // Grants a session to a connected key. An ended session of the same key is
@@ -257,7 +263,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     }
     endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
-    if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
+    if (prior && !runs(prior.expires as End, tx.now)) tx.run({ op: "revoke", session: prior.session });
     const supporting = input.supporting || (link.remoteChat && input.role !== "reviewer");
     const result = tx.run({ ...input, op: "grant", ...supporting ? { supporting } : {} });
     db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")
@@ -265,24 +271,30 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     return result;
   }
 
-  function preset(durationMs: number) {
-    if (!sessionPresets.some(item => item === durationMs)) {
+  function checkLength(durationMs: number | null, asked: Asked, machine: string | null) {
+    if (durationMs === null) checkPlace(placeOf(asked, machine));
+    else if (!sessionPresets.some(item => item === durationMs)) {
       throw new Refusal("invalid", "Choose one of the listed working session lengths.");
     }
   }
 
   const working: WorkingSessions = {
     start(tx, { clientId, name, role, tier, durationMs }) {
-      preset(durationMs);
-      return String(grant(tx, { fingerprint: clientId, role, tier, ttlMs: durationMs }, name).session);
+      const link = links.get(clientId);
+      if (link || durationMs !== null) checkLength(durationMs, { key: clientId, ...link?.remoteChat && { remoteChat: true } }, link?.machine ?? null);
+      const session = String(grant(tx, { fingerprint: clientId, role, tier, ttlMs: durationMs ?? defaultSession }, name).session);
+      // In the same transaction, so nobody ever sees the length.
+      if (durationMs === null) authority.extend(session, null);
+      return session;
     },
     extend(tx, agentId, durationMs) {
-      preset(durationMs);
-      if (!inspect([agentId]).get(agentId)!.allowed) {
+      const { allowed, facts: { machine } } = inspect([agentId]).get(agentId)!;
+      if (!allowed) {
         throw new Refusal("unavailable", "The machine of this agent is not trusted. Trust it, then start a new working session.");
       }
+      checkLength(durationMs, { agent: agentId }, machine);
       endsMoved();
-      authority.extend(agentId, tx.now + durationMs);
+      authority.extend(agentId, durationMs === null ? null : tx.now + durationMs);
     },
     pause(_tx, agentId, paused) {
       const { session } = facts([agentId]).get(agentId)!;
@@ -307,7 +319,13 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   const mirrored: MirroredSessions = {
     start: (tx, { fingerprint, machine, name, role, tier, ttlMs }) => String(grant(tx,
       { fingerprint, role, tier, ttlMs, supporting: true }, name, { fingerprint, machine, remoteChat: true }).session),
+    takesNoEnd: () => authority.takesNoEnd,
     setEnd(session, expires) {
+      // The same rule as for his own choice. The chat is known by its home before it has a kind here.
+      if (expires === null) {
+        const { fingerprint } = db.prepare("SELECT fingerprint FROM task_grants WHERE session=?").get(session)!;
+        checkPlace(placeOf({ key: String(fingerprint), remoteChat: true }, facts([session]).get(session)!.machine));
+      }
       endsMoved();
       authority.extend(session, expires);
     },
@@ -360,6 +378,11 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     }
     return ended;
   }
+
+  // The sessions without an end on this machine, or on any. Asked of the grants themselves,
+  // so one that no other part of the service knows of is among them.
+  const withoutEnd = db.prepare("SELECT g.session, s.machine FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session) WHERE g.expires IS NULL");
+  const endless = () => withoutEnd.all().map(row => ({ session: String(row.session), machine: row.machine as string | null }));
 
   // Ends what passed while the service was down, before anybody is served.
   const startedAt = clock();
@@ -451,6 +474,25 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
         "WHERE machine IS NOT NULL").all().map(row => String(row.machine));
       const here = [...links.values()].flatMap(link => link.machine ?? []);
       return endOn(tasks, [...new Set([...stored, ...here])].filter(machine => !trusted(machine)), before);
+    },
+    // Whether one without an end can be stored here, for the view and the terminal.
+    noEnd: () => noEndCapability(authority.takesNoEnd),
+    withoutEndOn: (machine: string) => endless().flatMap(item => item.machine === machine ? item.session : []),
+    // Call once at start as well. Ends those without an end on a machine where none may be:
+    // nothing else would ever end one that a crash or an older AgentRelay left behind.
+    // before: as above, with the session.
+    endStrays(tasks: Pick<TaskService, "batch">, mayBe: (machine: string) => boolean, before: (machine: string, session: string) => void) {
+      const strays = endless().filter(({ machine }) => machine === null || !mayBe(machine));
+      if (!strays.length) return 0;
+      tasks.batch(tx => {
+        for (const { session, machine } of strays) {
+          if (machine !== null) before(machine, session);
+          tx.run({ op: "revoke", session });
+        }
+      });
+      dropRevoked();
+      changed();
+      return strays.length;
     },
     // For the operator input of the task service, which has no names or presets.
     grant: (tx: OperatorConsole, input: { fingerprint: string }) => grant(tx, input, null),

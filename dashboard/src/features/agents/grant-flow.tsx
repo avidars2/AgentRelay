@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { capability, defaultSession, readsAsOperator, roles, sessionPresets, type Role, type Tier, type WorkspaceView } from "../../contracts";
+import { capability, defaultSession, readsAsOperator, roles, type Role, type SessionLength, type Tier, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Facts, Field, Unknown } from "../../components/ui";
 import { aboutTasks, elsewhere, noTasks, onlySupporting, roleTexts, startsAs, unsure } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
+import { noEndBar, noEndPledge, noEndText } from "../../shared/no-end";
 import { onOwn, operatorName } from "../../shared/own";
 import { plainText } from "../../shared/plain-text";
 import { useWorkspace } from "../../shared/workspace";
@@ -13,7 +14,7 @@ import { ClaimFacts, Elsewhere, settingOf, WakeFields, type WakeDraft } from "./
 import { LimitsOffer, useLimits } from "./limits-offer";
 import { capital, position, startPosition } from "./model";
 import { KeepHere, mayKeep } from "./own";
-import { Expiring, Gone, MessageLine, Outdated } from "./parts";
+import { Expiring, Gone, LengthField, MessageLine, Outdated } from "./parts";
 
 const tiers: Tier[] = ["A", "B", "C"];
 const nameLimit = 40;
@@ -25,7 +26,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("builder");
   const [tier, setTier] = useState<Tier>("B");
-  const [durationMs, setDurationMs] = useState<typeof sessionPresets[number]>(defaultSession);
+  const [durationMs, setDurationMs] = useState<SessionLength>(defaultSession);
   // Only for a chat that joined, and only while the service can wake chats.
   // Read from the view that the dialog shows. A choice that the service cannot
   // take any more goes along and is refused, never dropped.
@@ -47,6 +48,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   // The exact choice that the operator confirmed for tier C. Any other
   // name, role, position, length or state of the rules needs a new tick.
   const [agreedTo, setAgreedTo] = useState<string>();
+  // The same for tier C without an end, which the first tick does not say.
+  const [endless, setEndless] = useState<string>();
   // The name as the dialog shows it. It is sent as it was typed.
   const typed = plainText(name.trim());
   const shown = typed || "This client";
@@ -80,15 +83,13 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
               setTier(event.target.value as Tier);
               // Leaving tier C withdraws the confirmation, also when C is chosen again.
               setAgreedTo(undefined);
+              setEndless(undefined);
             }}>
               {tiers.map(item => <option key={item} value={item}>Tier {item}</option>)}
             </select></Field>
-          <Field label="Working session length">
-            <select value={durationMs}
-              onChange={event => setDurationMs(Number(event.target.value) as typeof durationMs)}>
-              {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
-            </select></Field>
+          <LengthField length={durationMs} bar={noEndBar(seen, client)} change={next => { setDurationMs(next); setEndless(undefined); }} />
         </div>
+        {seen.noEnd && noEndBar(seen, client) && <p className="text-muted">{noEndBar(seen, client)}</p>}
         {readsAsOperator(name) && <p className="callout" data-tone="warn" role="status">{operatorName}</p>}
         {wakes(seen) && <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={client.claims} total={seen.waking?.total.perHour ?? null} />}
         {keeps(seen) && <KeepHere seen={seen} client={client} keep={keepHere} change={setKeepHere} />}
@@ -105,7 +106,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             {place !== null && onlySupporting[role] && ` ${startsAs(seen, client, role)}`}</p>
           <ul>
             <li>Tier {tier}: {tierText[tier].toLowerCase()}.</li>
-            <li>The working session ends by itself after {span(durationMs)}. Being connected never extends it.</li>
+            <li>{durationMs === null ? noEndText(place) : `The working session ends by itself after ${span(durationMs)}. Being connected never extends it.`}</li>
             {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
               name={shown === "This client" ? "this client" : shown} />}
             {client.pausedBefore && <li>You had paused this chat before. The pause ends with this start.</li>}
@@ -136,6 +137,10 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
           <input type="checkbox" checked={agreedTo === choice(seen)}
             onChange={event => setAgreedTo(event.target.checked ? choice(seen) : undefined)} />
           {pledge(seen)}</label>}
+        {tier === "C" && durationMs === null && <label className="check">
+          <input type="checkbox" checked={endless === choice(seen)}
+            onChange={event => setEndless(event.target.checked ? choice(seen) : undefined)} />
+          {noEndPledge(typed || "this agent")}</label>}
         {/* The limits that this dialog adds after the start change the rules too. */}
         {!acted && <Outdated seen={seen} />}
       </>;
@@ -143,11 +148,13 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
     body={seen => {
       const client = waiting(seen);
       if (!client || !name.trim() || readsAsOperator(name) || (tier === "C" && agreedTo !== choice(seen))) return null;
+      const both = tier === "C" && durationMs === null;
+      if ((durationMs === null && noEndBar(seen, client)) || (both && endless !== choice(seen))) return null;
       const wake = wakes(seen) ? settingOf(draft, seen.waking!.perHour) : undefined;
       if (wake === null || cameLater(seen)) return null;
       return {
         kind: "grant", clientId: client.id, name: name.trim(), role, tier, durationMs,
-        confirmed: tier === "C", ...wake && { wake }, ...(keepHere || client.keptBefore) && { keepHere }, policyVersion: seen.policyVersion
+        confirmed: tier === "C", ...both && { noEndConfirmed: true as const }, ...wake && { wake }, ...(keepHere || client.keptBefore) && { keepHere }, policyVersion: seen.policyVersion
       };
     }} />;
 }

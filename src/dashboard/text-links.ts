@@ -1,3 +1,4 @@
+import { timerEnd, type End } from "../../dashboard/src/shared/session-end.js";
 import type { CoordinationTransport, SessionLink, Timers } from "./messages/coordination.js";
 import type { RouteRefusal, TextTransport } from "./messages/transport.js";
 
@@ -10,8 +11,8 @@ const longestWait = 2_147_483_647;
 // working session of its agent: it closes when that one is revoked or ends.
 export function createTextLinks({ transport, endOf, holdOf, clock, timers }: {
   transport: CoordinationTransport;
-  // When the active working session of an agent ends. Null when it has none.
-  endOf(agent: string): number | null;
+  // The active working session of an agent, or null when it has none.
+  endOf(agent: string): { expires: End } | null;
   // Why an agent with an active session may take no turn now, or null.
   holdOf(agent: string): string | null;
   clock: () => number;
@@ -23,7 +24,10 @@ export function createTextLinks({ transport, endOf, holdOf, clock, timers }: {
   function arm() {
     if (timer !== undefined) timers.clear(timer);
     timer = undefined;
-    const ends = [...open.keys()].map(agent => endOf(agent) ?? 0);
+    const ends = [...open.keys()].map(agent => {
+      const session = endOf(agent);
+      return session ? timerEnd(session.expires) : 0;
+    }).filter(end => end < Infinity);
     if (ends.length) timer = timers.set(sweep, Math.min(longestWait, Math.max(0, Math.min(...ends) - clock())));
   }
 

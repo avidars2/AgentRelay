@@ -1,5 +1,6 @@
 import type { DenialCode } from "../../../dashboard/src/contracts.js";
 import { Denied } from "../../protocol.js";
+import { oldStore } from "../../task-authority.js";
 import type { OperatorConsole } from "../../task-service.js";
 
 // A refusal that the operator can read. Collaborators may throw it too.
@@ -55,6 +56,7 @@ const readings: Record<string, Reading> = {
   no_primary: ["unavailable", "No primary orchestrator is active, so nobody can direct a new task."],
   not_orchestrator: ["unavailable",
     "The agent that directs this task is no longer an orchestrator. Move the task to another one first."],
+  old_store: ["unavailable", oldStore],
   unknown_route: ["invalid", "There is no such role communication limit."],
   capacity: ["capacity", "There are too many open tasks. Close some first."],
   resource_required: ["invalid", "Name at least one resource that the build reserves."],

@@ -4,6 +4,7 @@ import { elsewhere } from "../../shared/elsewhere";
 import { busyBefore, endedOf, held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
 import { reachOfYours } from "../../shared/own-text";
+import { runs } from "../../shared/session-end";
 import { plainLine } from "../../shared/plain-text";
 
 // One conversation per address. A group is the same in any order.
@@ -77,7 +78,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
     return { never: true, short: "no working session",
       text: "Cannot receive messages. It no longer has a working session." };
   }
-  if (session.expires <= view.now) {
+  if (!runs(session.expires, view.now)) {
     return { never: true, short: "working session ended", text: `Cannot receive messages. ${endedOf(agent)}` };
   }
   const waits = (short: string, reason: string) => ({ never: false, short: `${short}, a message waits`,
@@ -116,7 +117,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
 // Why a message to a role waits, and for whom. Null while its primary works.
 export function roleWait(view: WorkspaceView, role: Role): string | null {
   const [primary] = reach(view, { kind: "role", role }).agents;
-  if (primary && primary.session!.expires > view.now) return null;
+  if (primary && runs(primary.session!.expires, view.now)) return null;
   // Such a chat never takes that place, so it does not end the wait.
   const other = role !== "reviewer" && view.agents.some(agent => agent.role === role && agent.session && elsewhere(view, agent) !== null);
   return (primary ? `The working session of ${primary.name} has ended. A message waits until you extend it or another ` +

@@ -1,9 +1,10 @@
 // Sessions, roles, routes and devices. Every authority change raises the
 // policy version, which also ends approvals given under the old rules. Moving
 // tasks alone is not an authority change.
-import { capability, readsAsOperator, sessionPresets, type Agent, type IntentBody, type Machine, type Role, type TaskView } from "../contracts";
+import { capability, readsAsOperator, sessionPresets, type Agent, type Client, type IntentBody, type Machine, type Role, type Tier, type TaskView } from "../contracts";
 import { elsewhere, noTasks, onlySupporting, ownerChecks, primaryBar, taskBar } from "../shared/elsewhere";
 import { held } from "../shared/held";
+import { noEndBar, onlyOwn } from "../shared/no-end";
 import { operatorName } from "../shared/own";
 import { wakeSetting } from "./chats";
 import { followRole, refreshWaiting } from "./messages";
@@ -46,8 +47,14 @@ function session(state: State, id: string) {
   return { agent, session: agent.session };
 }
 
-function checkDuration(ms: number) {
-  need((sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed working session lengths.");
+function checkDuration({ view }: State, ms: number | null, chat: Pick<Agent | Client, "kind" | "machine">) {
+  const bar = ms === null ? noEndBar(view, chat) : null;
+  need(!bar, bar === onlyOwn ? "forbidden" : "unavailable", bar!);
+  need(ms === null || (sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed working session lengths.");
+}
+
+function checkTierC(tier: Tier, noEnd: boolean, name: string, body: { noEndConfirmed?: true }) {
+  need(tier !== "C" || !noEnd || body.noEndConfirmed, "confirmation_required", `Confirm that ${name} may work at tier C without an end.`);
 }
 
 // A session that lost access can no longer report, so its work is unknown. It
@@ -116,12 +123,13 @@ export function grant(state: State, body: Body<"grant">) {
   const { view } = state;
   const client = view.clients.find(item => item.id === body.clientId);
   need(client, "unknown_target", "That client is not waiting any more.");
-  checkDuration(body.durationMs);
+  checkDuration(state, body.durationMs, client);
   const wake = body.wake && wakeSetting(state, body.wake);
   const machine = view.machines.find(item => item.id === client.machine);
   need(!machine || machine.trust === "paired", "unavailable", `Trust ${machine?.name} before you start a working session on it.`);
   need(body.tier !== "C" || body.confirmed, "confirmation_required", "Confirm that this agent may work with few questions.");
   const name = body.name.trim();
+  checkTierC(body.tier, body.durationMs === null, name, body);
   need(!readsAsOperator(name), "invalid", operatorName);
   // Without a choice the last one goes on.
   const keepHere = body.keepHere ?? client.keptBefore;
@@ -133,7 +141,7 @@ export function grant(state: State, body: Body<"grant">) {
   const agent: Agent = {
     id, name, machine: client.machine, role: body.role, primary: false, tier: body.tier, state: "waiting",
     provider: null, model: null, usage: null, reportsTo: null,
-    session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true },
+    session: { expires: body.durationMs && view.now + body.durationMs, paused: false }, messaging: { available: true },
     // A chat keeps saying who it is. It starts with the choice of the operator or the start values.
     ...client.kind && { kind: client.kind }, ...client.kind === "client" && { fingerprint: client.fingerprint }, ...client.claims && { claims: client.claims },
     ...client.claims && !remote && view.waking && { wake: wake ?? { enabled: true, perHour: view.waking.perHour },
@@ -147,7 +155,7 @@ export function grant(state: State, body: Body<"grant">) {
   view.clients = view.clients.filter(item => item !== client);
   if (first) makePrimary(state, agent);
   return withMessages(state, agent, authority(state, "grant",
-    `Started a working session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.` +
+    `Started a working session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, ${body.durationMs === null ? "without an end" : `for ${length(body.durationMs)}`}.` +
     (keepHere ? " No other computer is told of it." : "")));
 }
 
@@ -231,10 +239,11 @@ export function replace(state: State, body: Body<"replace">) {
 const stillAsks = " A task that waits for your approval, or needed it when it was sent, still asks.";
 
 export function changeTier(state: State, body: Body<"tier">) {
-  const { agent } = session(state, body.agentId);
+  const { agent, session: { expires } } = session(state, body.agentId);
   checkHome(state.view, agent, body);
   need(body.tier !== "C" || body.confirmed, "confirmation_required",
     `Confirm that ${agent.name} may work with few questions.`);
+  checkTierC(body.tier, expires === null, agent.name, body);
   const raised = body.tier > agent.tier;
   keepQuestions(state, () => { agent.tier = body.tier; });
   return authority(state, "tier", `${agent.name} now works at tier ${body.tier}.${raised ? stillAsks : ""} Earlier approvals must be given again.`);
@@ -262,13 +271,14 @@ export function pause(state: State, { agentId, paused }: Body<"pause">) {
 export function extend(state: State, body: Body<"session">) {
   const { agentId, durationMs, confirmed } = body;
   checkHome(state.view, findAgent(state.view, agentId), body);
-  checkDuration(durationMs);
   const target = session(state, agentId);
+  checkDuration(state, durationMs, target.agent);
   // An ended session gave its authority back. Tier C returns only when asked for.
   need(target.agent.tier !== "C" || isActive(state.view, target.agent) || confirmed, "confirmation_required",
     `The working session of ${target.agent.name} has ended. Confirm that it may work with few questions again.`);
-  target.session.expires = state.view.now + durationMs;
-  return authority(state, "session", `The working session of ${target.agent.name} now ends in ${length(durationMs)}.`);
+  checkTierC(target.agent.tier, durationMs === null, target.agent.name, body);
+  target.session.expires = durationMs && state.view.now + durationMs;
+  return authority(state, "session", `The working session of ${target.agent.name} now ${durationMs === null ? "has no end" : `ends in ${length(durationMs)}`}.`);
 }
 
 export function revoke(state: State, { agentId }: Body<"revoke">) {

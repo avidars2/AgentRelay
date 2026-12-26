@@ -6,6 +6,7 @@ import {
 import { describeIntent } from "../../shared/describe";
 import { elsewhere, onlySupporting, ownerChecks, primaryBar, taskBar } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
+import { runs, timerEnd } from "../../shared/session-end";
 
 export const position = (role: Role, primary: boolean) => `${primary ? "primary" : "supporting"} ${role}`;
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -24,13 +25,13 @@ export const findAgent = (view: WorkspaceView, id: string | null | undefined) =>
   view.agents.find(agent => agent.id === id);
 
 export const hasActiveSession = (view: WorkspaceView, agent: Agent) =>
-  !!agent.session && agent.session.expires > view.now;
+  !!agent.session && runs(agent.session.expires, view.now);
 
 // A primary whose session is about to end. A preview that relies on it can be
 // overtaken, because an ended session changes no version.
 const soon = 600_000;
 export const endsSoon = (view: WorkspaceView, agent: Agent) =>
-  hasActiveSession(view, agent) && agent.session!.expires - view.now <= soon;
+  hasActiveSession(view, agent) && timerEnd(agent.session!.expires) - view.now <= soon;
 
 // Null is not reported, so it is counted apart and never as no machine.
 export function spread(view: WorkspaceView) {
@@ -43,7 +44,7 @@ export function spread(view: WorkspaceView) {
 // Only a session that still runs can take a role or new work.
 export function sessionGate(view: WorkspaceView, agent: Agent): Capability {
   if (!agent.session) return { available: false, reason: `${agent.name} has no working session.` };
-  if (agent.session.expires <= view.now) {
+  if (!runs(agent.session.expires, view.now)) {
     return { available: false, reason: `The working session of ${agent.name} has ended. Extend it in Machines first.` };
   }
   return { available: true };

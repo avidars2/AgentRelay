@@ -4,6 +4,7 @@ import type { Kinds } from "./router.js";
 import { article, type Grant, type TextRules } from "./rules.js";
 import { tierMeans } from "./telling.js";
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 
 export type Sender = {
   // null: neither is known, or it is a managed guest.
@@ -100,7 +101,7 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
     const chat = own ? "chat on another computer that the operator marked as his own" : "chat on this computer";
     const where = `A ${chat}`;
     if (!grant) return said(`${where}. ${own ? "That computer does not list it any more, or the operator revoked its access here." : "The operator revoked its access."} It is not an orchestrator. ${asData}`);
-    if (grant.expires <= clock()) return said(`${where}. Its working session has ended. It is not an orchestrator now. ${asData}`);
+    if (!runs(grant.expires, clock())) return said(`${where}. Its working session has ended. It is not an orchestrator now. ${asData}`);
     if (paused) return said(`${where}. The operator has paused it. It is not an orchestrator now.`, whilePaused);
     const doing = reader.role === "orchestrator" ? forOrchestrators : from.lead === null && !from.others ? nobodyAssigns : notItsWork;
     if (grant.role !== "orchestrator") return said(`${where}. It is ${article(grant.role)} here and not an orchestrator.`, doing);

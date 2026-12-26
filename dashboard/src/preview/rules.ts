@@ -9,6 +9,7 @@ import { ownOperator } from "../shared/elsewhere";
 import { clockFrom } from "../shared/format";
 import { endedOf, held } from "../shared/held";
 import { reachOfYours } from "../shared/own-text";
+import { runs } from "../shared/session-end";
 import { agreed, reportOwn } from "./own";
 import { need, type Meta, type State } from "./types";
 
@@ -43,7 +44,7 @@ export const isClosed = (task: TaskView) =>
 export const findAgent = (view: WorkspaceView, id: string | null) =>
   view.agents.find(agent => agent.id === id);
 export const isActive = (view: WorkspaceView, agent: Agent | undefined): agent is Agent =>
-  !!agent?.session && agent.session.expires > view.now;
+  !!agent?.session && runs(agent.session.expires, view.now);
 export const primaryOf = (view: WorkspaceView, role: Role) =>
   view.agents.find(agent => agent.role === role && agent.primary && isActive(view, agent));
 

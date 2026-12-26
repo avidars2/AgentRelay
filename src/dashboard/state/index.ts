@@ -1,5 +1,6 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { TaskService } from "../../task-service.js";
 import type { Agent, Client, AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
@@ -57,6 +58,7 @@ export type StateOptions = {
   wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
   // The role prompts of now, and their bounds.
   rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
+  noEnd?(): NonNullable<WorkspaceView["noEnd"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -115,7 +117,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
       { waiting: texts?.counts, fromOwn: texts?.fromOwn, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
         wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, ownClient: options.own?.client });
-    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
+    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && runs(grant.expires, now));
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
@@ -134,6 +136,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
+      ...options.noEnd && { noEnd: options.noEnd() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);

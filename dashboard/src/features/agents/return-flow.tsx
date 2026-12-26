@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { capability, defaultSession, readsAsOperator, sessionPresets, type Agent, type Capability, type Client, type WorkspaceView } from "../../contracts";
+import { capability, defaultSession, readsAsOperator, type Agent, type Capability, type Client, type SessionLength, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
-import { Button, Facts, Field, Unknown } from "../../components/ui";
+import { Button, Facts, Unknown } from "../../components/ui";
 import { useFollowUps, type After, type FollowUp } from "../../shared/follow-up";
+import { elsewhere } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
+import { noEndBar, noEndPledge, noEndText } from "../../shared/no-end";
 import { operatorName } from "../../shared/own";
 import { asWritten } from "../../shared/plain-text";
 import { useWorkspace } from "../../shared/workspace";
@@ -12,7 +14,7 @@ import { EndedWork } from "../machines/sessions";
 import { useAgentActions, type FlowOf } from "./actions";
 import { ClaimFacts } from "./chats";
 import { count, findAgent, position, startPosition, stillDirects } from "./model";
-import { Gone, Outdated } from "./parts";
+import { Gone, LengthField, Outdated } from "./parts";
 import { waitingCount } from "./reach";
 import { isAway, namesakes, returning, returnMs } from "./returning";
 
@@ -98,11 +100,12 @@ function steps(old: Agent, client: Client, seen: WorkspaceView, revoke: boolean)
 export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
   const { view } = useWorkspace();
   const follow = useFollowUps();
-  const [durationMs, setDurationMs] = useState<typeof sessionPresets[number]>(defaultSession);
+  const [durationMs, setDurationMs] = useState<SessionLength>(defaultSession);
   const [revoke, setRevoke] = useState(true);
   // Both hold for exactly what was shown when the operator ticked them.
   const [compared, setCompared] = useState<string>();
   const [agreedTo, setAgreedTo] = useState<string>();
+  const [endless, setEndless] = useState<string>();
   const name = findAgent(view, action.agentId)?.name ?? "this agent";
   // Read from the newest view: the old chat can come back while this is open.
   const now = returning(view, clientOf(view, action.clientId));
@@ -159,11 +162,10 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
         <ul className="agent-plain" aria-label={`What happens to the old ${old.name}`}>{revoke
           ? <><EndedWork seen={seen} agents={[{ ...old, primary: false }]} />
             {texts > 0 && <li>Messages that wait for it fail.</li>}</>
-          : <li>There are then two agents with the name {old.name}. If the old conversation opens and joins again, it is the old one again.</li>}</ul>
-        <Field label="Working session length">
-          <select value={durationMs} onChange={event => setDurationMs(Number(event.target.value) as typeof durationMs)}>
-            {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
-          </select></Field>
+          : <li>There are then two agents with the name {old.name}. If the old conversation opens and joins again, it is the old one again.{old.session?.expires === null &&
+            ` The old ${old.name} has no end, so it stays until you revoke it.`}</li>}</ul>
+        <LengthField length={durationMs} bar={noEndBar(seen, client)} change={next => { setDurationMs(next); setEndless(undefined); }} />
+        {seen.noEnd && noEndBar(seen, client) && <p className="text-muted">{noEndBar(seen, client)}</p>}
         <section className="agent-preview" aria-label="What changes">
           <p><strong>This chat starts a new working session as {old.name}, {position(old.role, primary)}, tier {old.tier}.</strong></p>
           <ul>
@@ -174,7 +176,9 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
             {wake && <li>{wake.enabled ? `It may be woken up to ${count(wake.perHour, "time")} an hour.` : "It is not woken, as the old one was not."}</li>}
             {(old.keptHere || client.keptBefore) && <li>You keep the old {old.name} on this computer only, and the new one as well. No other computer is told of it.</li>}
             {old.session?.paused && <li>The old {old.name} is paused, so the new one is paused as soon as it has started.</li>}
-            <li>The working session ends by itself after {span(durationMs)}. How long the old one was is not known.</li>
+            <li>{durationMs === null ? noEndText(elsewhere(seen, client)) : `The working session ends by itself after ${span(durationMs)}.`}{" "}
+              {old.session?.expires !== null ? "How long the old one was is not known."
+                : durationMs !== null && `The old ${old.name} had no end. This one has one unless you choose No end.`}</li>
             <li>Nothing moves to the new chat. Tasks stay with the old {old.name}.{texts > 0 &&
               ` ${count(texts, "message")} that ${texts === 1 ? "waits" : "wait"} for it ${texts === 1 ? "does" : "do"} not go to the new one.`}</li>
             <li>{approvalsEnd}</li>
@@ -184,6 +188,10 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
           <input type="checkbox" checked={agreedTo === choice(seen, old)}
             onChange={event => setAgreedTo(event.target.checked ? choice(seen, old) : undefined)} />
           {pledge(seen, old)}</label>}
+        {old.tier === "C" && durationMs === null && <label className="check">
+          <input type="checkbox" checked={endless === choice(seen, old)}
+            onChange={event => setEndless(event.target.checked ? choice(seen, old) : undefined)} />
+          {noEndPledge(old.name)}</label>}
         {!acted && <Outdated seen={seen} />}
       </>;
     }}
@@ -191,8 +199,10 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
       const client = clientOf(seen, action.clientId), old = findAgent(seen, action.agentId);
       if (!client || !old || readsAsOperator(asWritten(old).name) || !still || compared !== client.fingerprint) return null;
       if (old.tier === "C" && agreedTo !== choice(seen, old)) return null;
+      const both = old.tier === "C" && durationMs === null;
+      if ((durationMs === null && noEndBar(seen, client)) || (both && endless !== choice(seen, old))) return null;
       const wake = wakeOf(seen, old);
       return { kind: "grant", clientId: client.id, name: asWritten(old).name, role: old.role, tier: old.tier, durationMs,
-        confirmed: old.tier === "C", ...wake && { wake }, ...(old.keptHere || client.keptBefore) && { keepHere: true }, policyVersion: seen.policyVersion };
+        confirmed: old.tier === "C", ...both && { noEndConfirmed: true as const }, ...wake && { wake }, ...(old.keptHere || client.keptBefore) && { keepHere: true }, policyVersion: seen.policyVersion };
     }} />;
 }

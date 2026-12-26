@@ -9,6 +9,8 @@ import { clockOn, left, tierText } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
 import { textRule } from "../../shared/limits";
 import { tierThere } from "../../shared/own";
+import { noEndPledge } from "../../shared/no-end";
+import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { RolePromptLink } from "../agents/role-prompts";
 import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
@@ -99,11 +101,12 @@ function AgentTiers() {
       tone={toC ? "danger" : "primary"}
       acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before upload, spend, deploy or destructive work.`
         : undefined}
+      acknowledgeAlso={seen => toC && seen.agents.find(item => item.id === change.agentId)?.session?.expires === null ? noEndPledge(change.name) : undefined}
       impact={seen => change && <TierImpact seen={seen} change={change} />}
-      body={(seen, { confirmed }) => {
+      body={(seen, { confirmed, also }) => {
         const agent = seen.agents.find(item => item.id === change?.agentId);
         return change && agent && agent.tier !== change.tier && !above(agent, change.tier) ? { kind: "tier", agentId: agent.id, tier: change.tier,
-          confirmed: toC && confirmed, policyVersion: seen.policyVersion } : null;
+          confirmed: toC && confirmed, ...also && { noEndConfirmed: true as const }, policyVersion: seen.policyVersion } : null;
       }} />
   </section>;
 }
@@ -127,8 +130,9 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
     <ul>
       <li>{agent.name} asks you {change.tier > agent.tier ? "less" : "more"} often, from its next operation on.
         Work in flight is not interrupted.</li>
-      {change.tier === "C" && agent.session && agent.session.expires > seen.now && <li>The working session has{" "}
-        {left(seen, agent.session.expires)} and ends {clockOn(seen, agent.session.expires)}. Tier C ends with it, unless you extend it.</li>}
+      {change.tier === "C" && agent.session && runs(agent.session.expires, seen.now) && <li>{agent.session.expires === null
+        ? "The working session has no end, so tier C does not end by itself."
+        : `The working session has ${left(seen, agent.session.expires)} and ends ${clockOn(seen, agent.session.expires)}. Tier C ends with it, unless you extend it.`}</li>}
       {change.tier === "A" && <li>{agent.name} may then write no messages to other agents. One of its messages that still
         waits fails at once.</li>}
       {agent.tier === "A" && <li>{agent.name} may then write messages to other agents where a role communication limit with

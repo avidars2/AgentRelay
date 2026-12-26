@@ -8,6 +8,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { readsAsOperator, sessionPresets, type Agent, type Client, type Machine, type Role, type Tier, type WorkspaceView } from "../../../dashboard/src/contracts.js";
+import { runs, timerEnd, type End } from "../../../dashboard/src/shared/session-end.js";
+import { running } from "../../task-authority.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { NotSettled, type DeviceService } from "../devices/index.js";
 import { longestHoldMs, type Timers } from "../messages/index.js";
@@ -20,7 +22,8 @@ import type { TextRules } from "./rules.js";
 // limit here: let the chains of agents start again, or wake a chat past the limits on
 // wakes. null: without a limit.
 export const restartLimits = { first: 15, most: 120 } as const;
-const hourMs = 60 * 60_000;
+const minuteMs = 60_000;
+const hourMs = 60 * minuteMs;
 // Nobody asks what a message lifted once it cannot wait any more. That is the longest
 // time that the operator can set, and not the one of now: he can make it longer while
 // the message waits, and what was forgotten by then would lift a limit again.
@@ -43,13 +46,15 @@ const driftMs = 30_000;
 // What sessions/index.ts does for a session that another computer keeps.
 export type MirroredSessions = {
   start(tx: OperatorConsole, request: { fingerprint: string; machine: string; name: string | null; role: Role; tier: Tier; ttlMs: number }): string;
-  setEnd(session: string, expires: number): void;
+  // null: no end, which is only for a store where takesNoEnd() is true.
+  setEnd(session: string, expires: End): void;
+  takesNoEnd(): boolean;
   setName(session: string, name: string | null): void;
   // For one that has just started.
   pause(session: string): void;
 };
 type Content = Pick<OwnState, "mark" | "yours" | "routes" | "work"> &
-  { grants: (Omit<Grant, "left"> & { expires: number })[] | null };
+  { grants: (Omit<Grant, "left" | "noEnd"> & { expires: End })[] | null };
 type Grant = NonNullable<OwnState["grants"]>[number];
 type Link = {
   // The approved key at the time when the link came up.
@@ -77,7 +82,7 @@ const plain = (name: string) => name.trim().toLowerCase();
 const lower = (a: Tier, b: Tier): Tier => a < b ? a : b;
 const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
 
-export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
+export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, withoutEndOn, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
   db: DatabaseSync;
   devices: Pick<DeviceService, "list" | "proven" | "mark" | "marked" | "unmark" | "note" | "send">;
   tasks: Pick<TaskService, "batch" | "openOf">;
@@ -85,6 +90,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   rules: Pick<TextRules, "grantOf" | "grantOfKey">;
   // The sessions of the chats of a machine here, whoever started them.
   sessionsOf(machine: string): string[];
+  // Every session without an end there, also one whose chat is not known after a crash.
+  withoutEndOn(machine: string): string[];
   // The chat of another machine that has this session, whoever started it.
   chatOf(session: string): { machine: string; chat: string } | null;
   // Whether this session is of a chat that joined on this computer.
@@ -111,6 +118,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // kept: chats of this computer that no other one is told of, by their keys, so that
   // the choice is still known when such a chat gets a new session. lifts: messages from
   // there that lifted a limit, and when last. woke: it cannot wake past a limit again.
+  // heard: when home last said what holds there, while it has a chat here without an end.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_own_peers (machine TEXT PRIMARY KEY, mine TEXT NOT NULL, theirs TEXT NOT NULL, routes TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_chats (key TEXT PRIMARY KEY, machine TEXT NOT NULL, chat TEXT NOT NULL, session TEXT UNIQUE, tier TEXT NOT NULL,
       choice TEXT, home TEXT NOT NULL, paused INTEGER NOT NULL, refused INTEGER NOT NULL) WITHOUT ROWID;
@@ -126,6 +134,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     CREATE TRIGGER IF NOT EXISTS dash_own_differs_forgotten AFTER DELETE ON dash_device_machines BEGIN DELETE FROM dash_own_differs WHERE machine = OLD.machine; END;
     CREATE TABLE IF NOT EXISTS dash_own_kept_keys (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT, kept INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_lifts (message TEXT PRIMARY KEY, at INTEGER NOT NULL, woke INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_own_heard (machine TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TRIGGER IF NOT EXISTS dash_own_heard_dropped AFTER DELETE ON dash_own_chats
+      WHEN NOT EXISTS (SELECT 1 FROM dash_own_chats WHERE machine = OLD.machine)
+      BEGIN DELETE FROM dash_own_heard WHERE machine = OLD.machine; END;
     CREATE TABLE IF NOT EXISTS dash_own_settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), restarts INTEGER);`);
   db.prepare("INSERT OR IGNORE INTO dash_own_settings VALUES (1, ?)").run(restartLimits.first);
   const allPeers = db.prepare("SELECT * FROM dash_own_peers ORDER BY machine");
@@ -155,9 +167,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const allWoken = db.prepare("SELECT message FROM dash_own_lifts WHERE woke = 1");
   const addLift = db.prepare("INSERT INTO dash_own_lifts VALUES (?, ?, ?) ON CONFLICT(message) DO UPDATE SET at = excluded.at, woke = max(woke, excluded.woke)");
   const forgetWoke = db.prepare("UPDATE dash_own_lifts SET woke = 0 WHERE message = ?");
+  const endless = db.prepare(`SELECT c.machine, c.session, s.name, h.at FROM dash_own_chats AS c JOIN task_grants AS g USING (session)
+    LEFT JOIN dash_sessions AS s USING (session) LEFT JOIN dash_own_heard AS h ON h.machine = c.machine WHERE g.expires IS NULL ORDER BY c.key`);
+  const setHeard = db.prepare("INSERT OR REPLACE INTO dash_own_heard VALUES (?, ?)");
   // In the order in which the sessions began, so a new one never displaces another.
   const grants = db.prepare(`SELECT g.session, g.role, g.tier, g.expires, s.name, s.paused FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session)
-    ORDER BY g.expires <= ?, g.rowid`);
+    ORDER BY NOT ${running("g.expires")}, g.rowid`);
   const routes = db.prepare("SELECT sender AS \"from\", recipient AS \"to\", tier FROM task_routes ORDER BY sender, recipient");
 
   // The stored rows, asked for with each text and each view, so they are read only
@@ -303,7 +318,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const now = clock();
     return grants.all(now).filter(row => isOwnChat(String(row.session)) && !isKept(String(row.session))).slice(0, maxChats)
         .map(row => ({ chat: chatName(String(row.session), machine), name: shownName(row.name), role: row.role as Role, tier: row.tier as Tier,
-          expires: Number(row.expires) > now ? Number(row.expires) : 0, paused: row.paused === 1 }));
+          expires: runs(row.expires as End, now) ? row.expires as End : 0, paused: row.paused === 1 }));
   }
   // What chats of that computer have to do here, for its page and for those chats. Only
   // those with something to say, so most changes here cause no frame.
@@ -323,7 +338,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const { grants, ...rest } = JSON.parse(content) as Content;
     const now = clock();
     devices.send(machine, { op: "own_state", v: 1, rev, seen: link.applied ? link.heard!.rev : null, ask, ...rest,
-      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.min(longest, Math.max(0, expires - now)) })) } satisfies OwnState);
+      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.min(longest, Math.max(0, timerEnd(expires) - now)), ...expires === null && { noEnd: true as const } })) } satisfies OwnState);
   }
   function later(machine: string, link: Link, ms: number, run: () => void) {
     if (link.sent.timer !== undefined) timers.clear(link.sent.timer);
@@ -370,7 +385,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A" || before?.lowered === 1;
     const paused = pausedHere.get(session) !== undefined, held = paused || before?.held === 1;
     // A session that has ended says nothing about now, and one that he revoked is over anyway.
-    const differs = before && Number(grant.expires) > clock() && !revokedHere(before.key) &&
+    const differs = before && runs(grant.expires as End, clock()) && !revokedHere(before.key) &&
       ((before.lowered === 1 && grant.tier !== "A") || (before.held === 1 && !paused));
     read = null;
     // What he chose last counts.
@@ -408,7 +423,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // Ends what the mark gave to that computer, and the mark itself.
   function end(machine: string) {
     stored(tx => {
-      const ids = sessionsOf(machine);
+      const ids = [...new Set([...sessionsOf(machine), ...withoutEndOn(machine)])];
       for (const session of ids) setAside(machine, session);
       for (const session of ids) tx.run({ op: "revoke", session });
       forgetChats.run(machine);
@@ -442,6 +457,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const from = nameOf(machine);
     const { changes, sooner } = limitsOf(machine);
     let complete = true;
+    // An old store here takes no such session. Then it has the longest time instead.
+    const takesNoEnd = sessions.takesNoEnd();
     const may = () => {
       const free = changes();
       complete &&= free;
@@ -467,7 +484,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         dropRow.run(key);
       }
       for (const [key, grant] of wanted) {
-        const { chat, role, left } = grant;
+        const { chat, role, left } = grant, noEnd = grant.noEnd === true && takesNoEnd;
         const refusedName = grant.name !== null && readsAsOperator(grant.name);
         const name = refusedName ? null : grant.name;
         const row = known.get(key);
@@ -476,11 +493,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         if (!row?.session || !rules.grantOf(row.session)) {
           const byHand = rules.grantOfKey(key);
           // The operator here started one himself. It is his while it lasts.
-          if (left < 1_000 || (byHand && byHand.expires > tx.now) || !may()) continue;
+          if (left < 1_000 || (byHand && runs(byHand.expires, tx.now)) || !may()) continue;
           if (byHand) setAside(machine, byHand.session);
           const aside = facts().aside.get(key);
           const tier = lower(grant.tier, aside?.lowered ? "A" : "B");
           const session = sessions.start(tx, { fingerprint: key, machine, name, role, tier, ttlMs: left });
+          if (noEnd) sessions.setEnd(session, null);
           if (aside?.held) sessions.pause(session);
           if (aside) dropAside.run(key);
           save({ key, machine, chat, session, tier, choice: aside?.lowered ? "A" : null, home: grant.tier, paused: Number(grant.paused), refused: 0 });
@@ -490,21 +508,26 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         const { session } = row;
         const here = rules.grantOf(session)!;
         const next: Row = { ...row, home: grant.tier, paused: Number(grant.paused) };
-        const ended = here.expires <= tx.now;
+        const ended = !runs(here.expires, tx.now);
+        // Its end was taken away just now.
+        let endGone = false;
         if (!left && !ended) {
           changes();
           sessions.setEnd(session, tx.now);
         }
-        else if (left && (ended || Math.abs(here.expires - tx.now - left) > driftMs)) {
+        else if (left && (ended || noEnd !== (here.expires === null) || (!noEnd && Math.abs(timerEnd(here.expires) - tx.now - left) > driftMs))) {
           // An earlier end can move again and again, so also that has a limit: 16 in a
           // minute for all chats of that computer together, on top of the changes.
-          const free = changes() || (!ended && here.expires > tx.now + left && sooner());
+          const free = changes() || (!ended && !noEnd && timerEnd(here.expires) > tx.now + left && sooner());
           complete &&= free;
-          if (free) sessions.setEnd(session, tx.now + left);
+          if (free) {
+            sessions.setEnd(session, noEnd ? null : tx.now + left);
+            endGone = noEnd;
+          }
         }
         // What the operator here chose since the last look.
         if (here.tier !== row.tier) next.choice = here.tier;
-        if (here.role !== role && rules.grantOf(session)!.expires > tx.now && may()) {
+        if (here.role !== role && runs(rules.grantOf(session)!.expires, tx.now) && may()) {
           tx.run({ op: "role", session, role, primary: false });
           // Tier C never follows a session into another role.
           if (next.choice === "C") next.choice = null;
@@ -512,6 +535,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         }
         // Tier C counts here only while home gives it. After that it is asked for again.
         if (next.choice === "C" && grant.tier !== "C") next.choice = null;
+        // He confirmed tier C for a session with an end. Without one he confirms both here.
+        if (next.choice === "C" && endGone) {
+          next.choice = null;
+          note(name, `it has no end on ${from} now, so tier C has to be confirmed here again.`);
+        }
         const tier = lower(next.choice ?? "B", grant.tier);
         const now = rules.grantOf(session)!.tier;
         if (tier !== now && (changes() || tier < now)) {
@@ -526,6 +554,55 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     adoptAll();
     dropped();
     return complete;
+  }
+
+  // Home alone ends a session without an end, and it may never say so: he removed the trust
+  // there, or that computer is gone. So one here lasts for the longest time after home was
+  // heard last. When home speaks again and still keeps it, apply() gives it back.
+  let homeTimer: unknown;
+  // lost: the machine whose link just ended, after it was heard. That can be in the middle of
+  // other work, so then only the timer ends one.
+  function watchHomes(lost?: { heard: string | null }) {
+    if (homeTimer !== undefined) timers.clear(homeTimer);
+    homeTimer = undefined;
+    if (closed) return;
+    let next: number | null = clock() + minuteMs, ended = false;
+    // A store that is locked or full stops nothing else. Then this looks again in a minute.
+    try { ({ next, ended } = lookAtHomes(lost)); } catch {}
+    // An hour at most, also because a timer may stand still while the computer sleeps.
+    if (next !== null) homeTimer = timers.set(() => {
+      homeTimer = undefined;
+      watchHomes();
+    }, Math.min(hourMs, Math.max(1, next - clock())));
+    if (ended) changed();
+  }
+  // Returns when to look again, or null.
+  function lookAtHomes(lost?: { heard: string | null }) {
+    const rows = endless.all() as { machine: string; session: string; name: string | null; at: number | null }[];
+    if (!rows.length) return { next: null, ended: false };
+    const now = clock();
+    const over: typeof rows = [];
+    let next = Infinity;
+    for (const machine of new Set(rows.map(row => row.machine))) {
+      const its = rows.filter(row => row.machine === machine);
+      let at = its[0]!.at;
+      const listens = hears(machine);
+      // While it is heard, the time is stored once an hour, and once more when that ends.
+      if (at === null || (listens && now - at >= hourMs) || (lost?.heard === machine && now - at < hourMs)) setHeard.run(machine, at = now);
+      if (!lost && !listens && now - at >= longest) over.push(...its);
+      else next = Math.min(next, at + (listens ? hourMs : longest));
+    }
+    if (over.length) {
+      stored(tx => {
+        for (const { machine, session, name } of over) {
+          sessions.setEnd(session, tx.now);
+          devices.note(machine, `${name ?? "A chat"}, from ${nameOf(machine)}: its working session here ended, because ${nameOf(machine)} was not heard for 7 days. ` +
+            "It comes back when that computer is heard again and still keeps it.");
+        }
+      });
+      dropped();
+    }
+    return { next: next < Infinity ? next : null, ended: over.length > 0 };
   }
 
   function hear(machine: string, link: Link, state: OwnState) {
@@ -566,6 +643,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       }
       adoptAll();
       watchRoom();
+      watchHomes();
     },
 
     // The limit that another computer of the operator has for a text between these
@@ -621,6 +699,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       if (news) {
         busy = true;
         try { hear(machine, link, state); } finally { busy = false; }
+        watchHomes();
       }
       flush(machine, link, state.ask);
       if (news) changed();
@@ -633,7 +712,9 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     down(machine: string) {
       const link = links.get(machine);
       if (link?.sent.timer !== undefined) timers.clear(link.sent.timer);
+      const heard = hears(machine) ? machine : null;
       links.delete(machine);
+      watchHomes({ heard });
     },
 
     // The first of these messages of the operator from another computer that may wake a
@@ -752,6 +833,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     close() {
       closed = true;
       watchRoom();
+      watchHomes();
       for (const { sent } of links.values()) if (sent.timer !== undefined) timers.clear(sent.timer);
       links.clear();
     }

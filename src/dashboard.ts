@@ -95,6 +95,10 @@ const startLive = (port: number, lan: string | undefined, codex?: string) => ass
     console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");
     show(link);
   }
+}).then(app => {
+  const noEnd = app.sessions.noEnd();
+  if (!noEnd.available) console.error(noEnd.reason);
+  return app;
 });
 
 process.umask(0o077);
