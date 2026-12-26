@@ -1218,3 +1218,25 @@ before the first byte of a file. [How it works](ar7/transfer.md) is on a page of
   broken off are removed before the answer.
 - **Not run.** Two real computers, Windows, and a browser.
 - **Next.** The files themselves, without packing. Packing and going on inside a file come after the first real transfer.
+
+## 2026-12-26 · AR7, sixth piece, third part: running and past transfers on the page Files
+
+On the branch `feat/ar7-6d-transfers`, from the first part of the fourth piece. It is built against types that no
+service fills yet, so it appears only in the preview, in the new scenario "Files on the way".
+
+- **Built.** Transfers that wait or run stand first on the page, each with its two chats, name, size, state and reason,
+  and how far it is. The record of transfers stands last, in parts of 50 lines. The details of one give its path on this
+  computer, what allowed it, its times, the digests, what was left out, and its files in parts of 500.
+- **Who says it.** On the computer that sends, "arrived" stands there only as the word of the other computer. Missing space is
+  told in whole GB. A pause without a code from the service is explained by what the page knows itself.
+- **Cancel and clear.** Both say what goes and what stays. Pausing by hand comes later, as the owner decided.
+- **The bell.** It rings only for a failed transfer. An arrived one stands under Finished. Designs C and D treated each such
+  entry as a task, and that is corrected.
+- **Approved folders.** A running transfer stops at its next piece when its folder is removed or its chat is taken off. The two
+  dialogs said the opposite until now.
+- **After the review.** The record tells at once that a transfer ended, also when it cannot be read again. A read that
+  failed is made again with the next change. Open details follow the record. Sentences about a `.git` folder, a path and
+  the last check now say only what happened, and when.
+- **In the service.** The action to cancel a transfer exists and is always refused, until something sends files.
+- **Not run.** A real transfer, a real record through the browser, Safari, and Windows.
+- **Next.** The received folder on the same page. The service has to fill the view and answer for the record.

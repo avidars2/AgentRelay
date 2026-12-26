@@ -51,6 +51,8 @@ export type Story = {
   routes?: RouteRule[];
   // Whether this computer has approved folders and a transfer question.
   files?: true;
+  // Transfers in every state, and a record of older ones.
+  transfers?: true;
   unavailable?: Partial<Record<IntentKind, Capability>>;
 };
 
@@ -236,6 +238,28 @@ const pairedComputers: Story = {
     [28, "heron", "say", "message", "iris", "I read them. The zoom levels are wrong in two places.",
       { answers: "iris", got: { iris: "delivered" } }],
     [28, "service", "wake", "iris", "read"]
+  ]
+};
+
+// As the paired computers, but the Build laptop is the operator's own one and both sides
+// are marked. Heron has its session there, with tier C. The Design PC says that it
+// is marked there, and this computer has no mark for it. Flint is also the primary
+// builder of the Build laptop.
+const ownComputers: Story = {
+  ...pairedComputers, files: true, client: "client-maple", without: pairedComputers.without?.filter(id => id !== "compass-icons"),
+  own: { settings: { ...startLimit, routes: [{ machine: "mobile", from: "reviewer", to: "builder", tier: "B" }] },
+    here: ["mobile"], marked: ["mobile", "remote"], kept: ["wren"] },
+  homes: { "client-maple": { name: "Linden", role: "builder", tier: "B", leftMs: 200 * minute } },
+  agents: { ...pairedComputers.agents, heron: { home: { tier: "C", paused: false } },
+    flint: { ...pairedComputers.agents?.flint, worksAt: [{ machine: "mobile", tasks: 2, running: 1, primary: true, paused: false }] } },
+  events: [
+    ...pairedComputers.events,
+    // One that can be handed to the other computer.
+    ...work("compass-icons", "flint", { deliver: 34, accept: 33 }),
+    [22, "operator", "say", "instruction", "heron", "Write down which two zoom levels are wrong.", { got: { heron: "delivered" } }],
+    [18, "operator", "say", "instruction", "iris", "Heron has the list of the zoom levels. Ask it for that.",
+      { on: "mobile", got: { iris: "delivered" } }],
+    [17, "service", "wake", "iris", "read"]
   ]
 };
 
@@ -443,25 +467,7 @@ export const stories: Record<Scenario, Story> = {
   // Build laptop and has a session here. Moss joined on the Design PC, where its
   // session is over. The chat got a new one there, so it waits as a new client.
   "Paired computers": pairedComputers,
-  // The same, but the Build laptop is the operator's own computer and both sides
-  // are marked. Heron has its session there, with tier C. The Design PC says that it
-  // is marked there, and this computer has no mark for it. Flint is also the primary
-  // builder of the Build laptop.
-  "Your own computers": {
-    ...pairedComputers, files: true, client: "client-maple", without: pairedComputers.without?.filter(id => id !== "compass-icons"),
-    own: { settings: { ...startLimit, routes: [{ machine: "mobile", from: "reviewer", to: "builder", tier: "B" }] },
-      here: ["mobile"], marked: ["mobile", "remote"], kept: ["wren"] },
-    homes: { "client-maple": { name: "Linden", role: "builder", tier: "B", leftMs: 200 * minute } },
-    agents: { ...pairedComputers.agents, heron: { home: { tier: "C", paused: false } },
-      flint: { ...pairedComputers.agents?.flint, worksAt: [{ machine: "mobile", tasks: 2, running: 1, primary: true, paused: false }] } },
-    events: [
-      ...pairedComputers.events,
-      // One that can be handed to the other computer.
-      ...work("compass-icons", "flint", { deliver: 34, accept: 33 }),
-      [22, "operator", "say", "instruction", "heron", "Write down which two zoom levels are wrong.", { got: { heron: "delivered" } }],
-      [18, "operator", "say", "instruction", "iris", "Heron has the list of the zoom levels. Ask it for that.",
-        { on: "mobile", got: { iris: "delivered" } }],
-      [17, "service", "wake", "iris", "read"]
-    ]
-  }
+  "Your own computers": ownComputers,
+  // The same, with files on their way in both directions.
+  "Files on the way": { ...ownComputers, transfers: true }
 };

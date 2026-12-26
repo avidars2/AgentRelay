@@ -82,7 +82,7 @@ export type Need = {
   open: string;
 };
 const sectionText: Partial<Record<Alert["target"]["section"], string>> = {
-  Agents: "Open agent", Machines: "Open machine", Messages: "Open message", Tasks: "Open task"
+  Agents: "Open agent", Machines: "Open machine", Messages: "Open message", Tasks: "Open task", Files: "See the transfer"
 };
 // A name alone does not say what is wrong with it.
 const named: Partial<Record<Alert["kind"], (name: string) => string>> = {

@@ -10,6 +10,7 @@ import * as people from "./people";
 import { setRolePrompt, setRoleReminder } from "./role-prompts";
 import { activeAgent, findAgent, isReachable, primaryOf } from "./rules";
 import { advance, checkVersion, createTask, findTask, record, type Op } from "./tasks";
+import * as transfers from "./transfers";
 import { need, Refused, type State } from "./types";
 
 const tiers = ["A", "B", "C"];
@@ -160,6 +161,7 @@ function perform(state: State, body: IntentBody): string {
     case "transfer_allow": return files.allowTransfer(state, body);
     case "transfer_refuse": return files.refuseTransfer(state, body);
     case "record_clear": return files.clearRecord(state);
+    case "transfer_cancel": return transfers.cancelTransfer(state, body);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

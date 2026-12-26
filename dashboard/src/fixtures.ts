@@ -6,6 +6,7 @@ import { derive, findAgent } from "./preview/rules";
 import { filesAt, noFiles } from "./preview/files";
 import { agents, machines, noChats, seedTime, sharedEvents, stories, tasks, type Event } from "./preview/seeds";
 import { advance, createTask, findTask } from "./preview/tasks";
+import { noRecord, transfersAt } from "./preview/transfers";
 import type { State } from "./preview/types";
 import type { Address, Role, Scenario, WorkspaceView } from "./contracts";
 import { defaultRolePrompts, rolePromptBounds } from "./shared/role-prompts";
@@ -43,7 +44,7 @@ const prints: Record<string, string> = { iris: "91b7-3c05-e2d8", rowan: "0f6a-d7
 
 // A complete synthetic starting point. No live store, provider or clock.
 export function seed(scenario: Scenario): State {
-  const story = stories[scenario];
+  const story = stories[scenario], moving = story.transfers ? transfersAt(seedTime) : null;
   const state: State = {
     view: {
       id: "studio-demo", name: "Example Game Studio", version: 1, policyVersion: 7, mode: "preview", now: seedTime,
@@ -55,13 +56,13 @@ export function seed(scenario: Scenario): State {
         ...story.routes ?? []],
       ...story.joined && structuredClone(story.joined), ...story.own && { own: structuredClone(story.own.settings) },
       rolePrompts: { prompts: defaultRolePrompts(), bounds: { ...rolePromptBounds } },
-      ...story.files && filesAt(seedTime),
+      ...story.files && { ...filesAt(seedTime), transfers: moving?.transfers ?? [], recordVersion: moving?.recordVersion ?? 0 },
       runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.files ? {} : noFiles, ...story.unavailable }
     },
     meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], marked: [...story.own?.marked ?? []], homes: { ...story.homes }, woken: {}, ignored: {}, looked: {},
-    depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: []
+    depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: [], record: moving?.record ?? noRecord()
   };
   // Every other agent is a guest. Only Heron has not said how it takes text.
   for (const agent of state.view.agents) if (agent.messaging.available) agent.kind = "guest";
