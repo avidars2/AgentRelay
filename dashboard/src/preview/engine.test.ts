@@ -7,7 +7,7 @@ import { heldTasks, removal } from "../shared/removal";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
-import { maxHoldMs } from "./messages";
+import { leaveList, maxHoldMs } from "./messages";
 import { presentOtherKey, setConnected } from "./people";
 import { derive } from "./rules";
 import { advance, createTask } from "./tasks";
@@ -1242,6 +1242,18 @@ test("a chat stays on the list only while something holds it", () => {
   state = done(state, { kind: "cancel", ...on(state, "launch-page") });
   expect(listed(state)).not.toContain("sable");
   expect(state.view.past!.map(item => item.id)).toEqual(["heron", "wren", "sable"]);
+});
+
+test.each<[string, boolean, number | null, boolean]>([
+  ["one without an end stays", false, null, true],
+  ["one that is over goes", false, seed("Normal day").view.now, false],
+  ["one that is over stays while it holds a primary place", true, seed("Normal day").view.now, true]
+])("of the chats without a task and without a connection, %s", (_, primary, expires, stays) => {
+  const state = seed("Normal day");
+  Object.assign(agent(state, "heron"), { primary, session: { expires, paused: false } });
+  machine(state, "mobile").connected = false;
+  leaveList(state);
+  expect(listed(state).includes("heron")).toBe(stays);
 });
 
 test("a chat is removed with every open task it owns or directs, and nothing else goes", () => {
