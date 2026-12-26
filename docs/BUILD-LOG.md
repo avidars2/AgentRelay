@@ -1308,3 +1308,18 @@ The service side is in the fifth piece.
 - **Preview.** The scenario "Your own computers" has a count. The menu Simulate reaches the limit here or on the other computer.
 - **Not run.** Anything with the service, two real computers, and Windows.
 - **Next.** The pages for receiving and for transfers are joined on Files.
+
+## 2026-12-26 · AR7, sixth piece: the parts of the pages joined
+
+On the branch `feat/ar7-6-pages-join`, from the received folder and the limit of the fifth piece and the step about second names.
+
+- **Joined.** Receiving, the limit of transfers and the transfers stand on the pages together. Files shows transfers first, then the received
+  folder, the approved folders and the record. A line at the top leads to the received folder when nothing can arrive or a transfer has no final name.
+- **The record** on the page is that of the service now. The types that the page was first built against are gone. The record appears
+  also while the service sends no transfers yet, because each question gets a line. How much went over the connection is not kept, so it is not shown.
+- **New on the page.** Each time that the record was cleared, a name that is not kept any more, and that only some of the names left out are shown.
+  An end that nobody chose, such as one by the limit, is not called a cancel.
+- **Second names.** The question says when a file that was named by itself has another name on the disk, and that it goes as an ordinary file.
+- **Decided, not built.** An approved folder that was deleted and made again under the same name, or another drive with the same name, needs a new yes.
+- **Not run.** A real transfer, Safari, and Windows.
+- **Next.** Part c of the fifth piece joins the rules with the talk between the computers. After that the pointer to the outside programs goes.

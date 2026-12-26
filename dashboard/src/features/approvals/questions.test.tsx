@@ -110,6 +110,23 @@ test("the question shows every file with its real path, and who, where, how much
   expect(detail()).toHaveTextContent("Heron needs the river picture for the map.");
 });
 
+test("a file with another name on the disk says so on the page and in the dialog, and no other one does", async () => {
+  const view = own(), words = /^This file has another name elsewhere on the disk, .+ It is sent as an ordinary file\.$/;
+  delete get(view, river).places[0]!.otherName;
+  get(view, notes).places[1]!.otherName = true;
+  const { user, push } = await open(view);
+  await user.click(row(/river/));
+  expect(within(detail()).queryByText(words)).toBeNull();
+  await push(next => { get(next, river).places[0]!.otherName = true; });
+  expect(within(detail()).getByText(words)).toBeVisible();
+  await press(user, "Allow once");
+  expect(within(dialog()).getByText(words)).toBeVisible();
+  await user.keyboard("{Escape}");
+  // Of several files only that one says it.
+  await user.click(row(/3 files/));
+  expect(within(detail()).getByText(words).closest("li")).toHaveTextContent("canyon.map");
+});
+
 test("all 50 files of the largest question are on the page and in the dialog", async () => {
   const view = own(), question = get(view, notes);
   question.places = Array.from({ length: askLimits.shown }, (_, index) => ({ path: `/work/notes/${index}.txt`, given: null, outside: "place", bytes: 1, modifiedAt: view.now }));

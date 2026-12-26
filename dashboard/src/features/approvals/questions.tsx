@@ -50,10 +50,11 @@ export function Allowed({ link }: { link: boolean }) {
 // Every place, because he may only say yes to what he saw.
 function Places({ question }: { question: TransferQuestion }) {
   const { places, more, kind } = question;
-  return <><ul className="ap-places">{places.map(({ path, given, outside, bytes, modifiedAt }) => <li key={path}>
+  return <><ul className="ap-places">{places.map(({ path, given, outside, bytes, modifiedAt, otherName }) => <li key={path}>
     <Path>{path}</Path>
     {given !== null && <span className="text-muted">The chat named it as <Path>{given}</Path></span>}
     {kind !== "folder" && <span className="text-muted">{sizeText(bytes)}, changed {moment(modifiedAt)}{kind === "files" && outside && `. ${outsideReasons[outside]}`}</span>}
+    {otherName && <span className="text-muted">This file has another name elsewhere on the disk, and AgentRelay cannot see where. It is sent as an ordinary file.</span>}
   </li>)}</ul>{more > 0 && <p className="callout" data-tone="warn">{fileCount(more)} more {more === 1 ? "is" : "are"} not shown.</p>}</>;
 }
 

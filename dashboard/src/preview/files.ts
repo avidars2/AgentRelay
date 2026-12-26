@@ -26,7 +26,7 @@ export const filesAt = (now: number): Required<Pick<WorkspaceView, "approvedFold
     state: "away", lookedAt: now - 9 * minute, addedAt: now - 400 * minute, changedAt: now - 400 * minute, usedAt: null }],
   folderLook: { id: "look-website", given: "/work/website", path: "/work/website", files: 212, bytes: 48_300_000, whole: true, closed: [".git", "deploy/.ssh"], moreClosed: 0, at: now - 2 * minute },
   transferQuestions: [{ id: "question-river", version: 1, state: "asked", kind: "file",
-    places: [{ path: "/work/game-art/river.png", given: null, outside: "place", bytes: 2_400_000, modifiedAt: now - 70 * minute }], more: 0, outside: 1, tierA: false,
+    places: [{ path: "/work/game-art/river.png", given: null, outside: "place", bytes: 2_400_000, modifiedAt: now - 70 * minute, otherName: true }], more: 0, outside: 1, tierA: false,
     files: 1, bytes: 2_400_000, modifiedAt: now - 70 * minute, leftOut: 0, from: "sable", role: "builder", to: "heron", machine: "mobile",
     reason: "Heron needs the river picture for the map.", add: { path: "/work/game-art", files: 38 }, noAdd: null, askedAt: now - 4 * minute, ends: now + askLimits.waits - 4 * minute },
   // One of three files is outside.
