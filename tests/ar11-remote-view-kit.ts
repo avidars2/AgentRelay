@@ -79,7 +79,9 @@ export async function doors(t: TestContext, f: Service, more: Partial<DoorOption
   const role = createRoleFacts({ db, clock, view: f.view, shown: { sent: more.sent ?? stricterSent }, trusted: machine => f.machine(machine)?.host === true, frozenAt: machine => f.machine(machine)?.host ? false : null,
     wakeOf: agent => page().wakeOf(agent), numberOf: name => page().numberOf(name), restarts: () => page().restarts() });
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady });
-  const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers,
+  // Here the allowance for free actions never runs out. See ar11-door-limit.test.ts.
+  const free = { browser: { atOnce: 1e6, everyMs: 1 }, together: { atOnce: 1e6, everyMs: 1 } };
+  const access = createAccess({ free, state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers,
     bounds: { ...defaults, queueBytes: 1e9, maxHistory: 1e6 } });
   t.after(() => access.stop());
   const local = access.local(() => true);

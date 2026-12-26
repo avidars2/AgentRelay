@@ -52,7 +52,9 @@ async function phone(t: TestContext, f: Service) {
   const role = createRoleFacts({ db, clock, view: f.view, shown: { sent: stricterSent }, trusted: machine => f.machine(machine)?.host === true || f.app.devices.proven(machine),
     frozenAt: () => false, wakeOf: none, numberOf: none, restarts: () => undefined });
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady });
-  const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
+  // Here the allowance for free actions never runs out. See ar11-door-limit.test.ts.
+  const plenty = { browser: { atOnce: 1e6, everyMs: 1 }, together: { atOnce: 1e6, everyMs: 1 } };
+  const access = createAccess({ free: plenty, state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
   t.after(() => access.stop());
   const door = access.relay({ mayAct: proofs.allows, ...plainDoor, history: true });
   const session = door.begin({ id: id(1), expires: f.time.clock() + 30 * 24 * hour })!;

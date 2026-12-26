@@ -3243,3 +3243,45 @@ an open dialog run out of time. It fails in the same places on `epic/ar11` witho
 Not run: a real relay with this page, a phone, Safari and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.5: a limit for actions without a proof
+
+A remote browser could send free actions as fast as they were done. The worst case was setting an agent to the tier that
+it already had. Each one raised the version of the access rules, so approvals ended and the operator at the machine was
+refused each time as out of date: 116 of 116 tries in one minute.
+
+- The door of the relay counts actions without a proof of their own: 10 at once and 5 a minute for one browser, 15 and
+  10 a minute for all together. The strict numbers, until the owner has chosen. They stand in one constant.
+- "Freeze all", ending remote access and an action with its own proof are never refused by it. What an earlier proof
+  covers counts.
+- The same tier or role communication limit from a remote browser keeps its row and raises no version.
+- "Freeze all" from a remote browser while everything is frozen raises no version and leaves no row, so "Revoke all" with
+  a freeze then leaves only the record of the revoke. At the machine it does both, as before.
+
+Six older test files changed in how they are set up, because they send
+more than ten free actions on a clock that stands still. One test resumes work first, because the freeze after it left no
+row otherwise. The rules are in
+[the channel document](ar11/channel.md#actions-without-a-proof-of-their-own).
+
+Open for the owner: the numbers, whether pausing or revoking one chat should count, whether a message that no chat has a
+place for should be refused, and whether the machine should show that a browser ran into the limit.
+
+After the security review, which found no way around the count:
+
+- A second "Freeze all" no longer stopped a resume that was waiting for its touch. Now every freeze ends the open requests
+  for a proof of an action, and at the machine a repeated one raises the version again.
+- "Nothing changed" from a remote browser no longer marks the tier as last set from there.
+- A refused action could throw out the entry of another browser, which then had its ten back. Room is made only for an
+  action that goes on, and whether a browser is signed in is asked by its id.
+
+Known: when the steady clock gives no number, no session holds, so everything from a remote browser is refused, the two
+stops too. It was so before this step. While one browser freezes without end, no other one can finish a proof. The machine can.
+
+Checks after it, with the epic merged in: both typechecks, 2,491 of 2,491 root tests. Ten more planted faults in a copy were each
+caught by a failed assertion. One test of this step was turned round: the same tier from afar leaves the mark as it is. "Freeze on"
+costs 7 statements again. In a flood of one minute no try of the operator at the machine was refused over the same tier, and one of
+119 over the freeze, the one that met the first freeze.
+
+Not run: a browser, a phone, a real passkey, the real credential store, a real relay and Windows.
+
+Next permitted step: the check of this round by the reviewer.

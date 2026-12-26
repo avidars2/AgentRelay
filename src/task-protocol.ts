@@ -33,7 +33,8 @@ export const taskCommand = z.discriminatedUnion("op", [
 // These commands are accepted on the operator's stdin only.
 export const operatorCommand = z.union([
   taskCommand,
-  z.strictObject({ op: z.literal("freeze"), enabled: z.boolean() }),
+  // keepVersion: a freeze while everything is frozen leaves the version of the rules as it is.
+  z.strictObject({ op: z.literal("freeze"), enabled: z.boolean(), keepVersion: z.boolean().optional() }),
   z.strictObject({ op: z.literal("grant"), fingerprint, role,
     tier: tier.default("B"), ttlMs: z.int().min(1000).max(604_800_000).default(28_800_000),
     // Never takes the primary place of the role, also while nobody holds it.

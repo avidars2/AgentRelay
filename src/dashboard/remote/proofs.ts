@@ -36,8 +36,9 @@ export type ProofOptions = {
   // What is stored now. Both are asked anew for each question, see role.ts.
   facts(): Facts;
   policy(): number;
-  // For how long a proof covers other actions, see minutes.ts, and what ends that time at a freeze. The
-  // task service has room for one listener, so give this to one caller. Missing: a proof covers no other action.
+  // For how long a proof covers other actions, see minutes.ts, and the freezes of the task service. Each
+  // ends that time and the open requests for a proof of an action. The service has room for one listener, so
+  // give this to one caller. Missing: a proof covers no other action, and nobody here hears of a freeze.
   covering?: CoveringTime;
   clock: () => number;
   // Milliseconds since some moment. Nobody can set it.
@@ -144,7 +145,11 @@ type Request = {
 export type Proofs = ReturnType<typeof createProofs>;
 
 export function createProofs({ state, read, facts, policy, covering, clock, steady }: ProofOptions) {
-  const windows = createWindows({ state, covering, clock, steady });
+  // How many freezes there were. A request for a proof of an action ends with each of them, also with one
+  // that changed nothing and raised no version. Whoever freezes may trust that no older touch lifts it.
+  let freezes = 0;
+  const windows = createWindows({ state, clock, steady, covering: covering && {
+    minutes: () => covering.minutes(), onFreeze: end => covering.onFreeze(() => { freezes++; end(); }) } });
   // One for each owner. A new one replaces it.
   const open = new WeakMap<object, Request>();
   // Those whose password waits or is being hashed. They can ask for nothing new meanwhile.
@@ -240,7 +245,8 @@ export function createProofs({ state, read, facts, policy, covering, clock, stea
       // A locked page has no session, and then it must not have got one meanwhile.
       // What throws in here is a no.
       const here = () => still() === true && channel.session === session;
-      const ticket = state.guard.ticket([row.id], () => here() && (!wanted || policy() === wanted.policy));
+      const before = freezes;
+      const ticket = state.guard.ticket([row.id], () => here() && (!wanted || (freezes === before && policy() === wanted.policy)));
       // The same without the rules, only to tell the page why.
       const place = state.guard.ticket([row.id], here);
       const stands = () => ticket.holds();
@@ -253,7 +259,7 @@ export function createProofs({ state, read, facts, policy, covering, clock, stea
         action: data.purpose === "action" ? data.body : null });
       open.set(owner, { ref, challenge, wanted, stands, change: covered?.change ?? null,
         still: () => inTime() && stands(),
-        moved: () => wanted !== null && inTime() && place.holds() && isOther(wanted.action as Intent, wanted.policy) });
+        moved: () => wanted !== null && inTime() && place.holds() && (freezes !== before || isOther(wanted.action as Intent, wanted.policy)) });
       return { ok: true, send: { type: "prove_with", ref, nonce: nonce.toString("base64url"), expires, method: row.method,
         credential: row.passkey?.id ?? null, minutes: covered?.minutes ?? 0 } };
     },

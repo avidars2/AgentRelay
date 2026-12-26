@@ -384,7 +384,7 @@ export class TaskService {
           : { sessions: this.auth.sessions(now), ...this.auth.policy() };
       case "primary": return this.auth.primary(command.session, now);
       case "role": return this.keepQuestions(() => this.auth.assign(command.session, command.role, command.primary, now), now);
-      case "freeze": return this.auth.freeze(command.enabled);
+      case "freeze": return this.auth.freeze(command.enabled, command.keepVersion);
       case "grant": return this.keepQuestions(() => this.auth.grant(command, now), now);
       case "revoke": {
         const policy = this.keepQuestions(() => this.auth.update(command.session), now);
