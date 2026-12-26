@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Address, Intent, Outcome } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { isAtMachine } from "../../shared/from-afar";
+import { RetryButton } from "../../components/retry";
 import { Button, Facts, Field } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { plainText } from "../../shared/plain-text";
@@ -22,7 +23,7 @@ type MessageIntent = Extract<Intent, { kind: "message" }>;
 function Unresolved({ lost, onSettled }: {
   lost: (Notice & { intent: MessageIntent })[]; onSettled: (intent: MessageIntent, outcome: Outcome) => void;
 }) {
-  const { retry, can, nameOf, outcomeOf } = useWorkspace();
+  const { can, nameOf, outcomeOf } = useWorkspace();
   const [rows, setRows] = useState<MessageIntent[]>([]);
   const isLost = (intent: MessageIntent) => lost.find(item => item.id === intent.operationId);
   // The oldest is first, so a new one comes below and moves none.
@@ -91,11 +92,10 @@ function Unresolved({ lost, onSettled }: {
       const role = !tried.current.has(id) ? undefined : outcome?.status === "denied" ? "alert" : "status";
       return <li key={id} data-keep="" data-row={id} tabIndex={-1}>
         <span>{secretsIn(intent.text).length ? `${secretMessage},` : `“${excerpt(intent.text, 60)}”`} to {addressLabel(intent.to, nameOf)}</span>
-        {notice ? <div className="msg-lost-do"><Button gate={can("message")} onClick={async () => {
+        {notice ? <div className="msg-lost-do"><RetryButton notice={notice} intent={intent} gate={can("message")} onStart={() => {
           tried.current.add(id);
           place.current ??= box.current!.getBoundingClientRect().top;
-          onSettled(intent, await retry(notice));
-        }}>Retry same request</Button>{notice.again && <span className="text-muted">{notice.again}</span>}</div>
+        }} onSettled={outcome => onSettled(intent, outcome)} />{notice.again && <span className="text-muted">{notice.again}</span>}</div>
           // Recorded is not delivered, so it is never shown as a success.
           : <p role={role}>{!outcome ? "Dismissed without an answer."
             : outcome.status === "denied" ? `Not sent. ${outcome.message}`

@@ -8,6 +8,7 @@ import type {
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
+import { proverOf, type ProvingSource } from "../../shared/proof";
 import { useWorkspace, WorkspaceProvider, type Workspace } from "../../shared/workspace";
 import { Notices } from "../../shell/notices";
 
@@ -48,7 +49,7 @@ export function closeSources() {
 // answers are returned instead of asking the source, oldest first.
 export async function open<Start extends Scenario | WorkspaceView>(start: Start, ui: ReactNode, remote: "full" | "stricter" | null = null) {
   const source = (typeof start === "string" ? previewSource(start, remote) : fixed(start)) as
-    Start extends Scenario ? PreviewSource : ReturnType<typeof fixed>;
+    Start extends Scenario ? PreviewSource & ProvingSource : ReturnType<typeof fixed>;
   sources.push(source);
   const sent: Intent[] = [];
   const answers: Outcome[] = [];
@@ -57,8 +58,21 @@ export async function open<Start extends Scenario | WorkspaceView>(start: Start,
     sent.push(intent);
     return answers.shift() ?? submit(intent);
   };
+  // With a proof the action goes another way. asked: what a request was made for, also without a touch.
+  const asked: Intent[] = [], prover = proverOf(source);
+  if (prover) {
+    const prepare = prover.prepare.bind(prover);
+    prover.prepare = async intent => {
+      asked.push(intent);
+      const request = await prepare(intent);
+      return "refused" in request ? request : { ...request, touch: async password => {
+        sent.push(intent);
+        return answers.shift() ?? request.touch(password);
+      } };
+    };
+  }
   let workspace!: Workspace;
   render(<Harness source={source} grab={next => { workspace = next; }}>{ui}</Harness>);
   await act(async () => {});
-  return { source, sent, answers, workspace: () => workspace };
+  return { source, sent, asked, answers, workspace: () => workspace };
 }
