@@ -2621,3 +2621,51 @@ assertion.
 Not run: a browser, a phone, a real passkey, the real credential store, Windows, and anything in the assembled program.
 
 Next permitted step: the check of these fixes, then the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 5a: the local route for remote access
+
+Scope: the way from the page at the machine to the stored state and the enrolments. There is no page yet,
+and the assembly does not join it. The shipped program answers 404 on its path, as for one that nobody knows.
+
+- `/api/remote` stands behind the same checks as the other local routes: the address, the origin and the proof of a
+  sign-in at the machine. They are asked again once the body has arrived. No door and no frame is given this route, so a
+  remote browser cannot name what it does. A body that is no request is refused without saying what was wrong in it.
+- Each answer to a request also says how remote access stands after it. The link of an enrolment is in one answer only.
+- "Let back in" names the epoch that the page showed. After a later revoke it does nothing.
+- **"Try again" for an old key.** When the credential store did not delete the secret of a revoke, the state says so. One
+  request makes one attempt and ends at the first failure, because each can open a dialog. It says "done"
+  only when the store has confirmed all of it. The same attempt covers the secrets of removed browsers and old passwords.
+- The address of the relay is brought into one form before it is stored. It needs TLS and a hostname. Before, another
+  spelling counted as another relay and removed every browser, and `file:///etc` was taken.
+- When a replaced browser cost the permit, the answer of the confirmation says so.
+
+How the connection to the relay stands is given from outside. The joining step has to give it.
+
+Checks: both typechecks, 2,184 of 2,184 root tests, 909 of 909 in the AR11 files, 1,244 of 1,244 unit tests of the
+dashboard and 130 of 130 browser checks of the small run. 56 planted faults in a copy were each caught, among them a missing
+check of the machine for each of the 17 changing requests. One of them made a test wait without end, so it was run
+again with only the tests that check it.
+
+Not run: this route from a real page, a phone, a passkey, the real credential store, Windows and the full browser run.
+
+**After the security review.** The review found no way in and nothing that had to be fixed first. A second model read
+the step too, and four of its points were right. What changed:
+
+- A changed address raises the epoch also when access had ended before. A page that still shows the old addresses can
+  then let nobody back in at the new ones. This changes step 4b in the stricter direction, and one expectation there.
+- A deletion that is under way is told apart from one that failed. The store is asked once for each, whoever wants it.
+- "Start over" refuses stored addresses that would not be taken today. "Set up" writes nothing over a damaged row.
+- The request `start` says ok only when access is open, and does nothing unless the mode is "on".
+- A link whose state cannot be read is told as broken, so a revoke that worked never ends in an error for that reason. A
+  session that ended while its request waited gets no answer to it.
+
+Checks after the merge of `epic/ar11`: both typechecks, 2,191 of 2,191 root tests and 916 of 916 in the AR11 files. 18
+planted faults for these changes were each caught.
+
+Checks after step 7a was merged in as well: both typechecks, 2,212 of 2,212 root tests, 937 of 937 in the AR11 files,
+1,272 of 1,272 unit tests of the dashboard and 130 of 130 browser checks of the small run.
+
+The short check of the changes found nothing more. With main and the page of a remote browser merged in, both typechecks
+pass, 2,281 of 2,281 root tests and 1,328 of 1,328 unit tests of the dashboard. The browser checks were not run again.
+
+Next permitted step: the merge into `epic/ar11`.

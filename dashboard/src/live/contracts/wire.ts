@@ -9,7 +9,9 @@ export const paths = {
   session: "/api/session",
   events: "/api/events",
   intents: "/api/intents",
-  history: "/api/history"
+  history: "/api/history",
+  // Only on the page at the machine, see remote.ts beside this file.
+  remote: "/api/remote"
 } as const;
 export const proofHeader = "x-agentrelay-proof";
 export const limits = { intentBytes: 16_384,
