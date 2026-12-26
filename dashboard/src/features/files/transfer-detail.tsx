@@ -56,8 +56,10 @@ function rows(view: WorkspaceView, { line, files }: { line: ShownLine; files: Tr
   ];
 }
 
+// The service writes the list of a folder only when the transfer starts. A list that was removed leaves its number of rows.
+const neverListed = ({ rows, listKept }: ShownLine) => rows === 0 && !listKept;
 function FileList({ line, files }: { line: ShownLine; files: TransferFile[] }) {
-  return !line.listKept ? <p className="text-muted">The list of files was removed. Only the last 200 are kept.</p>
+  return !line.listKept ? <p className="text-muted">{neverListed(line) ? "The list of files is written only when a transfer starts." : "The list of files was removed. Only the last 200 are kept."}</p>
     : <ul className="fi-files" tabIndex={0} aria-label="Files of this transfer">{files.map(({ n, kind, name, path, bytes }) => <li key={n}>
       <Path>{line.kind === "files" && path !== null ? path : inFolder(name)}</Path>{" "}
       <span className="text-muted">{kind === "folder" ? "Folder" : sizeText(bytes)}</span></li>)}</ul>;
@@ -77,10 +79,10 @@ export function Details({ transfer }: { transfer: AnyTransfer }) {
         <h4 className="fi-small" id={title}>{line.notSent.toLocaleString("en-GB")} {line.notSent === 1 ? "thing" : "things"} left out</h4>
         {left.length > 0 ? <ul className="fi-files" aria-labelledby={title}>{left.map(({ parts, reason }, at) => <li key={at}>
           <GivenName name={inFolder(parts)} />{" "}<span className="text-muted">{leftWords[reason]}</span></li>)}</ul>
-          : <p className="text-muted">Their names went with the list of files.</p>}
+          : <p className="text-muted">{neverListed(line) ? "Their names are written together with the list of files." : "Their names went with the list of files."}</p>}
         {left.length > 0 && left.length < line.notSent && <p className="text-muted">Only the first {left.length.toLocaleString("en-GB")} are named here.</p>}</div>}
       <FileList line={line} files={got.rows} />
-      {line.listKept && <p className="text-muted" aria-live="polite">{got.next === null ? `All ${line.rows.toLocaleString("en-GB")} entries of the list are shown.`
+      {line.listKept && <p className="text-muted" aria-live="polite">{got.next === null ? line.rows === 1 ? "The only entry of the list is shown." : `All ${line.rows.toLocaleString("en-GB")} entries of the list are shown.`
         : `The first ${got.rows.length.toLocaleString("en-GB")} of ${line.rows.toLocaleString("en-GB")} entries are shown.`}</p>}
       {got.next !== null && !problem && <div><Button onClick={more}>{busy === "more" ? "Loading more files" : "Show more files"}</Button></div>}
     </>}

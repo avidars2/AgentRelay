@@ -3,6 +3,10 @@ import type { ReceivedView, ReceivesFrom, WorkspaceView } from "../contracts";
 import { clockOn, type Tone } from "./format";
 import { sizeText } from "./questions";
 import { receivedLimits, receivedRefusals, type NearCode, type ReceivedStateName } from "./received";
+import type { Selection } from "./workspace";
+
+// Every link to the received folder. A transfer that was chosen before would keep its place on the page.
+export const toReceived: Partial<Selection> = { transfer: null, filesPart: "received" };
 
 // The computer whose folder this is. Not reported counts as a Mac where a sentence says "may".
 const platformOf = (view: WorkspaceView) => view.machines.find(machine => machine.host)?.platform ?? null;

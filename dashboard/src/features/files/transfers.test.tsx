@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Connection, Intent, Outcome, WorkspaceSource, WorkspaceView } from "../../contracts";
 import { fixture, seed } from "../../fixtures";
 import { previewSource } from "../../preview/source";
@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); for (const source of sources.splice(0)) source.clos
 const scenario = "Files on the way", allowedBy: AllowedBy[] = ["folder", "once", "added"];
 
 // A source that the test drives. asked: each question about the record. hold: answers wait for free().
-async function open(state: State = seed(scenario), record = true) {
+async function open(state: State = seed(scenario), record = true, listed = record) {
   location.hash = "#/A/files";
   const views = new Set<(view: WorkspaceView) => void>(), lines = new Set<(line: Connection) => void>(), sent: Intent[] = [], asked: string[] = [], waiting: (() => void)[] = [];
   const control = { fail: null as string | null, hold: false, reply: async (): Promise<Outcome> => ({ status: "confirmed", duplicate: false, version: 1, summary: "Done." }) };
@@ -39,7 +39,7 @@ async function open(state: State = seed(scenario), record = true) {
   sources.push(source);
   render(<App source={source} />);
   await screen.findByRole("heading", { name: "Files", level: 1 });
-  if (record && !control.hold) await screen.findByRole("list", { name: "Record of transfers, newest first" });
+  if (listed && !control.hold) await screen.findByRole("list", { name: "Record of transfers, newest first" });
   return { sent, asked, control, user: userEvent.setup(), state, free: () => act(async () => { for (const go of waiting.splice(0)) go(); }),
     line: (next: Connection) => act(async () => { for (const call of lines) call(next); }),
     push: (change: (state: State) => void) => act(async () => { state.view.version++; change(state); for (const call of views) call(structuredClone(state.view)); }) };
@@ -241,7 +241,7 @@ test("with nothing over there is nothing to clear, and an empty record says so",
   const { push } = await open(state);
   expect(screen.getByRole("button", { name: "Clear the record" })).toHaveAttribute("aria-disabled", "true");
   await push(({ view, record }) => { record.lines = []; record.cleared = [{ at: view.now, lines: 1 }]; view.transfers = []; view.recordVersion!++; });
-  expect(await screen.findByText("The record has no other line. Each transfer that a chat asks for gets one.")).toBeVisible();
+  expect(await screen.findByText("The record is empty. Each transfer that a chat asks for gets one.")).toBeVisible();
   expect(screen.getByText("No transfer is on its way now. One that waits for your answer or has not started yet stands in the record below.")).toBeVisible();
   expect(screen.getByText(/^You cleared the record on .+ 1 line was removed\.$/)).toBeVisible();
 });
@@ -250,8 +250,8 @@ test("the details give the path here, what allowed it, the times and what both c
   const { user } = await open(), tools = row(past(), "canyon-tools");
   await user.click(button(tools, /^Details/));
   for (const text of ["/work/example-game/canyon-tools", "An approved folder held all of it", "Heron needs the tools for the check.", "Asked: ",
-    "Arrived, 1,204 files, 312 MB, on", "Its digest of the contents is the same as the one here", "2 things left out", "canyon-tools/bin/latest", "A link. What it leads to was not sent.",
-    "canyon-tools/engine/.git", "A file that only says where a repository lies on the computer that sent.", "A Git repository went with it, in a .git folder or in a folder with another name. Its whole history went too",
+    "Arrived, 1,204 files, 312 MB, on", "Its digest of the contents is the same as the one here", "2 things left out", "bin/latest", "A link. What it leads to was not sent.",
+    "engine/.git", "A file that only says where a repository lies on the computer that sent.", "A Git repository went with it, in a .git folder or in a folder with another name. Its whole history went too",
     "The first 500 of 1,260 entries are shown."]) expect(await within(tools).findByText(text, { exact: false })).toBeVisible();
   expect(within(tools).getByText("1,204 files, 312 MB")).toBeVisible();
   const files = () => within(within(tools).getByRole("list", { name: "Files of this transfer" })).getAllByRole("listitem");
@@ -588,4 +588,86 @@ test("the parts stand in their order, and the top leads to the received folder o
   expect(screen.getByText("A transfer is here without a final name.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "See the received folder" }));
   expect(screen.getByRole("region", { name: "Received folder" })).toHaveFocus();
+});
+
+test("a folder that was only asked about never had a list, and nothing says that one was removed", async () => {
+  const { user, push } = await open(), maps = row(past(), "maps"), never = "The list of files is written only when a transfer starts.";
+  await user.click(button(maps, /^Details/));
+  expect(await within(maps).findByText(never)).toBeVisible();
+  expect(within(maps).getByText("Their names are written together with the list of files.")).toBeVisible();
+  expect(maps).not.toHaveTextContent(/was removed|went with/);
+  // A removed list leaves its number of rows.
+  await push(({ view, record }) => { Object.assign(record.lines.find(item => item.id === "question-maps")!, { state: "cancelled", rows: 29, since: view.now }); view.recordVersion!++; });
+  expect(await within(maps).findByText("The list of files was removed. Only the last 200 are kept.")).toBeVisible();
+  expect(within(maps).getByText("Their names went with the list of files.")).toBeVisible();
+  expect(within(maps).queryByText(never)).toBeNull();
+});
+
+test("a folder that comes in is not given the name of the first thing in it", async () => {
+  const state = seed(scenario), words = "The name of this folder is not recorded.";
+  Object.assign(lineOf(state, "sent-plugin"), { state: "failed", reason: "digest", path: null, name: "README.md" });
+  // One that goes out has its own name without a path, and so has a file that comes in.
+  Object.assign(lineOf(state, "question-maps"), { path: null });
+  Object.assign(lineOf(state, "sent-video"), { path: null });
+  await open(state);
+  expect(within(past()).getAllByText(words)).toHaveLength(1);
+  expect(within(past()).getByText(words).closest("li")).toHaveTextContent("Folder, 88 files");
+  expect(within(past()).queryByText("README.md")).toBeNull();
+  expect(row(past(), "maps")).toBeVisible();
+  expect(row(past(), "flight.mp4")).toBeVisible();
+});
+
+test("a record with nothing in it is empty only while no transfer stands above it", async () => {
+  const state = seed(scenario);
+  state.record.lines = state.record.lines.filter(line => line.id === "way-maps");
+  const { push } = await open(state, true, false);
+  expect(await screen.findByText("The record has no other line. Each transfer that a chat asks for gets one.")).toBeVisible();
+  await push(({ view, record }) => { record.lines = []; delete view.transfers; view.recordVersion!++; });
+  expect(await screen.findByText("The record is empty. Each transfer that a chat asks for gets one.")).toBeVisible();
+});
+
+test("a list of one is told as one, and a refused line speaks to the operator", async () => {
+  const state = seed(scenario);
+  lineOf(state, "sent-sound").reason = "refused";
+  const { user } = await open(state), sound = row(past(), "wind.wav");
+  expect(sound).toHaveTextContent("You refused this transfer.");
+  expect(sound).not.toHaveTextContent("Do not ask");
+  await user.click(button(sound, /^Details/));
+  expect(await within(sound).findByText("The only entry of the list is shown.")).toBeVisible();
+});
+
+test("the top line counts several transfers without a final name", async () => {
+  const { push } = await open(), part = seed("Your own computers").view.received!.unnamed[0]!;
+  await push(({ view }) => { view.received!.unnamed = [part, { ...part, id: "part-two" }]; });
+  expect(screen.getByText("2 transfers are here without a final name.")).toBeVisible();
+});
+
+test.each(["A", "B", "C", "D"])("design %s: after a transfer from the bell, the alert about the received folder leads to that folder, once", async design => {
+  const state = seed(scenario), scrolled = vi.fn();
+  Object.assign(state.view.received!, { state: "blocked" });
+  state.view.receives![0]!.on = true;
+  const { user } = await open(state), folder = () => screen.getByRole("region", { name: "Received folder" }), to = (part: string) => act(async () => { location.hash = `#/${design}/${part}`; dispatchEvent(new HashChangeEvent("hashchange")); });
+  Element.prototype.scrollIntoView = function () { scrolled(this); };
+  try {
+    await to("files");
+    await user.click(screen.getByRole("button", { name: /^Alerts/ }));
+    await user.click(screen.getByRole("button", { name: /Transfer failed/ }));
+    await waitFor(() => expect(row(past(), "Arrived. Nothing to do here.zip")).toHaveAttribute("aria-current", "true"));
+    await user.click(screen.getByRole("button", { name: /^Alerts/ }));
+    await user.click(screen.getByRole("button", { name: /No files can arrive on this computer/ }));
+    await waitFor(() => expect(folder()).toHaveFocus());
+    expect(scrolled).toHaveBeenLastCalledWith(folder());
+    expect(row(past(), "Arrived. Nothing to do here.zip")).not.toHaveAttribute("aria-current");
+    await to("settings");
+    scrolled.mockClear();
+    await to("files");
+    await screen.findByRole("list", { name: "Record of transfers, newest first" });
+    expect(folder()).not.toHaveFocus();
+    expect(scrolled).not.toHaveBeenCalled();
+    // The button at the top does the same as the alert.
+    await user.click(screen.getByRole("button", { name: "See the received folder" }));
+    expect(folder()).toHaveFocus();
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
 });

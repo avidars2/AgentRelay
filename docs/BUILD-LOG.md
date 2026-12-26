@@ -1319,8 +1319,24 @@ On the branch `feat/ar7-6-pages-join`, from the received folder and the limit of
   also while the service sends no transfers yet, because each question gets a line. How much went over the connection is not kept, so it is not shown.
 - **New on the page.** Each time that the record was cleared, a name that is not kept any more, and that only some of the names left out are shown.
   An end that nobody chose, such as one by the limit, is not called a cancel.
-- **Second names.** The question says when a file that was named by itself has another name on the disk, and that it goes as an ordinary file.
+- **On the live page.** The received folder, the limit of transfers and the record are those of the service. No transfer runs there yet.
+- **Second names.** The question tells it of each named file that has another name on the disk, and says that the file goes as an ordinary one.
 - **Repositories.** The question and the details of a transfer say that a Git repository goes along, also when its folder has another name than `.git`.
 - **Decided, not built.** An approved folder that was deleted and made again under the same name, or another drive with the same name, needs a new yes.
 - **Not run.** A real transfer, Safari, and Windows.
 - **Next.** Part c of the fifth piece joins the rules with the talk between the computers. After that the pointer to the outside programs goes.
+
+## 2026-12-26 · AR7, the joined pages after their review
+
+On the same branch. Only the pages and four documents changed.
+
+- **Links to Files.** An alert about the received folder now goes to that folder, also after another transfer was opened from the bell. The
+  Overview of design B says "Open Files" for it, and "See the transfer" only where a transfer is meant.
+- **The list of files.** For a folder the service writes it only when the transfer starts. The details say so, where they said before that
+  a list was removed. The questions of the preview have the same values now.
+- **Folders that come in.** The record names such a folder after the first thing in it, so the page shows no name until the folder has a place
+  here. The service gets the right name with part c of the fifth piece.
+- **Words.** An approved folder's text about secrets also covers a repository in a folder with another name. A refused transfer speaks to
+  the operator, and the record says that it is empty only when it is.
+- **Preview.** Names inside a sent folder begin below that folder, as in the service.
+- **Not run.** A real transfer, Safari, and Windows.

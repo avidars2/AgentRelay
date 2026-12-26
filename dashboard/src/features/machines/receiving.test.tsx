@@ -101,3 +101,13 @@ test.each([["Remove trust in Build laptop"], ["Remove the mark of Build laptop a
   await again.user.click(screen.getByRole("button", { name }));
   expect(dialog()).not.toHaveTextContent("takes no files");
 });
+
+test("the button about the received folder leads to it and to no transfer that was chosen before", async () => {
+  const { user, workspace } = await open(own({}, { state: "blocked", problem: receivedRefusal("denied") }));
+  act(() => workspace().select({ transfer: "mobile way-failed" }));
+  await user.click(within(part()).getByRole("button", { name: "See the received folder" }));
+  expect(workspace()).toMatchObject({ section: "Files", selection: { transfer: null, filesPart: "received" } });
+  // A link that names a transfer goes to that one alone.
+  act(() => workspace().go("Files", { transfer: "mobile way-failed" }));
+  expect(workspace().selection).toMatchObject({ transfer: "mobile way-failed", filesPart: null });
+});

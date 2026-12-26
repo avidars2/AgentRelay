@@ -30,11 +30,13 @@ function Row({ transfer, live, at, onCancel }: { transfer: TransferProgress | Sh
   const waits = transfer.state === "asked" || transfer.state === "allowed";
   const question = waits && view.transferQuestions?.some(item => item.id === transfer.id);
   const [files, bytes] = [transfer.files, transfer.bytes].map(count => typeof count === "number" ? count : count.all);
+  // The record has no name for a folder that comes in, only what is in it, until the folder has a place here.
+  const unnamed = "path" in transfer && transfer.direction === "in" && transfer.kind === "folder" && transfer.path === null;
   const path = "path" in transfer && transfer.direction === "in" && transfer.state === "arrived" ? transfer.path : null;
   return <li ref={box} className="fi-entry" aria-current={chosen ? "true" : undefined}>
     <div className="fi-state"><Chip tone={tone}>{stateLabel(view, transfer, nameOf)}</Chip>{" "}<span className="text-muted">{live && "Moved "}{ago(view, at)}</span></div>
     <h3>{title}</h3>
-    <div><span id={name}>{transfer.name === null ? <Unknown>Its name is not kept any more</Unknown> : <GivenName name={transfer.name} />}</span>
+    <div><span id={name}>{unnamed ? <Unknown>The name of this folder is not recorded.</Unknown> : transfer.name === null ? <Unknown>Its name is not kept any more</Unknown> : <GivenName name={transfer.name} />}</span>
       <span className="text-muted fi-line">{sizeLine(transfer, files!, bytes!)}</span></div>
     {live && !waits && live.state !== "offered" && <div><Progress value={percent(live)} label={`${title}, bytes so far`} />
       <span className="text-muted fi-line">{soFar(live)}</span></div>}
@@ -101,7 +103,7 @@ export function PastTransfers() {
       {loading === "newest" && <span> Loading the newest lines.</span>}</p>
     {shown.length ? <ol className="fi-list" aria-label="Record of transfers, newest first" aria-busy={loading !== null}>
       {shown.map(line => <Row key={line.seq} transfer={line} live={null} at={line.since} />)}</ol>
-      : <Empty>{next === null ? "The record has no other line. Each transfer that a chat asks for gets one." : "None of the lines that are loaded is over."}</Empty>}
+      : <Empty>{next === null ? `${above.size ? "The record has no other line." : "The record is empty."} Each transfer that a chat asks for gets one.` : "None of the lines that are loaded is over."}</Empty>}
     <KeepFocus label="Older transfers" className="fi-block">
       {moreProblem !== null && <div role="alert" className="callout" data-tone="danger"><p>Older lines could not be loaded. {moreProblem}</p></div>}
       {next !== null && <div><Button onClick={more} gate={online ? undefined : { available: false, reason: "Not connected to the workspace service." }}>

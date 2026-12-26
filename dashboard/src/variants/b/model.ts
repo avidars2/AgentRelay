@@ -82,7 +82,7 @@ export type Need = {
   open: string;
 };
 const sectionText: Partial<Record<Alert["target"]["section"], string>> = {
-  Agents: "Open agent", Machines: "Open machine", Messages: "Open message", Tasks: "Open task", Files: "See the transfer"
+  Agents: "Open agent", Machines: "Open machine", Messages: "Open message", Tasks: "Open task"
 };
 // A name alone does not say what is wrong with it.
 const named: Partial<Record<Alert["kind"], (name: string) => string>> = {
@@ -115,8 +115,8 @@ export function describeNeed(view: WorkspaceView, alert: Alert): Need {
   if (question) return { title: alert.title, text: alert.detail, person: question.from, open: "Look at it" };
   const machine = alert.kind === "identity" ? view.machines.find(item => item.id === selection.machine) : undefined;
   return { title: machine ? identityText(machine) : named[alert.kind]?.(alert.title) ?? alert.title, text: alert.detail, person: task?.owner ?? selection.agent ?? null,
-    // An alert about no single agent leads to all of them.
-    open: section === "Agents" && !selection.agent ? "Open Agents" : (section === "Tasks" ? kindText[alert.kind] : undefined) ?? sectionText[section] ?? `Open ${section}` };
+    // An alert about no single agent leads to all of them, and one about no single transfer to the page Files.
+    open: selection.transfer ? "See the transfer" : section === "Agents" && !selection.agent ? "Open Agents" : (section === "Tasks" ? kindText[alert.kind] : undefined) ?? sectionText[section] ?? `Open ${section}` };
 }
 
 const checkText: Record<TaskView["check"], string> = {

@@ -106,6 +106,7 @@ test("adding takes a look and then a choice, and sends the real path that was sh
   await user.click(within(adding()).getByRole("checkbox", { name: "reviewer" }));
   await user.click(approve);
   for (const text of ["/work/website", "The role reviewer", "without asking you. Tier A still asks.", "stops its whole transfer", "The check does not see into the stored history of a repository, so a key that was committed once can go along in a .git folder.",
+    "A repository can also lie in a folder with another name. It goes along in the same way, but AgentRelay does not name it when it looks at a folder here.",
     "Files in this folder that you refused to one of these chats before can then be sent by it."]) expect(dialog()).toHaveTextContent(text);
   await press(user, "Approve this folder");
   expect(body(sent[1]!)).toEqual({ kind: "folder_add", lookId: "look-1", path: "/work/website", users: { kind: "named", roles: ["reviewer"], agents: [] }, policyVersion });

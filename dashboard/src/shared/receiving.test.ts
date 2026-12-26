@@ -64,7 +64,7 @@ test("the bell rings for a folder that cannot be written only while a computer m
   for (const state of receivedStates) {
     const view = own({ state });
     expect(found(view).map(({ key, urgent, target, at }) => [key, urgent, target, at]), state)
-      .toEqual(["ready", "off"].includes(state) ? [] : [[`received:${state}`, true, { section: "Files", selection: {} }, null]]);
+      .toEqual(["ready", "off"].includes(state) ? [] : [[`received:${state}`, true, { section: "Files", selection: { transfer: null, filesPart: "received" } }, null]]);
     for (const row of view.receives!) row.on = false;
     expect(found(view), state).toEqual([]);
   }
@@ -75,7 +75,7 @@ test("the bell rings for a folder that cannot be written only while a computer m
 test("a transfer that came whole without its final name rings like a failed one, and one that arrived never does", () => {
   const view = own(), found = () => deriveAlerts(view).filter(alert => alert.target.section === "Files");
   expect(found()).toEqual([{ key: "unnamed:part-tools", kind: "failure", tone: "danger", urgent: true, label: "No final name", title: "A transfer from Build laptop", given: "canyon-tools",
-    detail: "All of it is here, but it could not get its final name. Under Files you try again or delete these files.", at: view.received!.unnamed[0]!.at, target: { section: "Files", selection: {} } }]);
+    detail: "All of it is here, but it could not get its final name. Under Files you try again or delete these files.", at: view.received!.unnamed[0]!.at, target: { section: "Files", selection: { transfer: null, filesPart: "received" } } }]);
   // It keeps its place when it is the only trouble of a folder from which nobody may send any more.
   for (const row of view.receives!) row.on = false;
   expect(found()).toHaveLength(1);

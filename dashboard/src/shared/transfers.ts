@@ -41,10 +41,15 @@ export function stateLabel(view: WorkspaceView, transfer: AnyTransfer, nameOf: N
   return transfer.state === "offered" ? `${label} ${transfer.direction === "out" ? "to" : "by"} ${machineName(view, transfer, nameOf)}` : label;
 }
 
+// The words of the service for these two are for the chat.
+const ownAnswer: Partial<Record<TransferEnd, string>> = {
+  refused: "You refused this transfer.",
+  silenced: "You refused this transfer and want no more questions about files from this chat in its working session."
+};
 const spaceEnds: readonly (TransferEnd | null)[] = ["here_space", "there_space"];
 // The numbers of missing space are for this page only. No chat and no other computer gets them from here.
 function reasonWords(reason: TransferEnd, space: TransferProgress["space"], other: string) {
-  return space && spaceEnds.includes(reason) ? `${reason === "here_space" ? "This computer" : other} has too little space. ${receivedTold("space", space)!}` : endWords(reason);
+  return space && spaceEnds.includes(reason) ? `${reason === "here_space" ? "This computer" : other} has too little space. ${receivedTold("space", space)!}` : ownAnswer[reason] ?? endWords(reason);
 }
 // These sentences say that a transfer ended, so they are wrong for one that only stands still.
 export const onlyEnds = (reason: TransferEnd) => reason === "lost" || Object.hasOwn(transferNotices, reason) && !Object.hasOwn(transferRefusals, reason);

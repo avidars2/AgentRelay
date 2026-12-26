@@ -46,7 +46,7 @@ export function transfersAt(now: number): { transfers: TransferProgress[]; recor
     line(now, 63, 20, { id: "way-sheet", from: flint, to: iris, kind: "files", name: "sizes.csv", state: "checking", files: 2, bytes: 61_000 }),
     line(now, 64, 12, { id: "way-plans", from: iris, to: flint, kind: "file", by: "folder", name: "canyon.md", state: "offered", files: 1, bytes: 9_300, path: "/work/example-game/canyon.md" }),
     line(now, 65, 8, { id: "way-props", from: sable, to: heron, kind: "folder", by: "folder", name: "props", state: "asked", files: 40, bytes: 90_000_000, path: "/work/example-game/props" }),
-    line(now, 66, 1, { id: "question-maps", from: sable, to: heron, kind: "folder", name: "maps", state: "asked", files: 26, bytes: 48_300_000, path: "/work/example-game/maps", wordsOfChat: "These are the maps for the review." }),
+    line(now, 66, 1, { id: "question-maps", from: sable, to: heron, kind: "folder", name: "maps", state: "asked", files: 26, bytes: 48_300_000, rows: 0, listKept: false, notSent: 2, git: true, path: "/work/example-game/maps", wordsOfChat: "These are the maps for the review." }),
     line(now, 67, 0, { id: "way-ready", from: sable, to: flint, kind: "file", by: "folder", name: "river.map", state: "allowed", files: 1, bytes: 6_200_000, path: "/work/example-game/river.map" })
   ];
   const part: Record<string, Partial<TransferProgress> & { share: number }> = {
@@ -58,8 +58,8 @@ export function transfersAt(now: number): { transfers: TransferProgress[]; recor
     return { id, machine, direction, from, to, kind, name: name!, state: state as TransferProgress["state"], files: { done: Math.floor(files * share), all: files }, bytes: { done: all, all: bytes }, carried: Math.floor(all * .7),
       offeredAt: times.offered ?? since, movedAt: since, nextTry: null, reason, space: null, saidBy: isOver({ state }) ? saidBy : null, ...more };
   });
-  const left: Recorded["left"] = { "studio sent-tools": [{ parts: ["canyon-tools", "bin", "latest"], reason: "link" }, { parts: ["canyon-tools", "engine", ".git"], reason: "git_pointer" }],
-    "studio way-maps": [{ parts: ["maps", "current.map"], reason: "link" }] };
+  const left: Recorded["left"] = { "studio sent-tools": [{ parts: ["bin", "latest"], reason: "link" }, { parts: ["engine", ".git"], reason: "git_pointer" }],
+    "studio way-maps": [{ parts: ["current.map"], reason: "link" }] };
   return { transfers, recordVersion: 1, record: { lines, left, cleared: [] } };
 }
 
@@ -106,10 +106,11 @@ export function recordPage({ record }: State, { before, limit = most.lines }: Tr
   const older = record.lines.filter(item => before === undefined || item.seq < before).sort((a, b) => b.seq - a.seq), lines = older.slice(0, limit);
   return { lines, next: older.length > lines.length ? lines.at(-1)!.seq : null, cleared: record.cleared };
 }
+// Names in a folder begin below it, as in the service.
 function fileAt({ kind, name, path, bytes, files, rows, seq, factsFrom }: TransferLine, n: number): TransferFile {
   const each = Math.floor(bytes / Math.max(1, files)), folder = n < rows - files, sent = name ?? "file";
   const own = kind === "file" ? sent : kind === "files" ? n ? `${n}-${sent}` : sent : folder ? `part-${n + 1}` : `piece-${n + 1}.dat`;
-  return { n, kind: folder ? "folder" : "file", name: kind === "folder" ? [sent, own] : [own], bytes: folder ? 0 : each,
+  return { n, kind: folder ? "folder" : "file", name: [own], bytes: folder ? 0 : each,
     path: kind === "folder" ? path && `${path}/${own}` : path ?? (factsFrom === "this_computer" ? `/work/notes/${own}` : null), digest: folder ? null : digest(seq + n) };
 }
 export function filesOf({ record }: State, { machine, id, from = 0 }: TransferFileQuery): TransferFilePage {

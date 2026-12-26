@@ -14,7 +14,7 @@ import { Outdated } from "./parts";
 
 // A folder with a .git folder is not approved with one answer. He adds it in the list, where he sees what is in it.
 const canAdd = ({ add, git }: TransferQuestion) => git ? null : add;
-const gitBar = "It holds a .git folder. Add it in the list of approved folders if you still want it.";
+const gitBar = "It holds a Git repository. Add it in the list of approved folders if you still want it.";
 const barOf = ({ add, noAdd, git }: TransferQuestion) => git && (add || noAdd === "closed") ? gitBar : noAdd && addBars[noAdd];
 const find = (view: WorkspaceView, id: string) => view.transferQuestions?.find(item => item.id === id);
 

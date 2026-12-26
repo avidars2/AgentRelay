@@ -456,7 +456,7 @@ test("a folder with a .git folder or with links says so, in the details and in t
 });
 
 test("a folder with a .git folder is never added with the answer", async () => {
-  const view = own(), text = "You cannot add its folder with this answer. It holds a .git folder. Add it in the list of approved folders if you still want it.";
+  const view = own(), text = "You cannot add its folder with this answer. It holds a Git repository. Add it in the list of approved folders if you still want it.";
   Object.assign(get(view, maps), { tierA: false, outside: 1, add: null, noAdd: "closed" });
   const { user, push } = await open(view);
   await user.click(row(/a folder/));

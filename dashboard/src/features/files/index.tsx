@@ -1,10 +1,10 @@
 // Files between the computers of the operator (AR7). The shell shows sections.Files.
 // It holds transfers, the received folder, the approved folders and the record of transfers.
 import "./files.css";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "../../components/ui";
 import type { FeatureModule } from "../../shared/registry";
-import { cannotReceive } from "../../shared/receiving";
+import { cannotReceive, toReceived } from "../../shared/receiving";
 import { useWorkspace } from "../../shared/workspace";
 import { ApprovedFolders } from "./folders";
 import { OutsideTools } from "./tools";
@@ -13,8 +13,15 @@ import { CurrentTransfers, PastTransfers } from "./transfers";
 
 // A service that sends no transfers yet gets no list of them. It can have a record already, because each question gets a line.
 function Files() {
-  const { view, source } = useWorkspace(), folder = useRef<HTMLElement>(null);
+  const { view, source, selection, select } = useWorkspace(), folder = useRef<HTMLElement>(null);
   const { received, receives, transfers } = view;
+  const wanted = selection.filesPart === "received";
+  useEffect(() => {
+    if (!wanted) return;
+    folder.current?.focus({ preventScroll: true });
+    folder.current?.scrollIntoView?.({ block: "start" });
+    select({ filesPart: null });
+  }, [wanted]);
   // The two alerts about the received folder lead to this page, and transfers can stand above it. The same rules as in the bell.
   const needs = !received || !transfers?.length ? [] : [
     ...cannotReceive(received) && receives?.some(item => item.on) ? ["No files can arrive on this computer."] : [],
@@ -23,7 +30,7 @@ function Files() {
   return <div className="fi-page">
     <h1 className="fi-title">Files</h1>
     {needs.length > 0 && <div className="callout fi-old" data-tone="danger"><p>{needs.join(" ")}</p>
-      <Button onClick={() => { folder.current?.focus({ preventScroll: true }); folder.current?.scrollIntoView?.({ block: "start" }); }}>See the received folder</Button></div>}
+      <Button onClick={() => select(toReceived)}>See the received folder</Button></div>}
     {transfers && <section aria-label="Transfers now" className="fi-block">
       <h2 className="fi-heading">Transfers now</h2>
       <CurrentTransfers />

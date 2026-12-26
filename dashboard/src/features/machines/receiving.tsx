@@ -1,7 +1,7 @@
 import type { Machine, WorkspaceView } from "../../contracts";
 import { Button, Chip, Facts, Path } from "../../components/ui";
 import { ago } from "../../shared/format";
-import { barText, cannotReceive, cloudText, mayBeMac, nearText, receivedText, receivingPath } from "../../shared/receiving";
+import { barText, cannotReceive, cloudText, mayBeMac, nearText, receivedText, receivingPath, toReceived } from "../../shared/receiving";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction } from "./gated";
 
@@ -21,7 +21,7 @@ export function ReceiveFiles({ machine }: { machine: Machine }) {
     <p><Chip tone={on ? "ok" : "neutral"}>{on ? "On" : "Off"}</Chip> <span className="text-muted">{on ? `Files that chats on ${name} send arrive in the received folder.`
       : bar ? barText[bar](name) : `This computer takes no files from ${name}.`}{on && changedAt !== null && ` Switched on ${ago(view, changedAt)}.`}</span></p>
     {stopped && <div className="callout" data-tone="danger"><p>Nothing can arrive now. {receivedText(view, view.received!)}</p>
-      <Button onClick={() => go("Files")}>See the received folder</Button></div>}
+      <Button onClick={() => go("Files", toReceived)}>See the received folder</Button></div>}
     <div className="session-actions">
       <GatedAction kind="receive_from" offered={!on} label="Receive files from this computer" triggerLabel={`Receive files from this computer: ${name}`} title={`Receive files from ${name}`} confirm="Switch receiving on"
         gate={bar ? { available: false, reason: barText[bar](name) } : receivingPath(view) === null ? { available: false, reason: "No folder is chosen yet. Choose the received folder under Files first." } : undefined}
