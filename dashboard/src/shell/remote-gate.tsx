@@ -7,8 +7,8 @@ import { Button, Field } from "../components/ui";
 import type { EnrolStep, RemotePage, RemoteScreen, RevokeState } from "../shared/remote-page";
 import type { Gone } from "./gate";
 import { reloadPage } from "./reload";
-import { RevokeAll } from "./remote-revoke";
-import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, revokeText, revokeWords, signOutUnsaved, stopText, unansweredText, type Words } from "./remote-words";
+import { Chooser } from "./remote-stops";
+import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, revokeWords, signOutUnsaved, stopsAfterSignIn, stopText, unansweredText, waitingText, type Words } from "./remote-words";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 const wait = (reason: string) => ({ available: false as const, reason });
@@ -39,9 +39,7 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
   }, [name]);
   const bad = screen.at === "enrol" && screen.now.step === "failed";
   return <div className={`${theme} gate`}><OverlayRoot>
-    {page.double && <label className="gate-double">Only in the preview, with invented data
-      <select value={page.double.name} onChange={event => page.double!.show(event.target.value)}>
-        {page.double.names.map(item => <option key={item}>{item}</option>)}</select></label>}
+    <Chooser page={page} />
     <main ref={main} tabIndex={-1} className="live-gate remote-gate" aria-labelledby={`${id}title`} aria-describedby={`${id}text`}>
       <h1 id={`${id}title`}>{words.title}</h1>
       <div id={`${id}text`} role={bad || screen.at === "ended" || screen.at === "revoke" ? "alert" : undefined}>
@@ -52,8 +50,14 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
       </div>
       {screen.at === "enrol" && screen.dropped && screen.now.step !== "failed" && <p role="alert" className="callout" data-tone="warn">{linkDropped}</p>}
       {screen.at === "enrol" ? <Enrolment key={name} page={page} now={screen.now} back={screen.back} />
-        : screen.at === "locked" ? <><SignIn page={page} screen={screen} />
-            <div className="gate-actions gate-revoke"><p>{revokeText.offer}</p><RevokeAll page={page} /></div></>
+        : screen.at === "locked" ? <>
+            {screen.revoke && <p role="alert" className="callout" data-tone="warn">{waitingText(screen.revoke)}</p>}
+            <SignIn page={page} screen={screen} />
+            <div className="gate-actions gate-revoke">
+              {screen.revoke && screen.revoke.until !== null && <>
+                {screen.revoke.left && <p>{stopText(screen.revoke.freeze)}</p>}
+                <Button tone="quiet" onClick={page.revoke.forget}>Stop sending it</Button></>}
+              <p>{stopsAfterSignIn}</p></div></>
         : screen.at === "revoke" ? <Revoking page={page} now={screen.now} />
         : screen.at === "not_added" ? <>
             <LinkForm page={page} />

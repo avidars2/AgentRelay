@@ -2,7 +2,7 @@
 // one-time link, the operator signs in, or access has ended. The source says which screen it is, and
 // shell/remote-gate.tsx draws it. The page of a relay gets it from its account and its enrolment
 // (#49), the preview has a double. Types and one text, so neither side loads the other.
-import type { WorkspaceSource } from "../contracts.js";
+import type { Connection, WorkspaceSource } from "../contracts.js";
 
 // Said at the sign-out itself and again at the sign-in after it.
 export const signOutUnsaved = "The machine could not save this sign-out. After a restart of AgentRelay this browser could be signed in again. " +
@@ -58,9 +58,11 @@ export type EnrolStep = Exclude<EnrolState, { step: "none" }>;
 // freeze: all work was to be frozen too. until: how long the page sends it by itself, on the clock of this browser.
 // Null: it is not sent any more.
 export type UnansweredRevoke = { freeze: boolean; until: number | null };
+// The same on the page of the sign-in, which never sends it. left, kept: as below.
+export type WaitingRevoke = UnansweredRevoke & { left: boolean; kept: boolean };
 export type RevokeState =
   // sent: it left a moment ago, and an answer can still come in time. unconfirmed: nobody here knows whether it
-  // was done. The page sends it again on each new connection. left: it left this page at least once. kept: it is
+  // was done. The page sends it again on each new connection on which it is signed in. left: it left this page at least once. kept: it is
   // still there after a reload. connected: a connection stands, so there is nothing to try.
   | { step: "sent" | "unconfirmed"; freeze: boolean; until: number; left: boolean; kept: boolean; connected: boolean }
   // Ten minutes without an answer. The request is gone, and the page sends nothing more. asked: when he asked.
@@ -79,16 +81,24 @@ export type RemoteScreen =
   // No record that this page can use. Only a new link helps.
   | { at: "not_added"; why: "none" | "unreadable" | "elsewhere" }
   // why: signed_out is the operator's own sign-out. unsaved: it holds only until the service starts again.
-  | { at: "locked"; why: "signed_out" | "no_proof" | "expired" | "clock"; needs: "passkey" | "password"; unsaved: boolean; signIn: SignInStep | null }
+  | { at: "locked"; why: "signed_out" | "no_proof" | "expired" | "clock"; needs: "passkey" | "password"; unsaved: boolean; signIn: SignInStep | null;
+      // His "Revoke all" from before got no answer. It waits for the sign-in.
+      revoke?: WaitingRevoke }
   // The page connects again only when the operator asks for it. revoke: his "Revoke all" from here got no
   // answer before that.
   | { at: "ended"; reason: "removed" | "revoked" | "locked" | "off" | "idle"; revoke?: UnansweredRevoke }
   // "Revoke all" from this page, in front of everything that it could end.
   | { at: "revoke"; now: RevokeState };
 
+// Which of the two can be asked for while the page has no view. Both need a connection on which the
+// machine has said that this browser is signed in.
+export type Stops = { readonly freeze: boolean; readonly revoke: boolean };
+
 export type RemotePage = {
   // Null: the workspace, or what the page says while it connects. The same object until something changes.
   screen(): RemoteScreen | null;
+  // Watched together with the screen. The same object until something changes.
+  stops(): Stops;
   watch(call: () => void): () => void;
   readonly enrol: {
     take(text: string): boolean;
@@ -120,7 +130,9 @@ export type RemotePage = {
   signOut(): Promise<string | null>;
   reconnect(): void;
   // Only in the preview: every screen with invented data.
-  readonly double?: { readonly names: readonly string[]; readonly name: string; show(name: string): void };
+  readonly double?: { readonly names: readonly string[]; readonly name: string; show(name: string): void;
+    // What the page would say while it has no view. Null: this screen is not about that.
+    readonly waits: Connection | null };
 };
 export type PagedSource = WorkspaceSource & { readonly page: RemotePage };
 export const pageOf = (source: WorkspaceSource): RemotePage | null => "page" in source ? (source as PagedSource).page : null;

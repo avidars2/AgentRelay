@@ -130,7 +130,7 @@ export function ApprovalDetail() {
       <div className="ap-actions">
         <Button tone="primary" gate={approveGate} aria-haspopup="dialog" onClick={() => open(true)}>
           {yes(approval.kind)}</Button>
-        <Button tone="danger" gate={able} aria-haspopup="dialog" onClick={() => open(false)}>Reject</Button>
+        <Button tone="danger" gate={can("decide", false, decision(view, approval, false, ""))} aria-haspopup="dialog" onClick={() => open(false)}>Reject</Button>
         <Button tone="quiet" onClick={() => go("Tasks", { task: approval.taskId })}>Open the task</Button>
       </div>
     </article>}

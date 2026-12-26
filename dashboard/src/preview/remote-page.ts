@@ -1,6 +1,7 @@
 // The double of a remote page's screens. Every one can be looked at with invented data, and the buttons
 // lead on as in a good run. Nothing here connects, opens a prompt or keeps what is typed.
-import type { EnrolFailure, EnrolStep, RemotePage, RemoteScreen, RevokeState } from "../shared/remote-page";
+import type { Connection } from "../contracts";
+import type { EnrolFailure, EnrolStep, RemotePage, RemoteScreen, RevokeState, Stops } from "../shared/remote-page";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 const workspace = "The workspace";
@@ -43,6 +44,9 @@ export const screens: Readonly<Record<string, RemoteScreen | null>> = {
   "Sign-in ended, clock": locked({ why: "clock" }),
   "Signed out": locked({ why: "signed_out" }),
   "Signed out, not saved": locked({ why: "signed_out", unsaved: true }),
+  "Sign-in ended, revoke not confirmed": locked({ revoke: { freeze: false, until, left: true, kept: true } }),
+  "Sign-in ended, revoke with a freeze not sent": locked({ revoke: { freeze: true, until, left: false, kept: false } }),
+  "Sign-in ended, revoke never confirmed": locked({ revoke: { freeze: true, until: null, left: true, kept: true } }),
   "Sign in, asking": locked({ signIn: { step: "asking", message: null } }),
   "Sign in, proving": locked({ signIn: { step: "proving", message: null } }),
   "Sign in, refused": locked({ signIn: { step: "refused", message: "The service did not answer." } }),
@@ -75,11 +79,19 @@ export const screens: Readonly<Record<string, RemoteScreen | null>> = {
   "Switched off, revoke not confirmed": { at: "ended", reason: "off", revoke: { freeze: false, until } },
   "Removed, revoke not confirmed": { at: "ended", reason: "removed", revoke: { freeze: true, until } }
 };
+// What the page says while it has no view, and what works then. The words are those of the source and of page.ts.
+const waits: Readonly<Record<string, [Connection, Stops]>> = {
+  "No view, first connection": [{ state: "reconnecting", reason: "Connecting to the computer through the relay." }, { freeze: false, revoke: false }],
+  "No view, connected": [{ state: "reconnecting", cause: "view", connected: true, reason: "Connected. Waiting for the view." }, { freeze: true, revoke: true }],
+  "No view, connection lost": [{ state: "reconnecting", reason: "The connection to the computer was lost. Connecting again." }, { freeze: false, revoke: false }],
+  "No view, another one was chosen": [{ state: "signed_out", cause: "changed", reason: "Another view for remote browsers was chosen at the machine. The page gets it by itself." }, { freeze: false, revoke: false }]
+};
+const all: Stops = { freeze: true, revoke: true };
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z_]+/g, "-");
 
 // wanted: a name as in the address, "?remote&screen=not-added".
 export function previewPage(wanted: string): RemotePage {
-  const names = Object.keys(screens), watchers = new Set<() => void>();
+  const names = [...Object.keys(screens), ...Object.keys(waits)], watchers = new Set<() => void>();
   let name = names.find(item => slug(item) === slug(wanted)) ?? workspace;
   const show = (next: string) => {
     name = next;
@@ -88,6 +100,7 @@ export function previewPage(wanted: string): RemotePage {
   const to = (next: string) => () => show(next);
   return {
     screen: () => screens[name] ?? null,
+    stops: () => waits[name]?.[1] ?? all,
     watch(call) {
       watchers.add(call);
       return () => { watchers.delete(call); };
@@ -100,6 +113,6 @@ export function previewPage(wanted: string): RemotePage {
     signOut: async () => { show("Signed out"); return null; },
     revoke: { ask(freeze) { show(freeze ? "Revoke all with a freeze, sent" : "Revoke all, sent"); return true; }, forget: to("Sign-in ended"), leave: to("Sign-in ended") },
     reconnect: to("Sign in"),
-    double: { names, get name() { return name; }, show }
+    double: { names, get name() { return name; }, show, get waits() { return waits[name]?.[0] ?? null; } }
   };
 }

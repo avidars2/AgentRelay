@@ -653,7 +653,7 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
     if (frame.type === "account") {
       minutes.account(frame.window as { until: number; count: number } | null);
       joined?.told(frame.state === "signed_in" ? (frame.expires as number) - (frame.now as number) : null);
-      revoke.account(line);
+      revoke.account(line, frame.state === "signed_in");
     }
     // The session is over with this text. The goodbye after it can be held back or get lost.
     if (frame.type === "signed_out") {
@@ -666,7 +666,10 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
     joined?.goodbye(reason);
     return next;
   } };
-  const source = openRemote(store, listener, { ...given, async record(timers) {
+  // A view that comes after a goodbye, or on a page that is not signed in, is dropped before anybody can read it.
+  // The next one after the account of the service is a whole view again.
+  const guarded: RemoteStore = { ...store, receive: frame => joined?.isOut() ? "ok" : store.receive(frame) };
+  const source = openRemote(guarded, listener, { ...given, async record(timers) {
     const found = await read(timers);
     browser = typeof found === "string" ? null : found.browser;
     if (typeof found !== "string") {

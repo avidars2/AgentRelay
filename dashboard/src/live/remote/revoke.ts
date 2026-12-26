@@ -1,5 +1,5 @@
 // "Revoke all" from a remote page: the one request, kept until the service has answered it over the sealed
-// channel, and sent again on each new connection for ten minutes. A connection that breaks and a time that
+// channel, and sent again on each new connection for ten minutes, but only while this browser is signed in. A connection that breaks and a time that
 // runs out say nothing about it. The other side is revoke.ts of the service.
 import type { RevokeState, UnansweredRevoke } from "../../shared/remote-page.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
@@ -56,6 +56,8 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
   let left = false, stored = false;
   // The open connection, once it has told its account, and what was said on it without an answer.
   let line: AccountLine | null = null;
+  // It says that this browser is signed in. Without that nothing is sent.
+  let signedIn = false;
   // The source has a connection, also before it has told its account.
   let connected = false;
   const said = new Map<string, { freeze: boolean; at: Moment; text: NonNullable<ReturnType<AccountLine["say"]>> }>();
@@ -90,7 +92,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
 
   // Once on each connection. The service does the same request only once, however often it hears it.
   function send() {
-    if (!kept || !line) return;
+    if (!kept || !line || !signedIn) return;
     const { request, epoch, freeze } = kept, before = said.get(request);
     if (before && (before.text.number !== null || since(before.at) < revokeTiming.unsentMs)) return;
     const text = line.say(JSON.stringify({ type: "revoke_all", request, epoch, freeze }));
@@ -112,7 +114,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     if (!kept) return;
     const waits: number[] = [revokeTiming.lookMs, revokeTiming.keepMs - age()];
     if (!late) waits.push(revokeTiming.answerMs - age());
-    if (line && !said.has(kept.request)) waits.push(revokeTiming.retryMs);
+    if (line && signedIn && !said.has(kept.request)) waits.push(revokeTiming.retryMs);
     timer = timers.set(look, Math.max(1, Math.ceil(Math.min(...waits))));
   }
   const awake = onWake(look);
@@ -150,6 +152,8 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
       } catch { /* a browser without a storage has kept none */ }
       look();
     },
+    // Whether ask() can take a request now.
+    ready: () => !closed && !kept && workspace !== null && epoch() !== null,
     ask(freeze: boolean) {
       const at = epoch();
       if (closed || kept || workspace === null || at === null) return false;
@@ -172,9 +176,10 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     },
 
     // After each account of the service.
-    account(next: AccountLine) {
+    account(next: AccountLine, isIn: boolean) {
       if (line && hexOf(line.hash) !== hexOf(next.hash)) said.clear();
       line = next;
+      signedIn = isIn;
       connected = true;
       // This browser is in again, so what ended is over.
       if (result?.step === "done") result = null;
