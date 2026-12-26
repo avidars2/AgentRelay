@@ -2,9 +2,9 @@
 // path can become nine times as long once it is cleaned and written as JSON, so each answer is
 // measured and ends early when it would be too large for one.
 import {
-  recordPage, type TransferFilePage, type TransferFileQuery, type TransferLinePage, type TransferLineQuery
+  recordPage, type TransferFile, type TransferFilePage, type TransferFileQuery, type TransferKey, type TransferLine, type TransferLinePage, type TransferLineQuery
 } from "../../../dashboard/src/shared/transfer-record.js";
-import type { TransferRecord } from "./record.js";
+import type { TransferPages } from "../../../dashboard/src/contracts.js";
 
 // With all that is around the rows an answer stays below 1 MiB.
 export const pageBytes = 900_000;
@@ -15,7 +15,9 @@ export function fitting<T>(rows: readonly T[], most: number): T[] {
   return end < 0 ? [...rows] : rows.slice(0, end);
 }
 
-export function recordPages(record: Pick<TransferRecord, "page" | "rows" | "cleared">) {
+// What the record gives for reading.
+type Read = { page(before: number | null, limit: number): TransferLine[]; rows(key: TransferKey, from: number, limit?: number): TransferFile[]; cleared(): TransferLinePage["cleared"] };
+export function recordPages(record: Read): TransferPages {
   return {
     lines({ before, limit = recordPage.lines }: TransferLineQuery): TransferLinePage {
       const lines = fitting(record.page(before ?? null, limit), pageBytes), last = lines.at(-1)?.seq;
@@ -28,4 +30,3 @@ export function recordPages(record: Pick<TransferRecord, "page" | "rows" | "clea
     }
   };
 }
-export type RecordPages = ReturnType<typeof recordPages>;

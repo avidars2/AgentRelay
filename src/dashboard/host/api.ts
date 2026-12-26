@@ -1,10 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import type { Outcome } from "../../../dashboard/src/contracts.js";
+import type { Outcome, TransferPages } from "../../../dashboard/src/contracts.js";
 import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits, paths, type SessionReply } from "../../../dashboard/src/live/contracts/wire.js";
-import { recordPage } from "../../../dashboard/src/shared/transfer-record.js";
-import type { RecordPages } from "../transfer/pages.js";
 import type { Gate } from "./gate.js";
 import type { Sessions } from "./sessions.js";
 
@@ -20,7 +18,7 @@ const historyQuery = z.strictObject({
     .pipe(z.number().max(limits.historyPage)).optional()
 });
 const whole = z.string().regex(/^(?:0|[1-9]\d{0,14})$/).transform(Number);
-const linesQuery = z.strictObject({ before: whole.optional(), limit: whole.pipe(z.number().min(1).max(recordPage.lines)).optional() });
+const linesQuery = z.strictObject({ before: whole.optional(), limit: whole.pipe(z.number().min(1).max(limits.transferPage)).optional() });
 const filesQuery = z.strictObject({ machine: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/), id: z.uuidv4(), from: whole.optional() });
 const maxQuery = 2048;
 
@@ -78,7 +76,7 @@ export function createApi(options: {
   state: StateProvider;
   actions: ActionProvider;
   // The record of transfers. Its answers hold paths of this computer.
-  transfers?: RecordPages;
+  transfers?: TransferPages;
   timers: Timers;
   actionMs: number;
   // A session began. The host resets its expiry deadline.

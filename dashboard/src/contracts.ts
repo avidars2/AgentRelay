@@ -490,8 +490,9 @@ export type ReceivedView = ReceivedState & {
   testedAt: number | null;
   testing: boolean;
   // What AgentRelay put there and still lies there, as of the last look. whole: false when there is more.
+  // Null: nothing lies there, or nothing was weighed yet.
   holds: { transfers: number; bytes: number; oldest: number; whole: boolean } | null;
-  // Came whole and has no final name. name is a word of the other computer, cleaned.
+  // Came whole and has no final name, at most 50. name is a word of the other computer, cleaned.
   unnamed: { id: string; machine: string; name: string; files: number; bytes: number; at: number }[];
   // Names in the folder that AgentRelay does not know, cleaned, at most 20.
   strange: string[];
@@ -811,6 +812,9 @@ export type Connection =
   | { state: "error"; reason: string }
   // link: nobody signed in here yet, or the link was no longer good.
   | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" };
+
+// The record of transfers for the page at the machine, as its two addresses give it.
+export type TransferPages = { lines(query: TransferLineQuery): TransferLinePage; files(query: TransferFileQuery): TransferFilePage };
 
 export interface WorkspaceSource {
   snapshot(): Promise<WorkspaceView>;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { limits, paths, proofHeader } from "../dashboard/src/live/contracts/wire.js";
-import type { TransferFilePage, TransferLinePage } from "../dashboard/src/shared/transfer-record.js";
+import { recordPage, type TransferFilePage, type TransferLinePage } from "../dashboard/src/shared/transfer-record.js";
 import { listDigest } from "../src/dashboard/transfer/contract.js";
 import { fitting, recordPages } from "../src/dashboard/transfer/pages.js";
 import { openRecord } from "../src/dashboard/transfer/record.js";
@@ -77,6 +77,8 @@ test("the files of a transfer come in pages of 500", t => {
   const first = f.pages.files(key(1)), second = f.pages.files({ ...key(1), from: first.next! });
   assert.deepEqual([first.rows.length, first.next, second.rows.length, second.next, second.rows[0]!.n], [500, 500, 500, null, 500]);
   assert.deepEqual(f.pages.files(key(2)), { rows: [], next: null });
+  // The host has its own number, because it names nothing of a transfer.
+  assert.equal(limits.transferPage, recordPage.lines);
   assert.deepEqual(f.pages.files({ ...key(1), from: 5_000 }), { rows: [], next: null });
 });
 
