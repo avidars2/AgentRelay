@@ -402,7 +402,12 @@ test("a door of the relay cannot be taken without saying what is sent and what a
   assert.throws(() => access.relay({ mayAct, why }), /what is sent/);
   // @ts-expect-error Without what a refusal is told.
   assert.throws(() => access.relay({ mayAct, sent: remoteSent }), /what is sent/);
-  // Neither has taken the place of the real one.
+  // Past the compiler too.
+  for (const sent of [{}, null, true, ...["view", "page", "answer"].flatMap(part => [{ ...remoteSent, [part]: undefined }, { ...remoteSent, [part]: "a text" }])]) {
+    assert.throws(() => access.relay({ mayAct, why, sent: sent as never }), /what is sent/, JSON.stringify(sent));
+  }
+  for (const other of [null, 5, "a text", {}]) assert.throws(() => access.relay({ mayAct, why: other as never, sent: remoteSent }), /what is sent/, String(other));
+  // None of them has taken the place of the real one.
   // Only true lets the history be searched.
   const door = access.relay({ mayAct, why, history: true, sent: { ...remoteSent, search: "yes" as never } }), session = door.begin({ id: "phone", expires: time.clock() + hour })!;
   assert.equal(remoteSent.search, false);
@@ -612,23 +617,23 @@ test("the door passes on a fixed sentence and nothing else, and asks only after 
   assert.deepEqual([isRefusal(sentence), isRefusal(changedMeanwhile), isRefusal(general), isRefusal(null)], [true, true, false, false]);
   const cases: [string, unknown, string][] = [["a sentence", () => sentence, sentence], ["nothing", () => null, general], ["another text", () => `Sable ${secret}`, general], ["more than one", () => `${sentence} Sable`, general],
     ["a throw", () => { throw Error("SECRET cause"); }, general], ["a promise", async () => sentence, general], ["a promise that fails", async () => { throw Error("later"); }, general],
-    ["an object", () => ({ toString: () => sentence }), general], ["a boxed text", () => Object(sentence), general], ["never", () => new Promise(() => {}), general], ["no function", 5, general], ["a text", sentence, general]];
+    ["an object", () => ({ toString: () => sentence }), general], ["a boxed text", () => Object(sentence), general], ["never", () => new Promise(() => {}), general]];
   for (const [what, why, message] of cases) {
     const time = fakeTime(), state = stateDouble(time.clock), actions = actionDouble(state);
     const access = createAccess({ state: state.provider, actions: actions.provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
     let asked = 0, allowed: unknown = false, ends = false;
-    const door = access.relay({ mayAct: () => { if (ends) door.end(session); return allowed as boolean; }, why: typeof why === "function" ? (...given) => { asked++; return (why as Why)(...given); } : why as Why, sent: remoteSent });
+    const door = access.relay({ mayAct: () => { if (ends) door.end(session); return allowed as boolean; }, why: (...given) => { asked++; return (why as Why)(...given); }, sent: remoteSent });
     const session = door.begin({ id: "phone", expires: time.clock() + hour })!, act = () => door.submit(session, { value: {} }, () => {}, null);
     assert.deepEqual(await act(), refusal(message), what);
     allowed = "true";
     assert.deepEqual(await act(), refusal(message), what);
-    assert.equal(asked, typeof why === "function" ? 2 : 0);
+    assert.equal(asked, 2);
     allowed = true;
     assert.equal((await act()).status, 200);
     // A session that ended while the rule was asked hears nothing.
     [allowed, ends] = [false, true];
     assert.deepEqual(await act(), refusal(), what);
-    assert.equal(asked, typeof why === "function" ? 2 : 0);
+    assert.equal(asked, 2);
     assert.equal(actions.calls.length, 1);
     access.stop();
   }

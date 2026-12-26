@@ -1923,7 +1923,7 @@ Scope: the security review of `25d222a` and a second reading by another model, o
 `epic/ar11` with the enrolment and the attack kit was merged into it.
 
 - A door of the relay cannot be taken any more without saying what is sent and what a refusal is told. The
-  compiler asks for both, and so does the door. Until now a door without them sent the view of the machine.
+  compiler asks for both. The door does too, and it looks for each part. Until now a door without them sent the view of the machine.
 - What is sent also says whether the history may be searched. For a remote browser it says no, and only a
   plain yes allows it.
 - An approval of a task that is not there gets the general sentence. Before, it was told that a part of the
@@ -1938,7 +1938,13 @@ Checks: both typechecks pass, all 748 `ar11` tests, the full root suite with 1,9
 and all 1,241 unit tests of the dashboard. 93 faults were planted one at a time in copies, two of them for the
 compiler. 90 were caught, and for the other three a second safeguard gives the same result.
 
-Not run: the browser tests, whose kit now also says what its door sends, a real passkey and Windows.
+The reviewer ran the ten browser tests at `32149de`: all passed, the one through the real relay too.
+
+After one more merge of `epic/ar11` and the look at each part of what is sent: both typechecks pass, all 749
+`ar11` tests and all 1,241 unit tests of the dashboard. Six more planted faults were each caught. The full root
+suite was not run again on that revision.
+
+Not run: a real passkey and Windows.
 
 Still open: a folder name from a paired computer is cut at 200 characters before the mask, a text full of
 `eyJ-` makes the mask slow, and the shared list of shapes misses some secrets.

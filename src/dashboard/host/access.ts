@@ -122,7 +122,9 @@ export function createAccess(options: {
     // The door of the page at this computer.
     local: (mayAct: MayAct) => door("local", { mayAct }),
     relay(options: DoorOptions): RelayDoor {
-      if (!options.sent || !options.why) throw Error("A door of the relay has to say what is sent and what a refusal is told.");
+      // Also when a cast got past the compiler. Without its view the door would send the one of the machine.
+      const { why, sent } = options;
+      if ([why, sent?.view, sent?.page, sent?.answer].some(part => typeof part !== "function")) throw Error("A door of the relay has to say what is sent and what a refusal is told.");
       return {
         ...door("relay", options),
         begin(wanted) {
