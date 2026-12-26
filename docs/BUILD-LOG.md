@@ -2290,3 +2290,15 @@ assertion, three of them only after assertions were added.
 Not run: a browser, a real passkey, the browser checks, Windows, and the minutes in the assembled program.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.5: one proof may count for up to two hours
+
+Scope: the owner's answer to five rulings in the table of moves. He confirmed them and raised the ceiling of the
+minutes that one proof counts from 15 to 120. The start value stays 5, and 0 still means one proof for one action.
+[ADR 0004](adr/0004-remote-browser-moves.md) now has the five as his decisions. Three rulings about tasks and secrets
+still wait for him.
+
+Checks: both typechecks pass, all 1,244 unit tests of the dashboard and all 2,103 tests of the full root suite, 828 of
+them `ar11`, none skipped. A ceiling of 121 and one of 15, planted in a copy, were each caught by a failed assertion.
+
+Next permitted step: the merge into `epic/ar11`.

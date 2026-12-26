@@ -120,7 +120,7 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
   remote_places: { from: "Normal day", allow: s => ({ kind: "remote_places", limit: 50, ...rules(s) }),
     deny: () => ({ kind: "remote_places", limit: 11, policyVersion: 1 }), code: "stale" },
   remote_minutes: { from: "Normal day", allow: () => ({ kind: "remote_minutes", minutes: 0, policyVersion: 1 }),
-    deny: s => ({ kind: "remote_minutes", minutes: 16, ...rules(s) }), code: "invalid" },
+    deny: s => ({ kind: "remote_minutes", minutes: 121, ...rules(s) }), code: "invalid" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };

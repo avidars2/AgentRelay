@@ -250,9 +250,13 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
   destructive work. With a free task, somebody with the unlocked phone could have it push
   and merge without any proof.
 - **Turned down.** Keeping it free. A proof for every task.
+- **Confirmed later the same day.** A new instruction for a task that an agent of tier C
+  has costs one proof too. So does one for a task whose owner has no access any more or is
+  not known. For an owner of tier A or B it is free, and for a task that nobody has taken.
+  That one goes back and has to be sent again. Otherwise one proof for a harmless task
+  would be enough for any number of others.
 - **As built.** By [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm), the
-  builder's own tier counts, a task costs a proof while nobody is the primary builder, and
-  so does a new instruction for a task that somebody with tier C has.
+  builder's own tier counts, and a task costs a proof while nobody is the primary builder.
 - **What stays free.** A message to a builder of tier C, and one to the orchestrator, who
   can make and send a task himself. Both may act on it. A handoff from one builder of
   tier C to another is free too, and the new one reads the note that comes with it. So the
@@ -280,10 +284,14 @@ or destructive work, extending a working session, and bringing remote access bac
 - **Accepted cost.** Whoever takes the phone in that time can do what the five minutes
   cover without another touch. So can a page that was changed on the relay's server.
 - **Answered later the same day.** Letting stopped agents go on needs a proof of its own
-  each time. Approving a merge is covered by the five minutes.
+  each time. Approving a merge is covered by the five minutes. Confirming the result of a
+  deploy or of destructive work is never covered, just as approving one is not.
+- **The setting, decided the same day.** The minutes run from 0 to 120 and start at 5. The
+  proposal was at most 15, and the owner chose two hours. Zero means one proof for one
+  action. The number can be raised only at the machine and lowered from anywhere. If the
+  stored number is missing or damaged, 0 counts.
 - **Not decided.** The other actions on the list [below](#what-one-proof-covers), which are
-  rulings. Where the length is changed is a
-  [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm) too.
+  [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
 - **As built.** The list and the stored minutes. No proof covers a second action yet.
 
 ### 17. What has a hidden part is approved, confirmed and settled only at the machine
@@ -317,11 +325,11 @@ remote browsers together can wait for one chat.
 
 - **Reason.** They take no places from messages written at the machine, so nobody with the
   phone can fill those.
-- **As built.** Any number from 1 to 50, by a
-  [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm). A message that waits
-  already stays when the number goes down. The number is also how many of these messages
-  one "let them go on" can let through for each chat.
-- **Not decided.** Where the number is changed is a [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm) for now.
+- **The setting, decided the same day.** Any number from 1 to 50, which is as many as
+  messages from the machine have. It can be raised only at the machine and lowered from
+  anywhere. If the stored number is missing or damaged, 1 counts.
+- **As built.** A message that waits already stays when the number goes down. The number is
+  also how many of these messages one "let them go on" can let through for each chat.
 
 ### 20. The search looks only into the text that a page shows
 
@@ -349,23 +357,14 @@ orchestrator, under which it was possible only at the machine.
 
 These are no decisions of the owner. He can change each of them.
 
-- **The two settings.** The five minutes of decision 16 and the ten places of decision 19
-  can be raised only at the machine. A remote browser may lower them freely. Zero minutes
-  mean one proof for one action. The minutes go up to 15, and if the stored number is
-  missing or damaged, 0 counts. Lowering is never refused because a page is out of date.
-- **The range of the places** is 1 to 50. That is as many as messages from the machine
-  have. If the stored number is missing or damaged, 1 counts.
+- **Lowering the two numbers** of decisions 16 and 19 is never refused because a page is out
+  of date.
 - **A task costs a proof while nobody is the primary builder.** Whoever takes the role next
   gets it, and that can be a builder of tier C.
 - **The builder's own tier counts** for decision 15. What the role communication limits or
   the tier of the orchestrator make of it can be more tomorrow.
 - **A confirmed secret stays at the machine** when it would go to another computer or to a
   role that nobody holds, and when the browser did not get the name of a reader whole.
-- **A new instruction for a task that an agent of tier C has** costs one proof. So does one
-  for a task whose owner has no access any more or is not known. For an owner of tier A or
-  B it is free, and for a task that nobody has taken. That one goes back and has to be sent
-  again. Decision 15 names only new tasks, and otherwise one proof for a harmless task
-  would be enough for any number of others.
 - **What one proof covers**, see [below](#what-one-proof-covers), but for the entries that
   decision 16 names.
 - **A kind of work that is not known counts as a deploy**, so no other proof covers it.
@@ -396,7 +395,7 @@ this one says which.
 | Tiers and role communication limits | Lower a tier, tighten a limit | | Raise a tier, loosen a limit |
 | Roles | | | Give a chat a role as primary or support, replace a chat, change a role prompt or its reminder |
 | Limits on waking and writing | Turn down the wake-ups of one chat, the total, the length of a chain, the messages of one agent, or how often messages from the operator's other computers lift a limit here. Turn waking off for all. End work without the chain limit | | The same limits upwards. Turn waking on for all. Let agents work without the chain limit |
-| Settings for remote browsers, by a ruling | Lower the minutes that a proof covers or the places for waiting messages | | Raise either |
+| Settings for remote browsers | Lower the minutes that a proof covers or the places for waiting messages | | Raise either |
 | Waiting times and folders | | | How often a chat at its limit may look at the inbox, how long a message may wait, forget a folder |
 | Paired machines | | Take away trust | Trust, forget, answer a changed identity, mark as the operator's own or take that back |
 | What a remote browser is shown | | | Turn the stricter view on or off |
@@ -404,10 +403,11 @@ this one says which.
 ### What one proof covers
 
 This is the list for all actions that cost a proof. The owner decided on approving
-deploys, destructive work and merges, on extending a working session, on bringing remote
-access back and on letting stopped agents go on. The other entries are rulings
-of the orchestrator. "Covered" means that a proof for something else in the same browser,
-given within the set minutes, is enough. Nothing uses this list yet.
+deploys, destructive work and merges, on confirming the result of a deploy or of
+destructive work, on extending a working session, on bringing remote access back and on
+letting stopped agents go on. The other entries are rulings of the orchestrator.
+"Covered" means that a proof for something else in the same browser, given within the
+set minutes, is enough. Nothing uses this list yet.
 
 | Action | Covered |
 | --- | --- |

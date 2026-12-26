@@ -103,7 +103,7 @@ const protective = (body: IntentBody) => body.kind === "revoke" ||
 function setRemote(state: State, body: Extract<IntentBody, { kind: "remote_places" | "remote_minutes" }>) {
   const { view } = state, isPlaces = body.kind === "remote_places";
   const asked = isPlaces ? body.limit : body.minutes, now = isPlaces ? view.remotePlaces?.places ?? 10 : view.remoteMinutes?.minutes ?? 5;
-  const [least, most] = isPlaces ? [1, 50] : [0, 15];
+  const [least, most] = isPlaces ? [1, 50] : [0, 120];
   need(Number.isInteger(asked) && asked >= least && asked <= most, "invalid", `Choose at most ${most} ${isPlaces ? "messages" : "minutes"}.`);
   if (asked > now) checkPolicy(state, body.policyVersion);
   if (isPlaces) view.remotePlaces = { places: asked, most };

@@ -513,7 +513,7 @@ test("both numbers go down from anywhere and up only at the machine, also when w
   let n = 0;
   for (const [kind, field, now, first, most, least, table] of [
     ["remote_places", "limit", () => path.places!.now().places, 10, 50, 1, "dash_text_afar SET places"],
-    ["remote_minutes", "minutes", () => path.minutes!.now().minutes, 5, 15, 0, "dash_remote_minutes SET minutes"]
+    ["remote_minutes", "minutes", () => path.minutes!.now().minutes, 5, 120, 0, "dash_remote_minutes SET minutes"]
   ] as const) {
     const body = (value: unknown, policyVersion = f.policy()) => ({ kind, [field]: value, policyVersion });
     const afar = (value: unknown, policyVersion?: number) => f.actions.submit({ operationId: `relay:n${++n}`, expectedVersion: 1, ...body(value, policyVersion) }, origin);
@@ -622,9 +622,9 @@ test("the highest change that can be stored leaves room for the next choice, whi
 
 test("each change of the minutes has a number of its own, so a time that a lower number ended does not come back", t => {
   const db = memory(t), minutes = createMinutes({ db }), set = (count: number) => inside(db, () => minutes.set(count));
-  assert.deepEqual([minutes.now(), minutes.view()], [{ minutes: 5, change: 1 }, { minutes: 5, most: 15 }]);
+  assert.deepEqual([minutes.now(), minutes.view()], [{ minutes: 5, change: 1 }, { minutes: 5, most: 120 }]);
   assert.throws(() => minutes.set(5), /outside a transaction/);
-  for (const count of [16, -1, 2.5]) assert.throws(() => inside(db, () => minutes.set(count)));
+  for (const count of [121, -1, 2.5]) assert.throws(() => inside(db, () => minutes.set(count)));
   // As part 4 will ask it: begun under one change, and used under the one of now.
   const begin = () => { const { change } = minutes.now(); return () => { const now = minutes.now(); return now.change !== null && now.change === change && now.minutes > 0; }; };
   for (const back of [5, 7]) {
@@ -642,13 +642,13 @@ test("each change of the minutes has a number of its own, so a time that a lower
   assert.equal(same(), false);
   assert.equal(createMinutes({ db }).now().change, minutes.now().change);
   const none = { minutes: 0, change: null, damaged: true };
-  for (const damage of ["UPDATE dash_remote_minutes SET minutes = 16", "UPDATE dash_remote_minutes SET minutes = -1", "UPDATE dash_remote_minutes SET minutes = 'five'", "UPDATE dash_remote_minutes SET minutes = 1.5",
+  for (const damage of ["UPDATE dash_remote_minutes SET minutes = 121", "UPDATE dash_remote_minutes SET minutes = -1", "UPDATE dash_remote_minutes SET minutes = 'five'", "UPDATE dash_remote_minutes SET minutes = 1.5",
     "UPDATE dash_remote_minutes SET change = 0", "UPDATE dash_remote_minutes SET change = 'x'", "UPDATE dash_remote_minutes SET change = 9223372036854775807", "DELETE FROM dash_remote_minutes",
     "DROP TABLE dash_remote_minutes; CREATE TABLE dash_remote_minutes (slot INTEGER PRIMARY KEY, minutes INTEGER)", "DROP TABLE dash_remote_minutes"]) {
     set(5);
     const holds = begin(), { change } = minutes.now();
     db.exec(damage);
-    assert.deepEqual([minutes.now(), minutes.view(), holds()], [none, { minutes: 0, most: 15, damaged: true }, false], damage);
+    assert.deepEqual([minutes.now(), minutes.view(), holds()], [none, { minutes: 0, most: 120, damaged: true }, false], damage);
     if (!damage.endsWith("DROP TABLE dash_remote_minutes")) assert.deepEqual(createMinutes({ db }).now(), none, damage);
     set(5);
     assert.deepEqual([minutes.now().minutes, minutes.now().change! > change!, holds()], [5, true, false], damage);

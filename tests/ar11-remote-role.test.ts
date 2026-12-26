@@ -68,7 +68,7 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   const seen = () => {
     const view = f.view();
     const frozen = (machine: string) => { try { return frozenAt(machine) ?? null; } catch { return null; } };
-    return { ...view, remoteMinutes: { minutes: 5, most: 15 }, machines: view.machines.map(row => row.own ? { ...row, own: { ...row.own, frozen: frozen(row.id) } } : row) };
+    return { ...view, remoteMinutes: { minutes: 5, most: 120 }, machines: view.machines.map(row => row.own ? { ...row, own: { ...row.own, frozen: frozen(row.id) } } : row) };
   };
   const page = () => factsOfView(seen(), clock());
   // As the page of a remote browser has them.

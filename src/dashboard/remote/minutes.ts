@@ -4,7 +4,7 @@ import { z } from "zod";
 // For how many minutes one proof counts for most actions in the same browser. 0: for one action.
 // Here is only the stored number. Whoever keeps such a time running asks now() before each use, see
 // change below. No seal covers the store, so the highest number stands here.
-export const proofMinutes = { first: 5, most: 15 } as const;
+export const proofMinutes = { first: 5, most: 120 } as const;
 const allowed = z.int().min(0).max(proofMinutes.most);
 const mostChange = 1e15, counted = z.int().min(1).max(mostChange);
 const strictest = { minutes: 0, change: null, damaged: true } as const;
