@@ -471,6 +471,28 @@ test("access that is switched off and on again does not bring the workspace back
   nothingOf(kit);
 }, 15_000);
 
+test("five wrong passwords in another tab end a lost sign-out once this browser is let back in", async () => {
+  // told: let back in it needs a proof. Not saved, and undone by a restart, the sign-in is still there.
+  for (const told of ["locked", "signed_in"] as const) {
+    localStorage.clear();
+    const kit = open();
+    await signOut(kit);
+    await kit.bye("locked");
+    await heading("This browser is suspended");
+    expect(keptSignOut()).not.toBeNull();
+    nothingOf(kit);
+    await user.click(button("Try again"));
+    await kit.connect(2);
+    await kit.account(told, "no_proof");
+    await heading(told === "locked" ? "You are signed out" : "The sign-out is not confirmed");
+    if (told === "locked") expect([keptSignOut(), signOuts(kit)]).toEqual([null, [1, 0]]);
+    else await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
+    nothingOf(kit);
+    cleanup();
+    kit.source.close();
+  }
+}, 20_000);
+
 test("a sign-in after a lost sign-out stays, also after a reload and in the tab that had asked", async () => {
   const kit = open();
   await signOut(kit);
