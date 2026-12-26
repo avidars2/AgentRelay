@@ -15,7 +15,7 @@ let source: PreviewSource;
 beforeEach(() => { location.hash = "#/A/settings"; });
 afterEach(() => { cleanup(); source.close(); location.hash = ""; });
 
-const id = (number: number) => String(number).padStart(32, "0");
+const id = (number: number) => String(number).padStart(32, "0"), both = [id(1), id(2)];
 // Also behind an open dialog, which hides the rest of the page.
 const panel = () => screen.getByRole("region", { name: "Remote access", hidden: true });
 const button = (name: string | RegExp, box: HTMLElement = panel()) => within(box).getByRole("button", { name });
@@ -31,19 +31,23 @@ const nobody = () => within(dialog()).getByRole<HTMLInputElement>("checkbox", { 
 const ticks = () => (within(dialog()).queryAllByRole("checkbox") as HTMLInputElement[]).filter(item => !/^Nobody yet/.test(item.closest("label")!.textContent!));
 type User = ReturnType<typeof userEvent.setup>;
 
-// between: answers in place of the double, or null to let it answer.
-async function show(situation?: string, between: (wanted: RemoteRequest | undefined, double: SendRemote) => ReturnType<SendRemote> | null = () => null) {
-  const user = userEvent.setup(), sent: RemoteRequest[] = [];
+// between: answers in place of the double, or null to let it answer. The check before "Let back in" has
+// a list of its own, and between gets it only with answersCheck.
+async function show(situation?: string, between: (wanted: RemoteRequest | undefined, double: SendRemote) => ReturnType<SendRemote> | null = () => null, answersCheck = false) {
+  const user = userEvent.setup(), sent: RemoteRequest[] = [], checks: RemoteRequest[] = [];
   source = previewSource("Normal day");
   const double = source.remoteAccess!;
   Object.assign(source, { remoteAccess: (wanted?: RemoteRequest) => {
-    if (wanted) sent.push(structuredClone(wanted));
+    if (wanted) (wanted.do === "check" ? checks : sent).push(structuredClone(wanted));
+    // What a check says of how things stand is what a read says.
+    if (wanted?.do === "check" && !answersCheck) return double(wanted).then(async answer => ({ status: 200,
+      body: { ...answer!.body as object, now: (await (between(undefined, double) ?? double()))!.body } }));
     return between(wanted, double) ?? double(wanted);
   } });
   if (situation) source.remoteSituations!.show(situation);
   render(<App source={source} />);
   await act(async () => {});
-  return { user, sent };
+  return { user, sent, checks };
 }
 const situation = (name: string) => act(async () => source.remoteSituations!.show(name));
 // An answer of the service with the state of the double after it.
@@ -304,6 +308,100 @@ test("no key opens access before somebody or nobody is chosen", async () => {
   await show();
 });
 
+test("nobody is shown before the entries were checked, and an edited one is marked and cannot be chosen", async () => {
+  let release = () => {};
+  const { user, sent, checks } = await show("Revoked, and one entry was changed", (wanted, double) => wanted?.do === "check"
+    ? new Promise(done => { release = () => { void double(wanted).then(done); }; }) : null, true);
+  expect(checks).toEqual([]);
+  await user.click(button("Let back in"));
+  expect(checks).toEqual([{ do: "check" }]);
+  expect(dialog()).toHaveTextContent("Checking the stored entries.");
+  expect([ticks().length, isOff(button("Let back in", dialog()))]).toEqual([0, true]);
+  expect(dialog()).not.toHaveTextContent(/Pocket phone|Kitchen tablet/);
+  await act(async () => release());
+  expect(ticks().map(item => item.disabled)).toEqual([false, true]);
+  expect(dialog()).toHaveTextContent(/Kitchen tablet.*Its entry was changed\. Remove it and add it again\./);
+  await user.keyboard("{Escape}");
+  // In the list too, without a refused try.
+  expect(entry("Kitchen tablet")).toHaveTextContent("Its entry was changed. Remove it and add it again.");
+  expect([isOff(button("Rename Kitchen tablet")), isOff(button("Remove Kitchen tablet"))]).toEqual([true, false]);
+  await user.click(button("Let back in"));
+  expect([checks.length, ticks().length]).toEqual([2, 0]);
+  await act(async () => release());
+  expect(ticks()).toHaveLength(2);
+  expect(sent).toEqual([]);
+});
+
+test("a missing key is marked by the check, and one that the check did not name cannot be chosen", async () => {
+  const { user } = await show("Revoked, and the key of one browser is missing");
+  await user.click(button("Let back in"));
+  expect(ticks().map(item => item.disabled)).toEqual([true, false]);
+  expect(dialog()).toHaveTextContent(/Pocket phone.*Its key is missing from the credential store/);
+  cleanup();
+  source.close();
+  const next = await show("Revoked", (wanted, double) => wanted?.do === "check" ? says({ ok: true, right: [id(2)], missing: [] } as RemoteAnswer)(wanted, double) : null, true);
+  await next.user.click(button("Let back in"));
+  expect(ticks().map(item => item.disabled)).toEqual([true, false]);
+  expect(dialog()).toHaveTextContent(/Pocket phone.*It was not checked yet\. Close this and open it again\./);
+});
+
+test("when the entries cannot be checked no browser is shown or can be ticked, until a check has answered", async () => {
+  for (const [answer, text] of [[says({ ok: false, why: "store_locked" }), "The credential store did not do it."], [says({ ok: false, why: "no_store" }), "no credential store that can be used"],
+    [async () => ({ status: 500, body: null }), "The service gave no answer."]] as const) {
+    let fails = true;
+    const { user, sent } = await show("Revoked", (wanted, double) => wanted?.do === "check" && fails ? answer(wanted, double) : null, true);
+    await user.click(button("Let back in"));
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent("The entries could not be checked, so none is shown.");
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent(text);
+    expect([ticks().length, isOff(button("Let back in", dialog()))]).toEqual([0, true]);
+    expect(dialog()).not.toHaveTextContent(/Pocket phone|Kitchen tablet/);
+    await user.keyboard("{Escape}");
+    fails = false;
+    await user.click(button("Let back in"));
+    expect(ticks().map(item => item.disabled)).toEqual([false, false]);
+    expect(sent).toEqual([]);
+    cleanup();
+    source.close();
+  }
+  await show();
+});
+
+test("one browser is checked before it is shown too, and an edited one stays out", async () => {
+  let release = () => {}, isAltered = false;
+  const edited = (now: RemoteAccess) => ({ ...now, browsers: now.browsers.map(row => ({ ...row, altered: isAltered && row.id === id(6) })) });
+  const { user, sent, checks } = await show("On, and one browser is suspended", (wanted, double) => wanted?.do === "check"
+    ? new Promise(done => { release = () => { isAltered = true; void double().then(answer => done({ status: 200,
+      body: { answer: { ok: true, right: [], missing: [] }, now: edited(answer!.body as RemoteAccess) } })); }; })
+    : wanted ? null : double().then(answer => ({ status: 200, body: edited(answer!.body as RemoteAccess) })), true);
+  await user.click(button("Let Hall screen back in"));
+  expect(checks).toEqual([{ do: "check" }]);
+  expect(dialog()).not.toHaveTextContent("Hall screen");
+  expect(isOff(button("Let back in", dialog()))).toBe(true);
+  await act(async () => release());
+  expect(dialog()).toHaveTextContent("Hall screen");
+  expect(dialog()).toHaveTextContent("Its entry was changed. Remove it and add it again.");
+  await user.click(button("Let back in", dialog()));
+  expect(sent).toEqual([]);
+  await user.keyboard("{Escape}");
+  expect(isOff(button("Let Hall screen back in"))).toBe(true);
+});
+
+test("one browser that could not be checked is not let back in", async () => {
+  for (const [answer, text, isShown] of [[{ ok: false, why: "store_locked" }, "The entries could not be checked, so none is shown.", false],
+    [{ ok: true, right: [], missing: [] }, "It was not checked yet. Close this and open it again.", true]] as const) {
+    const { user, sent } = await show("On, and one browser is suspended", (wanted, double) => wanted?.do === "check" ? says(answer as unknown as RemoteAnswer)(wanted, double) : null, true);
+    await user.click(button("Let Hall screen back in"));
+    expect(dialog()).toHaveTextContent(text);
+    expect(/Hall screen/.test(dialog().textContent!)).toBe(isShown);
+    expect(isOff(button("Let back in", dialog()))).toBe(true);
+    await user.click(button("Let back in", dialog()));
+    expect(sent).toEqual([]);
+    cleanup();
+    source.close();
+  }
+  await show();
+});
+
 test("nobody and a browser are never chosen together", async () => {
   const { user, sent } = await show("Revoked");
   await user.click(button("Let back in"));
@@ -449,7 +547,8 @@ test("a tick does not stay for a browser that has another name now", async () =>
 test("a refused return names the browser, takes its tick and lets nobody in", async () => {
   for (const [name, who, text] of [["Revoked, and one entry was changed", 1, "\u2068Kitchen tablet\u2069: The entry of this browser was changed. Remove it and add it again. Nobody was let in."],
     ["Revoked, and the key of one browser is missing", 0, "\u2068Pocket phone\u2069: The key of this browser is missing from the credential store. Remove it and add it again. Nobody was let in."]] as const) {
-    const { user } = await show(name);
+    // The entry goes bad after the check. Otherwise it could not be ticked at all.
+    const { user } = await show(name, (wanted, double) => wanted?.do === "check" ? says({ ok: true, right: both, missing: [] } as RemoteAnswer)(wanted, double) : null, true);
     await user.click(button("Let back in"));
     for (const item of ticks()) await user.click(item);
     await user.click(button("Let back in", dialog()));
@@ -498,7 +597,7 @@ test("the last events stand newest first, with the name of the browser", async (
   expect(lines()).toHaveLength(5);
   expect(lines()[0]).toMatch(/2026.*Removed: A browser that is no longer in the list$/);
   await user.click(button(/^Show all \d+ events$/));
-  expect(lines()).toHaveLength(15);
+  expect(lines()).toHaveLength(16);
   expect(lines().at(-1)).toMatch(/Added: Kitchen tablet$/);
   for (const text of Object.values(eventText)) expect(lines().some(line => line!.includes(text)), text).toBe(true);
   expect(lines().filter(line => line!.includes("opened again"))).toHaveLength(2);

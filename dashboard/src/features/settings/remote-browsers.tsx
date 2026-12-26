@@ -6,7 +6,7 @@ import type { Capability } from "../../contracts";
 import type { ManagedBrowser } from "../../live/contracts/remote";
 import type { Known } from "../../shared/remote-access";
 import { RemoteDialog, type Remote } from "./remote-forms";
-import { LetBackOne, markText, methodText, type Hear, type Marks } from "./remote-return";
+import { LetBackOne, markOf, markText, methodText, type Hear, type Heard } from "./remote-return";
 import { eventText, isolated, notHere, openedAgain, removedText, saidOf, when } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
@@ -37,9 +37,9 @@ function RemoveDialog({ remote, row, gate }: { remote: Remote; row: Row; gate: C
   </RemoteDialog>;
 }
 
-function BrowserRow({ remote, now, row, gate, whole, marks, hear }: {
-  remote: Remote; now: Known; row: Row; gate: Capability | undefined; whole: Capability | undefined; marks: Marks; hear: Hear }) {
-  const mark = marks[row.id];
+function BrowserRow({ remote, now, row, gate, whole, heard }: {
+  remote: Remote; now: Known; row: Row; gate: Capability | undefined; whole: Capability | undefined; heard: Heard }) {
+  const mark = markOf(row, heard.marks);
   return <li className="settings-browser">
     <p className="settings-inline"><strong><bdi>{row.name}</bdi></strong>
       {row.state === "suspended" && <Chip tone="warn">Suspended</Chip>}</p>
@@ -50,16 +50,16 @@ function BrowserRow({ remote, now, row, gate, whole, marks, hear }: {
     {mark && <p className="callout" data-tone="danger">{markText[mark]}</p>}
     {row.state === "suspended" && now.mode === "off" && <p>You can let it back in once access is on.</p>}
     <div className="settings-inline">
-      {row.state === "suspended" && now.open && <LetBackOne remote={remote} now={now} row={row} mark={mark} gate={whole} hear={hear} />}
-      <RenameDialog remote={remote} row={row} gate={mark ? no(markText[mark]) : whole} hear={hear} />
+      {row.state === "suspended" && now.open && <LetBackOne remote={remote} now={now} row={row} gate={whole} heard={heard} />}
+      <RenameDialog remote={remote} row={row} gate={mark ? no(markText[mark]) : whole} hear={heard.hear} />
       {/* Damaged numbers stop no removal. A damaged entry does, because a write would hide it. */}
       <RemoveDialog remote={remote} row={row} gate={now.damaged === "rows" ? whole : gate} />
     </div>
   </li>;
 }
 
-export function Browsers({ remote, now, gate, whole, marks, hear }: {
-  remote: Remote; now: Known; gate: Capability | undefined; whole: Capability | undefined; marks: Marks; hear: Hear }) {
+export function Browsers({ remote, now, gate, whole, heard }: {
+  remote: Remote; now: Known; gate: Capability | undefined; whole: Capability | undefined; heard: Heard }) {
   const here = now.browsers.filter(row => row.state !== "removed"), keys = here.filter(row => row.method === "passkey").length;
   const removed = now.browsers.filter(row => row.state === "removed").sort((a, b) => (b.removedAt ?? 0) - (a.removedAt ?? 0));
   return <div className="settings-control">
@@ -67,8 +67,8 @@ export function Browsers({ remote, now, gate, whole, marks, hear }: {
     <AddBrowserPlace />
     {here.length > 0 && <>
       <ul className="settings-browsers" aria-label="Remote browsers">{here.map(row =>
-        <BrowserRow key={row.id} remote={remote} now={now} row={row} gate={gate} whole={whole} marks={marks} hear={hear} />)}</ul>
-      <p className="text-muted">Whether an entry was changed, or its key is missing, shows only when you rename the browser or let it back in.</p></>}
+        <BrowserRow key={row.id} remote={remote} now={now} row={row} gate={gate} whole={whole} heard={heard} />)}</ul>
+      <p className="text-muted">Whether an entry was changed, or its key is missing, shows only when you rename the browser or let it back in, or when access starts.</p></>}
     {removed.length > 0 && <details><summary>Removed browsers ({removed.length})</summary>
       <ul>{removed.map(row => <li key={row.id}><bdi>{row.name}</bdi>{row.removedAt !== null && `, removed ${when(row.removedAt)}`}</li>)}</ul></details>}
   </div>;

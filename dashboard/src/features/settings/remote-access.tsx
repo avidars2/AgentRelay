@@ -42,7 +42,7 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
   const ready = stored ?? (now.addresses ? undefined : no("Set up remote access first."));
   // off, start and delete_old say what they do on the button, and none of them lets anybody new in.
   const press = (wanted: "off" | "start" | "delete_old") => { setSaid(null); void remote.ask({ do: wanted }).then(told => setSaid(saidOf(wanted, told))); };
-  const { marks, hear } = useMarks();
+  const heard = useMarks();
   const here = now.browsers.filter(row => row.state !== "removed");
   const isOver = now.mode === "revoked" || now.mode === "locked";
   // The end never waits for the answer to something else.
@@ -69,7 +69,7 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
       {(now.addresses || now.damaged) && (now.mode !== "revoked" || now.damaged || now.unsaved || remote.busy === "let_back_in" || remote.mayOpen) && <RevokeAll remote={remote} now={now} gate={ending} />}
     </div>
     {isOver && !now.damaged && <><p>Only “Let back in” opens it again, for the browsers that you choose.</p>
-      <LetBackIn remote={remote} now={now} gate={ready} marks={marks} hear={hear} /></>}
+      <LetBackIn remote={remote} now={now} gate={ready} heard={heard} /></>}
   </div>;
 
   const id = now.workspace ? <><code>{now.workspace}</code><p className="text-muted">For the configuration of the relay. It is no secret.</p></>
@@ -93,7 +93,7 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
           {now.password.set && <RemoteDialog trigger="Remove the password" title="Remove the password" confirm="Remove it" tone="danger" gate={whole}
             send={async () => saidOf("remove_password", await remote.ask({ do: "remove_password" }))}>
             <p>Remote browsers that use it are suspended. They need a new password, and then you let them back in. Those with a passkey stay.</p></RemoteDialog>}</div></div>],
-      ["Remote browsers", <Browsers remote={remote} now={now} gate={open} whole={whole} marks={marks} hear={hear} />],
+      ["Remote browsers", <Browsers remote={remote} now={now} gate={open} whole={whole} heard={heard} />],
       ["Last events", <Events now={now} />]
     ]} />
   </>;

@@ -2766,16 +2766,25 @@ edited database could change both. They are in the second seal now.
 - An entry with an edited or swapped name or date is out at the next start, and "Let back in" refuses it.
 - A new name is sealed again, only over an entry that is whole. For a browser that is not in, the credential store
   is asked for its key. When that or the database fails, the name and the seal stay as they were.
-- An old copy of an entry from before a new name brings the old name of that same browser back. The last connection,
+- The old name of a browser with the seal that belonged to it brings that name back. The last connection,
   the last use and the state are not sealed.
 - Nobody uses remote access yet, so nothing is converted. An entry from before this change counts as changed.
+
+After the security review of the seal:
+
+- Two rows with one id, or a row whose method or state is none, count as damaged, and access stays closed. Before, a
+  table that was made again without its key could show one browser under a second name, and the operator would have let
+  in the other one. A method that is none made the start throw.
+- An entry that was changed is marked in the list and logged once for each run. The start and "Turn on" find it. After a
+  revoke, "Let back in" first asks the service to hold each suspended entry against its key, and shows nobody before.
+- Without a credential store a new name says so. It no longer says that the key is missing.
 
 **The page.**
 
 - "Let back in" chooses nothing at first, and its button is off until browsers or "Nobody yet" are chosen, so no key
   opens access by itself. It shows only what is sealed: name, method and the day the browser was added.
   It names the end of access that was shown, and another end takes every choice away.
-- A changed entry shows only when somebody tries it. After that it can only be removed.
+- A changed entry can only be removed. When the entries cannot be checked, no browser is shown to choose.
 - Each result of a removal has its sentence, also when the browser may come back after a restart.
 - "Revoke all" waits for nothing else and does not ask about the freeze. It is there also while "Turn on" or "Let
   back in" still waits for the credential store, and ends that. After one of them got no answer it stays until access
@@ -2784,11 +2793,11 @@ edited database could change both. They are in the second seal now.
   finished.
 - "Add a browser" is a named place for step 5d.
 
-Checks, with step 7b merged in: both typechecks, 2,353 of 2,353 root tests, 1,419 of 1,419 unit tests of the dashboard
-and 130 of 130 browser checks of the small run. 71 planted faults in a copy were each caught, 13 of them for the seal and
-21 for the changes after the review of the page.
-The root tests ran before the last changes, which touch only the page.
+Checks, with step 7b merged in: both typechecks, 2,362 of 2,362 root tests, 1,425 of 1,425 unit tests of the dashboard
+and 130 of 130 browser checks of the small run. 103 planted faults in a copy were each caught: 50 at first, 21 after the
+review of the page and 32 after that of the seal, two of these only after a test was added or both of two looks were
+taken out.
 
 Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
 
-Next permitted step: the security review of the seal. The page was reviewed.
+Next permitted step: the check of the changes after the security review of the seal.
