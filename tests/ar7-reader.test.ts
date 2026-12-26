@@ -97,14 +97,18 @@ test("only a few children run at once, some jobs wait and more are refused", slo
   await until(() => children().length === 0);
   // Children that never answer, so that all of them are there when they are counted.
   const program = new URL(`file://${put("try/idle.mjs", "process.on('disconnect', () => process.exit()); process.on('message', () => {});")}`);
-  const stuck = createReader({ places, program, mount: "/nothing/mount" }), stop = new AbortController();
-  const jobs = Array.from({ length: 30 }, () => stuck.look(look, stop.signal));
+  const stuck = createReader({ places, program, mount: "/nothing/mount" }), stop = new AbortController(), alone = new AbortController();
+  const jobs = Array.from({ length: 30 }, (_, at) => stuck.look(look, at === 10 ? alone.signal : stop.signal));
   await until(() => children().length === 4);
   await new Promise(done => setTimeout(done, 300));
   assert.equal(children().length, 4);
+  // One that waits can be stopped at once, and its place in the queue is free again.
+  alone.abort();
+  assert.equal(code(await jobs[10]!), "stopped");
+  jobs.push(stuck.look(look, stop.signal));
   // Those that wait can be stopped too.
   stop.abort();
-  assert.deepEqual((await Promise.all(jobs)).map(code), [...Array(20).fill("stopped"), ...Array(10).fill("busy")]);
+  assert.deepEqual((await Promise.all(jobs)).map(code), [...Array(20).fill("stopped"), ...Array(10).fill("busy"), "stopped"]);
   // Each one that ends hands its place on.
   assert.deepEqual((await Promise.all(Array.from({ length: 20 }, () => reader.look(look)))).map(code), Array(20).fill("ok"));
 });
