@@ -7,7 +7,7 @@ const kinds: IntentKind[] = [
   "freeze", "decide", "message", "create", "deliver", "correct", "cancel", "interrupt", "verify", "resolve",
   "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke",
   "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder",
-  "folder_look", "folder_add", "folder_users", "folder_secrets", "folder_remove", "transfer_allow", "transfer_refuse", "device"
+  "folder_look", "folder_add", "folder_users", "folder_secrets", "folder_remove", "transfer_allow", "transfer_refuse", "record_clear", "device"
 ];
 
 function messageDouble() {
@@ -41,7 +41,7 @@ test("every intent has a capability and each unavailable one says why", t => {
   assert.deepEqual(Object.keys(bare).sort(), [...kinds].sort());
   const off = kinds.filter(kind => !bare[kind]?.available);
   assert.deepEqual(off, ["message", "grant", "pause", "session", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder",
-    "folder_look", "folder_add", "folder_users", "folder_secrets", "folder_remove", "transfer_allow", "transfer_refuse", "device"]);
+    "folder_look", "folder_add", "folder_users", "folder_secrets", "folder_remove", "transfer_allow", "transfer_refuse", "record_clear", "device"]);
   for (const kind of off) {
     const item = bare[kind]!;
     assert.match(item.available ? "" : item.reason, /not connected/);

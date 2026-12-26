@@ -93,7 +93,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
   const committed = new Set<string>();
   const view = () => app.state.snapshot();
   const governed = ["freeze", "decide", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "role_prompt", "role_reminder",
-    "folder_add", "folder_users", "folder_secrets", "transfer_allow"];
+    "folder_add", "folder_users", "folder_secrets", "transfer_allow", "record_clear"];
   // As the page sends it: over HTTP with the proof, for the view that it shows.
   async function submit(body: { kind: string; [field: string]: unknown }): Promise<Outcome> {
     const { version, policyVersion } = view();
