@@ -33,8 +33,8 @@ there, and so are these parts of the next three:
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The full view that the owner chose
   afterwards is there too, with the switch for the stricter one. The page at the machine
-  has no control for that switch yet, and the remote page is not built. The service's side
-  of the minutes in which one proof covers other actions is there as well. No page uses it.
+  has a control for that switch. The remote page is not built. The service's side of the
+  minutes in which one proof covers other actions is there as well. No page uses it.
 
 Nothing of this is joined into the shipped program, nothing is deployed, and no code of
 AR11 is in main. Items 11.6 to 11.8 are not open. They wait for the first stage of

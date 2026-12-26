@@ -34,8 +34,8 @@ rule for each action is there. So are the two views of decisions 8 and 14, the s
 between them, the parts of decisions 17 and 18, the search of decision 20, decisions 15
 and 21, and the number of decision 19. The service's side of decision 16 is there too:
 one proof covers the listed actions in the same browser for up to the set minutes. It is
-not joined to the stored minutes yet, and no page uses it. The page at the machine has no
-control for the switch or for the two numbers. Decision 10 is not built, and neither is
+not joined to the stored minutes yet, and no page uses it. The page at the machine has
+controls for the switch and for the two numbers. Decision 10 is not built, and neither is
 the remote page.
 Nothing of this is joined into the shipped program, and nothing is deployed. Some
 [rulings of the orchestrator](#rulings-of-the-orchestrator-for-the-owner-to-confirm)

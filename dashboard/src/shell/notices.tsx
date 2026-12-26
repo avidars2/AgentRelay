@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { returnFocus } from "../components/focus";
 import { Button } from "../components/ui";
+import { noAnswer, type Actions } from "../shared/actions";
 import { describeIntent } from "../shared/describe";
 import { useWorkspace, type Notice } from "../shared/workspace";
 
@@ -186,5 +187,18 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
         const notice = shown.find(item => item.id === id);
         return <div key={key} data-slot={key}>{notice && card(notice)}</div>;
       })}</div>}
+  </section>;
+}
+
+// Without a view, on the page of a remote browser that has to sign in again. It says what waits and
+// names nothing. There is no button: somebody else could take the only safe way to retry away.
+export function Unresolved({ actions }: { actions: Actions }) {
+  const { notices } = useSyncExternalStore(actions.subscribe, actions.state);
+  const count = notices.filter(item => item.intent).length;
+  return <section className="notices" aria-label="Results of your actions" aria-live="polite">
+    {count > 0 && <div className="notices-stack"><div><article className="notice" data-tone="unknown">
+      <div><strong>{noAnswer}</strong>
+        <p>{count === 1 ? "This is about one action." : `This is about ${count} actions.`} Sign in to see more and to retry.</p></div>
+    </article></div></div>}
   </section>;
 }

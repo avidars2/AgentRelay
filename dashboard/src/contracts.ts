@@ -666,7 +666,9 @@ export type Connection =
   | { state: "reconnecting" | "offline"; reason: string; cause?: "tabs" | "view"; connected?: true }
   | { state: "error"; reason: string }
   // link: nobody signed in here yet, or the link was no longer good.
-  | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" };
+  // Only in a remote browser: locked asks for a new sign-in, removed and revoked end its access.
+  // Whoever reports one of the three has stopped giving out the view before.
+  | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" | "locked" | "removed" | "revoked" };
 
 export interface WorkspaceSource {
   snapshot(): Promise<WorkspaceView>;
