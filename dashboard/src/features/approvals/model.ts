@@ -24,8 +24,7 @@ export const matrix: { label: string; work: Work[]; noProfile?: true }[] = [
 export const kindText: Record<Approval["kind"], string> = {
   assignment: "Assignment", work: "Start of work", human_check: "Result check"
 };
-export const roleText = (agent: Pick<Agent, "role" | "primary">) =>
-  `${agent.primary ? "primary" : "supporting"} ${agent.role}`;
+export { roleText } from "../../shared/format";
 export const capital = (role: Role) => role[0]!.toUpperCase() + role.slice(1);
 export const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 
