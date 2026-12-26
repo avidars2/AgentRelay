@@ -973,12 +973,13 @@ counts them over time, before it asks whether the action is allowed and before i
 
 | Limit | Value | Beyond it |
 | --- | --- | --- |
-| One browser, all its pages and sign-ins | 10 at once, and one more for every 12 seconds | 429 |
-| All browsers together | 15 at once, and one more for every 6 seconds | 429 |
+| One browser, all its pages and sign-ins | 20 at once, and one more for every 6 seconds | 429 |
+| All browsers together | 30 at once, and one more for every 3 seconds | 429 |
 
 The numbers are the constant `freeActions` in `src/dashboard/host/access.ts`. An action takes one from each, or from
-neither when one of the two is empty. The connection stays. The answer names which of the two it was, and that this
-attempt did nothing. An earlier attempt of the same action may have worked.
+neither when one of the two is empty. So one browser can do 30 in its first minute and 10 in each one after it, and all
+together 50 and then 20. The connection stays. The answer names which of the two it was, and that this attempt did
+nothing. An earlier attempt of the same action may have worked.
 
 - **What counts:** every action that brings no proof of its own, so also one that an earlier proof covers, one that the
   rule refuses, one that cannot be read, a repeat, and one from before the first view. Pausing or revoking one chat counts.

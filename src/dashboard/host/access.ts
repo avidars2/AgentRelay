@@ -58,8 +58,8 @@ export const oneWait = (ms: number) => Math.min(longestWait, Math.max(0, Math.ce
 // browser and one from all of them together. atOnce is the most that is saved up, and one comes back after everyMs.
 export type FreeActions = Readonly<Record<"browser" | "together", Readonly<{ atOnce: number; everyMs: number }>>>;
 export const freeActions: FreeActions = Object.freeze({
-  browser: Object.freeze({ atOnce: 10, everyMs: 12_000 }),
-  together: Object.freeze({ atOnce: 15, everyMs: 6_000 })
+  browser: Object.freeze({ atOnce: 20, everyMs: 6_000 }),
+  together: Object.freeze({ atOnce: 30, everyMs: 3_000 })
 });
 const spent = (who: string): Answer => Object.freeze({ status: 429, body: Object.freeze({ status: "denied", code: "failed",
   message: `${who} sent many actions in a short time. This attempt did nothing. Wait a moment, then try again. Freeze all still works.` }) });

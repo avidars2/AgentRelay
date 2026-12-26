@@ -152,6 +152,13 @@ export async function crawl(page: Page, design: Variation, section: Section, sce
       }, 30));
     }, { away: `#/${design === "A" ? "B" : "A"}/${slug(elsewhere)}/${slug(scenario)}`, home: address(design, section, scenario).slice(1) });
     await ready(page, design, section, scenario);
+    // Reset keeps the choice of whose page the preview shows. As in a remote browser some controls are off.
+    const afar = page.locator(".synthetic", { hasText: "as in a remote browser" });
+    if (await afar.count()) {
+      await page.getByRole("button", { name: "Simulate" }).click();
+      await page.getByRole("menuitem", { name: /^Show the page at the machine/ }).click();
+      await afar.waitFor({ state: "detached" });
+    }
     // Otherwise the skip link, which only moves the focus, would seem to do nothing.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   };

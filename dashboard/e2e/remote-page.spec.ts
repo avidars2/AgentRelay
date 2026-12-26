@@ -55,3 +55,30 @@ test("the five groups stand on a phone without a break in one, and a screen is k
   const { asked, released } = await kept();
   expect([asked > 0, released]).toEqual([true, asked]);
 });
+
+for (const design of variations) for (const size of sizes) {
+  test(`${design} at ${size.width}: “Revoke all” asks first, fits, and gives the focus back`, async ({ page }) => {
+    const seen = watch(page);
+    await page.setViewportSize(size);
+    await page.goto(`/?remote&screen=sign-in-ended#/${design}/overview`);
+    const opener = page.getByRole("button", { name: "Revoke all" }), dialog = page.getByRole("dialog", { name: "Revoke all remote access" });
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("button", { name: "Keep as is" })).toBeFocused();
+    expect([await cut(page), (await contrast(page)).failing]).toEqual([[], []]);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    const box = (await dialog.boundingBox())!;
+    expect([box.x >= 0, box.y >= 0, box.x + box.width <= size.width, box.y + box.height <= size.height]).toEqual([true, true, true, true]);
+    expect(await dialog.evaluate(element => [element, ...element.querySelectorAll("*")].filter(item => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).display !== "inline").length)).toBe(0);
+    for (const control of await dialog.locator("button, label").all()) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await dialog.getByRole("radio", { name: /freeze all work/ }).check();
+    await dialog.getByRole("button", { name: "Revoke all" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sent, not confirmed yet");
+    await expect(page.getByRole("main")).toBeFocused();
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+}

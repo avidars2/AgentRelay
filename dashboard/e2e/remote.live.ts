@@ -210,3 +210,55 @@ test("the page of this computer loads no file of the sealed channel, and the rem
   // What a page of this computer loads is the whole difference.
   expect(remote.asked.filter(path => path.startsWith("/assets/") && !sealed.includes(path)).sort()).toEqual([...loaded].sort());
 });
+
+test("“Revoke all” from the menu lasts through a cut and a reload, and is done only at the sealed answer", async ({ start, context, watched }) => {
+  const served = await start({ first: false });
+  await served.enrol(context);
+  const page = await context.newPage();
+  await page.goto(served.origin);
+  const asked = () => served.tabs.flatMap(tab => tab.texts as unknown as { type: string; request: string; epoch: number; freeze: boolean }[]).filter(({ type }) => type === "revoke_all");
+  const signedIn = async (count: number, epoch: number) => {
+    await expect.poll(() => served.tabs.length).toBe(count);
+    const tab = served.tabs.at(-1)!;
+    served.say(tab, { type: "account", now: 1_000, epoch, state: "signed_in", expires: 90_000_000, why: null, needs: "passkey", window: null });
+    served.snapshot(tab);
+    return tab;
+  };
+  await signedIn(1, 5);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const menu = page.getByRole("button", { name: "This browser" });
+  await menu.click();
+  await page.getByRole("menuitem", { name: /^Revoke all/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Revoke all remote access" });
+  await expect(dialog.getByRole("button", { name: "Keep as is" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeFocused();
+  expect(asked()).toEqual([]);
+  await menu.click();
+  await page.getByRole("menuitem", { name: /^Revoke all/ }).click();
+  await dialog.getByRole("radio", { name: /freeze all work/ }).check();
+  await dialog.getByRole("button", { name: "Revoke all" }).click();
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toHaveText("Sent, not confirmed yet");
+  await expect.poll(asked).toHaveLength(1);
+  served.cut();
+  await expect(title).toHaveText("Not confirmed");
+  await signedIn(2, 5);
+  await expect.poll(asked).toHaveLength(2);
+  await page.reload();
+  await expect(title).toHaveText("Not confirmed");
+  const tab = await signedIn(3, 5);
+  await expect.poll(asked).toHaveLength(3);
+  const [first, ...more] = asked();
+  expect(first).toMatchObject({ epoch: 5, freeze: true });
+  expect(more).toEqual([first, first]);
+  served.say(tab, { type: "revoke_result", request: first!.request, saved: true, frozen: false });
+  await expect(title).toHaveText("Remote access has ended, but work is not frozen");
+  tab.end.goodbye("revoked");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(title).toHaveText("Remote access has ended, but work is not frozen");
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  // Only the style of the dialog library, as above.
+  expect(watched.problems.filter(problem => problem !== "policy style-src-elem inline")).toEqual([]);
+  watched.problems.length = 0;
+});

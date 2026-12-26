@@ -21,6 +21,15 @@
   .remote-gate :is(.gate-form, .gate-actions) { display: grid; gap: .75rem; }
   .remote-gate :is(.btn, input) { min-height: 2.75rem; }
   .remote-gate input { font-size: 1rem; }
+  .gate-revoke { margin-top: .5rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .875rem; }
+  .revoke-dialog { text-align: left; overflow-wrap: anywhere; }
+  .revoke-dialog p { margin: 0; }
+  .revoke-dialog .btn { min-height: 2.75rem; }
+  .revoke-choices { display: grid; gap: .5rem; }
+  .revoke-choices legend { margin-bottom: .5rem; font-weight: 600; }
+  .revoke-choice { display: flex; gap: .625rem; align-items: baseline; min-height: 2.75rem; padding: .5rem .625rem; border: 1px solid var(--line);
+    border-radius: var(--round); cursor: pointer; }
+  .revoke-choice small { display: block; color: var(--muted); }
   .gate-groups { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem .75rem; padding: .75rem .25rem; border: 1px solid var(--line);
     border-radius: var(--round); background: var(--surface); font: 600 1.25rem/1.6 var(--code); }
   .gate-double { display: grid; gap: .25rem; justify-items: center; padding: 1rem 1.5rem 0; color: var(--muted); font-size: .8125rem; }

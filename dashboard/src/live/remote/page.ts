@@ -4,6 +4,7 @@
 import type { Connection } from "../../contracts.js";
 import { signOutUnsaved, type EnrolState, type RemotePage, type RemoteScreen, type SignInStep } from "../../shared/remote-page.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
+import type { Revoke } from "./revoke.js";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 // The parts of the account that a screen needs. It is an Account of account.ts.
@@ -55,7 +56,8 @@ const reasons: Partial<Record<Cause, string>> = {
 const stays = (reason: ByeReason): reason is Extract<RemoteScreen, { at: "ended" }>["reason"] =>
   ["removed", "revoked", "locked", "off", "idle"].includes(reason);
 
-export function joinPage(source: Line, account: Side, enrol: Enrolling, notAdded: (now: Connection) => Extract<RemoteScreen, { at: "not_added" }>["why"] | null,
+export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: Pick<Revoke, "state" | "open" | "watch" | keyof RemotePage["revoke"]>,
+  notAdded: (now: Connection) => Extract<RemoteScreen, { at: "not_added" }>["why"] | null,
   { clocks, timers, onWake, forget }: Time) {
   const watchers = new Set<() => void>(), listeners = new Set<(next: Connection) => void>();
   let raw!: Connection;
@@ -98,8 +100,12 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, notAdded
     const is = account.current(), now = enrol.state, why = notAdded(raw);
     if (now.step !== "none" && now !== left) return { at: "enrol", now, back: why === null, dropped: enrol.dropped };
     if (why) return { at: "not_added", why };
+    const asked = revoke.state(), unanswered = revoke.open();
+    // Its own answer says more than the goodbye after it. Any other goodbye is no answer.
+    if (bye && stays(bye) && asked?.step !== "done") return { at: "ended", reason: bye, ...unanswered && { revoke: unanswered } };
+    if (asked) return { at: "revoke", now: asked };
     if (is.at === "locked") return { at: "locked", why: bySelf ? "signed_out" : is.why, needs: is.needs, unsaved: is.signOutUnsaved, signIn: is.signIn };
-    return bye && stays(bye) ? { at: "ended", reason: bye } : null;
+    return null;
   }
   let screen: RemoteScreen | null = null, connection: Connection;
   function look() {
@@ -123,6 +129,7 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, notAdded
   });
   account.watch(look);
   enrol.watch(look);
+  revoke.watch(look);
   const awake = onWake(watchTime);
   look();
 
@@ -146,7 +153,11 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, notAdded
       const told = await account.signOut();
       return "message" in told ? told.message : null;
     },
-    reconnect: () => source.reconnect()
+    revoke: { ask: freeze => revoke.ask(freeze), forget: () => revoke.forget(), leave: () => revoke.leave() },
+    reconnect() {
+      revoke.leave();
+      source.reconnect();
+    }
   };
   return {
     page,
