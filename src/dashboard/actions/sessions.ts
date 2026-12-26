@@ -80,13 +80,19 @@ export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSess
   };
 }
 
-export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingSessions): Committed {
+// free: nobody gave a proof, because the rule for a remote browser took the new end for an
+// earlier one. It read the clock before this.
+export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingSessions, free = false): Committed {
   checkPolicy(tx, intent.policyVersion);
   const held = tx.session(intent.agentId);
   need(held, "unknown_target", "That agent has no working session in this workspace.");
   // An ended session gave its authority back. Tier C returns only when asked for.
   need(held.tier !== "C" || held.expires > tx.now || intent.confirmed, "confirmation_required",
     "This working session has ended. Confirm that the agent may work with few questions again.");
+  if (free && tx.now + intent.durationMs > held.expires) {
+    return { target: intent.agentId, result: { policyVersion: tx.policy().version, expires: held.expires, tier: held.tier },
+      summary: "The working session keeps its end, which is the earlier one." };
+  }
   sessions.extend(tx, intent.agentId, intent.durationMs);
   const { expires, role, tier } = confirmSession(tx, intent.agentId, intent.durationMs);
   if (role !== held.role || tier !== held.tier) throw Error("Session does not match the request");

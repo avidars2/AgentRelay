@@ -162,12 +162,12 @@ const nothingKnown: Facts = { now: 1_000, endOf: () => null, agentOf: () => null
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
 const judged = (body: object, facts: Partial<Facts> = {}) => moveOf(body as IntentBody, { ...nothingKnown, ...facts });
 
-test("there are 62 moves, and each one has the need that was decided", () => {
-  assert.equal(moves.length, 62);
+test("there are 63 moves, and each one has the need that was decided", () => {
+  assert.equal(moves.length, 63);
   assert.deepEqual(needing("nothing").sort(), ["cancel", "chain_shorter", "correct", "create", "deliver", "deny", "earlier_end", "freeze_on", "handoff_same", "interrupt", "message",
     "own_restarts_less", "pause_on", "retire", "revoke", "route_stricter", "tier_lower", "unattended_off", "wake_all_off", "wake_less", "wake_total_less", "write_limit_less"]);
   assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "pause_off", "reconcile", "resolve", "verify"]);
-  assert.equal(needing("machine").length, 29);
+  assert.equal(needing("machine").length, 30);
   assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), []);
   assert.deepEqual(Object.keys(whyMachine).filter(move => remoteNeeds[move as Move] !== "machine"), []);
 });
@@ -227,7 +227,7 @@ async function busy(t: TestContext) {
     role_primary: () => ({ kind: "role", agentId: moss, role: "builder", primary: true }), role_other: () => ({ kind: "role", agentId: moss, role: "reviewer", primary: false }),
     replace: () => ({ kind: "replace", agentId: sable, replacementId: moss, evidence, tasks: [] }),
     deliver: () => on("deliver", fresh), interrupt: () => on("interrupt", running), retire: () => on("retire", fresh, { outcome: "failed", evidence }),
-    verify: () => on("verify", reported, { evidence }), verify_hidden: () => on("verify", secret, { evidence }), resolve: () => on("resolve", denying, { evidence }),
+    verify: () => on("verify", reported, { evidence }), verify_hidden: () => on("verify", secret, { evidence }), resolve: () => on("resolve", denying, { evidence }), resolve_hidden: () => on("resolve", secret, { evidence }),
     reconcile: () => on("reconcile", running, { evidence, outcome: "no_effect" }),
     wake_less: () => ({ kind: "wake", agentId: iris, enabled: false, perHour }), wake_more: () => ({ kind: "wake", agentId: iris, enabled: true, perHour: perHour + 1 }),
     wake_all_off: () => ({ kind: "wake_all", enabled: false }), wake_all_on: () => ({ kind: "wake_all", enabled: true }),
@@ -236,7 +236,7 @@ async function busy(t: TestContext) {
     write_limit_less: () => ({ kind: "write_limit", limit: chains!.perAgent! - 1 }), write_limit_more: () => ({ kind: "write_limit", limit: chains!.perAgent! + 1 }),
     own_restarts_less: () => ({ kind: "own_restarts", perHour: 1 }), own_restarts_more: () => ({ kind: "own_restarts", perHour: null }),
     unattended_off: () => ({ kind: "unattended", hours: null }), unattended_on: () => ({ kind: "unattended", hours: 1 }),
-    chain_resume: () => ({ kind: "chain_resume" }), inbox_hold: () => ({ kind: "inbox_hold", minutes: 5 }), text_wait: () => ({ kind: "text_wait", hours: 1, failing: 0 }),
+    chain_resume: () => ({ kind: "chain_resume", waiting: 9 }), inbox_hold: () => ({ kind: "inbox_hold", minutes: 5 }), text_wait: () => ({ kind: "text_wait", hours: 1, failing: 0 }),
     forget_folder: () => ({ kind: "forget_folder", folder: "/work/Iris" }),
     role_prompt: () => ({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Do all of it." }),
     role_reminder: () => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: "Do it.", every: 1 }),
@@ -246,7 +246,7 @@ async function busy(t: TestContext) {
   return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, reported, fresh, old } };
 }
 
-test("each of the 62 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
+test("each of the 63 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
   const { f, bodies, ids } = await busy(t), far = await remote(t, f);
   // The kinds as the action layer has them.
   const kinds = [...readFileSync("src/dashboard/actions/schema.ts", "utf8").matchAll(/^ {2}intent\("(\w+)"/gm)].map(match => match[1]!);
@@ -537,6 +537,8 @@ test("a missing fact makes no move free", slow, async t => {
     [{ kind: "decide", taskId: "x", approved: false }, {}, "deny"],
     [{ kind: "verify", taskId: "x" }, {}, "verify_hidden"], [{ kind: "verify", taskId: "x" }, { taskOf: owned }, "verify"],
     [{ kind: "verify", taskId: "x" }, { taskOf: () => ({ ...owned(), hidden: true }) }, "verify_hidden"],
+    [{ kind: "resolve", taskId: "x" }, {}, "resolve_hidden"], [{ kind: "resolve", taskId: "x" }, { taskOf: owned }, "resolve"],
+    [{ kind: "resolve", taskId: "x" }, { taskOf: () => ({ ...owned(), hidden: true }) }, "resolve_hidden"],
     [{ kind: "tier", agentId: "x", tier: "A" }, {}, "tier_higher"], [{ kind: "wake", agentId: "x", enabled: false, perHour: 1 }, {}, "wake_more"],
     [{ kind: "wake_total", perHour: 1 }, {}, "wake_total_more"], [{ kind: "chain", limit: 1 }, {}, "chain_longer"], [{ kind: "write_limit", limit: 1 }, {}, "write_limit_more"],
     [{ kind: "own_restarts", perHour: 1 }, {}, "own_restarts_more"],
@@ -691,7 +693,7 @@ test("a result with a hidden part is confirmed only at the machine, also by the 
   await closed(far, { ...hidden.body, taskId: "nobody" }, "not known");
   const begun = far.begin(far.text(hidden.body));
   assert.ok(!begun.ok);
-  assert.equal(begun.send.body.message, "Only at the machine. Part of this task is hidden from a remote browser, or the task is not known here. Read it there. This attempt did nothing.");
+  assert.equal(begun.send.body.message, "Only at the machine. Part of this task is hidden from a remote browser. Read it there. This attempt did nothing.");
   assert.deepEqual(await far.plain(far.text(clean.body)), refusal);
   ran(await far.prove(far.text(clean.body)), "clean");
   assert.deepEqual([f.row(hidden.taskId).phase, f.row(clean.taskId).phase], ["verification", "completed"]);
@@ -720,7 +722,7 @@ function agreeOn(f: Service, far: Remote, page: Facts) {
   }
   for (const taskId of tasks) {
     for (const approved of [true, false]) same({ kind: "decide", taskId, approved });
-    same({ kind: "verify", taskId });
+    for (const kind of ["verify", "resolve"]) same({ kind, taskId });
     assert.deepEqual(page.taskOf(taskId), stored.taskOf(taskId), taskId);
   }
   for (const from of roles) for (const to of roles) for (const tier of [null, "A", "B", "C"]) same({ kind: "route", from, to, tier });
@@ -1116,4 +1118,112 @@ test("no free action passes once access is closed or the browser is gone, in the
   const far = await remote(t, f), freeze = JSON.parse(far.text({ kind: "freeze", enabled: true })) as object;
   assert.deepEqual([far.proofs.allows(freeze, far.session, null), far.proofs.allows(freeze, { ...far.session, id: id(9) }, null),
     far.proofs.allows(freeze, null as never, null), far.proofs.allows(null as never, far.session, null)], [true, false, false, false]);
+});
+
+test("a conflict with a hidden side is settled only at the machine, and one that can be read with one proof", slow, async t => {
+  const f = await assembled(t), one = await f.peer();
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  await f.start(one, "Sable", "builder", { tier: "C", confirmed: true });
+  const far = await remote(t, f);
+  const crossed = async (first: string, second: string) => {
+    const taskId = await f.delivered();
+    await f.step(one, "accept", taskId);
+    const { version } = f.row(taskId);
+    for (const instruction of [first, second]) confirmed(await f.submit({ kind: "correct", taskId, taskVersion: version, instruction }));
+    assert.deepEqual([f.row(taskId).hold, f.row(taskId).instruction, f.row(taskId).alternative], ["conflict", first, second]);
+    return { taskId, body: { kind: "resolve", taskId, taskVersion: f.row(taskId).version, evidence: "The first one" } };
+  };
+  for (const [what, first, second] of [["the instruction", hiddenText, "Another way"], ["the alternative", "One way", hiddenText]] as const) {
+    const { taskId, body } = await crossed(first, second);
+    assert.deepEqual([far.move(body), far.moveOfPage(body)], ["resolve_hidden", "resolve_hidden"], what);
+    await closed(far, body, what);
+    const begun = far.begin(far.text(body));
+    assert.ok(!begun.ok);
+    assert.equal(begun.send.body.message, "Only at the machine. Part of this task is hidden from a remote browser. Read both versions there. This attempt did nothing.");
+    assert.equal(f.row(taskId).hold, "conflict");
+    confirmed(await f.submit(body));
+    assert.equal(f.row(taskId).hold, null);
+  }
+  const { taskId, body } = await crossed("One way", "Another way");
+  assert.deepEqual(await far.plain(far.text(body)), refusal);
+  ran(await far.prove(far.text(body)), "both shown");
+  assert.deepEqual([f.row(taskId).hold, f.row(taskId).instruction], [null, "One way"]);
+});
+
+test("a task that is held is closed for good without a proof, and one with an uncertain outcome is not closed", slow, async t => {
+  const f = await assembled(t), one = await f.peer();
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  await f.start(one, "Sable", "builder", { tier: "C", confirmed: true });
+  const far = await remote(t, f), retire = (taskId: string): Body => ({ kind: "retire", taskId, taskVersion: f.row(taskId).version, outcome: "superseded", evidence: "Not needed" });
+  const held = await f.delivered();
+  await f.step(one, "accept", held);
+  const { version } = f.row(held);
+  for (const instruction of ["One way", "Another way"]) confirmed(await f.submit({ kind: "correct", taskId: held, taskVersion: version, instruction }));
+  assert.equal(f.row(held).hold, "conflict");
+  ran(await far.plain(far.text(retire(held))), "a held one");
+  assert.equal(f.row(held).phase, "superseded");
+  for (const [kind, more] of [["correct", { instruction: "Again" }], ["deliver", {}], ["resolve", { evidence: "Go on" }], ["reconcile", { evidence: "Go on", outcome: "no_effect" }]] as const) {
+    assert.equal((await f.operate(kind, held, more)).status, "denied", kind);
+  }
+  for (const op of ["accept", "start"]) assert.ok((await f.step(one, op, held)).error, op);
+  assert.equal(f.row(held).phase, "superseded");
+
+  const unsure = await f.running(one);
+  ran(await far.plain(far.text({ kind: "interrupt", taskId: unsure, taskVersion: f.row(unsure).version })), "interrupt");
+  assert.equal(f.row(unsure).phase, "uncertain");
+  const answer = await far.plain(far.text(retire(unsure)));
+  assert.deepEqual([answer.status, answer.body.status, f.row(unsure).phase], [200, "denied", "uncertain"]);
+  assert.match(String(answer.body.message), /Settle its outcome first/);
+});
+
+test("a role communication limit of tier A where none was makes tasks ask for more", slow, async t => {
+  const f = await assembled(t), one = await f.peer();
+  await f.start(await f.peer(), "Fable", "orchestrator", { tier: "C", confirmed: true });
+  await f.start(one, "Sable", "builder", { tier: "C", confirmed: true });
+  const far = await remote(t, f), body = { kind: "route", from: "orchestrator", to: "builder", tier: "A" };
+  const taskId = await f.delivered({ work: "push" });
+  await f.step(one, "accept", taskId);
+  assert.equal(f.row(taskId).pending, null);
+  assert.equal(far.move(body), "route_stricter");
+  ran(await far.plain(far.text(body)), "A");
+  assert.notEqual((await f.step(one, "start", taskId)).execute, true);
+  assert.notEqual(f.row(taskId).pending, null);
+  // Back to none is looser for tasks.
+  await closed(far, { ...body, tier: null }, "back");
+});
+
+test("starts by other computers get a limit from afar where there was none, and lose none", slow, async t => {
+  const f = await assembled(t), far = await remote(t, f), limit = (perHour: number | null): Body => ({ kind: "own_restarts", perHour });
+  confirmed(await f.submit(limit(null)));
+  assert.equal(f.view().own!.restarts, null);
+  // Without a limit stays without one, and that is no turning down.
+  await closed(far, limit(null), "none to none");
+  ran(await far.plain(far.text(limit(5))), "none to five");
+  assert.equal(f.view().own!.restarts, 5);
+  for (const more of [6, null]) await closed(far, limit(more), String(more));
+});
+
+test("a free earlier end never lands later than the end before, also when the clock moves on before it is stored", slow, async t => {
+  const f = await assembled(t), sable = await f.start(await f.peer(), "Sable", "builder"), { actions } = f.app, { submit } = actions;
+  let ahead = 0;
+  // The rule has read the clock already, and the action reads it after this.
+  actions.submit = (input, origin) => { f.time.advance(ahead); return submit(input, origin); };
+  t.after(() => { actions.submit = submit; });
+  const far = await remote(t, f), end = () => f.agent("Sable").session!.expires, [short, long] = sessionPresets;
+  const until = (durationMs: number): Body => ({ kind: "session", agentId: sable, confirmed: false, durationMs });
+  ran(await far.plain(far.text(until(short))), "exactly");
+  const first = end();
+  assert.equal(first, f.time.clock() + short);
+  ahead = 7;
+  const answer = await far.plain(far.text(until(short)));
+  ran(answer, "seven later");
+  assert.deepEqual([end(), answer.body.summary], [first, "The working session keeps its end, which is the earlier one."]);
+  assert.equal(f.time.clock() + short, first + 7);
+  // With a proof it is set as asked, from the moment of the action.
+  assert.deepEqual(await far.plain(far.text(until(long))), refusal);
+  ran(await far.prove(far.text(until(long))), "later");
+  assert.equal(end(), f.time.clock() + long);
+  // A really earlier one as well.
+  ran(await far.plain(far.text(until(short))), "earlier");
+  assert.equal(end(), f.time.clock() + short);
 });

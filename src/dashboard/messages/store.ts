@@ -34,7 +34,9 @@ export type Filter = { before: number | null; task: string | null; search: strin
 // body of a text that the operator confirmed. dash_confirmed names those. It is a
 // table of its own, so an older version still opens the store and masks them on the page.
 // dash_let_go names the messages from a remote browser that the operator let pass a limit on
-// wakes. To an older version they are like any other message.
+// wakes. To an older version they are like any other message. Its rows stay on purpose: each is
+// for one message, and no number is given twice. If messages are ever deleted, their rows here
+// have to go with them.
 const schema = `
   CREATE TABLE IF NOT EXISTS dash_messages (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -142,8 +144,11 @@ export function openStore(db: DatabaseSync) {
     WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
   const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
-  const letGo = prepare(`INSERT OR IGNORE INTO dash_let_go SELECT d.message FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message
-    WHERE ${queued} AND m.sender = 'operator' AND m.operation GLOB 'send:relay:*'`);
+  const fromAfar = `FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message LEFT JOIN dash_let_go g ON g.message = d.message
+    WHERE ${queued} AND d.copy = 0 AND m.sender = 'operator' AND m.operation GLOB 'send:relay:*'`;
+  const letGo = prepare(`INSERT INTO dash_let_go SELECT DISTINCT d.message ${fromAfar} AND g.message IS NULL`);
+  const waitsFromAfar = prepare<{ waiting: number; messages: number; chats: number }>(`SELECT COUNT(DISTINCT d.message) AS waiting,
+    COUNT(DISTINCT d.message) FILTER (WHERE g.message IS NULL) AS messages, COUNT(DISTINCT d.agent) FILTER (WHERE g.message IS NULL) AS chats ${fromAfar}`);
   const isLetGo = prepare("SELECT 1 FROM dash_let_go WHERE message = ?");
   // GLOB, because LIKE ignores case, and RELAY:1 is an id of the machine.
   const open = prepare<{ operator: number; own: number; afar: number; agents: number; copies: number; sender: number; senderCopies: number }>(`SELECT
@@ -258,8 +263,9 @@ export function openStore(db: DatabaseSync) {
     },
     // Says why queued texts wait, for one agent or for all. Returns how many changed.
     explain: (reason: string, at: number, agent: string | null) => Number(explain.run(reason, at, agent).changes),
-    // Every message from a remote browser that waits now. Returns how many are new.
-    letGo: () => Number(letGo.run().changes),
+    // Every message from a remote browser that waits now. messages and chats leave out those that were let go before.
+    fromAfar: () => ({ ...waitsFromAfar.get()! }),
+    letGo() { letGo.run(); },
     isLetGo: (message: number) => isLetGo.get(message) !== undefined,
     // A text that left before a restart has no outcome that can still arrive.
     lose: (reason: string, at: number) => Number(lose.run(reason, at).changes),

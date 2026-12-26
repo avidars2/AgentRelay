@@ -2106,3 +2106,34 @@ Not run: a browser, a real passkey, the browser checks, Windows, and the rule in
 because nothing joins it yet.
 
 Next permitted step: the review of this revision.
+
+## 2026-12-25 · AR11.5 step 3c: the fixes after the review
+
+Scope: the security review of `4ffef49`, which found nothing that had to change before the merge, and a second
+reading by another model. `epic/ar11` with the quick test store is merged into the branch.
+
+- Settling a conflict is only at the machine when a part of the task is hidden from a remote browser. Before,
+  one proof could let work go on under an instruction that the operator could not read there. The rule has
+  63 moves now: 22 free, 11 with one proof and 30 at the machine.
+- "Let the agents go on" from a remote browser says how many messages from there wait, as `waiting` in its
+  body, and the proof covers that number. When more wait by then, it is refused as stale: no message is let
+  go and no chain starts. A page that sends no number is told to load again. At the machine the action takes
+  no such number.
+- Its summary counts chats as well as messages, because one group message can wake several.
+- A free earlier end of a working session never lands later than the end before. The rule and the action
+  read the clock one after the other, and a few milliseconds could be gained.
+- For a task that nobody knows, a refused check or settlement no longer says that a part of it is hidden.
+
+The hint to a stopped agent says that the operator can let it go on from a remote browser. That is not true
+until remote access is joined, and nothing at that place knows whether it is. The hint must not reach `main`
+before that.
+
+Checks: both typechecks pass, all 786 `ar11` tests, all 1,241 unit tests of the dashboard and all 2,031 tests
+of the full root suite, none skipped. 25 files of AR4 and AR12 that touch actions, run one at a time, pass
+with 411 of 411. 21 planted faults were each caught by a failed assertion, one of them only after a case
+was added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program,
+because nothing joins it yet.
+
+Next permitted step: the review of these fixes.

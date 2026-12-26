@@ -115,9 +115,10 @@ export type MessageService = MessageProvider & {
   // resume of the workspace.
   letGoOn(): void;
   // Lets the messages that he wrote in a remote browser and that wait now pass the limits on
-  // wakes, and says how many are new. Those that he writes later do not. Stored, and safe
-  // inside the transaction of an action. The next change that is told wakes their chats.
-  letWaitingPass(): number;
+  // wakes. Those that he writes later do not. waiting: all that wait. With more than most of them
+  // it lets none go. messages and chats: those that are new. Stored, and safe inside the
+  // transaction of an action. The next change that is told wakes their chats.
+  letWaitingPass(most: number): { waiting: number; messages: number; chats: number };
   // No chain is stopped for the next hours, from now on, and all counts start
   // again. null ends that at once. Only an operator channel may call this. Stored,
   // and safe inside the transaction of an action. The freeze action ends it too.
@@ -822,7 +823,11 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
     // Told also when no chain was stopped: a message that was let go can wake its chat now.
     letGoOn: () => { unit(() => { letGoOn(); dirty = true; }); },
-    letWaitingPass: () => store.letGo(),
+    letWaitingPass(most: number) {
+      const found = store.fromAfar();
+      if (found.waiting <= most) store.letGo();
+      return found;
+    },
     letWork(hours: number | null) {
       if (hours === null) chains.endWindow();
       else chains.startWindow(clock() + z.int().min(1).max(mostWindowHours).parse(hours) * hourMs);

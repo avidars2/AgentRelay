@@ -32,7 +32,7 @@ const kept = {
   inbox_hold: ["minutes", "policyVersion"],
   forget_folder: ["policyVersion"],
   chain: ["limit", "policyVersion"],
-  chain_resume: ["policyVersion"],
+  chain_resume: ["waiting", "policyVersion"],
   own_restarts: ["perHour", "policyVersion"],
   unattended: ["hours", "policyVersion"],
   write_limit: ["limit", "policyVersion"],

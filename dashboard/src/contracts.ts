@@ -550,7 +550,9 @@ export type IntentBody =
   // The limit of a chain, and the step that lets ended chains go on. An operator
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
-  | ({ kind: "chain_resume" } & PolicyTarget)
+  // waiting: only from a remote browser, and there always. How many messages that he wrote in one
+  // wait now, as the page said it. They pass a wake limit, so with more by now it is refused as stale.
+  | ({ kind: "chain_resume"; waiting?: number } & PolicyTarget)
   // See own of the view. Null: without a limit.
   | ({ kind: "own_restarts"; perHour: number | null } & PolicyTarget)
   // Stops no chain for this many hours from now. null ends that at once.

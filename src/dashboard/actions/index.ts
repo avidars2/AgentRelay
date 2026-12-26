@@ -168,7 +168,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       : denied("failed", nothingChanged);
   }
 
-  function perform(tx: OperatorConsole, intent: Local): Done {
+  function perform(tx: OperatorConsole, intent: Local, origin?: ActionOrigin): Done {
     const step = { tx, name: commandIds(intent.operationId) };
     switch (intent.kind) {
       case "freeze":
@@ -201,7 +201,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
         return done;
       }
       case "own_restarts": return ownRestarts(step, intent, own!);
-      case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!);
+      case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!, origin?.transport === "relay" && !origin.proven);
       case "pause": {
         const done = pause(step, intent, sessions!);
         // Not isRemoteChat(), which refuses an agent whose kind is not known. A pause always works.
@@ -269,7 +269,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     let done: Done;
     try {
       done = tasks.batch(tx => {
-        const result = perform(tx, intent);
+        const result = perform(tx, intent, origin);
         ledger.record(intent, request, tx.now, result, origin);
         return result;
       });

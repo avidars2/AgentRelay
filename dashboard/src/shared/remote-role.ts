@@ -50,7 +50,9 @@ export const remoteNeeds = {
   // verify must never be free. It runs the command that confirms the operator's own check, which
   // costs a proof as an approval. verify_hidden is there so that it is no way around approve_hidden.
   verify: "proof", verify_hidden: "machine",
-  resolve: "proof", reconcile: "proof",
+  // To take back a hold can choose a version of the instruction or drop one. What happened outside
+  // does not hang on a hidden text, so reconcile has no such move.
+  resolve: "proof", resolve_hidden: "machine", reconcile: "proof",
   // Turning down is free. Whatever gives agents more is at the machine.
   wake_less: "nothing", wake_more: "machine", wake_all_off: "nothing", wake_all_on: "machine",
   wake_total_less: "nothing", wake_total_more: "machine", chain_shorter: "nothing", chain_longer: "machine",
@@ -72,13 +74,14 @@ const notMore = (asked: number, stored: number | null) => stored !== null && ask
 // undefined, and whoever asks has to take that as "machine".
 export function moveOf(body: IntentBody, facts: Facts): Move {
   // Whether a remote browser sees every text of the task. Not of one that is not known. The one
-  // place for all moves that confirm what the operator has read.
+  // place for all moves that count as having read it.
   const isShown = (taskId: string) => facts.taskOf(taskId)?.hidden === false;
   switch (body.kind) {
     case "freeze": return body.enabled ? "freeze_on" : "freeze_off";
     case "pause": return body.paused ? "pause_on" : "pause_off";
     case "decide": return !body.approved ? "deny" : isShown(body.taskId) ? "approve" : "approve_hidden";
     case "verify": return isShown(body.taskId) ? "verify" : "verify_hidden";
+    case "resolve": return isShown(body.taskId) ? "resolve" : "resolve_hidden";
     case "session": {
       const end = facts.agentOf(body.agentId) ? facts.endOf(body.agentId) : null;
       return end === null ? "session_unknown" : facts.now + body.durationMs > end ? "later_end" : "earlier_end";
@@ -122,7 +125,7 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     case "unattended": return body.hours === null ? "unattended_off" : "unattended_on";
     case "device": return `device_${body.action}`;
     case "revoke": case "create": case "correct": case "cancel": case "grant": case "replace": case "deliver": case "interrupt":
-    case "retire": case "resolve": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
+    case "retire": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
     case "forget_folder": case "role_prompt": case "role_reminder": return body.kind;
   }
 }
@@ -183,7 +186,8 @@ export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   role_primary: chat, role_other: chat, replace: chat,
   session_unknown: "This agent has no working session here. A new one starts only there.",
   approve_hidden: "Part of this request is hidden from a remote browser. Read it there. You can still reject it here.",
-  verify_hidden: "Part of this task is hidden from a remote browser, or the task is not known here. Read it there.",
+  verify_hidden: "Part of this task is hidden from a remote browser. Read it there.",
+  resolve_hidden: "Part of this task is hidden from a remote browser. Read both versions there.",
   message_secret: "A message that looks like it holds a secret is confirmed only there.",
   message_elsewhere: "This agent is on another computer, or it is not known where it is. A message from here could lift limits there.",
   handoff_unknown: "The task or the new owner is not known here any more.",

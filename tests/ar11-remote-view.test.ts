@@ -94,7 +94,7 @@ async function doors(t: TestContext, f: Service, more: Partial<DoorOptions> = {}
   let operations = 0;
   const text = (body: { kind: string; [field: string]: unknown }) => {
     const { version, policyVersion } = f.view();
-    const bare = ["message", "create", "correct", "cancel", "handoff", "deliver", "device"].includes(body.kind);
+    const bare = ["message", "create", "correct", "cancel", "handoff", "deliver", "device", "verify", "resolve"].includes(body.kind);
     return JSON.stringify({ operationId: `relay:v${++operations}`, expectedVersion: version, ...!bare && { policyVersion }, ...body });
   };
   const tab: ProofChannel = { browser: id(1), handshake: createHash("sha256").update("line").digest(), session, isOpen: () => true };
@@ -251,7 +251,7 @@ test("a remote browser is told what each move needs, and a kind that is only at 
       found.add(move);
     }
   }
-  assert.equal(found.size, 62);
+  assert.equal(found.size, 63);
 });
 
 test("every text that the rule reads of a task is one that is masked, and the other way round", slow, async t => {
@@ -526,6 +526,13 @@ test("a refusal names the machine or the proof, and is the same for an agent tha
     assert.deepEqual(await phone.act(body), told, about);
     assert.ok(!begun.ok);
     assert.deepEqual(begun.send, { type: "refused", ...told }, about);
+  }
+  // The same for the two other moves that need every text of the task.
+  for (const kind of ["verify", "resolve"] as const) for (const [about, told] of [[secretive, refusal(remoteRefusalOf(`${kind}_hidden`)!)], ["nobody", refusal()]] as const) {
+    const body = far.text({ kind, evidence: "x", taskId: about, taskVersion: 1 }), begun = far.begin(body);
+    assert.deepEqual(await phone.act(body), told, `${kind} ${about}`);
+    assert.ok(!begun.ok);
+    assert.deepEqual(begun.send, { type: "refused", ...told }, `${kind} ${about}`);
   }
   // What cannot be read, and what is no action of a remote browser, tells nothing.
   for (const body of ["{}", '{"kind":"tier"}', far.text({ kind: "tier", agentId: sable, tier: "C", confirmed: true, more: 1 }), far.text({ kind: "tier", agentId: sable, tier: "C", confirmed: true }).replace("relay:", "local:")]) {

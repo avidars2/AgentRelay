@@ -3,6 +3,7 @@
 import { mostSince, mostWindowHours, textLimits, type MessageService } from "../messages/index.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, command, need } from "./refusal.js";
+import { problemWith } from "./schema.js";
 import type { Body, Step } from "./tasks.js";
 
 // Inside the transaction, so the receipt and the limit are stored together.
@@ -55,11 +56,20 @@ export function textWait({ tx }: Step, { hours, failing, policyVersion }: Body<"
     summary: `A message that waits fails after ${hours} ${hours === 1 ? "hour" : "hours"}.${old ? ` ${texts} failed because of this.` : ""}` };
 }
 
-// The counts start again after the commit. letPass: also lets the waiting messages from a
-// remote browser wake their chats past the limits, and says how many those are.
-export function chainResume({ tx }: Step, { policyVersion }: Body<"chain_resume">, letPass?: () => number): Committed {
+// For a page from before this number, which can only be loaded again.
+export const notCounted = "This page did not say how many messages it lets go. Load it again, then try again. Nothing changed.";
+// The counts start again after the commit. letPass: only for a remote browser. It also lets the
+// waiting messages from there wake their chats past the limits. waiting is how many the operator
+// was told of, and with more than that nothing happens.
+export function chainResume({ tx }: Step, { waiting, policyVersion }: Body<"chain_resume">, letPass?: MessageService["letWaitingPass"]): Committed {
+  need(letPass || waiting === undefined, "invalid", problemWith("waiting"));
+  need(!letPass || waiting !== undefined, "invalid", notCounted);
   checkPolicy(tx, policyVersion);
-  const passed = letPass?.() ?? 0;
-  return { target: null, result: passed ? { passed } : {}, summary: "Agents may go on writing to each other. All chains start again." +
-    (passed ? ` ${passed} waiting ${passed === 1 ? "message that you wrote in a remote browser may wake its chat" : "messages that you wrote in a remote browser may wake their chats"} past a wake limit.` : "") };
+  const passed = letPass ? letPass(waiting!) : { waiting: 0, messages: 0, chats: 0 };
+  const { messages, chats } = passed;
+  need(!letPass || passed.waiting <= waiting!, "stale", `${passed.waiting} ${passed.waiting === 1 ? "message that you wrote in a remote browser waits"
+    : "messages that you wrote in a remote browser wait"} now, more than this page said. Look at the latest state and decide again.`);
+  return { target: null, result: messages ? { messages, chats } : {}, summary: "Agents may go on writing to each other. All chains start again." +
+    (messages ? ` ${messages} waiting ${messages === 1 ? "message" : "messages"} that you wrote in a remote browser may wake ${
+      chats} ${chats === 1 ? "chat" : "chats"} past a wake limit.` : "") };
 }
