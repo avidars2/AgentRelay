@@ -32,7 +32,7 @@ export const talkLimits = {
   lists: 2, list: 41_943_040, listTime: minute,
   first: 5_000, wish: 30_000,
   // The answer about the size comes in this time, whatever the disk does. A look at the disk counts for a moment.
-  look: 10_000, told: 15_000, looked: 5_000,
+  look: 10_000, told: 15_000, looked: 5_000, silent: minute,
   // How often the receiver says that it is still at work, and how long the sender waits: for its turn, before and
   // after the list together, then for the work. all: from the offer to the answer, the list included.
   working: 10_000, turn: 15 * minute, work: 330_000, all: 22 * minute,
@@ -180,8 +180,9 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   const wishes = new Map<string, { id: string; until: number; done: (channel: Channel | NoCode | "away") => void }>();
   // Computers that this one goes to because they asked.
   const called = new Set<string>();
-  // What is known about the link of now: that the other computer answered about sizes, or that it did not.
-  const speaks = new Map<string, boolean>();
+  // What is known about the link of now: that the other computer answered about sizes, or when it did not. A silence counts only
+  // for a while: the other end can see the link a moment later than this one, and drops what comes before that.
+  const speaks = new Map<string, true | number>();
   const asked = new Map<number, { machine: string; done: (told: Extract<Said, { op: "files_told" }> | null) => void }>();
   let number = 0, over = false, looked: { at: number; state: ReturnType<Received["check"]> } | null = null;
 
@@ -428,7 +429,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   async function connected(machine: string, id: string): Promise<Channel | FailCode> {
     // An older version never answers the question about the size, so it is not dialed. When nobody has asked it on
     // this link, such as after a break, this asks for nothing. Any answer will do, also that the limit is reached.
-    if (!speaks.has(machine)) await question(machine, { files: 0, bytes: 0 });
+    if (speaks.get(machine) !== true) await question(machine, { files: 0, bytes: 0 });
     if (speaks.get(machine) !== true) return speaks.has(machine) ? "silent" : "away";
     const route = devices.filesRoute(machine), key = devices.keyOf(machine);
     if (!route || key === null || !stands(machine, key)) return "away";
@@ -571,7 +572,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     clearTimeout(timer);
     asked.delete(n);
     if (told === null || !stands(machine, key)) return failed("away");
-    if (told === "silent") { if (!speaks.has(machine)) speaks.set(machine, false); return failed("silent"); }
+    if (told === "silent") { if (speaks.get(machine) !== true) speaks.set(machine, now()); return failed("silent"); }
     speaks.set(machine, true);
     return told.state === "ready" ? { ok: true } : failed(told.state, told.state === "space" ? toldSpace(bytes, told.space) : null);
   }
@@ -581,7 +582,8 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     async size(machine: string, chat: string, size: TransferSize): Promise<{ ok: true } | Failed> {
       const key = devices.keyOf(machine);
       if (key === null || !stands(machine, key)) return failed("away");
-      if (speaks.get(machine) === false) return failed("silent");
+      const known = speaks.get(machine);
+      if (typeof known === "number" && now() - known < most.silent) return failed("silent");
       return sizesOfChat(chat) ? question(machine, size) : failed("crowded");
     },
     // Offers a new transfer. When it is taken, the connection waits for the first file.

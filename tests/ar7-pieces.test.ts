@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import type { TransferRow } from "../dashboard/src/shared/transfer.js";
+import type { LeftOut, TransferRow } from "../dashboard/src/shared/transfer.js";
+import { leftDigest } from "../src/dashboard/transfer/contract.js";
 import { contentsDigest } from "../src/dashboard/transfer/pieces.js";
 import { offerOf, lists, raw, stranger } from "./ar7-talk-kit.js";
 import { done, join, long, minute, site, stands, until, waits, type Site, type SiteOptions } from "./ar7-running-kit.js";
@@ -85,6 +86,34 @@ test("whatever is wrong with what comes, the transfer fails and nothing of it st
     await talking.closed;
     assert.deepEqual([one.stored(id)!.state, one.stored(id)!.reason, one.line(id).state], ["failed", reason, "failed"], what);
     await nothing(one);
+  }
+});
+
+test("the names of what stays out are taken only whole, in order and as announced", long, async t => {
+  const { one, other } = await meet(t), left = (...names: string[]): LeftOut[] => names.map(name => ({ parts: [name], reason: "link" }));
+  const inside: TransferRow[] = [{ kind: "file", parts: ["a"], bytes: 4 }], right = left("x", "y"), part = { from: 0, total: 2, digest: leftDigest(right), left: right };
+  const cases: [string, object, string][] = [
+    ["right", part, "take"], ["another number in all", { ...part, total: 3 }, "stop"], ["not from the start", { ...part, from: 1 }, "stop"], ["none in a part", { ...part, left: [] }, "stop"],
+    ["more than announced", { ...part, left: left("x", "y", "z") }, "stop"], ["a name that leads out", { ...part, left: left("..", "y") }, "stop"], ["a reason of its own", { ...part, left: [{ parts: ["x"], reason: "text" }, right[1]] }, "stop"],
+    ["another digest", { ...part, digest: sha("x") }, "no"], ["out of order", { ...part, left: left("y", "x") }, "no"], ["one name twice", { ...part, digest: leftDigest(left("x", "x")), left: left("x", "x") }, "no"],
+    ["the name of a file that comes", { ...part, digest: leftDigest(left("a", "x")), left: left("a", "x") }, "no"]
+  ];
+  for (const [what, sent, answer] of cases) {
+    const talking = await other.files(), offer = offerOf(inside, { kind: "folder", from: names.theirs, to: names.mine, left: 2 });
+    talking.say({ op: "bring" }, { op: "open", ...offer });
+    assert.equal((await talking.answer())!.op, "go");
+    talking.say(...lists(inside), { op: "left", part: sent });
+    const said = await talking.answer();
+    assert.deepEqual([said?.op, one.stored(offer.id) !== null], [answer, answer === "take"], what);
+    if (answer === "take") assert.equal(one.cancel(other.machine, offer.id), null);
+    await talking.closed;
+    await nothing(one);
+  }
+  // Only a folder leaves anything out, and at most a thousand things.
+  for (const more of [{ kind: "file", left: 1 }, { kind: "folder", left: 1_001 }] as const) {
+    const talking = await other.files();
+    talking.say({ op: "bring" }, { op: "open", ...offerOf(inside, { from: names.theirs, to: names.mine, ...more }) });
+    assert.deepEqual(await talking.answer(), { op: "stop", code: "protocol" });
   }
 });
 

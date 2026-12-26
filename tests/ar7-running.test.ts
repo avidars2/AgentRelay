@@ -116,6 +116,22 @@ test("the other computer is away for a while, and the transfer goes on by itself
   over(a, b, id, "arrived");
 });
 
+test("a computer that sees the link later than this one drops the first question, and the next try still goes on", long, async t => {
+  const { a, b } = await sites(t, { talk: { told: 300 } }), { ask } = await folderOf(a, 3);
+  at(a, 1, () => id, () => b.crash());
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "paused");
+  b.control.counts = false;
+  await b.begin();
+  await relinked(a, b);
+  await waits(a, id, () => Number(a.stored(id)!.tries) === 1 && Number(a.stored(id)!.next_try) > a.clock.now, "a try without an answer");
+  b.control.counts = true;
+  b.review();
+  await through(a, b, id);
+  over(a, b, id, "arrived");
+});
+
 for (const who of ["sender", "receiver"] as const) for (const at of [0, 1, 2]) test(`the ${who} crashes at file ${at + 1} of three, and nothing is lost or doubled`, long, async t => {
   const { a, b } = await sites(t), { path, ask } = await folderOf(a, 3), one = who === "sender" ? a : b;
   const crashed = new Promise<void>(go => before(a, at, async () => { await waits(b, id, () => (b.parts()[0]?.done ?? -1) >= at, "the files before"); await new Promise(soon => setTimeout(soon, 20)); void one.crash().then(go); }));

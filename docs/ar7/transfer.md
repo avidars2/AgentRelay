@@ -65,6 +65,7 @@ the answer is the same. A number from before a new key is `known` to `open` and 
 digest, and it always has one.
 
 If nobody has asked about the size on this link yet, going on and asking do it themselves, with no bytes and no chat.
+A computer that does not answer is asked again at the next try. A chat gets "unavailable" for a minute after such a silence.
 
 The sender accepts no more complete files from `take` than it has ever sent, and no fewer than the other
 computer has named before. A place inside a file and a packed
