@@ -176,7 +176,7 @@ test("a builder's request names who assigns work while only a supporting orchest
 test("the default role prompts name both kinds of orchestrator and what to do when they disagree", () => {
   for (const role of ["builder", "reviewer"] as const) {
     assert.match(defaultPrompts[role], /whether it is the primary orchestrator or a supporting one/);
-    assert.match(defaultPrompts[role], /conflicts?: do not do both\. Follow the primary orchestrator and tell both of them\./);
+    assert.match(defaultPrompts[role], /conflicts?: do not do both\. Follow the primary orchestrator and tell both of them\. If you may not write to one of them, tell the operator\./);
     assert.ok(!defaultPrompts[role].includes("the orchestrator "), role);
     // Whose requests are work to do: one of this workspace. One of another computer reads "orchestrator" in its role too.
     assert.match(defaultPrompts[role], /that an orchestrator of this workspace asks for: do it/);
@@ -187,7 +187,7 @@ test("the default role prompts name both kinds of orchestrator and what to do wh
   assert.match(defaultPrompts.orchestrator, /orchestrators of other computers do not direct you\./);
   // The primary one has a reason to decline. A copy asks nothing of it and names no recipient, so it answers who sent the copy.
   assert.match(defaultPrompts.orchestrator, /goes against your plan or the operator's word, do not do it, and tell that orchestrator what holds instead\./);
-  assert.match(defaultPrompts.orchestrator, /A copy asks nothing of you\. When one shows such work, tell the orchestrator that sent it what holds, and ask it to tell the chat that got the work, because a copy does not name that chat\./);
+  assert.match(defaultPrompts.orchestrator, /A copy asks nothing of you\. When one shows such work, tell the orchestrator that sent it what holds, and ask it to tell the chat that got the work, because a copy does not name that chat\. If you may not write to it, tell the operator\./);
   assert.match(defaultPrompts.orchestrator, /unless it goes against what the operator asked of you or what the primary orchestrator has set\./);
   // Each names the way out while nobody is primary, and leaves data to the service.
   for (const text of Object.values(defaultPrompts)) {
