@@ -2919,6 +2919,19 @@ Checks: both typechecks, the 7 tests of the new browser run, all 2,423 tests of 
 none skipped, and all 1,460 unit tests of the dashboard. 19 planted faults: 15 were caught at once. 4 only made a test
 hang, so the tests got limits and clean up after themselves, and now all 4 fail.
 
+After the review of this half:
+
+- The folder check compares folders by device and file number, because a Mac knows one folder under several
+  names. It also refuses links in the state of a practice.
+- The practice has its own name in the credential store. A test shows that the entries of a real workspace and of
+  linked computers stay the same, whatever the practice does.
+- The practice relay holds both addresses of `localhost`. A relay that never answers ends the start after ten seconds,
+  and Ctrl+C ends the command at any time.
+
+Checks after that: both typechecks, the 7 tests of the browser run, all 2,430 tests of the full root suite, 1,087 of them
+`ar11`, none skipped, and all 1,460 unit tests of the dashboard. 21 more planted faults: 19 were caught, one only
+made a test hang and is caught since the test was fixed, and one makes no difference because a second guard holds.
+
 Not run: the real credential store, a real passkey, Safari, Firefox, Windows. No browser was enrolled in this run.
 
 Next permitted step: the review of this half. The second half needs the pages in Settings and on the phone.

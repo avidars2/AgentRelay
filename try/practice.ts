@@ -1,9 +1,9 @@
 // The practice workspace of a try: a folder of its own, and made-up agents and tasks in it. Nothing in here
 // is a real chat, and no model runs.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import type { Assembly } from "../src/dashboard/assembly.js";
 import { applicationData, checkDirectory } from "../src/paths.js";
@@ -12,6 +12,7 @@ import { Identity, receive, send } from "../src/wire.js";
 
 // Written once, when the folder is made. A folder without it is never used, so no real workspace is.
 export const markName = "practice.json";
+const draftName = `${markName}.new`;
 const port = z.int().min(1024).max(65_535);
 // port: of the relay. It is part of the address that browsers were added for, so it stays. room: the public
 // name of this workspace at the relay, once there is one.
@@ -29,10 +30,37 @@ function whole(path: string): string {
   const up = dirname(full);
   return up === full ? full : join(whole(up), basename(full));
 }
-const inside = (path: string, folder: string) => {
-  const way = relative(folder, path);
-  return way === "" || !(way === ".." || way.startsWith(`..${sep}`) || isAbsolute(way));
-};
+// The folder itself and every one above it, the folder first. One that is there is known by its device and
+// file number, because one folder can have several names: in other letters, or by a second path of
+// the system. One that is not there yet is known by its name in one form, below the last one that is.
+function above(path: string): string[] {
+  const up = dirname(path), rest = up === path ? [] : above(up);
+  const found = statSync(path, { bigint: true, throwIfNoEntry: false });
+  const name = basename(path).normalize("NFKD").toUpperCase().toLowerCase().normalize("NFKD");
+  return [found ? `${found.dev}:${found.ino}` : `${rest[0]}/${name}`, ...rest];
+}
+const inside = (path: string, folder: string) => above(path).includes(above(folder)[0]!);
+// A link on the way to a folder that is not there. Whatever is made later at its end would be used.
+function leadsNowhere(path: string): boolean {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(path)) return true;
+  const up = dirname(path);
+  return up !== path && leadsNowhere(up);
+}
+// The service would follow a link and work on what is at its end. A database can have a second name too.
+function hasLinks(state: string) {
+  const found = lstatSync(state, { throwIfNoEntry: false });
+  if (!found) return false;
+  if (!found.isDirectory()) return true;
+  return readdirSync(state, { recursive: true, withFileTypes: true }).some(entry => entry.isSymbolicLink()
+    || (entry.isFile() && entry.name.includes(".sqlite") && lstatSync(join(entry.parentPath, entry.name)).nlink > 1));
+}
+// Complete or not at all, so a crash leaves no folder that is refused later.
+function keep(folder: string, mark: Mark) {
+  const draft = join(folder, draftName);
+  rmSync(draft, { force: true });
+  writeFileSync(draft, JSON.stringify(mark), { flag: "wx", mode: 0o600 });
+  renameSync(draft, join(folder, markName));
+}
 
 // On both addresses that "localhost" can mean, so nothing else answers a browser there.
 const free = (wanted: number) => (["127.0.0.1", "::1"] as const).reduce(async (before, host) => {
@@ -54,33 +82,36 @@ const free = (wanted: number) => (["127.0.0.1", "::1"] as const).reduce(async (b
 // Throws for every folder that is not new, empty or from an earlier try. Nothing is changed then.
 export async function openPractice(path: string, real = applicationData()) {
   if (!process.getuid) throw Error("This try runs on macOS and Linux only.");
-  const folder = whole(path), own = whole(real);
   if (lstatSync(resolve(path), { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("The practice folder must not be a link.");
+  if (leadsNowhere(resolve(path))) throw Error("A link on the way to this folder leads nowhere. Choose another folder.");
+  const folder = whole(path), own = whole(real);
   if (inside(folder, own) || inside(own, folder)) throw Error("This folder belongs to your real AgentRelay. A practice workspace needs a folder of its own.");
   const file = join(folder, markName);
   const refuse = () => Error("This folder holds something that is no practice workspace. Nothing was changed. Choose another folder.");
   let now: Mark;
-  if (existsSync(folder) && readdirSync(folder).length) {
+  if (existsSync(folder) && readdirSync(folder).some(name => name !== draftName)) {
     checkDirectory(folder);
     try {
       if (!lstatSync(file).isFile()) throw refuse();
       now = mark.parse(JSON.parse(readFileSync(file, "utf8")));
     } catch { throw refuse(); }
-    if (await free(now.port) === null) throw Error(`Another program uses port ${now.port}. The practice relay needs it, because browsers were added for that address. Stop that program first.`);
+    if (hasLinks(join(folder, "state"))) throw Error("The state of this practice workspace has a link in it. Nothing was opened. Choose another folder.");
+    if (await free(now.port) === null) throw Error(`Another program uses port ${now.port}. It can be this try in another terminal. The practice relay needs the port, because browsers were added for that address. Stop that program first.`);
   } else {
     let found: number | null = null;
     for (let i = 0; i < 20 && (found === null || taken.includes(found)); i++) found = await free(0);
     if (found === null || taken.includes(found)) throw Error("No free port was found.");
     checkDirectory(folder, true);
     now = { practice: 1, port: found, room: null };
-    writeFileSync(file, JSON.stringify(now), { flag: "wx", mode: 0o600 });
+    keep(folder, now);
   }
   return {
     folder, stateDirectory: join(folder, "state"), port: now.port,
     get room() { return now.room; },
     set room(room) {
-      now = { ...now, room };
-      writeFileSync(file, JSON.stringify(now), { mode: 0o600 });
+      const next = { ...now, room };
+      keep(folder, next);
+      now = next;
     }
   };
 }

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { platformCredentialStore } from "../src/dashboard/devices/index.js";
 import { practiceFolder } from "./practice.js";
-import { startTry } from "./start.js";
+import { startTry, type Try } from "./start.js";
 
 const usage = `Usage: node dist/try/main.js [--folder PATH]
 
@@ -34,34 +34,53 @@ if (options.help) {
 // The sign-in link must reach the operator's terminal, never a pipe or a file.
 if (!process.stdout.isTTY) refuse("Run this in a terminal. The sign-in link is shown only there.");
 
+const ending = new AbortController();
 const starting = startTry({
-  folder: options.folder ?? practiceFolder(), assets, credentials: platformCredentialStore(), say: text => console.log(text),
+  // Under a name of its own, so nothing of a try lies among the entries of the real one, and what is
+  // left of it can be told apart.
+  folder: options.folder ?? practiceFolder(), assets, credentials: platformCredentialStore({ label: "practice" }), ending: ending.signal, say: text => console.log(text),
   // Only the name. The page says the rest.
   log: ({ event }) => { if (["broken", "repeatedKey", "badAddress", "notStarted", "roomRefused"].includes(event)) console.log(`Remote access: ${event}`); }
-}).catch(error => refuse(error instanceof Error ? error.message : "The try could not start."));
+});
 const input = createInterface({ input: process.stdin });
 let stopping = false;
+// Whatever hangs, the command ends.
+const lastMs = 20_000;
 async function stop() {
   if (stopping) return;
   stopping = true;
   input.close();
   process.stdin.destroy();
   console.log("Stopping.");
-  try { await (await starting).stop(); } catch { refuse("Something did not stop as it should."); }
+  const timer = setTimeout(() => refuse("Something did not stop in time. The command has ended without it."), lastMs);
+  ending.abort();
+  // A start that was given up has ended what it had started.
+  const it = await starting.catch(() => null);
+  try { await it?.stop(); } catch { refuse("Something did not stop as it should."); }
+  clearTimeout(timer);
   console.log("Stopped. Nothing of the try is running.");
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => { void stop(); });
 input.on("line", async text => {
   const word = text.trim().toLowerCase();
-  const it = await starting;
-  if (stopping || !word) return;
+  const it = await starting.catch(() => null);
+  if (stopping || !word || !it) return;
+  try { await obey(it, word); } catch { console.log("That did not work. Try it again, or stop with Ctrl+C."); }
+});
+async function obey(it: Try, word: string) {
   if (word === "relay off") { await it.relayOff(); console.log("The practice relay is off."); }
-  else if (word === "relay on") { await it.relayOn(); console.log(it.relayRuns ? "The practice relay is on." : "The practice relay is not running. It starts once remote access was turned on."); }
+  else if (word === "relay on") {
+    const how = await it.relayOn();
+    if (how !== "failed") console.log(how === "on" ? "The practice relay is on." : "The practice relay is not running. It starts once remote access was turned on.");
+  }
   else if (word === "link") console.log(`Open this link once:\n  ${it.launch()}`);
   else console.log("I know: relay off, relay on, link. Stop with Ctrl+C.");
+}
+const it = await starting.catch(error => {
+  if (!stopping) refuse(error instanceof Error ? error.message : "The try could not start.");
+  return null;
 });
-const it = await starting;
-if (!stopping) console.log(`Practice workspace in ${it.folder}
+if (it && !stopping) console.log(`Practice workspace in ${it.folder}
 
 This computer's own page. Open this link once:
   ${it.launch()}
