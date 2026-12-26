@@ -2337,6 +2337,9 @@ deletes only the older secret and says "saved". If today's file is put back with
 Only a fixed entry in the credential store that names the newest epoch can cure that. It is to be decided with the one-time keys.
 
 In copies of the built files 27 protections of this round were taken out or weakened, one at a time, and a named
-test fails for each. Not run: a real power cut, a browser, a phone, the real credential store and Windows.
+test fails for each. Both typechecks passed, the full root suite passed
+with 2,144 tests, 869 of them for `ar11`, and the dashboard's 1,242 unit tests passed.
+
+Not run: a real power cut, a browser, a phone, the real credential store and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
