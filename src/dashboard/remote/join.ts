@@ -70,6 +70,8 @@ export function join(options: JoinOptions, seams: JoinSeams, makeLink: (options:
   let link: { remote: Remote; epoch: number; over: boolean } | null = null;
   // For good. No link is made any more until the next start, whatever the operator switches.
   let broken = false;
+  // Whether that has ended every sign-in that is stored. Once, because each of them leads back into look().
+  let signedOut = false;
   // The addresses cannot be used. Others can.
   let unusable = false;
   let stopped = false;
@@ -115,6 +117,8 @@ export function join(options: JoinOptions, seams: JoinSeams, makeLink: (options:
             broken = true;
             lookLater();
           }
+          // A line that is lost during the last words is not made again.
+          if (!state.open) lookLater();
           log(event);
         }
       }, network);
@@ -147,10 +151,18 @@ export function join(options: JoinOptions, seams: JoinSeams, makeLink: (options:
     if (stopped) return;
     if (broken) {
       enrolments.stop();
+      // A computer that repeats its keys asks everyone for a new proof, also after the next start. The keys
+      // for that are there only while access is open.
+      if (!signedOut && state.open) {
+        signedOut = true;
+        for (const { id } of state.browsers()) try { state.signOut(id); } catch { /* the others too */ }
+      }
       for (const { id } of state.browsers()) try { browsers?.lost(id); } catch { /* the others too */ }
       return closeLink();
     }
     if (!state.open) {
+      // Nobody is there to say goodbye to, and nothing is connected after the end.
+      if (link && !link.over && link.remote.state !== "connected") return closeLink();
       // The goodbyes leave first. After "Revoke all" from a page revoke.ts says when, and this is only
       // the longest time that its answer can take.
       if (link && !link.over) closing ??= timers.set(closeLink, page ? answerMs + lastWordsMs : lastWordsMs);

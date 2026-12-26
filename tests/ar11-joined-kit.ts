@@ -176,16 +176,17 @@ export async function joinedKit(t: TestContext, more: { seams?: JoinSeams; optio
     return { ...begun, read, phone, line };
   }
   // confirming: takes the last step over, and then nobody waits for it here.
-  async function enrol(name: string, replaces: string | null = null, confirming?: (confirm: () => Promise<unknown>) => void): Promise<Phone> {
+  async function enrol(name: string, replaces: string | null = null, confirming?: (confirm: () => Promise<unknown>) => void, method: "passkey" | "password" = "passkey"): Promise<Phone> {
     const { enrolment, read, phone, line } = await beginEnrolment(name, replaces);
     begun = { enrolment };
     const ready = line.last("enrol_ready");
     assert.ok(ready, line.types().join());
     phone.id = ready.id;
-    line.say({ type: "enrol_key", method: "passkey", name, passkey: phone.passkey.create({ challenge: line.challenge(ready, 3, null) }) });
-    line.say({ type: "enrol_proof", passkey: phone.passkey.get({ challenge: line.challenge(line.last("enrol_check")!, 4, null), user: ready.user }) });
+    if (method === "password") line.say({ type: "enrol_key", method, name });
+    else line.say({ type: "enrol_key", method, name, passkey: phone.passkey.create({ challenge: line.challenge(ready, 3, null) }) });
+    if (method === "passkey") line.say({ type: "enrol_proof", passkey: phone.passkey.get({ challenge: line.challenge(line.last("enrol_check")!, 4, null), user: ready.user }) });
     const knock = Buffer.from(line.last("enrol_wait")!.knock, "base64url");
-    const groups = sha256("AgentRelay fingerprint 1\0", read.service, publicOf(phone.key), Buffer.from(phone.passkey.key, "base64url")).toString("hex").slice(0, 20).match(/.{4}/g)!;
+    const groups = sha256("AgentRelay fingerprint 1\0", read.service, publicOf(phone.key), method === "passkey" ? Buffer.from(phone.passkey.key, "base64url") : "").toString("hex").slice(0, 20).match(/.{4}/g)!;
     const confirm = () => ask({ do: "enrol_confirm", enrolment, typed: groups.slice(3).join("-"), name });
     if (confirming) {
       confirming(confirm);
@@ -213,6 +214,6 @@ export async function joinedKit(t: TestContext, more: { seams?: JoinSeams; optio
   };
   const named = (phone: Phone) => `browser ${phone.digest.toString("hex").slice(0, 8)}`;
   return { ...where, stateDirectory: setup.stateDirectory, files, time, vault, relay, log, calls, setup, seams, start, stop, ask, read, local, accept, pass, on, beginEnrolment, enrol, open, enter, visit, listed, named,
-    get app() { return app; }, get link() { return link!; }, get session() { return session; }, get begun() { return begun; } };
+    get app() { return app; }, get link() { return link!; }, get session() { return session; }, get numbers() { return numbers; }, get begun() { return begun; } };
 }
 export type JoinedKit = Awaited<ReturnType<typeof joinedKit>>;

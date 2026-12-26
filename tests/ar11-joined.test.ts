@@ -3,18 +3,22 @@
 // memory and moved by hand, the credential store is a stand-in, everything else is the product.
 import "./no-store.js";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import type { RemoteAccess } from "../dashboard/src/live/contracts/remote.js";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { remoteProofNeeded } from "../dashboard/src/shared/remote-role.js";
 import { assemble } from "../src/dashboard/assembly.js";
 import { answerMs, lastWordsMs } from "../src/dashboard/remote/revoke.js";
 import { newEphemeral } from "../src/dashboard/remote/seal.js";
+import { RemoteState } from "../src/dashboard/remote/state.js";
 import { action, addresses, joinedKit, openDatabase, second, turn, type JoinedKit, type Line, type Phone } from "./ar11-joined-kit.js";
 import { call, signIn, within } from "./ar4-host-support.js";
 import { chat, type Service } from "./ar12-text-kit.js";
 
+// Made up, for this test only.
+const rightWords = "seven calm herons over glass", wrongWords = "seven calm herons over grass";
 const stands = ({ mode, open, link }: RemoteAccess) => [mode, open, link];
 const lists = (it: JoinedKit, link = it.link) => link.sent.filter(item => item.kind === "knocks").length;
 
@@ -194,6 +198,9 @@ test("a stored address that cannot be used gets no link from On or from Let back
     await it.pass(60 * second);
     const now = await it.read();
     assert.deepEqual([now.mode, now.link, it.relay.tries.length, it.log], ["on", "bad_address", tries, [{ event: "badAddress" }]], mode);
+    // It is said only while access is on.
+    await it.ask({ do: mode });
+    assert.equal((await it.read()).link, "none", mode);
     await it.stop();
   }
 });
@@ -311,7 +318,7 @@ function blockEnds(it: JoinedKit) {
   };
 }
 
-test("a revoke at the machine and one that nobody asked for close the link too, without a list", async t => {
+test("a revoke at the machine closes the link too, without a list", async t => {
   const it = await joinedKit(t), link = await it.on(), phone = await it.enrol("Phone"), page = await it.visit(phone), sent = lists(it);
   assert.deepEqual(await it.ask({ do: "revoke" }), { ok: true, saved: true });
   assert.deepEqual([page.bye(), page.over], ["revoked", true]);
@@ -320,6 +327,127 @@ test("a revoke at the machine and one that nobody asked for close the link too, 
   it.time.advance(1);
   await turn();
   assert.deepEqual([link.at.finished, lists(it, link)], [true, sent]);
+});
+
+test("the lock after five wrong passwords, which nobody asked for, closes the link without a list", async t => {
+  const it = await joinedKit(t, { seams: { slowHash: async (password, salt) => createHash("sha256").update(salt).update(password).digest() } }), link = await it.on();
+  assert.deepEqual(await it.ask({ do: "set_password", password: rightWords }), { ok: true });
+  const phone = await it.enrol("Phone", null, undefined, "password"), sent = lists(it);
+  const page = it.enter(phone);
+  for (let i = 1; i <= 5; i++) {
+    page.say({ type: "prove_begin", purpose: "sign_in" });
+    const { ref } = page.last("prove_with")!, before = page.frames().length;
+    page.say({ type: "prove", ref, password: wrongWords });
+    for (let turns = 0; turns < 50 && page.frames().length === before; turns++) await turn();
+    assert.equal((await it.read()).mode, i < 5 ? "on" : "locked", String(i));
+  }
+  assert.deepEqual([page.bye(), page.over, link.at.finished], ["locked", true, false]);
+  await it.pass(lastWordsMs);
+  assert.deepEqual([link.at.finished, lists(it, link), it.app.remoteAccess!.link(), it.relay.tries.length], [true, sent, "none", 1]);
+});
+
+test("a link that is still connecting is given up when access ends, and one that is lost then does not come back", async t => {
+  for (const end of ["off", "revoke"] as const) {
+    const it = await joinedKit(t);
+    await it.ask({ do: "set_up", addresses });
+    await it.ask({ do: "on" });
+    assert.equal(stands(await it.read())[2], "connecting");
+    await it.ask({ do: end });
+    await turn();
+    assert.equal(it.relay.tries[0]!.gaveUp, true, end);
+    // The relay answers all the same.
+    const late = it.accept();
+    await it.pass(60 * second);
+    assert.deepEqual([late.sent, it.relay.tries.length, it.app.remoteAccess!.link()], [[], 1, "none"], end);
+    if (end === "off") await it.ask({ do: "on" });
+    else await it.ask({ do: "let_back_in", epoch: (await it.read()).epoch, browsers: [] });
+    await turn();
+    assert.equal(it.relay.tries.length, 2, end);
+    // Connected this time, and the line is lost within the last words.
+    it.accept();
+    await it.ask({ do: end });
+    // Early enough for a new try, which comes a second later.
+    it.time.advance(lastWordsMs / 4);
+    it.link.closed(1006);
+    await turn();
+    await it.pass(60 * second);
+    assert.deepEqual([it.relay.tries.length, it.app.remoteAccess!.link()], [2, "none"], end);
+    await it.stop();
+  }
+});
+
+// Two browsers with one knock, which no list can have. It is put into the real state, and the real link refuses it.
+function refusing(t: TestContext) {
+  const mocked = t.mock.method(RemoteState.prototype, "knock", () => "ab".repeat(32));
+  return () => { mocked.mock.restore(); };
+}
+test("whatever breaks remote access ends every sign-in, and each browser needs a new proof after the restart", async t => {
+  for (const how of ["repeated key", "refused list"] as const) {
+    const keys = generator(), it = await joinedKit(t, { seams: { ephemeral: keys.ephemeral } }), link = await it.on();
+    const phone = await it.enrol("Phone"), tablet = await it.enrol("Tablet"), page = await it.visit(phone);
+    assert.equal((await it.visit(tablet)).last("account")!.state, "signed_in");
+    it.link.give({ kind: "closed", n: it.numbers });
+    if (how === "repeated key") {
+      keys.stuck = true;
+      it.open(phone).page.first();
+    } else {
+      const restore = refusing(t);
+      assert.ok((await it.ask({ do: "enrol", replaces: null })).ok);
+      restore();
+    }
+    await turn();
+    assert.deepEqual([page.over, link.at.isCut || link.at.finished, it.app.remoteAccess!.link()], [true, true, "broken"], how);
+    if (how === "refused list") assert.equal(page.bye(), "signed_out");
+    keys.stuck = false;
+    await it.stop();
+    await it.start();
+    it.accept();
+    for (const browser of [phone, tablet]) {
+      const back = it.enter(browser);
+      assert.equal(back.last("account")!.state, "locked", `${how}, ${browser.name}`);
+      await back.prove(null);
+      assert.equal(back.last("account")!.state, "signed_in", `${how}, ${browser.name}`);
+    }
+    await it.stop();
+  }
+});
+
+test("each browser is signed out once when remote access breaks, whatever changes afterwards", async t => {
+  const it = await joinedKit(t);
+  await it.on();
+  const phone = await it.enrol("Phone"), tablet = await it.enrol("Tablet"), { signOut } = RemoteState.prototype, asked: string[] = [];
+  t.mock.method(RemoteState.prototype, "signOut", function (this: RemoteState, id: string) {
+    asked.push(id);
+    // A loop would hold up the test for ever.
+    return asked.length > 10 ? null : signOut.call(this, id);
+  });
+  const restore = refusing(t);
+  await it.ask({ do: "enrol", replaces: null });
+  restore();
+  await turn();
+  await it.ask({ do: "remove", browser: tablet.id });
+  await it.ask({ do: "off" });
+  await it.ask({ do: "on" });
+  await turn();
+  assert.deepEqual([asked, it.app.remoteAccess!.link()], [[phone.id, tablet.id], "broken"]);
+});
+
+test("remote access that breaks while it is closed ends the sign-ins when it is opened again", async t => {
+  const keys = generator(), it = await joinedKit(t, { seams: { ephemeral: keys.ephemeral } });
+  await it.on();
+  const phone = await it.enrol("Phone");
+  await it.ask({ do: "off" });
+  keys.stuck = true;
+  it.open(phone).page.first();
+  await turn();
+  assert.equal(it.app.remoteAccess!.link(), "broken");
+  await it.ask({ do: "on" });
+  await turn();
+  keys.stuck = false;
+  await it.stop();
+  await it.start();
+  it.accept();
+  assert.equal(it.enter(phone).last("account")!.state, "locked");
 });
 
 const thaw = { kind: "freeze", enabled: false } as const;

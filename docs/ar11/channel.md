@@ -535,8 +535,12 @@ keys, those of channels and of enrolments together, and ends remote access with 
 comes again. An open enrolment ends with it. The memory outlives a lost connection to the relay, so a
 key from before is noticed after it too. Remote access stays off until the program starts anew, also when
 it is turned off and on. Each opening makes a new link object, and all of them share the one memory. The page
-at the machine shows it as `broken`. Stored addresses are looked at before each link is made. When they may not be
+at the machine shows it as `broken`. Every sign-in that is stored ends once with it, so each browser needs a
+new proof after the restart. That takes open access: when the fault comes in the last words after "Off", the sign-ins
+end when access is opened again before the restart, and otherwise they stay. Stored addresses are looked at before each link is made. When they may not be
 used there is no link, and the page at the machine shows `bad_address`. Other addresses lead out of that.
+Only the start looks at them before it asks the credential store. "On", "Try again" and "Let back in" ask the store
+first and then make no link.
 A relay can send a recorded message 1 again as often as the
 [limits](#what-the-service-allows-a-relay) allow, and each one makes the service remember a new key. So
 it can push old digests out. That matters only if the generator of the computer repeats itself.
@@ -935,7 +939,8 @@ is removed meanwhile, so together it can take up to 4,000 ms. Its end is not a `
 from the list, is cut without a word. Nothing in the shipped program makes a link yet.
 
 When access ends, by "Off", a revoke or a lock, no list follows. The pages hear their goodbye, and 2,000 ms later
-the service closes its connection to the relay. After "Revoke all" from a page they count from the answer to that
+the service closes its connection to the relay. One that is not connected at that moment, or is lost meanwhile, is given
+up at once. After "Revoke all" from a page they count from the answer to that
 page, which can wait 8,000 ms for the credential store. Whoever turns access on again before that gets a new
 connection, once the old one is gone. There are never two. A list that cannot be used ends remote access until the
 program starts anew, because with the old one a removed browser would keep its place at the relay.

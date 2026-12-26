@@ -24,10 +24,10 @@ function joinKit(t: TestContext) {
   t.after(() => db.close());
   const options: JoinOptions = {
     db, directory, self: "0123456789abcdef".repeat(2), credentials: vault.store, computer: "Studio desk", clocks: { wall: time.clock, steady: time.steady }, timers: time.timers,
-    freezeAll: () => async () => ({ frozen: false }), onFreeze() {}, read: () => ({ problem: "none" }), facts: {} as JoinOptions["facts"], log: event => { log.push(event); }
+    freezeAll: () => async () => ({ frozen: false }), onFreeze() {}, read: () => ({ problem: "none" }), facts: {} as JoinOptions["facts"], log: event => { log.push(event); if (how.logThrows) throw Error("SECRET"); }
   };
   type Made = { options: RemoteOptions; keys: [Buffer, Buffer]; lists: string[][]; started: boolean; stopping: boolean; ended(): void };
-  const links: Made[] = [], how = { refuses: false, throws: false, slow: false };
+  const links: Made[] = [], how = { refuses: false, throws: false, slow: false, logThrows: false };
   const purposes = (list: RemoteOptions["knocks"]) => list.map(({ purpose }) => purpose);
   const joined = join(options, {}, given => {
     if (how.throws) throw Error("SECRET");
@@ -194,7 +194,7 @@ function copyOf(t: TestContext, db: DatabaseSync) {
   return next;
 }
 
-test("the end of access closes the link after the last words, and a log that throws ends nothing", async t => {
+test("the end of access closes the link after the last words", async t => {
   const it = joinKit(t), link = await it.on();
   await it.ask({ do: "revoke" });
   it.time.advance(lastWordsMs - 1);
@@ -204,4 +204,23 @@ test("the end of access closes the link after the last words, and a log that thr
   await turn();
   assert.equal(it.joined.link(), "none");
   await it.joined.stop();
+});
+
+test("a log that throws ends nothing and holds up no end", async t => {
+  const it = joinKit(t), link = await it.on();
+  it.how.logThrows = true;
+  link.options.log!({ event: "connected" });
+  await it.ask({ do: "enrol", replaces: null });
+  assert.deepEqual([link.stopping, link.lists.at(-1), it.joined.link(), it.log.length], [false, ["enrol"], "connected", 1]);
+  link.options.log!({ event: "repeatedKey" });
+  await turn();
+  assert.deepEqual([link.stopping, it.joined.link(), it.log.length], [true, "broken", 2]);
+  await it.joined.stop();
+  // The same for what join.ts says itself.
+  const other = joinKit(t), next = await other.on();
+  Object.assign(other.how, { logThrows: true, refuses: true });
+  assert.ok((await other.ask({ do: "enrol", replaces: null })).ok);
+  await turn();
+  assert.deepEqual([next.stopping, other.joined.link(), other.log], [true, "broken", [{ event: "broken" }]]);
+  await other.joined.stop();
 });
