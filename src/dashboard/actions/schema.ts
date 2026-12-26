@@ -4,7 +4,7 @@ import {
   roles, sessionPresets, workKinds, type Intent
 } from "../../../dashboard/src/contracts.js";
 import type { ActionOrigin, Transport } from "../../../dashboard/src/live/contracts/service.js";
-import { mostNamed } from "../../../dashboard/src/shared/remote-role.js";
+import { mostNamed } from "../../../dashboard/src/shared/remote-parts.js";
 import { rolePromptBounds } from "../../../dashboard/src/shared/role-prompts.js";
 
 // Task and agent names follow the task service: opaque keys, never paths.

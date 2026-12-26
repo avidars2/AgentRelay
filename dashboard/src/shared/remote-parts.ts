@@ -1,6 +1,9 @@
 import { workKinds, type TaskView, type Work, type WorkspaceView } from "../contracts.js";
 import { hasMark } from "./secret.js";
 
+// The most waiting messages that one chain_resume can name, for the service and the page.
+export const mostNamed = 10_000;
+
 // Whether a remote browser got every text whole that the approval page shows of a task (#50). The
 // page and the service ask this of the same view, the one that was sent.
 

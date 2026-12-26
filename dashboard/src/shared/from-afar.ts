@@ -2,7 +2,8 @@
 // one of the service, asked with the facts of the view. It only labels buttons: the service decides.
 import type { Capability, IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts.js";
 import type { Method } from "./proof.js";
-import { changedMeanwhile, factsOfView, machineOnly, mostNamed, moveOf, remoteProofNeeded, ruleOf, type Move } from "./remote-role.js";
+import { mostNamed } from "./remote-parts.js";
+import { changedMeanwhile, factsOfView, machineOnly, moveOf, remoteProofNeeded, ruleOf, type Move } from "./remote-role.js";
 
 // proof: the move, when it costs one. covered: an earlier proof can be enough for it. alone: why it never is.
 export type May = { available: true; proof?: Move; covered?: boolean; alone?: string | undefined } | Extract<Capability, { available: false }>;

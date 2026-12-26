@@ -8,9 +8,6 @@ import { areReadersShown, partsOf, workOf } from "./remote-parts.js";
 // A proof: the passkey or the password of the operator, for this one action.
 export type Need = "nothing" | "proof" | "machine";
 
-// The most waiting messages that one chain_resume can name, for the service and the page.
-export const mostNamed = 10_000;
-
 // What is stored now. A missing fact never makes a move free.
 export type Facts = {
   now: number;
