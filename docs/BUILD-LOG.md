@@ -919,8 +919,8 @@ and passed when run alone. Avi allowed a fix that changes tests only.
 ## 2026-12-25 · The stores keep one journal file
 
 SQLite made a journal file for every write of the services and deleted it again. On a Mac,
-the system service that reports file changes had grown to many gigabytes, and the tests
-with their many writes had fed it. Avi decided to change the setting in the product too.
+the system service that reports file changes had grown to many gigabytes. The many files
+that the tests made were a suspected cause. Avi decided to change the setting in the product too.
 
 - **The change.** `src/database.ts` now opens both stores. It sets `journal_mode=TRUNCATE`,
   which empties the journal at a commit and keeps the file, and `synchronous=FULL`, which was
@@ -945,5 +945,5 @@ with their many writes had fed it. Avi decided to change the setting in the prod
   own programs do not cause this: a second service is refused before it opens the store.
 - **A folder without write permission.** A write to an open store now succeeds there when the
   journal file exists. Before, it failed. The task service still refuses to start there.
-- **Not run.** Windows, and a real power cut. This entry does not show that the system service
-  now stops growing: a write makes no new file any more, but it still changes files.
+- **Not run.** Windows, and a real power cut. It is not shown that these journal files made the
+  system service grow, or that it now stops. A write still changes files.
