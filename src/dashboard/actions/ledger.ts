@@ -39,6 +39,7 @@ const kept = {
   text_wait: ["hours", "failing", "policyVersion"],
   role_prompt: ["role", "promptVersion", "policyVersion"],
   role_reminder: ["role", "every", "promptVersion", "policyVersion"],
+  remote_view: ["stricter", "policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 

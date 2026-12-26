@@ -1,5 +1,5 @@
 import type { Address, IntentBody, Role, Tier, WakeSetting, WorkspaceView } from "../contracts.js";
-import { isHidden } from "./secret.js";
+import { partsOf } from "./remote-parts.js";
 
 // What a remote browser may do freely, with a proof, or only at the machine (#50). The service
 // asks this with its stored facts and decides. The page asks it with the facts of its view to
@@ -20,8 +20,9 @@ export type Facts = {
   stoppedOf(agentId: string): boolean | null;
   // Null: no limit is stored.
   limitOf(from: Role, to: Role): Tier | null;
-  // The newest version. hidden: a text that the approval page shows is masked for a remote browser.
-  taskOf(taskId: string): { version: number; owner: string | null; hidden: boolean } | null;
+  // The newest version. hidden: a remote browser does not get every text whole that the approval
+  // page shows. cut: one of them because the workspace is too full, and then hidden is true too.
+  taskOf(taskId: string): { version: number; owner: string | null; hidden: boolean; cut?: boolean } | null;
   // Whether a message goes to another computer of the operator, where it could lift limits.
   // keeps_limits: it does, and that computer knows how to lift none. "yes" also when nothing
   // is known, and for a role that nobody holds.
@@ -62,6 +63,8 @@ export const remoteNeeds = {
   chain_resume: "proof",
   inbox_hold: "machine", text_wait: "machine",
   forget_folder: "machine", role_prompt: "machine", role_reminder: "machine",
+  // In both directions, also to the stricter view.
+  remote_view: "machine",
   device_revoke: "proof", device_trust: "machine", device_forget: "machine", device_accept_change: "machine",
   device_own: "machine", device_disown: "machine"
 } as const satisfies Record<string, Need>;
@@ -126,7 +129,7 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     case "device": return `device_${body.action}`;
     case "revoke": case "create": case "correct": case "cancel": case "grant": case "replace": case "deliver": case "interrupt":
     case "retire": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
-    case "forget_folder": case "role_prompt": case "role_reminder": return body.kind;
+    case "forget_folder": case "role_prompt": case "role_reminder": case "remote_view": return body.kind;
   }
 }
 
@@ -134,8 +137,6 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
 // whose access was revoked, and gives it no session. Here it counts as unknown, as in the store.
 export function factsOfView(view: WorkspaceView, now: number): Facts {
   const agent = (id: string | undefined) => view.agents.find(item => item.id === id && item.session !== null);
-  // As the page names somebody, also without access. Without an entry it shows the id.
-  const nameOf = (id: string | null) => view.agents.find(item => item.id === id)?.name ?? id;
   const place = (id: string | undefined) => {
     const kind = agent(id)?.kind;
     return kind === "guest" || kind === "client" ? "no" : "yes";
@@ -156,9 +157,7 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
     limitOf: (from, to) => view.routes.find(rule => rule.from === from && rule.to === to)?.tier ?? null,
     taskOf(id) {
       const task = view.tasks.find(item => item.id === id);
-      return task ? { version: task.version, owner: task.owner, hidden: [task.title, task.instruction, task.alternative, task.report, task.evidence,
-        task.repository, task.milestone, ...task.resources, nameOf(task.origin), nameOf(task.owner),
-        nameOf(view.agents.find(item => item.primary && item.role === "builder")?.id ?? null)].some(isHidden) } : null;
+      return task ? { version: task.version, owner: task.owner, ...partsOf(view, task) } : null;
     },
     // The view does not say which computer knows how to lift no limit.
     elsewhere(to) {
@@ -195,21 +194,32 @@ export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   wake_more: more, wake_all_on: more, wake_total_more: more, chain_longer: more, write_limit_more: more,
   own_restarts_more: more, unattended_on: more,
   inbox_hold: limits, text_wait: limits, forget_folder: limits,
-  role_prompt: words, role_reminder: words
+  role_prompt: words, role_reminder: words,
+  remote_view: "What a remote browser gets to see is chosen there."
+};
+// In place of the sentence above when a text was cut. The page at the machine shows the same cut,
+// so reading it there does not help.
+const full = "This workspace is too full to show every text of it whole, there as well. Close tasks that are finished with, then look again.";
+const whyCut: Readonly<Partial<Record<Move, string>>> = {
+  approve_hidden: `${full} You can still reject it here.`, verify_hidden: full, resolve_hidden: full
 };
 
 // What a refused remote browser is told. Only these sentences leave the service, besides its
 // general one. That one is for everything else: a page that is not signed in, an action that
 // cannot be read, a proof that does not hold.
 const nothing = "This attempt did nothing.";
-export const machineOnly = (move: Move) => `Only at the machine.${whyMachine[move] ? ` ${whyMachine[move]}` : ""}`;
+// cut: of a move about a task, what taskOf() says of it.
+export const machineOnly = (move: Move, cut = false) => {
+  const why = (cut ? whyCut[move] : undefined) ?? whyMachine[move];
+  return `Only at the machine.${why ? ` ${why}` : ""}`;
+};
 export const remoteProofNeeded = `This needs your passkey or password. ${nothing}`;
 // A rule or the task is another one than the action names, or than the proof was given for.
 export const changedMeanwhile = `Something changed in the meantime. Look at the latest state, then try again. ${nothing}`;
 // Null for a move that is free: then something else was wrong, and nobody is told what.
-export const remoteRefusalOf = (move: Move): string | null => {
+export const remoteRefusalOf = (move: Move, cut = false): string | null => {
   const need: Need | undefined = remoteNeeds[move];
-  return need === "machine" ? `${machineOnly(move)} ${nothing}` : need === "proof" ? remoteProofNeeded : null;
+  return need === "machine" ? `${machineOnly(move, cut)} ${nothing}` : need === "proof" ? remoteProofNeeded : null;
 };
-const refusals: ReadonlySet<unknown> = new Set([changedMeanwhile, ...(Object.keys(remoteNeeds) as Move[]).flatMap(move => remoteRefusalOf(move) ?? [])]);
+const refusals: ReadonlySet<unknown> = new Set([changedMeanwhile, ...(Object.keys(remoteNeeds) as Move[]).flatMap(move => [false, true].flatMap(cut => remoteRefusalOf(move, cut) ?? []))]);
 export const isRefusal = (text: unknown): text is string => refusals.has(text);

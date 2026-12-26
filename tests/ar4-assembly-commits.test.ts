@@ -106,7 +106,9 @@ test("every action and every agent command reaches the view without being asked"
   f.settled("a text that waited too long");
   assert.equal(f.view().messages.at(-1)!.deliveries[0]!.state, "failed");
 
-  const kinds = Object.keys(f.app.actions.capabilities());
+  // Nothing joins the switch for remote browsers yet. The step that does commits it here too.
+  assert.equal(f.app.actions.capabilities().remote_view?.available, false);
+  const kinds = Object.keys(f.app.actions.capabilities()).filter(kind => kind !== "remote_view");
   const commands = ["create", "deliver", "accept", "start", "acknowledge", "correct", "cancel", "interrupt", "report", "verify",
     "conflict", "block", "usage"].map(name => `agent ${name}`);
   assert.deepEqual([...kinds, ...commands].filter(kind => !f.committed.has(kind)), []);

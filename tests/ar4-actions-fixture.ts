@@ -16,7 +16,7 @@ export const task = (extra: object = {}) => ({
   title: "Fix the lighting", instruction: "Use the merged change", work: "edit", repository: null,
   milestone: null, priority: null, requires: [], resources: [], ...extra
 });
-type Collaborators = Partial<Pick<ActionOptions, "messages" | "devices" | "sessions" | "timeoutMs">>;
+type Collaborators = Partial<Pick<ActionOptions, "messages" | "devices" | "sessions" | "remoteView" | "timeoutMs">>;
 
 export function confirmed(outcome: Outcome) {
   assert.equal(outcome.status, "confirmed", JSON.stringify(outcome));

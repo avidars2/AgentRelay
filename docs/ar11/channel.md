@@ -231,7 +231,7 @@ part that would make the joined message larger ends the connection.
 **Content.** The texts are the JSON frames of
 [`wire.ts`](../../dashboard/src/live/contracts/wire.ts). The reasons in a sealed
 `bye` are `expired`, `shutdown`, `slow`, `tabs`, `busy`, `locked`, `revoked`,
-`removed`, `signed_out`, `off` and `idle`. Only a sealed `bye` is a goodbye of the
+`removed`, `signed_out`, `off`, `idle` and `view_changed`. Only a sealed `bye` is a goodbye of the
 service. A closed socket alone says nothing about it. For an enrolment (#49) a sealed `enrol_done`
 or `enrol_refused` is the goodbye, and no `bye` follows it. An end without one of them is only a
 broken connection. A sender writes no byte order mark

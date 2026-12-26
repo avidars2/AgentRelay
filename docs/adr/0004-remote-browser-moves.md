@@ -29,10 +29,11 @@ decision:
 
 **Status.** The owner made decisions 1 to 12 on 25 December 2026 and decisions 13
 to 21 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
-rule for each action is there, with the parts of decisions 17 and 18. Not merged there yet
-are the switch and the full view of decisions 8 and 14, the changes of decisions 10, 15,
-16 and 21, the setting of decision 19 and the search of decision 20. The remote page is
-not built either.
+rule for each action is there. So are the two views of decisions 8 and 14, the switch
+between them, the parts of decisions 17 and 18, and the search of decision 20. The page
+at the machine has no control for the switch yet. Not built are the changes of
+decisions 10, 15, 16 and 21 and the setting of decision 19. The remote page is not
+built either.
 Nothing of this is joined into the shipped program, and nothing is deployed. Some
 [rulings of the orchestrator](#rulings-of-the-orchestrator-for-the-owner-to-confirm)
 wait for the owner to confirm them.
@@ -170,6 +171,11 @@ A switch at the machine turns on a stricter view. It is off by default.
 
 - **Reason.** Decision 3 of the earlier record says that a remote browser can view
   everything. The owner gave no further reason.
+- **As built.** The switch counts from the moment it is turned. Every open remote page
+  then ends and connects again without a new proof. What a browser has already received
+  cannot be taken back, and a page that is not connected may still show it. When the
+  stored setting is missing or cannot be read, the stricter view applies. Damage that
+  happens while the service runs is noticed at the next change or the next start.
 - **Turned down.** The stricter view for everybody, which was the recommendation
   and is what was built first. It leaves out full folder paths, hides whatever looks
   like a secret in every text, and has no search, because a search could be used to
@@ -268,8 +274,11 @@ there too. A request with a hidden part can be denied from afar and approved onl
 machine.
 
 - **Reason.** Otherwise one proof could confirm something that the operator could not read.
-- **As built.** It works with the stricter view. How it applies to the full view of
-  decision 8 is not merged yet.
+- **As built.** This holds in both views of decision 8. In the full view little is hidden,
+  so more can be approved, confirmed and settled from afar. A text that the service had to
+  cut, because the workspace is too full, counts as hidden too.
+- **What is judged.** The service asks whether a remote browser would get every text whole
+  now. It keeps no list of what each browser has received.
 
 ### 18. The proof for letting agents go on names how many messages wait
 
@@ -324,8 +333,8 @@ These are no decisions of the owner. He can change each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 26 December 2026. It has 63 kinds of action, of which 22 are free,
-11 need one proof and 30 are only at the machine. The code is the authority where it
+`epic/ar11` on 26 December 2026. It has 64 kinds of action, of which 22 are free,
+11 need one proof and 31 are only at the machine. The code is the authority where it
 and this table differ, except in the cells marked "not built". Those say what the owner
 decided on 26 December 2026, and the code does not follow them yet. An action that no
 decision of the owner names is only at the machine. Decision 16, which is not built
@@ -345,6 +354,7 @@ either, lets one proof cover most of the third column for five minutes.
 | Settings for remote browsers, by a ruling | Lower the minutes that a proof covers or the places for waiting messages (not built) | | Raise either (not built) |
 | Waiting times and folders | | | How often a chat at its limit may look at the inbox, how long a message may wait, forget a folder |
 | Paired machines | | Take away trust | Trust, forget, answer a changed identity, mark as the operator's own or take that back |
+| What a remote browser is shown | | | Turn the stricter view on or off |
 
 ## Open
 
