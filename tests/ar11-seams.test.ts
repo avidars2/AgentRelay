@@ -508,8 +508,11 @@ test("only proofs.ts makes a proof, and only the assembly creates a remote trans
     ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
   const proofs = join("src", "dashboard", "remote", "proofs.ts");
   assert.deepEqual(naming(/\bProof\b/g), [...host("access", "requests"), proofs]);
+  // What stands for an action that an earlier proof covers is made there too, and in one place.
+  assert.deepEqual(naming(/\bCovering\b/g), [...host("access", "requests"), proofs]);
+  assert.deepEqual(places(/\bas\s+(unknown\s+as\s+)?Covering\b|<Covering>/g), [proofs]);
   // The note is what the receipt keeps of one. A file that wrote one by hand would name it.
-  assert.deepEqual(naming(/\bProofNote\b/g), [join("dashboard", "src", "live", "contracts", "service.ts"), ...host("requests")]);
+  assert.deepEqual(naming(/\bProofNote\b/g), [join("dashboard", "src", "live", "contracts", "service.ts"), ...host("requests"), proofs, join("src", "dashboard", "remote", "window.ts")]);
   // The type can only be had by a cast, and there is one.
   assert.deepEqual(places(/\bas\s+(unknown\s+as\s+)?Proof\b|<Proof>/g), [proofs]);
   // One place takes the door of the relay, for a createRemote that only the assembly passes. The
@@ -544,7 +547,7 @@ test("in the service only role.ts and proofs.ts read the rule for a remote brows
   assert.deepEqual(text(requests).match(/.*(remote-role|\bisRefusal\b).*/g), ['import { isRefusal } from "../../../dashboard/src/shared/remote-role.js";',
     "      return isRefusal(said) ? notAllowed(said) : notAllowed();"]);
   assert.deepEqual(naming(/\bisRefusal\b/), [requests]);
-  assert.deepEqual(naming(/\b(remoteNeeds|moveOf)\b/), [proofs]);
+  assert.deepEqual(naming(/\b(remoteNeeds|moveOf|ruleOf)\b/), [proofs]);
   // No other shared file hands the rule on under its own name. The service could take it from there.
   // The view of a remote browser reads the table for the page and hands nothing of it on.
   const shared = readdirSync(join(root, "dashboard", "src"), { recursive: true, encoding: "utf8" })
@@ -569,16 +572,16 @@ test("in the service only role.ts and proofs.ts read the rule for a remote brows
   // role.ts gives it facts and takes a type from it.
   assert.deepEqual(text(role).match(/.*remote-role.*/g), ['import type { Facts } from "../../../dashboard/src/shared/remote-role.js";']);
   // One place asks, and what is not known there is only for the machine.
-  assert.deepEqual(text(proofs).match(/.*\b(remoteNeeds|moveOf)\b.*/g), [
-    'import { changedMeanwhile, moveOf, remoteRefusalOf, remoteNeeds, type Facts, type Move, type Need } from "../../../dashboard/src/shared/remote-role.js";',
-    "      const move = moveOf(intent, facts()), need: Need | undefined = remoteNeeds[move];"]);
+  assert.deepEqual(text(proofs).match(/.*\b(remoteNeeds|moveOf|ruleOf)\b.*/g), [
+    'import { changedMeanwhile, remoteProofNeeded, remoteRefusalOf, ruleOf, type Facts, type Move, type Need } from "../../../dashboard/src/shared/remote-role.js";',
+    '    try { return ruleOf(intent, facts()); } catch { return { move: null, need: "machine", covered: false }; }']);
   // Only proofs.ts gives a reason, for why(). The facts of a view decide nothing here.
   assert.deepEqual(naming(/\b(whyMachine|machineOnly|remoteRefusalOf|remoteProofNeeded|changedMeanwhile)\b/), [proofs]);
   assert.deepEqual(naming(/\bfactsOfView\b/), []);
   // The host asks why in one place, after the no of mayAct.
   const host = text(requests);
   assert.deepEqual(host.match(/.*\bwhy\(.*/g), ["      const said: unknown = why && holds(session) ? why(input, session, proof) : null;"]);
-  assert.deepEqual(host.match(/.*\brefusal\(.*/g), ["  function refusal(input: object, session: Session, proof: Proof | null): Answer {", "        if (!origin) return refusal(input, session, proof);"]);
+  assert.deepEqual(host.match(/.*\brefusal\(.*/g), ["  function refusal(input: object, session: Session, proof: Proof | Covering | null): Answer {", "        if (!origin) return refusal(input, session, proof);"]);
   assert.match(host, /const origin = allow\(input, session, proof\);\n        if \(!origin\) return refusal\(input, session, proof\);\n        const outcome = await actions\.submit\(input, origin\);/);
   // The two sets of remote-view.ts are named in one place, which chooses between them. The one door
   // of the relay gets that choice, and the facts of the rule ask the same one.

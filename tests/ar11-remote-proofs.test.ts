@@ -102,7 +102,7 @@ test("a passkey signs a browser in, and what changed is stored and sealed", asyn
   pass(of, 5_000);
   const begun = begin(on, null);
   assert.ok(begun.ok);
-  assert.deepEqual({ ...begun.send, ref: "", nonce: "" }, { type: "prove_with", ref: "", nonce: "", expires: of.clock.now + 120_000, method: "passkey", credential: row(phoneId).passkey!.id });
+  assert.deepEqual({ ...begun.send, ref: "", nonce: "" }, { type: "prove_with", ref: "", nonce: "", expires: of.clock.now + 120_000, method: "passkey", credential: row(phoneId).passkey!.id, minutes: 0 });
   assert.equal(Buffer.from(begun.send.nonce, "base64url").length, 32);
   pass(of, 1_000);
   const before = row(phoneId);
@@ -637,7 +637,11 @@ test("only proofs.ts makes the object that the door gets", () => {
   assert.deepEqual(makes, ["proofs.ts"]);
   const text = fs.readFileSync(join(folder, "proofs.ts"), "utf8");
   assert.equal(text.match(/made\.set\(/g)!.length, 1);
-  assert.equal(text.match(/Object\.freeze\(\{ method/g)!.length, 1);
+  assert.equal(text.match(/Object\.freeze\(\{ \.\.\.note/g)!.length, 1);
+  // The other kind has its own place, list and type.
+  assert.equal(text.match(/covers\.set\(/g)!.length, 1);
+  assert.equal(text.match(/\bcovering: true\b/g)!.length, 1);
+  assert.equal(text.match(/\bas Covering\b/g)!.length, 1);
   assert.equal(text.match(/\bas Proof\b/g)!.length, 1);
 });
 
