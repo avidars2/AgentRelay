@@ -23,9 +23,9 @@ decision:
   the search in the history. The first build left both out
   ([decision 8](#8-a-remote-browser-shows-what-the-page-at-the-machine-shows)).
 
-**Status.** The owner made decisions 1 to 12 on 25 December 2026 and decision 13
-on 26 December 2026. They are being built on the branch `epic/ar11` only. The
-rule for each action is there. The switch and the full view of decision 8 are not
+**Status.** The owner made decisions 1 to 12 on 25 December 2026 and decisions 13
+and 14 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
+rule for each action is there. The switch and the full view of decisions 8 and 14 are not
 built, nor is the change of decision 10. The remote page is not built either.
 Nothing of this is joined into the shipped program, and nothing is deployed. Some
 [rulings of the orchestrator](#built-stricter-than-answered-for-the-owner-to-confirm)
@@ -44,7 +44,7 @@ computer are possible only at the machine.
 ## Decisions
 
 The owner answered twelve questions about the design of
-[issue #50](https://github.com/avidars2/AgentRelay/issues/50), and one more after
+[issue #50](https://github.com/avidars2/AgentRelay/issues/50), and two more after
 the first build. The reasons and most of what was turned down come from those
 questions. Where he chose against the recommendation, the record says so.
 
@@ -154,7 +154,9 @@ message may wait, forgetting a folder, and the role prompts and their reminders.
 
 *Answered by the owner, 25 December 2026.* That includes full folder paths, the
 search in the history, and the texts and names of tasks. What the page at the
-machine already hides in a message, because it looks like a secret, stays hidden.
+machine hides in a message, because it looks like a secret, stays hidden. That page
+does not hide a message that the operator confirmed, see
+[decision 14](#14-a-confirmed-message-that-looks-like-a-secret-is-shown-in-full).
 A switch at the machine turns on a stricter view. It is off by default.
 
 - **Reason.** Decision 3 of the earlier record says that a remote browser can view
@@ -210,6 +212,19 @@ through, see [decision 3](#3-letting-stopped-agents-go-on-has-its-own-button-and
   it past its limit, and the chat then reads everything that waits.
 - **Turned down.** Letting those messages through with the button at the machine too.
 
+### 14. A confirmed message that looks like a secret is shown in full
+
+*Answered by the owner, 26 December 2026.* When the operator confirms at the machine
+that such a message should be sent, the page there shows it in full. A remote browser
+shows it in full too. With the stricter view of
+[decision 8](#8-a-remote-browser-shows-what-the-page-at-the-machine-shows) switched on,
+it stays hidden there.
+
+- **Reason.** A remote browser shows what the page at the machine shows. The owner was
+  asked whether this case is an exception and said no.
+- **Turned down.** Hiding such a message from a remote browser with either view, which
+  was the orchestrator's ruling until he answered.
+
 ## Built stricter than answered, for the owner to confirm
 
 These are rulings of the orchestrator and no decisions of the owner. He can change
@@ -222,6 +237,7 @@ each of them.
   denied from afar and approved only at the machine. All this is built for the
   stricter view. How it applies to the full view of decision 8 is not built yet.
 - **A message that looks like a secret** is confirmed and sent only at the machine.
+  Decision 14 is about showing it afterwards and does not change this.
 - **The number of waiting messages.** The proof for letting agents go on names how
   many messages from remote browsers wait. When more wait by the time it arrives, it
   is refused and nothing changes. So the proof covers only as many messages as the
