@@ -160,6 +160,8 @@ function perform(state: State, body: IntentBody): string {
     case "transfer_allow": return files.allowTransfer(state, body);
     case "transfer_refuse": return files.refuseTransfer(state, body);
     case "record_clear": return files.clearRecord(state);
+    case "receive_from": case "received_look": case "received_choose": case "received_check": case "received_reserve":
+    case "received_name": case "received_delete": case "folder_check": case "transfer_limit": throw new Refused("unavailable", files.notReceiving[body.kind].reason);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

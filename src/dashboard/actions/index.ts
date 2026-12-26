@@ -14,6 +14,7 @@ import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
+import { aboutReceiving, isAboutReceiving, noReceiving } from "./receiving.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
@@ -120,6 +121,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
     const prompting: Capability = prompts ? yes : { available: false, reason: noPrompts };
     const files: Capability = folders ? yes : { available: false, reason: noFolders };
+    const receiving: Capability = { available: false, reason: noReceiving };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -135,7 +137,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       own_restarts: own ? yes : { available: false, reason: noOwn },
       role_prompt: prompting, role_reminder: prompting,
       folder_look: files, folder_add: files, folder_users: files, folder_secrets: files, folder_remove: files,
-      transfer_allow: files, transfer_refuse: files, record_clear: files, device
+      transfer_allow: files, transfer_refuse: files, record_clear: files,
+      receive_from: receiving, received_look: receiving, received_choose: receiving, received_check: receiving, received_reserve: receiving,
+      received_name: receiving, received_delete: receiving, folder_check: receiving, transfer_limit: receiving, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -170,6 +174,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const step = { tx, name: commandIds(intent.operationId) };
     // capabilities() refused these already when nothing is injected.
     if (isAboutFiles(intent)) return aboutFiles(step, intent, folders!, prepared);
+    if (isAboutReceiving(intent)) return aboutReceiving(intent);
     switch (intent.kind) {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.

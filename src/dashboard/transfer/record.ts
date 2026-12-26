@@ -7,19 +7,20 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
-  endedTransfer, shownPath, transferNotices, transferRefusals, transferStates, type NameParts, type TransferKind, type TransferNotice,
-  type TransferRefusalCode, type TransferRow, type TransferState
+  endedTransfer, shownPath, transferNotices, transferRefusals, transferStates, type NameParts, type TransferKind,
+  type TransferRow, type TransferState
 } from "../../../dashboard/src/shared/transfer.js";
+import {
+  recordPage, type AllowedBy, type EndReason, type TransferClaim, type TransferFile, type TransferKey, type TransferLine, type TransferSide
+} from "../../../dashboard/src/shared/transfer-record.js";
 import { redact } from "../messages/redact.js";
 
-// The sending service makes the id at random. Two computers can have the same one, also on
-// purpose, so it means nothing without the machine that sends.
-export type TransferKey = { machine: string; id: string };
-export type Side = { chat: string; machine: string };
-// folder: approved folders held all of it. once and added: the operator said yes, and with
-// added he approved the folder too.
-export type AllowedBy = "folder" | "once" | "added";
-export type EndReason = Exclude<TransferNotice, "allowed"> | TransferRefusalCode;
+// The words of a line are in dashboard/src/shared/transfer-record.ts, because the page reads them too.
+export type { AllowedBy, EndReason, TransferKey };
+export type Side = TransferSide;
+export type Line = TransferLine;
+export type LineRow = TransferFile;
+export type Claim = TransferClaim;
 export type NewLine = TransferKey & {
   from: string; to: Side; kind: TransferKind; state: "asked" | "allowed" | "offered"; by: AllowedBy | null;
   // Full path on this computer of the file or folder itself. Null for several files, where each row has its own.
@@ -31,30 +32,9 @@ export type NewLine = TransferKey & {
   words: string | null;
 };
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
-// What the other computer says came of it. Kept beside the line, and it moves no state.
-const claimShape = z.strictObject({ state: z.enum(transferStates), files: z.int().nonnegative(), bytes: z.int().nonnegative(), digest: hex.nullable() });
-export type Claim = z.infer<typeof claimShape>;
+// It comes from the other computer.
+const claimShape: z.ZodType<Claim> = z.strictObject({ state: z.enum(transferStates), files: z.int().nonnegative(), bytes: z.int().nonnegative(), digest: hex.nullable() });
 
-export type Line = TransferKey & {
-  // The place in the record, for the next page.
-  seq: number;
-  // Where the numbers and the list come from. other_computer: they are its claim.
-  factsFrom: "this_computer" | "other_computer";
-  from: Side; to: Side; kind: TransferKind; by: AllowedBy | null; state: TransferState;
-  // When it was first in each state, and when it came into this one.
-  times: Partial<Record<TransferState, number>>; since: number;
-  // When it was counted for the limit. Null: it never ran.
-  counted: number | null;
-  path: string | null; files: number; bytes: number; digest: string;
-  // The rows of the list, and whether they are still here.
-  rows: number; listKept: boolean;
-  // What this computer saw arrive or be sent, with the digest of the contents.
-  done: { files: number; bytes: number; digest: string | null } | null;
-  reason: EndReason | null;
-  wordsOfChat: string | null;
-  claimOfOther: (Claim & { at: number }) | null;
-};
-export type LineRow = { n: number; kind: "file" | "folder"; name: NameParts; bytes: number; path: string | null; digest: string | null };
 // For the chat itself: nothing on what allowed it, no digest in any state, because that of a short
 // file lets others guess it, and the reason only for the one that wrote it. Until the transfer was offered, the
 // chat may not know what lies at the path that it named, so it gets nothing that the disk showed.
@@ -63,7 +43,7 @@ export type ChatLine = Pick<Line, "machine" | "id" | "state" | "times" | "since"
     done: Omit<NonNullable<Line["done"]>, "digest"> | null; claimOfOther: Omit<NonNullable<Line["claimOfOther"]>, "digest"> | null }>;
 export type ChatRow = Omit<LineRow, "digest">;
 
-export const recordLimits = { lists: 200, rows: 200_000, page: 50, pageRows: 500 } as const;
+export const recordLimits = { lists: 200, rows: 200_000, page: recordPage.lines, pageRows: recordPage.files } as const;
 // Refused calls of one chat are written at most once in this time. Many cost nothing else, so
 // a chat in a loop would keep the service busy with the disk.
 export const refusedEvery = 5_000;

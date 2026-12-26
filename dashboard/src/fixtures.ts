@@ -3,7 +3,7 @@ import { addWake } from "./preview/chats";
 import { refreshWaiting, send } from "./preview/messages";
 import { changeRole, changeTier, freeze, setConnected } from "./preview/people";
 import { derive, findAgent } from "./preview/rules";
-import { filesAt, noFiles } from "./preview/files";
+import { filesAt, noFiles, notReceiving } from "./preview/files";
 import { agents, machines, noChats, seedTime, sharedEvents, stories, tasks, type Event } from "./preview/seeds";
 import { advance, createTask, findTask } from "./preview/tasks";
 import type { State } from "./preview/types";
@@ -58,7 +58,7 @@ export function seed(scenario: Scenario): State {
       ...story.files && filesAt(seedTime),
       runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
-        ...story.joined ? {} : noChats, ...story.files ? {} : noFiles, ...story.unavailable }
+        ...story.joined ? {} : noChats, ...story.files ? {} : noFiles, ...notReceiving, ...story.unavailable }
     },
     meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], marked: [...story.own?.marked ?? []], homes: { ...story.homes }, woken: {}, ignored: {}, looked: {},
     depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: []
