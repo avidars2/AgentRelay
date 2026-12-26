@@ -1,37 +1,51 @@
 /* A phone, and any screen that is touched. Each design stacks its own layout. This is what the four share.
    A layer after the others, so these sizes also reach the small buttons of a design. With a mouse and more
-   than 48rem nothing here applies. */
+   than 768px nothing here applies. The widths are in px, so a desktop with large letters keeps its layout. */
 @layer narrow {
   /* Large enough for a finger. A link inside a sentence keeps its line. */
-  @media (max-width: 48rem), (pointer: coarse) {
+  @media (max-width: 768px), (pointer: coarse) {
     :is(.skip, .btn, .bar-button, .control, .nav-item, .cc-nav, .c-tab, .d-nav-item, .menu-item, .check, .ap-flag, .agent-pick, .agent-check, .alerts-done, .cc-closed, .cc-row:not(.cc-columns), .b-name, .c-list-row,
       .designs label, .c-forms label, .task-layouts label, .agent-toggle label, .agent-clients label, .history-views label),
-    .scenario select, .field :is(textarea, select, input:not([type=checkbox], [type=radio])) { min-height: 2.75rem; }
-    .shell-bar :is(.ap-freeze .btn, .ap-flag, .bar-button), .scenario select { min-height: 2.75rem; }
+    .scenario select, .field :is(textarea, select, input:not([type=checkbox], [type=radio])) { min-height: 44px; }
+    .shell-bar :is(.ap-freeze .btn, .ap-flag, .bar-button), .scenario select { min-height: 44px; }
     /* The phone zooms into a field with smaller letters and leaves the page wider than its window. */
     .control, .scenario select, .field :is(input, textarea, select) { font-size: 1rem; }
     .menu-item { align-content: center; }
     :is(.designs, .c-forms, .task-layouts, .agent-toggle, .agent-clients, .history-views) label { display: inline-flex; align-items: center; }
     :is(.check, .agent-check) { align-items: center; }
     .facts > div { align-items: baseline; }
-    :is(.btn, .c-tools .btn, .ap-tiers .btn, .task-card .btn, .bar-button) { min-width: 2.75rem; }
+    :is(.btn, .c-tools .btn, .ap-tiers .btn, .task-card .btn, .bar-button) { min-width: 44px; }
     .task-card .btn { margin: -.5rem -.5rem -.25rem 0; }
-    summary { min-height: 2.75rem; padding-block: max(0px, (2.75rem - 1lh) / 2); }
+    summary { min-height: 44px; padding-block: max(0px, (44px - 1lh) / 2); }
     :is(.alerts-done, .cc-closed, .d-change summary) { align-items: center; }
     :is(.agent-link, .task-link, .ap-link, .msg-link, .machine-pick, .history-task, .b-link, .c-link, .c-list-open, .d-link, .d-jump):not(p *, .agent-meta *) {
-      display: inline-flex; align-items: center; min-height: 2.75rem;
+      display: inline-flex; align-items: center; min-height: 44px;
     }
   }
 
-  @media (max-width: 48rem) {
+  @media (max-width: 768px) {
+    /* With large letters the bar and the navigation can fill the window. The section then keeps this much, and
+       the whole frame scrolls. Its size does not depend on what is in it, or the frame would grow with the page. */
+    .frame { position: relative; grid-template: auto minmax(auto, 1fr) / minmax(0, 1fr); overflow: auto; }
+    .frame > :is(.cc, .b-shell, .c-layout, .d-layout) { min-height: auto; }
+    .section { contain: size; contain-intrinsic-block-size: min(20.5rem, 90dvh); overflow-wrap: anywhere; }
+
     .bar-end { flex-wrap: wrap; justify-content: flex-end; }
     .shell-bar { gap: .375rem .5rem; padding-inline: .5rem; }
     .shell-bar > :is(.stale, .remote-line, .cover-time) { margin-inline: -.5rem; }
     .synthetic { overflow-wrap: anywhere; min-width: 0; }
     .dialog-actions { flex-wrap: wrap; }
 
-    .facts > div { grid-template-columns: 6.5rem minmax(0, 1fr); }
-    :is(.facts, .agents, .machines) .chip { white-space: normal; }
+    .facts > div { grid-template-columns: minmax(0, min(6.5rem, 40%)) minmax(0, 1fr); }
+    /* Their one column may shrink, so a long word or large letters break inside it. */
+    :is(.agents, .agent-panel, .agent-role-cell, .agent-group, .agent-stack, .agent-list, .agent-task, .task-detail, .ap-permissions, .ap-block, .settings, .settings-panel, .machines, .machines > section, .machine-detail, .history, .history-list, .history-entry,
+      .ap-page, .ap-panel, .ap-queue, .ap-row, .msg, .msg-list, .msg-list ul, .msg-row, .msg-items, .msg-item, .msg-composer, .prefs, .prefs-group,
+      .cc-need, .b-today, .b-lead-text, .facts) { grid-template-columns: minmax(0, 1fr); }
+    .ap-row-top, .msg-row-top, .cc-need-top, .alert-top { flex-wrap: wrap; }
+    .progress { flex-wrap: wrap; max-width: 100%; }
+    .designs { flex-wrap: wrap; }
+    .prefs-times .field { max-width: 100%; }
+    .section :is(.chip, .host-flag) { white-space: normal; }
 
     /* The page scrolls, so the tasks are not squeezed into what the filters leave. */
     .tasks { height: auto; grid-template-rows: none; }
@@ -40,6 +54,22 @@
     .task-filter .control { min-width: 0; }
     .task-filter-search { flex-basis: 100%; max-width: none; }
     .task-new-pair { grid-template-columns: minmax(0, 1fr); }
+
+    /* A machine becomes a block with its name on top. The names of the columns stand at their values. */
+    .machines-table, .machines-table :is(tbody, th) { display: block; }
+    .machines-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .machines-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem .75rem; padding: .25rem .75rem .625rem; }
+    .machines-table tbody th { grid-column: 1 / -1; }
+    .machines-table tbody :is(th, td) { padding: 0; }
+    .machines-table td::before { display: block; color: var(--muted); font-size: .8125rem; }
+    .machines-table td:nth-child(2)::before { content: "Discovery"; }
+    .machines-table td:nth-child(3)::before { content: "Trust"; }
+    .machines-table td:nth-child(4)::before { content: "Connection"; }
+    .machines-table td:nth-child(5)::before { content: "Working sessions"; }
+    .machines-table td:nth-child(6)::before { content: "Route"; }
+    .machines-table td:nth-child(7)::before { content: "Last contact"; }
+
+    :is(.agent-roles, .agent-fields) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
 
     .session-row { grid-template-columns: minmax(0, 1fr); }
     :is(.session-note, .session-row .session-actions) { grid-column: 1; grid-row: auto; justify-content: flex-start; }

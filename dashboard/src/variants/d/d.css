@@ -182,21 +182,22 @@
     .d-nav { flex-wrap: wrap; row-gap: 0; }
   }
   /* One column of strips, in the order they have on a desk. */
-  @media (max-width: 60rem) {
+  @media (max-width: 960px) {
     .d-bays { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
     .d-bays > div:nth-child(2) { grid-area: auto; }
   }
-  @media (max-width: 48rem) {
+  @media (max-width: 768px) {
+    .theme-d .d-layout { grid-template-rows: auto auto minmax(auto, 1fr); }
     .theme-d .d-layout > .section { padding: 1rem .75rem 1.5rem; }
     .d-nav { gap: 0 .5rem; padding: 0 .375rem; }
     .d-nav-group { padding-top: .25rem; }
     .d-nav-group + .d-nav-group { padding-left: 0; border-left: 0; }
-    .d-nav-group > div { gap: 0; }
+    .d-nav-group > div { flex-wrap: wrap; gap: 0; }
     .d-nav-name { padding-inline: .375rem; }
     .d-nav-item { padding: .125rem .375rem .25rem; }
     .d-nav-item > svg { display: none; }
     /* So the first two groups share a line on the smallest phones too. */
-    @media (max-width: 24rem) { .d-nav { gap: 0 .25rem; padding: 0 .25rem; } .d-nav-item { padding-inline: .25rem; } }
+    @media (max-width: 384px) { .d-nav { gap: 0 .25rem; padding: 0 .25rem; } .d-nav-item { padding-inline: .25rem; } }
     .d-line { align-items: center; padding-inline: .75rem; }
     .theme-d .d-lede h1 { font-size: 1.625rem; }
     .d-tape { padding-inline: .75rem; }

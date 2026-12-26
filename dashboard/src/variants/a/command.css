@@ -164,8 +164,8 @@
     .cc-overview .cc-scroll { overflow: visible; background: none; }
   }
   /* The rail stays at the side: it takes no height, and a phone has more of that. */
-  @media (max-width: 48rem) {
-    .cc { grid-template-columns: 4.25rem minmax(0, 1fr); }
+  @media (max-width: 768px) {
+    .cc { grid-template: auto minmax(auto, 1fr) / 4.25rem minmax(0, 1fr); }
     .cc-nav { align-content: center; padding-inline: 0; }
     .cc-strip { flex-direction: column; gap: 1px; background: var(--line); }
     .cc-strip > * { background: var(--bg); }
@@ -173,7 +173,7 @@
     .cc-readout { flex: 1 0 auto; min-width: 0; padding-inline: clamp(.25rem, 1.1vw, .75rem); border-left: 0; }
     .cc-machines { position: relative; }
     .cc-machines li { flex: none; }
-    .cc-machines button { min-height: 2.75rem; }
+    .cc-machines button { min-height: 44px; }
     .cc-head { flex-wrap: wrap; padding-block: .25rem; }
     .cc-head .btn { margin-right: 0; }
   }
@@ -181,8 +181,11 @@
   @container (max-width: 28rem) {
     .cc-agent { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); row-gap: .25rem; padding-block: .375rem; }
     .cc-agent > :nth-child(2) { justify-items: end; }
-    .cc-task { grid-template-columns: minmax(0, 1fr) auto; min-height: 2.75rem; padding-block: .25rem; }
+    .cc-task { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; padding-block: .25rem; }
     .cc-task > :nth-child(-n + 2) { grid-column: 1 / -1; }
     .cc-columns { display: none; }
+    /* There is room below, so no name and no state ends in dots. */
+    .cc-overview :is(.cc-cell > *, .cc-clip), .cc :is(.cc-work, .cc-task) .chip:not(:has(.progress)) { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+    .cc-work { flex-wrap: wrap; row-gap: 0; }
   }
 }
