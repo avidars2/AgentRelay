@@ -210,7 +210,7 @@ export function addWake(state: State, agent: Agent, outcome: Outcome, why = agen
 }
 
 // A new text for a connected chat that may not be woken. Counted once for it.
-export function refuseWakes(state: State, deliveries: Delivery[], sender: string) {
+export function refuseWakes(state: State, deliveries: Delivery[], sender: string | null) {
   for (const { agent: id, state: now } of deliveries) {
     const agent = findAgent(state.view, id);
     const reach = agent && (sender === "operator" ? reachOfYours(agent) : agent.reach);

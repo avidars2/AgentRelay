@@ -4,15 +4,20 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
+import { moveText } from "../../shared/asks";
 import { elsewhere, filesApart, leftOut, notKnown, ownerChecks, taskBar, unsure } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
+import { hasMark } from "../../shared/secret";
 import { asWritten } from "../../shared/plain-text";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
-  actionLabel, agentLine, checkText, dependents, findAgent, findTask, handoffTargets, offered, offers,
+  actionLabel, agentLine, checkText, dependents, findAgent, findTask, handoffTargets, likely, offered, offers,
   phaseLabel, reconcileChoices, waitingOn, type ReconcileOutcome, type TaskAction
 } from "./model";
 import { returnToTask, type Home } from "./parts";
+
+// From afar a likely secret can stand in a text as a mark. The mark must not take its place.
+const isMasked = (view: WorkspaceView, text: string | null) => !!view.remote && hasMark(text);
 
 type Start = (taskId: string, action: TaskAction) => void;
 type Inputs = {
@@ -34,11 +39,17 @@ export function useTaskActions(home: Home): { start: Start; dialog: ReactNode } 
     action={current.action} home={home} open={open} onOpenChange={setOpen} /> };
 }
 
+function useOffered(task: TaskView) {
+  const { can, may } = useWorkspace();
+  return (action: TaskAction) => { const body = likely(task, action); return body ? may(body) : can(action); };
+}
+
 // Every action that fits the task now. Unavailable ones stay and say why.
 export function TaskActions({ task }: { task: TaskView }) {
-  const { view, can } = useWorkspace();
+  const { view } = useWorkspace();
+  const able = useOffered(task);
   const { start, dialog } = useTaskActions("detail");
-  const list = offers(view, task, can);
+  const list = offers(view, task, able);
   // The dialog outlives the buttons, so a lost answer stays readable after the task closed.
   return <>
     {list.length > 0 && <div className="task-actions" role="group" aria-label={`Actions for ${task.title}`}>
@@ -50,8 +61,9 @@ export function TaskActions({ task }: { task: TaskView }) {
 
 // The same actions for a card or a row. The caller renders the dialog once.
 export function TaskMenu({ task, start }: { task: TaskView; start: Start }) {
-  const { view, can } = useWorkspace();
-  const list = offers(view, task, can);
+  const { view } = useWorkspace();
+  const able = useOffered(task);
+  const list = offers(view, task, able);
   if (!list.length) return null;
   return <Menu label={`Actions for ${task.title}`} trigger={<Ellipsis aria-hidden="true" size={16} />}
     items={list.map(offer => ({ label: offer.label, gate: offer.gate, danger: offer.tone === "danger",
@@ -74,7 +86,7 @@ function TaskActionDialog({ taskId, action, home, open, onOpenChange }: {
   const task = findTask(view, taskId);
   // Kept per task, so a long correction survives a closed dialog.
   const [instruction, setInstruction] = useDraft(`tasks.correct.${taskId}`,
-    task && !isCut(task.instruction) ? asWritten(task).instruction : "");
+    task && !isCut(task.instruction) && !isMasked(view, task.instruction) ? asWritten(task).instruction : "");
   const [outcome, setOutcome] = useState<ReconcileOutcome | null>(null);
   const [closeAs, setCloseAs] = useState<"failed" | "superseded" | null>(null);
   const [target, setTarget] = useState("");
@@ -117,7 +129,7 @@ function intent(action: TaskAction, task: TaskView, seen: WorkspaceView, evidenc
     case "verify": case "resolve": return { kind: action, evidence, ...at };
     case "correct": {
       const instruction = inputs.instruction.trim();
-      return instruction && instruction !== asWritten(task).instruction && !hasCutMark(instruction) ? { kind: action, instruction, ...at } : null;
+      return instruction && instruction !== asWritten(task).instruction && !hasCutMark(instruction) && !isMasked(seen, instruction) ? { kind: action, instruction, ...at } : null;
     }
     case "reconcile": {
       const found = reconcileChoices(task, "").find(choice => choice.outcome === inputs.outcome);
@@ -202,15 +214,20 @@ function Impact({ action, task, seen, inputs }: {
         {task.alternative !== null && <><Quote label="Competing instruction">{task.alternative}</Quote>
           <Button gate={isCut(task.alternative) ? { available: false,
             reason: "The competing text is not complete here, because it is too long for this view. Write the full instruction." }
+            : isMasked(seen, task.alternative) ? { available: false, reason: "The competing text is partly hidden from a remote browser. Write the whole instruction, or choose it at the machine." }
             : undefined} onClick={() => inputs.setInstruction(asWritten(task).alternative ?? "")}>Use the competing text</Button></>}
         {isCut(task.instruction) && <p className="callout" data-tone="warn">The current instruction is longer than this
           view can show, so it is not copied below. Write the full new instruction.</p>}
+        {isMasked(seen, task.instruction) && <p className="callout" data-tone="warn">The current instruction is partly hidden here, so it is not
+          copied below. Write the whole instruction, or correct it at the machine.</p>}
         <Field label={`New instruction, revision ${task.revision + 1}`}
           hint="Change the text to create the new revision. Up to 240 characters.">
           <textarea rows={4} maxLength={240} required value={inputs.instruction}
             onChange={event => inputs.setInstruction(event.target.value)} /></Field>
         {hasCutMark(inputs.instruction) && <p className="callout" data-tone="danger" role="alert">This text was cut to fit
           the view. Remove the whole mark at the cut and write what is missing.</p>}
+        {isMasked(seen, inputs.instruction) && <p className="callout" data-tone="danger" role="alert">This text has the mark of a hidden part. Remove
+          the mark and write what belongs there, or correct the task at the machine.</p>}
       </>;
       break;
     case "cancel":
@@ -271,7 +288,9 @@ function Impact({ action, task, seen, inputs }: {
       const next = findAgent(seen, inputs.target);
       will.push(`Moves ${title} from ${owner} to ${next?.name ?? "the builder you choose"}.`);
       will.push("The new owner must acknowledge it before work continues. Until then the task shows “Changed, awaiting owner”.");
-      will.push("Approval for the work is asked again.");
+      const asking = next && moveText(seen, task, next);
+      if (asking) will.push(asking);
+      will.push("An approval for the work that you gave earlier ends.");
       const there = next ? elsewhere(seen, next) : null;
       if (next && there !== null) will.push(`${next.name} works on ${there}. ${filesApart(there)}`);
       wont.push(`Instruction, revision ${task.revision}, prerequisites and reserved resources stay the same.`);

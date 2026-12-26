@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Intent, Outcome } from "../../contracts";
+import type { Address, Intent, Outcome } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
+import { isAtMachine } from "../../shared/from-afar";
 import { Button, Facts, Field } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { plainText } from "../../shared/plain-text";
@@ -122,9 +123,12 @@ function hold(list: HTMLElement, place: number) {
 }
 const release = () => { document.getElementById("content")?.style.removeProperty("overflow-anchor"); };
 
+const fromAfarNote = "From a remote browser a message does not start a stopped chain again, and it wakes a chat only within the limits on wake-ups. An agent that " +
+  "has written as often as it may cannot answer before you write at the machine or let the agents go on.";
+
 // The operator writes as the human. The service marks it as an instruction.
 export function Composer() {
-  const { view, can, notices, nameOf } = useWorkspace();
+  const { view, can, may, notices, nameOf } = useWorkspace();
   const { draft, target, address, shown, write, aim, sent } = useCompose();
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ text: string; refused: boolean }>();
@@ -146,7 +150,10 @@ export function Composer() {
   const key = address && addressKey(address);
   const lost = notices.flatMap(notice => notice.intent?.kind === "message" ? [{ ...notice, intent: notice.intent }] : []);
   const waiting = lost.some(({ intent }) => intent.text === text && addressKey(intent.to) === key);
-  const able = can("message");
+  const message = (to: Address) => ({ kind: "message", to, text, taskId: draft.taskId, replyTo: draft.replyTo, ackRequested: draft.ackRequested,
+    ...secret && { secretConfirmedFor: reach(view, to).agents.map(agent => agent.id) } }) as const;
+  // Whom it would reach can make it an action of the machine, already before it is opened.
+  const able = address ? may(message(address)) : can("message");
   const { gate, serious } = sendGate(view, able, draft, address, target, waiting, nameOf);
   // The dialog locks itself after a lost answer and says so. Everything else
   // that turns up while it is open must stop the send there too.
@@ -199,8 +206,9 @@ export function Composer() {
     <label className="check"><input type="checkbox" checked={draft.ackRequested}
       onChange={event => write({ ackRequested: event.target.checked })} />Ask for acknowledgment</label>
     {gate && !gate.available && serious && <p className="callout" data-tone="warn">{gate.reason}</p>}
+    {view.remote && !isAtMachine(able) && <p className="msg-from">{fromAfarNote}</p>}
     <div className="msg-send">
-      <Button tone="primary" gate={gate} aria-haspopup="dialog" onClick={() => {
+      <Button tone="primary" gate={gate} told="group" aria-haspopup="dialog" onClick={() => {
         had.current = address ? countSent(view, text, address) : 0;
         setResult(undefined);
         setSureOf(undefined);
@@ -213,8 +221,7 @@ export function Composer() {
     </div>
     {address && key && <ActionDialog kind="message" title="Send this instruction" confirm={`Send to ${label}`}
       open={open} onOpenChange={setOpen}
-      body={() => inDialog || (secret && !sure) ? null : { kind: "message", to: address, text, taskId: draft.taskId,
-        replyTo: draft.replyTo, ackRequested: draft.ackRequested, ...secret && { secretConfirmedFor: reach(view, address).agents.map(agent => agent.id) } }}
+      body={() => inDialog || (secret && !sure) ? null : message(address)}
       onDone={outcome => {
         done(text, outcome);
         // Refused, for example because another agent would read it now.

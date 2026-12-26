@@ -74,7 +74,7 @@ function ExtendSession({ agent }: { agent: Agent }) {
       const state = sessionState(seen, session);
       return <>
         <Facts rows={[["Now", sessionClock(seen, session).label],
-          ["After", `${presetLabel(duration)} left, counted from now`]]} />
+          ["After", `${presetLabel(duration)} left, counted from now. It ends ${clockOn(seen, seen.now + duration)}.`]]} />
         <ul>
           <li>This sets the time left. It does not add to it.</li>
           {state === "expired" && <li>{agent.name} can take new work again. Its unfinished work was kept.</li>}
@@ -82,6 +82,7 @@ function ExtendSession({ agent }: { agent: Agent }) {
             explicit confirmation, because the working session had ended.</li>}
           {state === "paused" && <li>It stays paused.</li>}
           <li>Role, tier and tasks stay as they are.</li>
+          <li>Approvals you gave for work that has not started end. Those requests come back to you.</li>
           <li>Only this step extends a working session. Reconnecting or trusting a machine never does.</li>
         </ul>
         {session.expires - seen.now > duration && <p className="callout" data-tone="warn">

@@ -3,9 +3,10 @@
 // can show a state that the real rules would not allow.
 import { limits } from "../live/contracts/wire";
 import type { Agent, HistoryEntry, NewTask, TaskView } from "../contracts";
+import { assignmentTier, builderAtSend, effectiveTier, strictest, unknownBuilder } from "../shared/asks";
 import {
-  activeAgent, activeLimit, assignmentTier, derive, effectiveTier, findAgent, isClosed, isOutOfUsage,
-  mayVerify, needsApproval, primaryOf, requiredCheck, type Checker
+  activeAgent, activeLimit, assignUnder, derive, findAgent, holderOf, isClosed, isOutOfUsage,
+  mayVerify, needsApproval, primaryOf, requiredCheck, workUnder, type Checker
 } from "./rules";
 import { need, Refused, type State } from "./types";
 
@@ -73,13 +74,65 @@ export function createTask(state: State, actor: string, input: NewTask, id = `ta
   view.tasks.push({
     ...structuredClone(input), id, version: 1, revision: 1, activeRevision: null, alternative: null, phase: "created",
     hold: null, owner: null, origin: origin.id, progress: null, check: requiredCheck(input.work), report: null,
-    evidence: null, pending: null, overdue: false, changedAt: view.now
+    evidence: null, pending: null, overdue: false, changedAt: view.now,
+    under: { assign: assignmentTier(view, origin), work: null }
   });
   state.meta[id] = { lastAction: "create", assignmentApproved: null, workApproved: null, priorHold: null,
     // The operator comes first, so the origin agent cannot correct over this.
     instructionFrom: actor === "operator" ? "operator" : null, participants: [origin.id], asked: null };
   return record(state, { actor, category: "task", action: "create", summary: `Created “${input.title}”.`,
     taskId: id, revision: 1, taskVersion: 1 });
+}
+
+// The steps of src/task-service.ts with the same names.
+const granted = (view: State["view"], id: string | null) => {
+  const agent = findAgent(view, id);
+  return agent?.session ? agent : null;
+};
+function handOver(state: State, task: TaskView, sending = false) {
+  const { view } = state;
+  const sender = granted(view, task.origin);
+  task.under = {
+    assign: strictest(assignUnder(task), sender ? assignmentTier(view, sender) : "C"),
+    work: strictest(sending && task.under ? task.under.work ?? "C" : workUnder(task),
+      sender ? effectiveTier(view, sender, task.owner ? granted(view, task.owner) ?? unknownBuilder
+        : builderAtSend(view, granted(view, holderOf(state, "builder")))) : "B")
+  };
+}
+function keepPair({ view }: State, task: TaskView) {
+  const sender = granted(view, task.origin), builder = granted(view, task.owner);
+  if (!sender) return;
+  task.under = {
+    assign: strictest(assignUnder(task), assignmentTier(view, sender)),
+    work: builder ? strictest(workUnder(task), effectiveTier(view, sender, builder)) : task.under?.work ?? null
+  };
+}
+
+// Runs a change of tiers. Every task that asked before it goes on asking after it.
+export function keepQuestions(state: State, change: () => void) {
+  const { view } = state;
+  const tierOf = (task: TaskView) => {
+    const sender = granted(view, task.origin), builder = granted(view, task.owner);
+    return !sender ? null : task.phase !== "accepted" ? assignmentTier(view, sender) : builder && effectiveTier(view, sender, builder);
+  };
+  const asking = view.tasks.flatMap(task => {
+    if (!["created", "delivered", "accepted"].includes(task.phase)) return [];
+    const starting = task.phase === "accepted", tier = tierOf(task);
+    if (!tier || tier >= (starting ? workUnder(task) : assignUnder(task)) || (starting && ["spend", "upload"].includes(task.work))) return [];
+    return needsApproval(tier, starting ? task.work : "assign") ? [{ task, starting, tier }] : [];
+  });
+  change();
+  for (const { task, starting, tier } of asking) {
+    const left = tierOf(task);
+    if (left && left <= tier) continue;
+    task.under = starting ? { assign: assignUnder(task), work: tier } : { assign: tier, work: task.under?.work ?? null };
+    task.version++;
+    task.changedAt = view.now;
+    state.meta[task.id]!.lastAction = "keep";
+    record(state, { actor: "operator", category: "task", action: "keep", taskId: task.id, revision: task.revision, taskVersion: task.version,
+      summary: `The question about “${task.title}” stays open. ` + (starting
+        ? `Its ${task.work} work still needs your approval before it starts.` : "Its assignment still needs your approval.") });
+  }
 }
 
 export function advance(state: State, actor: string, op: Op, id: string, version: number, details: Details = {}) {
@@ -131,7 +184,7 @@ export function advance(state: State, actor: string, op: Op, id: string, version
     need(!task.hold, "held", `${title} is on hold. Resolve the hold first.`);
   }
   const needAssignment = () => need(
-    !needsApproval(assignmentTier(view, activeAgent(view, task.origin)), "assign") ||
+    !needsApproval(strictest(assignmentTier(view, activeAgent(view, task.origin)), assignUnder(task)), "assign") ||
     meta.assignmentApproved === view.policyVersion,
     "approval_required", `Approve the assignment of ${title} first.`);
   const needOwner = () => need(owner, "forbidden", `Only the owner of ${title} can do that.`);
@@ -147,6 +200,7 @@ export function advance(state: State, actor: string, op: Op, id: string, version
       needAssignment();
       if (task.phase !== "created") throw wrong(`${title} was already sent.`);
       task.phase = "delivered";
+      handOver(state, task, true);
       summary = `Offered ${title} to the primary builder.`;
       break;
     case "accept":
@@ -157,12 +211,13 @@ export function advance(state: State, actor: string, op: Op, id: string, version
       if (task.phase !== "delivered" || task.owner) throw wrong(`${title} is not on offer.`);
       task.phase = "accepted";
       task.owner = agent.id;
+      handOver(state, task);
       summary = `${agent.name} accepted ${title}.`;
       break;
     case "start": {
       needOwner();
       needReady();
-      const tier = effectiveTier(view, activeAgent(view, task.origin), agent!);
+      const tier = strictest(effectiveTier(view, activeAgent(view, task.origin), agent!), workUnder(task));
       need(!["spend", "upload"].includes(task.work), "unavailable",
         "No spending or upload profile is set up, so this work cannot start.");
       need(!needsApproval(tier, task.work) || meta.workApproved === view.policyVersion,
@@ -206,6 +261,7 @@ export function advance(state: State, actor: string, op: Op, id: string, version
       summary = `${agent!.name} took on the current version of ${title}.`;
       break;
     case "approve":
+      keepPair(state, task);
       if (task.phase === "created" || task.phase === "delivered") {
         meta.assignmentApproved = view.policyVersion;
         summary = `Approved the assignment of ${title}.`;
@@ -238,6 +294,7 @@ export function advance(state: State, actor: string, op: Op, id: string, version
       needOrigin();
       if (task.phase === "cancelling") throw wrong(`${title} is being stopped.`);
       need(!agent || meta.instructionFrom !== "operator", "forbidden", "The operator instruction has priority.");
+      if (task.phase !== "created") handOver(state, task);
       task.phase = task.owner ? "correction" : "created";
       task.revision++;
       task.instruction = text;
@@ -279,7 +336,9 @@ export function advance(state: State, actor: string, op: Op, id: string, version
       const next = activeAgent(view, details.target ?? null);
       need(next.role === "orchestrator", "forbidden", `${next.name} is not an orchestrator.`);
       need(next.id !== task.owner, "forbidden", `${next.name} owns ${title}, so it cannot direct it.`);
+      keepPair(state, task);
       task.origin = next.id;
+      if (task.phase !== "created") handOver(state, task);
       meta.assignmentApproved = meta.workApproved = null;
       summary = `${next.name} now directs ${title}.`;
       break;
@@ -292,7 +351,9 @@ export function advance(state: State, actor: string, op: Op, id: string, version
       need(next.id !== task.owner, "invalid", `${next.name} already owns ${title}.`);
       need(next.id !== task.origin, "forbidden", `${next.name} directs ${title}, so it cannot own it.`);
       summary = `Handed ${title} from ${nameOf(state, task.owner)} to ${next.name}.`;
+      keepPair(state, task);
       task.owner = next.id;
+      handOver(state, task);
       task.phase = "correction";
       meta.workApproved = null;
       break;

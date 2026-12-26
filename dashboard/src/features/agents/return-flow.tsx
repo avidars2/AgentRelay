@@ -46,7 +46,7 @@ export function ReturnButton({ client, gate }: { client: Client; gate: Capabilit
   const { view } = useWorkspace();
   const { start } = useAgentActions();
   const found = returning(view, client);
-  return found?.is === "offer" ? <Button gate={gate} aria-haspopup="dialog"
+  return found?.is === "offer" ? <Button gate={gate} told="group" aria-haspopup="dialog"
     aria-label={`Give it the working session of ${found.agent.name}, client ${client.fingerprint}`}
     onClick={() => start({ kind: "return", clientId: client.id, agentId: found.agent.id })}>
     Give it the working session of {found.agent.name}</Button> : null;

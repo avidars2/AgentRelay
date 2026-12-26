@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Agent, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field } from "../../components/ui";
+import { moveText } from "../../shared/asks";
 import { elsewhere, filesApart, leftOut } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 import { onOwn } from "../../shared/own";
@@ -42,7 +43,8 @@ function PausePreview({ seen, agent, paused }: { seen: WorkspaceView; agent: Age
     return <section className="agent-preview" aria-label="What changes">
       <p><strong>{agent.name} can take work again.</strong> Its working session still ends when it was
         set to end.</p>
-      {!!seen.chains?.ended.length && <p>This also lets all agents go on whose messages a limit had stopped.</p>}
+      {!!seen.chains?.ended.length && <p>{seen.remote ? "Agents whose messages a limit has stopped stay stopped. A resume from a remote browser does not let them go on."
+        : "This also lets all agents go on whose messages a limit had stopped."}</p>}
       <WorkList title={`${agent.name} can continue ${count(work.length, "open task")}`} tasks={work} />
     </section>;
   }
@@ -127,7 +129,7 @@ function HandoffPreview({ seen, task, target }: { seen: WorkspaceView; task: Tas
     <p><strong>“{task.title}” moves from {ownerOf(task.owner)} to {target.name}.</strong></p>
     <ul>
       <li>{target.name} must take on the current version before work continues.</li>
-      <li>A work approval given earlier ends and is asked again if the work needs one.</li>
+      <li>A work approval given earlier ends. {moveText(seen, task, target)}</li>
       <li>Nothing else moves.</li>
       {place !== null && <li>{target.name} works on {place}. {filesApart(place)}</li>}
     </ul>

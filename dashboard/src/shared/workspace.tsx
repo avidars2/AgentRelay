@@ -8,6 +8,7 @@ import {
 } from "../contracts";
 import { createActions, type Actions, type Notice, type Settled } from "./actions";
 import { elsewhere } from "./elsewhere";
+import { mayFromAfar, type May } from "./from-afar";
 import { operatorAt } from "./own";
 import { plainText, readable } from "./plain-text";
 import { settleDrafts } from "./role-prompt-drafts";
@@ -53,6 +54,9 @@ export type Workspace = {
   // always: the service takes this one also while its kind is unavailable. Only
   // a missing connection stops it then.
   can(kind: IntentKind, always?: boolean): Capability;
+  // The same for one action, with what a remote browser needs for it. seen: the view that
+  // the operator decides by, when that is not the newest one.
+  may(body: IntentBody, options?: { always?: boolean | undefined; seen?: WorkspaceView }): May;
   // Adds the operation identity. Never throws. Problems also become notices.
   submit(body: IntentBody): Promise<Outcome>;
   // The newest view, also inside something that waited. For actions that follow each other.
@@ -170,6 +174,9 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
 
   const send = useCallback((intent: Intent): Promise<Outcome> => actions.send(source, intent, () => latest.current.now,
     () => updateDrafts(all => settleDrafts(all, intent))), [source, actions]);
+  const can = useCallback((kind: IntentKind, always?: boolean): Capability => connection.state === "online"
+    ? always ? { available: true } : capability(shown, kind)
+    : { available: false, reason: "Not connected to the workspace service. Nothing can be confirmed." }, [connection, shown]);
   const value = useMemo<Workspace>(() => ({
     view: shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss: actions.dismiss, tell: actions.tell,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
@@ -188,8 +195,8 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
       const { [key]: _, ...rest } = old;
       return item === undefined ? rest : { ...rest, [key]: item };
     }),
-    can: (kind, always) => connection.state === "online" ? always ? { available: true } : capability(shown, kind)
-      : { available: false, reason: "Not connected to the workspace service. Nothing can be confirmed." },
+    can,
+    may: (body, { always, seen = shown } = {}) => mayFromAfar(can(body.kind, always), body, seen, shown.now),
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
     }),
@@ -207,6 +214,6 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
       : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
       : agentName(view.agents.find(item => item.id === id)?.name)
         ?? view.machines.find(item => item.id === id)?.name ?? id)
-  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, actions]);
+  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, actions, can]);
   return <Context value={value}>{children}</Context>;
 }

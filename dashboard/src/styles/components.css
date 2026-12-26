@@ -10,6 +10,8 @@
   .btn-danger { border-color: var(--danger); color: var(--danger); }
   .btn-quiet { background: transparent; border-color: transparent; color: inherit; }
   .btn[aria-disabled=true] { opacity: .62; cursor: not-allowed; border-style: dashed; }
+  .btn-why { color: var(--muted); font-size: .8125rem; max-width: 34rem; vertical-align: middle; align-self: center; }
+  .needs-proof { font-weight: 600; }
   .btn-primary[aria-disabled=true] { background: transparent; color: var(--text); border-color: var(--line); }
 
   .chip {

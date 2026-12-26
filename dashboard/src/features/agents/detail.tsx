@@ -6,6 +6,7 @@ import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from 
 import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { RevokeSession } from "../machines/sessions";
+import { AtMachine } from "../../components/at-machine";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
 import { ClaimFacts, Elsewhere, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
@@ -174,9 +175,10 @@ function Detail({ agent }: { agent: Agent }) {
       <AgentChip agent={agent} />
       {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
     </div>
+    <AtMachine what="Changing roles" gates={actions.map(item => item === "separator" ? undefined : item.gate)} />
     <div className="agent-row">
       {/* Keyed by place, so a button that changes its label keeps the focus. */}
-      {actions.map((item, index) => item !== "separator" && <Button key={index} gate={item.gate}
+      {actions.map((item, index) => item !== "separator" && <Button key={index} gate={item.gate} told="group"
         aria-haspopup="dialog" onClick={item.onSelect}>{item.label}</Button>)}
     </div>
     {/* The dialog stays open to show its result when the notice goes. */}

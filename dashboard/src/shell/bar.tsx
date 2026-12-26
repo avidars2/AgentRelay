@@ -39,7 +39,7 @@ export function ShellBar() {
   return <header className="shell-bar">
     {preview
       ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
-          <span>Preview with synthetic data.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
+          <span>Preview with synthetic data{view.remote ? ", as in a remote browser" : ""}.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
       : <p className="synthetic" data-live>{view.name} · live on this computer</p>}
     <fieldset className="designs">
       <legend className="sr-only">Design</legend>
@@ -113,6 +113,12 @@ function Session({ source }: { source: LiveSource }) {
   </>;
 }
 
+const remotes = [
+  [null, "Show the page at the machine", "Everything can be done there."],
+  ["full", "Show the page of a remote browser", "Without a relay. No proof is asked for yet."],
+  ["stricter", "Show it with the stricter view", "No full folder paths, no search, likely secrets hidden."]
+] as const;
+
 function Simulate() {
   const { preview, view, connection } = useWorkspace();
   const overlay = useOverlay();
@@ -164,6 +170,9 @@ function Simulate() {
           {chats.filter(chat => chat.kind === "client").map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
             onSelect={() => preview.comeBack?.(chat.id)}>Let {chat.name} come back as a new chat
             <small>The old conversation closes. Six minutes later another one joins with its name.</small></DropdownMenu.Item>)}
+          <DropdownMenu.Separator className="menu-line" />
+          {preview.setRemote && remotes.filter(([show]) => show !== (preview.remote ?? null)).map(([show, text, detail]) =>
+            <DropdownMenu.Item key={text} className="menu-item" onSelect={() => preview.setRemote?.(show)}>{text}<small>{detail}</small></DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

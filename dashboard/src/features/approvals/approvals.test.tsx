@@ -386,6 +386,39 @@ test("conflicting instructions: an empty inbox says so and a freeze keeps the he
   expect(listed(/Held back until you resume/)).toHaveTextContent("Package the canyon mapConflicting instructionsFlint");
 });
 
+test("a raise says that waiting tasks still ask, and the request then says why", async () => {
+  const { user, source: preview } = await open("Normal day");
+  const still = "A task that waits for your approval now, or needed it when it was sent, still asks.";
+  const waits = async () => (await preview.snapshot()).approvals.filter(item => item.kind === "work" && item.requester === "flint");
+  const [asked] = await waits();
+  expect(asked!.tier).toBe("B");
+  await user.click(within(screen.getByRole("group", { name: "Tier of Flint" })).getByRole("button", { name: "Tier A" }));
+  expect(dialog().queryByText(still)).toBeNull();
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  for (const name of ["Iris", "Flint"]) {
+    await user.click(within(screen.getByRole("group", { name: `Tier of ${name}` })).getByRole("button", { name: "Tier C" }));
+    expect(dialog().getByText(still)).toBeVisible();
+    expect(dialog().getByText("Approvals you gave for work that has not started end. If the work still needs one, the request comes back to you.")).toBeVisible();
+    await user.click(dialog().getByRole("checkbox"));
+    await user.click(dialog().getByRole("button", { name: "Set tier C" }));
+  }
+  await user.click(screen.getByRole("button", { name: "Remove the limit from orchestrator to builder" }));
+  expect(dialog().getByText(still)).toBeVisible();
+  await user.click(dialog().getByRole("button", { name: "Remove limit" }));
+  const now = (await waits()).find(item => item.taskId === asked!.taskId)!;
+  expect(now.tier).toBe("B");
+  act(() => api.select({ approval: now.id }));
+  expect((await screen.findAllByText(/A stricter tier applied to this task before \(tier B\), so it still asks you\./))[0]).toBeVisible();
+});
+
+test("removing a limit of tier C raises nothing, so its dialog names no waiting tasks", async () => {
+  const { user, elsewhere } = await open("Normal day");
+  await elsewhere(view => ({ kind: "route", from: "orchestrator", to: "builder", tier: "C", policyVersion: view.policyVersion }));
+  await user.click(screen.getByRole("button", { name: "Remove the limit from orchestrator to builder" }));
+  expect(dialog().getByRole("button", { name: "Remove limit" })).toBeVisible();
+  expect(dialog().queryByText(/still asks\.$/)).toBeNull();
+});
+
 test("tiers show what they ask, B is the default, and raising to C needs a second acknowledgment", async () => {
   const { user, sent } = await open("Approvals pending");
   expect(main().getByText("Tier B · Delegated (default)")).toBeVisible();

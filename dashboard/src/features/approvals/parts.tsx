@@ -1,11 +1,14 @@
 import type { Capability, TaskView, Tier, WorkspaceView } from "../../contracts";
 import { Button, TaskChip } from "../../components/ui";
 import { tierText } from "../../shared/format";
+import { isAtMachine } from "../../shared/from-afar";
 import { useWorkspace } from "../../shared/workspace";
 import { tiers } from "./model";
 
 // Every change of tiers, limits or freeze ends approvals given under the old rules.
-export const approvalsEnd = "Approvals you gave for work that has not started end. Those requests come back to you.";
+export const approvalsEnd = "Approvals you gave for work that has not started end. If the work still needs one, the request comes back to you.";
+// A raise answers no question that is open or that an earlier tier asked.
+export const stillAsks = "A task that waits for your approval now, or needed it when it was sent, still asks.";
 
 // For inside a dialog, which keeps the view it was opened with.
 export function Outdated({ seen, taskId }: { seen: WorkspaceView; taskId?: string }) {
@@ -18,11 +21,12 @@ export function Outdated({ seen, taskId }: { seen: WorkspaceView; taskId?: strin
 
 // One button per tier. The pressed one is the current tier.
 export function TierChoice({ label, current, gate, onPick }: {
-  label: string; current: Tier | null; gate: Capability; onPick: (tier: Tier) => void;
+  label: string; current: Tier | null; gate: (tier: Tier) => Capability; onPick: (tier: Tier) => void;
 }) {
   return <span role="group" aria-label={label} className="ap-tiers">
-    {tiers.map(tier => <Button key={tier} gate={gate} aria-pressed={tier === current} aria-label={`Tier ${tier}`}
+    {tiers.map(tier => <Button key={tier} gate={gate(tier)} told="group" aria-pressed={tier === current} aria-label={`Tier ${tier}`}
       title={tierText[tier]} onClick={() => { if (tier !== current) onPick(tier); }}>{tier}</Button>)}
+    {tiers.some(tier => isAtMachine(gate(tier))) && <span aria-hidden="true" className="btn-why">Looser only at the machine</span>}
   </span>;
 }
 

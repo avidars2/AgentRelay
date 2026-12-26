@@ -3,6 +3,7 @@ import type { Approval, Outcome, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Empty, Facts, TaskChip, TierBadge, Unknown } from "../../components/ui";
 import { ago, tierText } from "../../shared/format";
+import { askedBefore } from "../../shared/asks";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
   count, kindText, otherDecisions, roleText, sameRequest, shownApproval, waitingApprovals, type Followed
@@ -20,6 +21,7 @@ type Result = Deciding & { label: string; outcome: Exclude<Outcome, { status: "u
 function rows(view: WorkspaceView, approval: Approval, inDialog: boolean): [string, ReactNode][] {
   const requester = view.agents.find(agent => agent.id === approval.requester);
   const task = view.tasks.find(item => item.id === approval.taskId);
+  const before = task && askedBefore(view, task);
   return [
     ...inDialog ? [["Action", approval.action] as [string, ReactNode]] : [],
     ["Requested by", requester ? `${requester.name}, ${roleText(requester)}`
@@ -28,7 +30,7 @@ function rows(view: WorkspaceView, approval: Approval, inDialog: boolean): [stri
     ["Scope", approval.scope.length ? approval.scope.join(", ") : <Unknown />],
     ["Revision", task && task.revision !== approval.revision
       ? `${approval.revision}. The task is now at revision ${task.revision}.` : approval.revision],
-    ["Tier", <><TierBadge tier={approval.tier} /> · {tierText[approval.tier]}</>],
+    ["Tier", <><TierBadge tier={approval.tier} /> · {tierText[approval.tier]}{before && <><br />{before}</>}</>],
     ["Impact", approval.impact],
     ["Instruction", task ? task.instruction : <Unknown>Not in this view</Unknown>],
     ...approval.kind === "human_check"
@@ -76,7 +78,7 @@ export function OtherDecisions() {
 
 // The selected request with everything to check, then Approve and Reject.
 export function ApprovalDetail() {
-  const { view, selection, select, notices, can, go } = useWorkspace();
+  const { view, selection, select, notices, can, may, go } = useWorkspace();
   const [followed, setFollowed] = useDraft<Followed | null>(followKey, null);
   const [result, setResult] = useDraft<Result | null>(resultKey, null);
   // Set when the dialog opens. The dialog stays about that request, also
@@ -107,9 +109,12 @@ export function ApprovalDetail() {
   const next = waitingApprovals(view)[0];
   const able = can("decide");
   const check = approval?.kind === "human_check";
+  const decision = (seen: WorkspaceView, approval: Approval, approved: boolean, note: string) => ({ kind: "decide", approvalId: approval.id, approved, note,
+    taskId: approval.taskId, taskVersion: approval.taskVersion, policyVersion: seen.policyVersion }) as const;
   // Approving an assignment or a start is new dispatch. Confirming a result is a report.
   const approveGate = able.available && view.frozen && !check
-    ? { available: false as const, reason: "Everything is frozen. Resume before you approve new work." } : able;
+    ? { available: false as const, reason: "Everything is frozen. Resume before you approve new work." }
+    : approval ? may(decision(view, approval, true, "")) : able;
   const yes = (kind: Approval["kind"]) => kind === "human_check" ? "Confirm result" : "Approve";
   const label = !deciding ? "" : deciding.approved ? yes(deciding.kind) : "Reject";
   const open = (approved: boolean) => approval &&
@@ -142,7 +147,7 @@ export function ApprovalDetail() {
         This request changed while it was open here. These are its current details.</p>}
       <Facts rows={rows(view, approval, false)} />
       <p className="text-muted">The tier is the narrowest of the sender, the recipient and any limit
-        between their roles.{view.frozen && !check
+        between their roles. A stricter one that applied to this task before still counts.{view.frozen && !check
           && " Everything is frozen. You can reject this now, or approve it after you resume."}</p>
       <div className="ap-actions">
         <Button tone="primary" gate={approveGate} aria-haspopup="dialog" onClick={() => open(true)}>
@@ -171,8 +176,7 @@ export function ApprovalDetail() {
       }}
       body={(seen, { note }) => {
         const current = pinned(seen);
-        return current && deciding ? { kind: "decide", approvalId: current.id, approved: deciding.approved, note,
-          taskId: current.taskId, taskVersion: current.taskVersion, policyVersion: seen.policyVersion } : null;
+        return current && deciding ? decision(seen, current, deciding.approved, note) : null;
       }}
       onDone={outcome => setResult(outcome.status === "unknown" || !deciding ? undefined
         : { ...deciding, label: `${label}: ${deciding.action}`, outcome })} />

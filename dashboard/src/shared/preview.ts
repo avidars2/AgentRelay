@@ -22,6 +22,9 @@ export interface PreviewSource extends WorkspaceSource {
   // The failure that still waits for an action. Absent when a source cannot say.
   readonly failure?: "lost_reply" | "version_conflict" | null;
   setService(online: boolean): void;
+  // Shown as a remote browser gets it, in one of its two views. Absent when a source cannot.
+  readonly remote?: "full" | "stricter" | null;
+  setRemote?(next: "full" | "stricter" | null): void;
 }
 
 export function isPreview(source: WorkspaceSource): source is PreviewSource {

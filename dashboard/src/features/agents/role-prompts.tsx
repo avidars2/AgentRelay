@@ -7,6 +7,7 @@ import { everyOf, promptKey, reminderKey, stored, type Often, type PromptDraft, 
 import { defaultPrompts, defaultReminder, promptProblem, tidyPrompt } from "../../shared/role-prompts";
 import { plainText } from "../../shared/plain-text";
 import { canCompare, textChanges } from "../../shared/text-changes";
+import { AtMachine } from "../../components/at-machine";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { capital, hasActiveSession } from "./model";
 
@@ -109,7 +110,7 @@ function EditPrompt({ row: current }: { row: RolePrompt }) {
   const over = !open && draft !== null && !unsavedPrompt(current, draft);
   useEffect(() => { if (over) setDraft(undefined); }, [over]);
   return <>
-    <Button aria-haspopup="dialog" aria-label={`Edit the role prompt of the ${role}`} gate={can("role_prompt")}
+    <Button aria-haspopup="dialog" aria-label={`Edit the role prompt of the ${role}`} told="group" gate={can("role_prompt")}
       onClick={() => setOpen(true)}>Edit the role prompt</Button>
     <ActionDialog kind="role_prompt" title={`Edit the role prompt of the ${role}`} confirm="Save the role prompt" leave="Close"
       open={open} onOpenChange={setOpen}
@@ -151,7 +152,7 @@ function RestorePrompt({ row }: { row: RolePrompt }) {
   const able = can("role_prompt");
   return <>
     <Button aria-haspopup="dialog" aria-label={`Restore the default role prompt of the ${role}`} onClick={() => setOpen(true)}
-      gate={able.available && row.promptIsDefault ? { available: false, reason: "This is the default role prompt." } : able}>
+      told="group" gate={able.available && row.promptIsDefault ? { available: false, reason: "This is the default role prompt." } : able}>
       Restore the default</Button>
     <ActionDialog kind="role_prompt" title={`Restore the default role prompt of the ${role}`} confirm="Restore the default"
       open={open} onOpenChange={setOpen}
@@ -201,7 +202,7 @@ function EditReminder({ row: current }: { row: RolePrompt }) {
   useEffect(() => { if (over) setDraft(undefined); }, [over]);
   const group = useId();
   return <>
-    <Button aria-haspopup="dialog" aria-label={`Change the reminder of the ${role}`} gate={can("role_reminder")}
+    <Button aria-haspopup="dialog" aria-label={`Change the reminder of the ${role}`} told="group" gate={can("role_reminder")}
       onClick={() => setOpen(true)}>Change the reminder</Button>
     <ActionDialog kind="role_reminder" title={`Change the reminder of the ${role}`} confirm="Save the reminder" leave="Close"
       open={open} onOpenChange={setOpen}
@@ -304,7 +305,7 @@ const NoPrompts = () => <Empty>This service has no role prompts. Tell each chat 
 
 // What the service tells the chats of each role. The one place where it is changed.
 export function RolePrompts() {
-  const { view } = useWorkspace();
+  const { view, can } = useWorkspace();
   return <section className="agent-panel agent-prompts" aria-label="Role prompts">
     <h2>Role prompts</h2>
     {!view.rolePrompts ? <NoPrompts /> : <>
@@ -322,6 +323,7 @@ export function RolePrompts() {
         <li>A message stays what another chat wrote. The client of each chat still asks about edits and commands as you set
           it there.</li>
       </ul>
+      <AtMachine what="Changing them" gates={[can("role_prompt")]} />
       <ul className="agent-prompt-list">{roles.map(role => rowOf(view, role)).map(row => row && <PromptRow key={row.role} row={row} />)}</ul>
     </>}
   </section>;

@@ -4,6 +4,7 @@ import type {
   Agent, Approval, Delivery, Role, TaskView, Tier, WakeTotal, Work, WorkspaceView
 } from "../contracts";
 import { limits } from "../live/contracts/wire";
+import { assignmentTier, effectiveTier, strictest } from "../shared/asks";
 import { ownOperator } from "../shared/elsewhere";
 import { clockFrom } from "../shared/format";
 import { endedOf, held } from "../shared/held";
@@ -59,19 +60,6 @@ export function activeAgent(view: WorkspaceView, id: string | null) {
   return agent;
 }
 
-// The narrowest of both grants and the directed routes. An orchestrator issues
-// every task and a builder accepts it. That route keeps binding the task when
-// either session changes its role later, so a role change never lifts a limit.
-// A route between their present roles can only narrow it further.
-type Party = Pick<Agent, "role" | "tier">;
-export function effectiveTier(view: WorkspaceView, origin: Party, owner: Party): Tier {
-  const routes = view.routes.filter(({ from, to }) => (from === "orchestrator" && to === "builder") ||
-    (from === origin.role && to === owner.role));
-  return [origin.tier, owner.tier, ...routes.map(route => route.tier)].sort()[0]!;
-}
-export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
-  effectiveTier(view, origin, { role: "builder", tier: "C" });
-
 // The conversation of a chat of this computer was closed. Nothing is known of it then.
 export const isAway = (agent: Agent) => agent.kind === "client" && agent.claims === null;
 export const isReachable = (view: WorkspaceView, agent: Agent) =>
@@ -84,7 +72,7 @@ const waits = (reason: string): Stop => ({ state: "queued", reason });
 
 // Why a new text to this agent cannot leave now, in the order of the service.
 // Null means it can.
-export function deliveryBarrier(view: WorkspaceView, agent: Agent, sender?: string): Stop | null {
+export function deliveryBarrier(view: WorkspaceView, agent: Agent, sender?: string | null): Stop | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
   if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
   if (!isActive(view, agent)) return { state: "unsupported", reason: endedOf(agent) };
@@ -203,20 +191,24 @@ export function reportReach(state: State) {
 export const canAnswer = (view: WorkspaceView, agent: Agent) =>
   agent.messaging.available && isActive(view, agent) && !view.frozen && isReachable(view, agent);
 
+// As in the task service: what applied to a task before still counts.
+export const assignUnder = (task: TaskView) => task.under?.assign ?? "C";
+export const workUnder = (task: TaskView) => task.under?.work ?? "B";
+
 function pendingFor(view: WorkspaceView, task: TaskView, meta: Meta): TaskView["pending"] {
   if (task.hold || isClosed(task)) return null;
   if (task.phase === "verification" && task.check === "human") return "human_check";
   const origin = findAgent(view, task.origin);
   if (task.phase === "created" || task.phase === "delivered") {
     if (!isActive(view, origin)) return "inactive_grant";
-    return needsApproval(assignmentTier(view, origin), "assign") &&
+    return needsApproval(strictest(assignmentTier(view, origin), assignUnder(task)), "assign") &&
       meta.assignmentApproved !== view.policyVersion ? "assignment_approval" : null;
   }
   if (task.phase === "accepted") {
     const owner = findAgent(view, task.owner);
     if (!isActive(view, origin) || !isActive(view, owner)) return "inactive_grant";
     if (task.work === "spend" || task.work === "upload") return "profile_required";
-    return needsApproval(effectiveTier(view, origin, owner), task.work) &&
+    return needsApproval(strictest(effectiveTier(view, origin, owner), workUnder(task)), task.work) &&
       meta.workApproved !== view.policyVersion ? "work_approval" : null;
   }
   return null;
@@ -259,7 +251,8 @@ function approvalFor(view: WorkspaceView, task: TaskView, { asked }: Meta): Appr
     target: kind === "assignment" ? primaryOf(view, "builder")?.name ?? "Primary builder"
       : task.repository ?? "No repository",
     scope: [task.work, ...task.resources],
-    tier: kind === "assignment" || !owner ? assignmentTier(view, origin) : effectiveTier(view, origin, owner),
+    tier: kind === "assignment" || !owner ? strictest(assignmentTier(view, origin), assignUnder(task))
+      : strictest(effectiveTier(view, origin, owner), workUnder(task)),
     impact: kind === "assignment" ? "The builder may accept it. Work that needs approval still asks again."
       : kind === "human_check" ? "Closes the task as done. Only you can confirm this kind of work."
       : impacts[task.work] ?? "Uses agent time. Nothing leaves this workspace.",
@@ -303,6 +296,7 @@ export function derive(state: State) {
   for (const task of view.tasks) {
     task.overdue = !isClosed(task) && view.now - task.changedAt >= taskTimeout;
     const own = meta[task.id]!;
+    if (isClosed(task)) task.under = null;
     task.pending = pendingFor(view, task, own);
     own.asked = askedFor(task, own);
   }
