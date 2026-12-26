@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { DeviceIntent } from "../src/dashboard/devices/index.js";
 import { crowdedOut } from "../src/dashboard/devices/links.js";
+import { DeviceRecords } from "../src/dashboard/devices/records.js";
 import { newIdentitySecret } from "../src/dashboard/devices/identity.js";
 import {
   confirmed, decision, device, gone, linked, loopback, pair, pause, refused, retryNow, scripted, station, trustScripted, until,
@@ -268,6 +269,24 @@ test("an approval that SQLite refuses is not made, and the same operation works 
   assert.deepEqual([...a.vault.kept.keys()], ["identity." + a.id]);
   free();
   confirmed(await a.devices.act(device(peer.machine, "trust", peer.fingerprint, "trust-later")));
+});
+
+test("a change whose receipt cannot be written leaves the machine as it was", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => { db.close(); });
+  const records = new DeviceRecords(db);
+  records.save({ machine: "b1".repeat(16), name: "Build laptop", platform: "macOS", trust: "paired", fingerprint: "f1".repeat(32), seal: "seal",
+    host: null, port: null, lastContact: null, rejected: null, cleanup: 0, claimKey: null, claims: 0, claimedFirst: null, claimedLast: null, replaced: "" });
+  const all = () => ["self", "machines", "receipts"].map(name => db.prepare(`SELECT * FROM dash_device_${name}`).all().map(row => ({ ...row })));
+  const before = all();
+  const revoke = () => records.confirm("op", "request", "Revoked", 1, () => { records.save({ ...records.machines()[0]!, trust: "revoked" }); });
+  // The machine and the revision are written before the receipt.
+  db.exec("CREATE TRIGGER full BEFORE INSERT ON dash_device_receipts BEGIN SELECT RAISE(FAIL, 'disk full'); END");
+  assert.throws(revoke, /disk full/);
+  assert.deepEqual(all(), before);
+  db.exec("DROP TRIGGER full");
+  assert.deepEqual(revoke(), { version: 1, summary: "Revoked" });
+  assert.equal(records.machines()[0]!.trust, "revoked");
 });
 
 test("revoke acts at once while the credential store keeps other work waiting", { timeout: 30_000 }, async t => {
