@@ -6,8 +6,10 @@ import { rolePromptBounds } from "../../dashboard/src/shared/role-prompts.js";
 import { Denied } from "../protocol.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
+import { createFreezeAll } from "./actions/freeze-all.js";
 import { createActionProvider } from "./actions/index.js";
 import { Refusal } from "./actions/refusal.js";
+import { parseIntent } from "./actions/schema.js";
 import { createDeviceProvider, removalStore, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
@@ -26,7 +28,7 @@ import { openRolePrompts } from "./text/role-prompts.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
 // Only the types. The code is loaded where the option is there, and nowhere else.
-import type { Remote, RemoteOptions } from "./remote/index.js";
+import type { Joined, JoinEvent, JoinSeams, Remote, RemoteOptions } from "./remote/index.js";
 import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
 import type { FindCodex } from "./wake/programs.js";
 
@@ -53,7 +55,12 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   // Shows a new sign-in link to the operator, where the service was started.
   // Called when somebody asked for one. Absent: nobody can ask.
   showLink?: (link: string) => void;
-  // Remote access. Absent, nothing of it is loaded. No option of the shipped program sets it.
+  // Remote access as the operator has it: what is stored, the page at the machine and the link. Absent,
+  // nothing of it is loaded, and the route of that page answers 404. No option of the shipped program
+  // sets it, and nothing that is stored can. The store has no default, and it is the whole one, also
+  // without pairing.
+  remoteAccess?: { credentials: CredentialStore; log?(event: JoinEvent): void };
+  // The link alone, with a list that the caller gives. Never together with the one above.
   remote?: Omit<RemoteOptions, "clocks" | "timers">;
 };
 export type Assembly = Awaited<ReturnType<typeof assemble>>;
@@ -78,7 +85,9 @@ const systemTimers: Timers = {
   clear: handle => clearTimeout(handle as NodeJS.Timeout)
 };
 
-export async function assemble(options: AssemblyOptions) {
+// seams: only tests give these, and whatever starts a try on one computer.
+export async function assemble(options: AssemblyOptions, seams: { remote?: JoinSeams } = {}) {
+  if (options.remote && options.remoteAccess) throw Error("Give remote or remoteAccess. Two links would stand beside each other.");
   const { stateDirectory, pairing, unpairing, timers = systemTimers } = options;
   // What was started, in order. A stop and a failed start undo it backwards.
   // Only the identity of this computer stays in the credential store when a
@@ -216,6 +225,33 @@ export async function assemble(options: AssemblyOptions) {
     });
     started.push(wakes.close);
 
+    let joined: Joined | null = null;
+    if (options.remoteAccess) {
+      const { joinRemote } = await import("./remote/index.js");
+      const { credentials, log } = options.remoteAccess;
+      joined = joinRemote({
+        db, directory: stateDirectory, self, credentials, computer: options.machine.name,
+        clocks: { wall: clock, steady: () => performance.now() }, timers, read: parseIntent, onFreeze: run => tasks.onFreeze(run),
+        // Frozen is what is stored and what every message has to follow.
+        freezeAll: epoch => createFreezeAll({ submit: (input, origin) => actions.submit(input, origin), epoch, frozen: () => isFrozen() && messages.isFrozen() }),
+        facts: {
+          clock, view: () => state.snapshot(), trusted: machine => machine === self || proven(machine),
+          // Of a machine without a link nobody knows it.
+          frozenAt: machine => machine === self ? false : devices.list().find(row => row.id === machine)?.connected ? channel?.isFrozen(machine) ?? null : null,
+          wakeOf: wakes.settingOf, restarts: () => own.view().restarts,
+          numberOf(name) {
+            if (name === "wake_total") return wakes.totalPerHour();
+            if (name === "remote_places") return messages.remotePlaces().places;
+            const { limit, perAgent } = messages.chains();
+            return (name === "chain" ? limit : perAgent) ?? null;
+          }
+        },
+        ...log && { log }
+      }, seams.remote);
+      // For a start that fails before the host is there.
+      started.push(joined.stop);
+    }
+
     const actions = createActionProvider({
       db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts,
       // A crash can leave a chat without its kind until its computer lists it again. One that
@@ -227,7 +263,7 @@ export async function assemble(options: AssemblyOptions) {
         }
         return kinds.of(agent) === "remote";
       },
-      viewVersion: () => state.snapshot().version,
+      viewVersion: () => state.snapshot().version, ...joined && { remoteView: joined.shown, remoteMinutes: joined.minutes },
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
     });
@@ -254,10 +290,11 @@ export async function assemble(options: AssemblyOptions) {
     const state = createStateProvider({
       workspace: { id: "ar3", name: options.name }, runsFrom: options.runsFrom, tasks, devices, messages, clock, timers,
       clients: { list: sessions.connected, onChange: sessions.onChange, awaySince: sessions.awaySince },
-      sessionFacts, capabilities: actions.capabilities,
+      sessionFacts, capabilities: actions.capabilities, lastTiers: actions.lastTiers,
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
+      ...joined && { remoteView: joined.shown.view, remoteMinutes: joined.minutes.view },
       wakes, own, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
@@ -318,9 +355,11 @@ export async function assemble(options: AssemblyOptions) {
       // Before the host, which stops first and says goodbye through it.
       started.push(remote.stop);
     }
+    // Once more, because now it is its turn right after the host. Both are one stop.
+    if (joined) started.push(joined.stop);
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
-      ...remote && { createRemote: remote.takeDoor },
+      ...remote && { createRemote: remote.takeDoor }, ...joined && { createRemote: joined.takeDoor, localRemote: joined.local },
       state, actions, clock, timers: options.timers, stateDirectory,
       assets: options.assets, port: options.port, bounds: options.bounds
     });
@@ -331,6 +370,8 @@ export async function assemble(options: AssemblyOptions) {
       started.push(requests.close);
     }
     remote?.start();
+    // Not waited for. The store can take its time, and the page at the machine is there meanwhile.
+    const back = joined?.start();
 
     let stopped: Promise<void> | undefined;
     return {
@@ -344,6 +385,8 @@ export async function assemble(options: AssemblyOptions) {
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // The list of its browsers and how the connection stands. Never its door.
       remote: remote && { knocks: remote.knocks, state: () => remote.state },
+      // back: access that was on has come back, or not. windows: only for the page at the machine.
+      remoteAccess: joined && { back: back!, link: joined.link, windows: joined.windows },
       // Repeated calls share one stop.
       stop: () => stopped ??= undo()
     };

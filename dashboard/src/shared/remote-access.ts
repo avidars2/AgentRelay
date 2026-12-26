@@ -20,6 +20,8 @@ export type Known = Readonly<{
   epoch: number | null;
   unsaved: boolean; folderSyncs: boolean; undeleted: readonly OldRemoteEntry[]; deleting: readonly OldRemoteEntry[];
   store: boolean; addresses: Readonly<RemoteAddresses> | null; link: RemoteLink; workspace: string | null;
+  // A new try after one that did not reach the relay. Only shownLink reads it.
+  stillAway: boolean;
   password: Readonly<{ set: boolean; works: boolean }>;
   // The name is plain text in one line.
   browsers: readonly Readonly<ManagedBrowser>[]; mostBrowsers: number;
@@ -30,8 +32,8 @@ export type Known = Readonly<{
 export type RemoteState = { now: Known | null; status: "reading" | "read" | "unread" | "absent"; busy: RemoteDo | null;
   // A request that opens access got no answer, so the service may still do it.
   mayOpen: boolean };
-// "unknown": it may have been carried out. "nothing": it was not.
-export type Told<K extends RemoteDo = RemoteDo> = { kind: "answer"; answer: RemoteAnswer<K> } | { kind: "unknown" } | { kind: "nothing" };
+// "unknown": it may have been carried out. "nothing": it was not. unread: the look after it failed too.
+export type Told<K extends RemoteDo = RemoteDo> = { kind: "answer"; answer: RemoteAnswer<K> } | { kind: "unknown"; unread?: true } | { kind: "nothing" };
 
 // How often a page that is in sight looks again. A remote browser can have ended access meanwhile.
 export const lookAgainMs = 10_000;
@@ -51,9 +53,9 @@ function knownOf(value: unknown): Known | null {
   if (!isAccess(value)) return null;
   const { mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, addresses, password } = value;
   return {
-    mode, open, epoch: Number.isSafeInteger(epoch) ? epoch : null, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers,
+    mode, open, epoch: Number.isSafeInteger(epoch) ? epoch : null, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, stillAway: false,
     undeleted: [...value.undeleted], deleting: [...value.deleting],
-    addresses: addresses && { page: addresses.page, relayAddress: addresses.relayAddress, way: addresses.way },
+    addresses: addresses && { page: plainLine(addresses.page, 500), relayAddress: plainLine(addresses.relayAddress, 500), way: addresses.way },
     password: { set: password.set, works: password.works },
     browsers: value.browsers.map(({ id, name, method, synchronised, state, altered, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
       // Only a clear no is one.
@@ -61,6 +63,12 @@ function knownOf(value: unknown): Known | null {
     events: Array.isArray(value.events) ? value.events.filter(isEvent).map(({ at, event, browser }) => ({ at, event, browser })) : null
   };
 }
+// Each new try of the service is "connecting" for some seconds. While the relay stays away that is
+// still the same outage, so the page does not change its words with every try.
+const after = (before: Known | null, now: Known): Known => ({ ...now, stillAway: now.link === "connecting" && before !== null &&
+  shownLink(before) === "waiting" && now.mode === before.mode && now.epoch === before.epoch });
+// For the words about the connection only. Whatever decides something reads the link itself.
+export const shownLink = ({ link, stillAway }: Pick<Known, "link" | "stillAway">): RemoteLink => stillAway ? "waiting" : link;
 // The service took none of these for a request, so it did nothing.
 const notTaken = [400, 404, 405, 413, 415];
 // They end access, so they never wait for another answer.
@@ -77,7 +85,7 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
   let turn = 0;
 
   function set(next: Partial<RemoteState>) {
-    state = { ...state, ...next };
+    state = { ...state, ...next, ...next.now && { now: after(state.now, next.now) } };
     // Then it has happened, and the page offers every end.
     if (state.now?.open) state.mayOpen = false;
     for (const call of [...listeners]) call();
@@ -111,7 +119,7 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
     const isUnknown = !(answer && notTaken.includes(answer.status));
     if (isUnknown && opens.includes(wanted.do)) set({ mayOpen: true });
     await read();
-    return { kind: isUnknown ? "unknown" : "nothing" };
+    return isUnknown ? { kind: "unknown", ...state.status !== "read" && { unread: true } } : { kind: "nothing" };
   }
 
   function begin() {
@@ -154,18 +162,31 @@ export function useRemoteAccess() {
   return store && { ...state, ask: store.ask, read: store.read, latest: () => store.state().now };
 }
 
+// With either of these there is no link, whatever the mode says, and none comes by itself. So no
+// browser gets in, and none can be added.
+export const hasNoLink = ({ link }: Pick<Known, "link">) => link === "bad_address" || link === "broken";
+// Whether "Add a browser" can do anything now. A link made without a connection would lead nowhere
+// until there is one, and its time would run out. How many there can be is not looked at here.
+export const canAddBrowser = (now: Pick<Known, "open" | "link">) => now.open && now.link === "connected";
+export const badAddress = "The stored addresses cannot be used, so there is no connection.";
+export const otherAddress = `${badAddress} Enter other ones with “Change addresses”.`;
+
 export type RemoteProblem = { key: string; text: string };
 const still = (what: string) => `The credential store still has ${what}.`;
 const oldKeys: Record<OldRemoteEntry, string> = {
   access: still("the old key of a revoke"), browser: still("the key of a removed browser"),
   password: still("the key of an old password"), service: still("old keys of this service")
 };
-// What the operator has to hear of on every page. What is only being deleted is no problem.
+// What the operator has to hear of on every page. What is only being deleted is no problem. They
+// stand in one row, and only damage always comes first, so no other may begin with "It" or "Its".
 export const remoteProblems = (now: Known): RemoteProblem[] => [
   ...now.damaged === "numbers" ? [{ key: "damaged:numbers", text: "Its stored numbers are damaged, so remote access stays closed." }] : [],
   ...now.damaged === "rows" ? [{ key: "damaged:rows", text: "The stored entry of a browser is damaged, so remote access stays closed." }] : [],
   ...now.unsaved ? [{ key: "unsaved", text: now.folderSyncs ? "Something is not saved yet. A restart could undo it."
     : "Something is not saved for sure, because the folder of the service does not confirm it. A power cut could undo it." }] : [],
   ...now.undeleted.map(kind => ({ key: `undeleted:${kind}`, text: oldKeys[kind] })),
-  ...now.link === "refused" ? [{ key: "link", text: "The relay does not know this computer yet." }] : []
+  ...now.link === "refused" ? [{ key: "link", text: "The relay does not know this computer yet." }] : [],
+  // Over damage nobody can change the addresses, and what is said about the damage leads on.
+  ...now.link === "bad_address" && !now.damaged ? [{ key: "link:address", text: otherAddress }] : [],
+  ...now.link === "broken" ? [{ key: "link:broken", text: "The connection has stopped because of a fault. Start AgentRelay again." }] : []
 ];

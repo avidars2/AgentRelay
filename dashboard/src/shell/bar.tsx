@@ -2,12 +2,14 @@ import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useId, useReducer, useState } from "react";
 import { scenarios, variations, type Agent, type Connection, type Scenario } from "../contracts";
+import { useCover } from "../components/use-cover";
 import { useOverlay } from "../components/overlay";
 import { clock } from "../shared/format";
 import { isLive, type LiveSource } from "../shared/live";
 import type { PreviewSource } from "../shared/preview";
 import { findDesign, globalControls } from "../shared/registry";
 import { useWorkspace } from "../shared/workspace";
+import { CoverStrip } from "./cover-time";
 import { Boundary } from "./boundary";
 import { reloadPage } from "./reload";
 import { RemoteLine } from "./remote-line";
@@ -78,6 +80,7 @@ export function ShellBar() {
     </div>
     <Stale />
     <RemoteLine />
+    <CoverStrip />
   </header>;
 }
 
@@ -117,12 +120,12 @@ function Session({ source }: { source: LiveSource }) {
 
 const remotes = [
   [null, "Show the page at the machine", "Everything can be done there."],
-  ["full", "Show the page of a remote browser", "Without a relay. No proof is asked for yet."],
+  ["full", "Show the page of a remote browser", "Without a relay. Every touch is taken as given."],
   ["stricter", "Show it with the stricter view", "No full folder paths, no search, likely secrets hidden."]
 ] as const;
 
 function Simulate() {
-  const { preview, view, connection } = useWorkspace();
+  const { preview, view, connection } = useWorkspace(), { time } = useCover();
   const overlay = useOverlay();
   const note = useId();
   // The source holds what is armed. Choosing here changes no workspace state.
@@ -175,6 +178,9 @@ function Simulate() {
           <DropdownMenu.Separator className="menu-line" />
           {preview.setRemote && remotes.filter(([show]) => show !== (preview.remote ?? null)).map(([show, text, detail]) =>
             <DropdownMenu.Item key={text} className="menu-item" onSelect={() => preview.setRemote?.(show)}>{text}<small>{detail}</small></DropdownMenu.Item>)}
+          {time && <DropdownMenu.Item className="menu-item" onSelect={() => preview.endProofTime?.()}>Let the time of the last proof run out</DropdownMenu.Item>}
+          {time && <DropdownMenu.Item className="menu-item" onSelect={() => preview.loadAgain?.()}>Load the page of the remote browser again
+            <small>A reload ends the time.</small></DropdownMenu.Item>}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

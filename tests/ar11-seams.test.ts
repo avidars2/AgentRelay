@@ -523,9 +523,14 @@ test("only proofs.ts makes a proof, and only the assembly creates a remote trans
   // The assembly loads the folder in one place, only when it is told to, and names its types in another.
   assert.deepEqual(naming(/["'`][^"'`\n]*\/remote\/[^"'`\n]*["'`]/g).filter(file => file.startsWith("src") && file !== remote), [assembly]);
   const code = readFileSync(join(root, assembly), "utf8");
-  assert.deepEqual(code.match(/.*\.\/remote\/.*/g)!.map(line => line.trim()), ['import type { Remote, RemoteOptions } from "./remote/index.js";',
-    'const { createRemote } = await import("./remote/index.js");']);
+  assert.deepEqual(code.match(/.*\.\/remote\/.*/g)!.map(line => line.trim()), ['import type { Joined, JoinEvent, JoinSeams, Remote, RemoteOptions } from "./remote/index.js";',
+    'const { joinRemote } = await import("./remote/index.js");', 'const { createRemote } = await import("./remote/index.js");']);
   assert.match(code, /if \(options\.remote\) \{\n[^}]*const \{ createRemote \} = await import\(/);
+  assert.match(code, /if \(options\.remoteAccess\) \{\n\s*const \{ joinRemote \} = await import\(/);
+  // "Revoke all" says that all is frozen only when the messages followed it whole. isFrozen() of them is in ar4-messages.test.ts.
+  assert.match(code, /frozen: \(\) => isFrozen\(\) && messages\.isFrozen\(\)/);
+  // The freeze of a computer that is not linked, or that has said nothing about it, is not known. The rule then asks for more.
+  assert.deepEqual(code.match(/.*\bfrozenAt\b.*/g), ["          frozenAt: machine => machine === self ? false : devices.list().find(row => row.id === machine)?.connected ? channel?.isFrozen(machine) ?? null : null,"]);
   // The host has one rule, the one of this computer: its import and its type.
   assert.deepEqual(places(/\bmayAct\b/gi).filter(file => file === host("index")[0]), host("index", "index"));
   // As a rule of the relay it would allow every action without a proof.
@@ -593,10 +598,14 @@ test("in the service only role.ts and proofs.ts read the rule for a remote brows
   assert.deepEqual(naming(/\bshown\.sent\b/), [signIn, role]);
   assert.deepEqual(text(signIn).match(/.*\bshown\.sent\b.*/g), ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
   assert.deepEqual(text(role).match(/.*\bshown\.sent\b.*/g), ["  const seen = () => shown.sent.view(view());"]);
-  // Nobody makes one yet. The step that joins it has to make one for all of them.
-  assert.deepEqual(naming(/\bcreateShown\b/), [shown]);
-  // Nothing creates the facts yet, and nothing but proofs.allows is the rule of the relay's door.
-  assert.deepEqual(naming(/\bcreateRoleFacts\b/), [role]);
+  // One place joins the parts, and it makes one of each for all of them.
+  const join_ = join(remote, "join.ts");
+  assert.deepEqual(naming(/\bcreateShown\b/), [join_, shown]);
+  for (const [name, made] of [["createShown", 1], ["createMinutes", 1], ["createRoleFacts", 1], ["createBrowsers", 1], ["createLocalRemote", 1], ["createEnrolments", 1], ["createRevoke", 1], ["new RemoteState", 1]] as const) {
+    assert.deepEqual(files.flatMap(file => text(file).match(new RegExp(`(?<!function )\\b${name}\\(`, "g"))?.map(() => file) ?? []), Array(made).fill(join_), name);
+  }
+  // Nothing else creates the facts, and nothing but proofs.allows is the rule of the relay's door.
+  assert.deepEqual(naming(/\bcreateRoleFacts\b/), [join_, role]);
   assert.deepEqual(files.flatMap(file => text(file).match(/\bmayAct: .*allows.*/g) ?? []), ["mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
   assert.deepEqual(naming(/\bproofs\.allows\b/), [join(remote, "browsers.ts")]);
 });

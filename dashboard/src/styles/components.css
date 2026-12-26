@@ -10,8 +10,11 @@
   .btn-danger { border-color: var(--danger); color: var(--danger); }
   .btn-quiet { background: transparent; border-color: transparent; color: inherit; }
   .btn[aria-disabled=true] { opacity: .62; cursor: not-allowed; border-style: dashed; }
+  .tier-origin { display: block; max-width: 34rem; color: var(--warn); font-size: .8125rem; }
   .btn-why { color: var(--muted); font-size: .8125rem; max-width: 34rem; vertical-align: middle; align-self: center; }
   .needs-proof { font-weight: 600; }
+  /* Outside the part that scrolls, so on a small screen it is in sight before the tap. */
+  .dialog-proof { display: grid; gap: .25rem; margin-top: .75rem; }
   .btn-primary[aria-disabled=true] { background: transparent; color: var(--text); border-color: var(--line); }
 
   .chip {

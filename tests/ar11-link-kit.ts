@@ -22,7 +22,8 @@ const publicKeyOf = (raw: Uint8Array) => createPublicKey({ key: Buffer.concat([B
 export const room = roomKey("link");
 export const serviceSeed = made("service link");
 // psk: it has the link of an enrolment, and this is the shared key.
-export type Browser = { name: string; knock: Buffer; digest: Buffer; key: KeyObject; psk?: Buffer; entry: Extract<Knock, { purpose: "browser" }> };
+// at: another service than the one of this kit.
+export type Browser = { name: string; knock: Buffer; digest: Buffer; key: KeyObject; psk?: Buffer; at?: { workspace: Buffer<ArrayBuffer>; service: Buffer<ArrayBuffer> }; entry: Extract<Knock, { purpose: "browser" }> };
 export function person(name: string): Browser {
   const knock = made(`knock ${name}`), key = exchangeKey(made(`browser ${name}`));
   const digest = sha256(knock);
@@ -154,7 +155,7 @@ export function createDial() {
 // A page of a browser on such a link. It answers nothing by itself.
 export function openPage(link: Link, n: number, who: Browser, key = who.key) {
   const texts: string[] = [];
-  const side = initiator(key, who.psk);
+  const side = initiator(key, who.psk, who.at?.workspace, who.at?.service);
   let keys: ReturnType<typeof side.third> | null = null;
   let looked = 0, opened = 0, said = 0, welcome = false;
   let parts: Buffer[] = [];

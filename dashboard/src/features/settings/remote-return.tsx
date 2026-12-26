@@ -4,9 +4,9 @@
 import { useRef, useState } from "react";
 import type { Capability } from "../../contracts";
 import type { ManagedBrowser } from "../../live/contracts/remote";
-import type { Known, Told } from "../../shared/remote-access";
+import { hasNoLink, type Known, type Told } from "../../shared/remote-access";
 import { RemoteDialog, type Remote } from "./remote-forms";
-import { saidOf, synchronised, when, type Said } from "./remote-words";
+import { noAdding, saidOf, synchronised, when, type Said } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 type Row = Readonly<ManagedBrowser>;
@@ -104,8 +104,8 @@ export function LetBackIn({ remote, now, gate, heard: { marks, hear, hearCheck }
       You can turn access on now and add them again.</p>
       <p>It is also so after a “Start over” that was not finished. Then this does nothing and says so, and you start over again.</p></>}
     <div className="settings-choices"><label className="check"><input type="checkbox" checked={ticked === "nobody"} onChange={() => setTicked(ticked === "nobody" ? [] : "nobody")} />
-      <span>Nobody yet<small>Access opens, and nobody gets in. {rows.length > 0 && "All of these stay suspended. "}Then you can add a browser{
-        rows.length > 0 && ", or let one back in later"}.</small></span></label></div>
+      <span>Nobody yet<small>Access opens, and nobody gets in. {rows.length > 0 && "All of these stay suspended. "}{hasNoLink(now) ? noAdding
+        : `You can add a browser once there is a connection${rows.length ? ", or let one back in later" : ""}.`}</small></span></label></div>
     {rows.length > 0 && <Warning />}
   </RemoteDialog>;
 }

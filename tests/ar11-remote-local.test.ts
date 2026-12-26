@@ -494,7 +494,7 @@ test("try again deletes the old key once, at the machine only, and says done onl
 
 test("a deletion that is under way is no reason to warn, and nobody asks for it twice", async t => {
   // What a request that worked still has the store do after its answer.
-  for (const [before, body, at, deleting] of [[[], { do: "change_addresses", addresses: moved }, 1, ["browser", "access"]], [[{ do: "change_addresses", addresses: moved }], { do: "start_over" }, 4, ["service"]],
+  for (const [before, body, at, deleting] of [[[], { do: "change_addresses", addresses: moved }, 1, ["browser", "access"]], [[{ do: "change_addresses", addresses: moved }], { do: "start_over" }, 4, ["access", "service"]],
     [[], { do: "remove_password" }, 1, ["password"]]] as const) {
     const { of, at: page } = await full(t);
     for (const first of before) await page.ask(first);
@@ -778,6 +778,73 @@ test("start over with addresses leaves no browser in, also when a place fails or
   assert.deepEqual(third.rows(), { [id(1)]: "removed", [id(2)]: "removed" });
 });
 
+test("start over writes nothing over a database that could only not be read at the start", async t => {
+  const of = await ready(t), before = of.dump(), vault = [...of.vault], { connect } = of;
+  let fails = true;
+  of.connect = () => {
+    const db = connect();
+    return new Proxy(db, { get(target, key) {
+      if (key === "prepare" && fails) return () => { fails = false; throw Error("Simulated failure of one read"); };
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+  };
+  assert.deepEqual(await of.restart(), no("damaged"));
+  assert.deepEqual([fails, of.state.damaged, of.state.addresses, of.rows()], [false, "numbers", null, {}]);
+  of.calls.length = 0;
+  const at = await bare(t, of);
+  assert.deepEqual(await at.answer({ do: "start_over", addresses: moved }), no("database"));
+  await of.idle();
+  assert.deepEqual([of.dump(), [...of.vault], of.hasPermit(), of.calls], [before, vault, true, []]);
+  // The read at the call fails too. That says nothing about the numbers, so it is no damage either.
+  fails = true;
+  assert.deepEqual([await of.state.startOver(moved), fails], [no("database"), false]);
+  await of.idle();
+  assert.deepEqual([of.dump(), [...of.vault], of.hasPermit(), of.calls], [before, vault, true, []]);
+  // A restart brings everything back.
+  assert.deepEqual([await of.restart(), of.inside(), of.state.addresses], [ok, both, addresses]);
+});
+
+test("start over with addresses when a place fails, beside a damaged row, and with the page apart", async t => {
+  // The database fails: nothing has happened but a revoke, and nobody is in, also after a restart.
+  const of = await ready(t), at = await bare(t, of);
+  of.db.exec("UPDATE dash_remote_self SET relayAddress='file:///etc'");
+  await of.restart();
+  const stored = of.dump();
+  of.failing.add("database");
+  assert.deepEqual(await at.answer({ do: "start_over", addresses: moved }), no("database"));
+  await of.idle();
+  assert.deepEqual([of.dump() === stored, of.rows(), of.inside(), of.state.open, of.hasPermit()],
+    [true, { [id(1)]: "suspended", [id(2)]: "suspended" }, [], false, false]);
+  assert.deepEqual([await of.restart(), of.inside(), of.state.mode, of.hasPermit()], [no("revoked"), [], "revoked", false]);
+
+  // A damaged row beside a refused address. The page may also be served from another place.
+  const apart = { page: "https://pages.example.com", relayAddress: "wss://new.example.com", way: "apart" } as const;
+  const second = await ready(t), there = await bare(t, second);
+  second.db.exec(`UPDATE dash_remote_self SET relayAddress='file:///etc'; UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`);
+  await second.restart();
+  assert.equal(second.state.damaged, "rows");
+  const over = await there.ask({ do: "start_over", addresses: apart });
+  await second.idle();
+  assert.deepEqual([over.answer, over.now.addresses, over.now.damaged, over.now.mode, over.now.open], [ok, apart, null, "off", false]);
+  assert.deepEqual([second.rows(), second.entries("browser"), second.entries("remote.access"), second.entries("remote.key"), second.hasPermit()],
+    [{ [id(2)]: "removed" }, [], [names.access(3)], [names.key(2)], false]);
+
+  // The store takes the first new entry and refuses the second one. The numbers are sound.
+  const third = await ready(t), here = await bare(t, third), { set } = third.store;
+  third.db.exec("UPDATE dash_remote_self SET page=NULL");
+  await third.restart();
+  let writes = 0;
+  third.store.set = async (name, secret) => { if (++writes === 2) throw Error("Simulated failure of one write"); return set(name, secret); };
+  const failed = await here.ask({ do: "start_over", addresses: moved });
+  await third.idle();
+  assert.deepEqual([failed.answer, writes, failed.now.addresses, failed.now.mode, failed.now.open], [no("store_locked"), 2, null, "revoked", false]);
+  assert.deepEqual([third.rows(), third.inside(), third.hasPermit()], [{ [id(1)]: "removed", [id(2)]: "removed" }, [], false]);
+  assert.deepEqual(await here.answer({ do: "start_over", addresses: moved }), ok);
+  await third.idle();
+  assert.deepEqual([third.entries(), third.state.undeleted], [[names.access(4), names.key(3), names.room(3)], []]);
+});
+
 test("set-up writes nothing over a damaged row, and off is the way out", async t => {
   const of = await ready(t);
   of.db.exec(`UPDATE dash_remote_self SET keySet=0; UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`);
@@ -802,9 +869,11 @@ test("only local.ts calls what checks nothing itself, and only the route of the 
     assert.deepEqual(calling(new RegExp(`\\bstate\\s*\\??\\.\\s*${name}\\b`)), name === "lock" ? [] : [local, ...more], name);
   }
   assert.deepEqual(calling(/\benrolments\s*\??\.\s*(start|show|confirm|cancel)\b/), [local]);
-  // Slice 7c adds the assembly here, and nothing else.
-  assert.deepEqual(calling(/\bcreateLocalRemote\b/), [local]);
-  assert.deepEqual(calling(/\b[lL]ocalRemote\b/), ["dashboard/host/api.ts", "dashboard/host/index.ts", local]);
+  // The joining makes it, and the assembly hands it to the host and to nobody else.
+  assert.deepEqual(calling(/\bcreateLocalRemote\b/), ["dashboard/remote/join.ts", local]);
+  assert.deepEqual(code.get("dashboard/assembly.ts")!.match(/.*\b(localRemote|joined\.local)\b.*/g)?.map(line => line.trim()),
+    ["...remote && { createRemote: remote.takeDoor }, ...joined && { createRemote: joined.takeDoor, localRemote: joined.local },"]);
+  assert.deepEqual(calling(/\b[lL]ocalRemote\b/), ["dashboard/assembly.ts", "dashboard/host/api.ts", "dashboard/host/index.ts", local]);
   assert.deepEqual(code.get("dashboard/host/index.ts")!.match(/.*\blocalRemote\b.*/g), ["  localRemote?: LocalRemote;",
     "  const api = createApi({ gate, exchange: access.exchange, door, localRemote: options.localRemote });"]);
   assert.deepEqual(calling(/\bpaths\.remote\b|\/api\/remote/), ["dashboard/host/api.ts"]);

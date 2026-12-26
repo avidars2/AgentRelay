@@ -15,7 +15,10 @@ import {
   clocksOf, createLink, createTurns, dialRelay, mostBrowsers, readAddress, roomKeyOf, workspaceOf,
   type Dial, type DialSeams, type LinkEvent, type LinkState, type Moment, type Receiver, type Speaker, type Wire
 } from "./link.js";
+import { join, type JoinOptions, type JoinSeams } from "./join.js";
 import { privateKeyOf } from "./seal.js";
+
+export type { JoinEvent, JoinSeams, Joined } from "./join.js";
 
 export const remoteBounds = {
   browsers: mostBrowsers,
@@ -94,6 +97,8 @@ export type RemoteOptions = {
   // anything is computed for a browser. stop() is called when the generator of this computer is
   // broken, because no link works after that. Absent: nobody is enrolled.
   enrolments?: Pick<Enrolments, "meet" | "stop">;
+  // What the links before this one have used, see channel.ts. Absent: there were none.
+  usedKeys?: Set<string>;
   clocks: Clocks;
   timers: Timers;
   log?(event: RemoteEvent): void;
@@ -225,7 +230,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
   }
 
   const ends = createServiceEnds({
-    key: privateKeyOf(options.serviceKey), workspace, clocks, timers,
+    key: privateKeyOf(options.serviceKey), workspace, clocks, timers, ...options.usedKeys && { usedKeys: options.usedKeys },
     onRepeatedKey() {
       broken = true;
       log({ event: "repeatedKey" });
@@ -575,3 +580,6 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     stop: () => stopped ??= stop()
   };
 }
+
+// All of remote access for one service, with its state, its browsers and its links. See join.ts.
+export const joinRemote = (options: JoinOptions, seams: JoinSeams = {}) => join(options, seams, createRemote);

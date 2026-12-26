@@ -12,9 +12,11 @@ The shipped program does not use this yet. There are this document, the shared v
 [test vectors](#test-vectors), the code of both ends without a network, the relay, and what joins
 each end to it. The browser's end and the page's connection are in `dashboard/src/live/remote/`. The
 service's end is in `src/dashboard/remote/`, where `link.ts` and `index.ts` join it to the relay and to
-the host. The relay is in `relay/` and can run [as its own app](#the-relay-as-its-own-app). No option of
+the host, and `join.ts` joins the stored state, the enrolments, the sign-in and the page at the machine
+to that. The relay is in `relay/` and can run [as its own app](#the-relay-as-its-own-app). No option of
 the shipped program starts the service's side, and it is not loaded without one. A page that a relay
-serves connects by itself, but only with the record of an enrolment, and nothing makes one yet.
+serves connects by itself, but only with the record of an enrolment. The code that makes one is in
+`dashboard/src/live/remote/enrol.ts`, and no page calls it yet.
 
 **P1** to **P12** mark places where the design allowed two readings or said nothing. All are
 decided. They are listed under [decided points](#decided-points).
@@ -327,8 +329,12 @@ a beat is made. If it joined later, a message with a newer `seen` could leave be
 before `seen` is read or after the place is taken. Nothing holds the queue while the page
 waits for the operator, for example for a passkey, or no beat would be answered. What he then
 gives is a new message with a `seen` of its own. For an action with such a proof the 60
-seconds therefore count from the touch, or from sending the password, and from the first
-press it is at most about three minutes. The exact rule belongs to the document of #49.
+seconds therefore count from the touch, or from sending the password. The page asks for the
+challenge with `prove_begin` when the dialog opens and not at a press, because the prompt of the
+device has to open directly in the tap. It asks again when the action changes and when a request
+gets old. From the last of these requests it is at most about three minutes: 60 seconds until the
+service has it, and the 120 seconds that a request lives. The exact rule belongs to the document
+of #49.
 
 Beats of the service wait their turn in this queue too, also behind a full window.
 
@@ -528,9 +534,14 @@ key, a relay could replay messages 1 and 3 of an old connection, and both transp
 would return. So the service remembers digests of its last 4,096 ephemeral public
 keys, those of channels and of enrolments together, and ends remote access with an error if one
 comes again. An open enrolment ends with it. The memory outlives a lost connection to the relay, so a
-key from before is noticed after it too. Remote access stays off until the program starts anew. That also
-has to hold when it is turned off and on, and then the service makes a new link object. Keeping it so
-over those is part of step 7c, which joins the parts.
+key from before is noticed after it too. Remote access stays off until the program starts anew, also when
+it is turned off and on. Each opening makes a new link object, and all of them share the one memory. The page
+at the machine shows it as `broken`. Every sign-in that is stored ends once with it, so each browser needs a
+new proof after the restart. That takes open access: when the fault comes in the last words after "Off", the sign-ins
+end when access is opened again before the restart, and otherwise they stay. Stored addresses are looked at before each link is made. When they may not be
+used there is no link, and the page at the machine shows `bad_address`. Other addresses lead out of that.
+Only the start looks at them before it asks the credential store. "On", "Try again" and "Let back in" ask the store
+first and then make no link.
 A relay can send a recorded message 1 again as often as the
 [limits](#what-the-service-allows-a-relay) allow, and each one makes the service remember a new key. So
 it can push old digests out. That matters only if the generator of the computer repeats itself.
@@ -927,6 +938,13 @@ one ends, its digest stays in the list until its last message is out, or for 2,0
 then, and until then its knock is unknown. The new list can also have to wait for the goodbye of a browser that
 is removed meanwhile, so together it can take up to 4,000 ms. Its end is not a `bye`: a page that is too slow, or that is gone
 from the list, is cut without a word. Nothing in the shipped program makes a link yet.
+
+When access ends, by "Off", a revoke or a lock, no list follows. The pages hear their goodbye, and 2,000 ms later
+the service closes its connection to the relay. One that is not connected at that moment, or is lost meanwhile, is given
+up at once. After "Revoke all" from a page they count from the answer to that
+page, which can wait 8,000 ms for the credential store. Whoever turns access on again before that gets a new
+connection, once the old one is gone. There are never two. A list that cannot be used ends remote access until the
+program starts anew, because with the old one a removed browser would keep its place at the relay.
 
 When the service ends a browser, what that browser had sent already still comes. The relay lets a browser
 send 120 messages at once, so a low bound would let one enrolled browser end the link for all others.

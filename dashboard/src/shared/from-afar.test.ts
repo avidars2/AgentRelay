@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { IntentBody, Scenario, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
-import { highest, isAtMachine, mayFromAfar, proofText } from "./from-afar";
+import { highest, isAtMachine, isOvertaken, mayFromAfar, proofText } from "./from-afar";
 import { plainSent, stricterSent } from "./remote-view";
 
 const yes = { available: true } as const;
@@ -40,7 +40,7 @@ test("the clock of now counts for the end of a session, not the one of the view"
   const view = viewOf("Joined chats"), flint = view.agents.find(agent => agent.id === "flint")!;
   const body = { kind: "session", agentId: "flint", durationMs: 7_200_000, confirmed: false, policyVersion } as const;
   expect(mayFromAfar(yes, body, view, flint.session!.expires - 7_200_000)).toEqual({ available: true });
-  expect(mayFromAfar(yes, body, view, flint.session!.expires - 7_200_000 + 1)).toEqual({ available: true, proof: "later_end" });
+  expect(mayFromAfar(yes, body, view, flint.session!.expires - 7_200_000 + 1)).toMatchObject({ available: true, proof: "later_end" });
 });
 
 test("a move that the service did not name is at the machine", () => {
@@ -82,4 +82,15 @@ test("the words for a proof and for the highest number", () => {
   expect(highest(view, 5, "Up to 120.")).toBe("Up to 120.");
   expect(highest(plainSent.view(view), 5, "Up to 120.")).toBe("Up to 5, the number that holds now. A higher one can be set only at the machine.");
   expect(highest(plainSent.view(view), null, "From 1 to 120.")).toBe("There is no limit now. From 1 to 120.");
+});
+
+test("an action that names how many messages wait is compared by its own number, whatever the page showed at first", () => {
+  const view = (waitingFromAfar: number | null) => ({ ...viewOf("Joined chats"), waitingFromAfar });
+  const body = (waiting?: number) => ({ kind: "chain_resume", ...waiting !== undefined && { waiting }, policyVersion: view(0).policyVersion }) as const;
+  // A retry is opened with the view of now, so both views are the same.
+  for (const now of [2, 4, 0, null]) expect(isOvertaken(body(3), view(now), view(now)), String(now)).toBe(true);
+  expect(isOvertaken(body(3), view(3), view(3))).toBe(false);
+  expect(isOvertaken(body(3), view(3), view(2))).toBe(true);
+  // The page at the machine names none.
+  expect(isOvertaken(body(), view(3), view(2))).toBe(false);
 });

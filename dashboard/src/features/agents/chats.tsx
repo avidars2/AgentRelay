@@ -12,6 +12,7 @@ import { standalone, useAgentActions, type FlowOf } from "./actions";
 import { capital, count, findAgent, firstBlock } from "./model";
 import { CodexPrograms, WakeProgram } from "./codex-program";
 import { OwnRestarts } from "./own";
+import { LetGoOn } from "./go-on";
 import { Gone, Outdated, TooHigh } from "./parts";
 import { TextWait } from "./text-wait";
 import { Unattended, WorkNote } from "./unattended";
@@ -183,12 +184,10 @@ function StoppedList({ rows, why, open }: { rows: Stopped[]; why: (row: Stopped)
   </>;
 }
 
-// From afar the service wants to be told how many waiting messages this lets through.
-const noNumber = "Only at the machine. This page does not know yet how many of your waiting messages it would let through.";
-
 // Texts of agents that a limit stopped, and the only button that lets them go
 // on. Unread copies of the orchestrator are another matter: only reading helps.
-export function EndedChains({ open = true }: { open?: boolean }) {
+// button: false where the one beside the box for a message is on the same page.
+export function EndedChains({ open = true, button = true }: { open?: boolean; button?: boolean }) {
   const { view } = useWorkspace();
   const { chains } = view;
   if (!chains) return null;
@@ -197,17 +196,10 @@ export function EndedChains({ open = true }: { open?: boolean }) {
   return <>
     <WorkNote />
     {ended.length > 0 && <div className="callout agent-ended" data-tone="warn">
-      <p><strong>A limit stopped messages of agents.</strong> {view.remote ? "They go on when you write to an agent or resume one at the machine. A message or a resume from a remote browser does not let them go on."
+      <p><strong>A limit stopped messages of agents.</strong> {view.remote ? "They go on when you write to an agent or resume one at the machine. A message or a resume from a remote browser leaves them stopped, so press “Let them go on” " + (button ? "for that." : "beside the message box for that.")
         : "They go on when you write to an agent, when you resume an agent or the workspace, or with this button."}</p>
       <StoppedList rows={ended} why={row => whyEnded(row, chains)} open={open} />
-      <ActionDialog kind="chain_resume" title="Let agents go on writing" confirm="Let them go on" trigger="Let them go on"
-        blocked={view.remote ? noNumber : null}
-        impact={seen => <>
-          <p>Every agent may write again where a role communication limit allows it. All chains and counts of the whole workspace start at 0.</p>
-          <p>A message that was refused was not stored, so it is not sent now. The agent has to write it again.</p>
-          <Outdated seen={seen} />
-        </>}
-        body={seen => ({ kind: "chain_resume", policyVersion: seen.policyVersion })} />
+      {button && <LetGoOn />}
     </div>}
     {copiesFull.length > 0 && <div className="callout agent-ended" data-tone="warn">
       <p><strong>Too many unread copies wait for {lead}.</strong> These agents can write only to {lead} until {lead} reads

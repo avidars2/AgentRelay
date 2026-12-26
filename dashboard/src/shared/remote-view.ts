@@ -70,10 +70,12 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
     agents: { each: { fields: {
       id: "as it is", kind: "send", unlisted: "send", home: { fields: { tier: "send", paused: "send" } }, takesTasks: "send", keptHere: "send",
       worksAt: { each: { fields: { machine: "as it is", tasks: "send", running: "send", primary: "send", paused: "send" } } },
-      name: "masked", fingerprint: "as it is", awaySince: "send", machine: "as it is", role: "send", primary: "send", tier: "send", state: "send",
+      name: "masked", named: "send", fingerprint: "as it is", awaySince: "send", machine: "as it is", role: "send", primary: "send", tier: "send", state: "send",
       provider: "masked", model: "masked", usage: { fields: { used: "send", limit: "send", unit: "masked", resetsAt: "send" } }, reportsTo: "as it is",
       session: { fields: { expires: "send", paused: "send" } }, messaging: { fields: { available: "send", reason: "masked" } },
       textsWaiting: "send", textsFromOwn: "send", textsLapsed: "send", claims,
+      // For whoever raises a tier, and that is only at the machine.
+      tierFromAfar: "leave out",
       // yours: that a message of the operator passes a limit on wakes. One from afar does not.
       reach: { fields: { way: "send", reason: "masked", yours: "leave out" } },
       wake: { fields: { enabled: "send", perHour: "send" } },
@@ -109,6 +111,8 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
       copiesFull: { each: { fields: { at: "send", sender: "as it is", to: address, replyTo: "as it is", reported: "send" } } },
       unattended: { fields: { until: "send", mostHours: "send" } }
     } },
+    // A number and nothing of any message. The page has to name it.
+    waitingFromAfar: "send",
     textWait: { fields: { hours: "send", mostHours: "send", waitingSince: { each: "send" } } },
     own: { fields: { restarts: "send", mostRestarts: "send", roomAt: "send",
       routes: { each: { fields: { from: "send", to: "send", tier: "send", machine: "as it is" } } } } },

@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Button, Chip, Field } from "../../components/ui";
 import type { Capability } from "../../contracts";
 import type { ManagedBrowser } from "../../live/contracts/remote";
-import type { Known } from "../../shared/remote-access";
+import { canAddBrowser, type Known } from "../../shared/remote-access";
 import { RemoteDialog, type Remote } from "./remote-forms";
 import { LetBackOne, markOf, markText, methodText, type Hear, type Heard } from "./remote-return";
-import { eventText, isolated, notHere, openedAgain, removedText, saidOf, when } from "./remote-words";
+import { eventText, isolated, knowsLink, noAdding, notHere, openedAgain, removedText, saidOf, when } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 type Row = Readonly<ManagedBrowser>;
@@ -64,7 +64,8 @@ export function Browsers({ remote, now, gate, whole, heard }: {
   const removed = now.browsers.filter(row => row.state === "removed").sort((a, b) => (b.removedAt ?? 0) - (a.removedAt ?? 0));
   return <div className="settings-control">
     <p>{here.length ? `${here.length} of up to ${now.mostBrowsers} added, ${keys} with a passkey and ${here.length - keys} with the password.` : "None is added."}</p>
-    <AddBrowserPlace />
+    {canAddBrowser(now) && <AddBrowserPlace />}
+    {now.link !== "none" && knowsLink(now) && !canAddBrowser(now) && <p>{noAdding}</p>}
     {here.length > 0 && <>
       <ul className="settings-browsers" aria-label="Remote browsers">{here.map(row =>
         <BrowserRow key={row.id} remote={remote} now={now} row={row} gate={gate} whole={whole} heard={heard} />)}</ul>

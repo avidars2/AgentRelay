@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field } from "../../components/ui";
 import type { WorkspaceView } from "../../contracts";
+import { chooseLeaving, coverOf, endsOnLeaving } from "../../shared/cover";
 import { highest } from "../../shared/from-afar";
 import { useWorkspace } from "../../shared/workspace";
 import { Outdated } from "../agents/parts";
@@ -82,6 +83,19 @@ function Minutes() {
   </div>;
 }
 
+// Only on the page of a remote browser, because the choice is kept in that browser.
+function Leaving() {
+  const [on, setOn] = useState(endsOnLeaving), [kept, setKept] = useState(true);
+  return <div className="settings-control">
+    <label className="check"><input type="checkbox" checked={on} onChange={event => {
+      setKept(chooseLeaving(event.target.checked));
+      setOn(endsOnLeaving());
+    }} /><span>End the time when I leave this page
+      <small>For example for another app, another tab, or when the screen goes dark. It counts for this browser.</small></span></label>
+    {!kept && <p className="callout" data-tone="warn" role="alert">This browser did not store the choice. The box shows what counts now.</p>}
+  </div>;
+}
+
 function Places() {
   const { view } = useWorkspace();
   const now = view.remotePlaces;
@@ -123,12 +137,13 @@ function NumberChange({ kind, now, least, most, damaged, open: opener, title, la
 }
 
 export function RemoteControls() {
-  const { view } = useWorkspace();
+  const { view, source } = useWorkspace();
   return <>
     <Reasons kinds={["remote_view", "remote_minutes", "remote_places"]} />
     <Facts rows={[
       ...view.remoteView ? [["What remote browsers see", <ViewChoice />] as [string, ReactNode]] : [],
       ...view.remoteMinutes ? [["Time of one proof", <Minutes />] as [string, ReactNode]] : [],
+      ...view.remote && view.remoteMinutes?.minutes && coverOf(source) ? [["When you leave", <Leaving />] as [string, ReactNode]] : [],
       ...view.remotePlaces ? [["Waiting messages", <Places />] as [string, ReactNode]] : []
     ]} />
   </>;

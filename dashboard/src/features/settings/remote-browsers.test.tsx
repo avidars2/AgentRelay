@@ -78,6 +78,57 @@ test("each browser has its name, its method, its dates and its marks", async () 
   for (const name of list().querySelectorAll("strong")) expect(name.firstElementChild!.tagName).toBe("BDI");
 });
 
+const links = ["none", "connecting", "connected", "waiting", "refused", "replaced", "bad_address", "broken"] as const;
+const noAdding = "No browser can be added while there is no connection.";
+const place = () => within(panel()).queryByText(/^Add a browser: /);
+// The state of the double, with more over it.
+const over = (more: () => Partial<RemoteAccess>) => (wanted: RemoteRequest | undefined, double: SendRemote) =>
+  wanted ? null : double().then(answer => ({ status: 200, body: { ...answer!.body as RemoteAccess, ...more() } }));
+
+test("the place for adding a browser is there only while access is open and connected", async () => {
+  let more: Partial<RemoteAccess> = {};
+  await show(undefined, over(() => more));
+  for (const link of [...links, "newer" as "none"]) for (const open of [true, false]) {
+    more = { link, open };
+    await situation("On and connected");
+    expect(place() !== null, `${link} ${open}`).toBe(link === "connected" && open);
+  }
+});
+
+test("why no browser can be added is said for every link that is known not to stand", async () => {
+  let more: Partial<RemoteAccess> = {};
+  await show(undefined, over(() => more));
+  for (const [link, whileOpen, whileClosed] of [["none", false, false], ["connecting", true, true], ["connected", false, true], ["waiting", true, true],
+    ["refused", true, true], ["replaced", true, true], ["bad_address", true, true], ["broken", true, true], ["newer" as "none", false, false]] as const) {
+    for (const [open, is] of [[true, whileOpen], [false, whileClosed]] as const) {
+      more = { link, open };
+      await situation("On and connected");
+      expect(fact("Remote browsers").textContent!.split(noAdding).length - 1, `${link} ${open}`).toBe(is ? 1 : 0);
+    }
+  }
+});
+
+test("the return says that a browser can be added only once there is a connection", async () => {
+  let more: Partial<RemoteAccess> = {};
+  const { user } = await show("Revoked", over(() => more));
+  for (const name of ["Revoked", "Revoked, and no browser is left"]) for (const link of links) for (const open of [true, false]) {
+    const what = `${name} ${link} ${open}`;
+    more = { link, open };
+    await situation(name);
+    await user.click(button("Let back in"));
+    const said = nobody().closest("label")!;
+    expect(said, what).toHaveTextContent("Access opens, and nobody gets in.");
+    if (link === "bad_address" || link === "broken") {
+      expect(said, what).toHaveTextContent(noAdding);
+      expect(said, what).not.toHaveTextContent("You can add a browser");
+    } else {
+      expect(said, what).toHaveTextContent(name === "Revoked" ? /You can add a browser once there is a connection, or let one back in later\.$/ : /You can add a browser once there is a connection\.$/);
+      expect(said, what).not.toHaveTextContent(noAdding);
+    }
+    await user.click(button("Keep as is", dialog()));
+  }
+});
+
 test("a new name is sent as it was typed without the spaces around it, and a refused one says why", async () => {
   const { user, sent } = await show();
   await user.click(button("Rename Pocket phone"));
@@ -263,9 +314,13 @@ test("Let back in has nothing ticked, shows only what is sealed, and names the e
   await user.click(ticks()[0]!);
   await user.click(button("Let back in", dialog()));
   expect(sent).toEqual([{ do: "let_back_in", epoch: 3, browsers: [id(1)] }]);
-  expect(fact("Access")).toHaveTextContent("On. The remote browsers");
+  expect(fact("Access")).toHaveTextContent("On. The service is connecting to the relay.");
   expect(entry("Pocket phone")).not.toHaveTextContent("Suspended");
   expect(entry("Kitchen tablet")).toHaveTextContent("Suspended");
+  // Once it is connected, the next answer says so.
+  await source.remoteAccess!({ do: "start" });
+  await rename(user, "Kitchen tablet", "Hall tablet");
+  expect(fact("Access")).toHaveTextContent("On. The remote browsers that you added can get in.");
 });
 
 test("opening it again starts without a tick, and it says when it lets nobody in", async () => {
@@ -556,7 +611,7 @@ test("a refused return names the browser, takes its tick and lets nobody in", as
     expect(ticks().map(item => [item.checked, item.disabled])).toEqual([0, 1].map(index => [index !== who, index === who]));
     expect(fact("Access")).toHaveTextContent("Ended");
     await user.click(button("Let back in", dialog()));
-    expect(fact("Access")).toHaveTextContent("On. The remote browsers");
+    expect(fact("Access")).toHaveTextContent("On. The service is connecting to the relay.");
     cleanup();
     source.close();
   }
