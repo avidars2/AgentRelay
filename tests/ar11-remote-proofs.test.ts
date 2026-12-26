@@ -747,7 +747,8 @@ test("a page at localhost proves something only where a test asks for it", async
   const answer = () => phone.get({ challenge, origin: page, party: "localhost" });
   for (const localPage of [undefined, false, true]) {
     const of = world(t);
-    assert.deepEqual(await of.open(undefined, { localPage }).setUp({ ...addresses, page }), { ok: true });
+    if (!localPage) assert.deepEqual(await of.open(undefined, { localPage }).setUp({ ...addresses, page }), { ok: false, why: "address" });
+    assert.deepEqual(await of.open(undefined, { localPage: true }).setUp({ ...addresses, page }), { ok: true });
     of.abandon();
     enrol(of, 1, () => phone.row());
     assert.deepEqual(await of.open(undefined, { localPage }).turnOn(), { ok: true });

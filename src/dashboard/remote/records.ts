@@ -56,8 +56,8 @@ export type Self = {
 export type Stored = { self: Self; browsers: Browser[] };
 // The names of entries are made from ids and numbers, and the file can be edited. sound: the
 // numbers are numbers. whole: every row is one that this program can have written. The rows
-// that are not are left out.
-export type Loaded = { stored: Stored; sound: boolean; whole: boolean };
+// that are not are left out. dropped: their ids, as far as they can be ids.
+export type Loaded = { stored: Stored; sound: boolean; whole: boolean; dropped: string[] };
 
 export type RemoteEvent = "enrolled" | "removed" | "revoked" | "locked" | "returned" | "wrong_password" |
   "link_used_twice" | "counter_went_back" |
@@ -93,6 +93,8 @@ const ids = /^[a-f0-9]{32}$/;
 // Far below what a number can hold exactly, so each one that is accepted can still rise.
 const highest = 2 ** 48;
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= highest;
+// Numbers from the clock begin below this, so that each one can still rise for a long time.
+export const highestStart = 2 ** 47;
 // A time that may be stored or signed. A row with any other one could not be read again.
 export const wholeTime = (time: number) => count(time) && time > 0;
 // Independent of the order of rows and fields.
@@ -100,6 +102,12 @@ const shape = ({ self, browsers }: Stored) => JSON.stringify([self, [...browsers
   (_, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value);
 const flag = (value: unknown) => Number(value) === 1;
+// Whether the numbers are numbers, and fit each other.
+const soundOf = (self: Self & { revision: number }) => [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
+  ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked", "locked"].includes(self.mode) &&
+  self.lastEpoch >= self.epoch && self.lastKeySet >= self.keySet &&
+  // Otherwise the next password would get the name of this one.
+  (!self.password || (self.password.number > 0 && self.password.number <= self.lastPassword)) && (self.mode === "off" || self.epoch > 0);
 
 // The non-secret facts about remote access. New tables only, so an older build that opens
 // the same database does not notice them.
@@ -142,21 +150,35 @@ export class RemoteRecords {
       stored = this.read();
     } catch {
       return { stored: { self: { mode: "off", epoch: 0, lastEpoch: 0, keySet: 0, lastKeySet: 0, addresses: null, password: null,
-        lastPassword: 0, leftovers: [] }, browsers: [] }, sound: false, whole: false };
+        lastPassword: 0, leftovers: [] }, browsers: [] }, sound: false, whole: false, dropped: [] };
     }
     const { self, browsers } = stored;
-    const sound = [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
-      ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked", "locked"].includes(self.mode) &&
-      self.lastEpoch >= self.epoch && self.lastKeySet >= self.keySet &&
-      // Otherwise the next password would get the name of this one.
-      (!self.password || (self.password.number > 0 && self.password.number <= self.lastPassword)) && (self.mode === "off" || self.epoch > 0);
     const good = browsers.filter(item => ids.test(item.id) && [item.enrolledAt, item.provenAt, item.tries, item.epoch].every(count) &&
       [item.connectedAt, item.usedAt, item.removedAt].every(at => at === null || count(at)) &&
       (!item.passkey || (Number.isSafeInteger(item.passkey.algorithm) && count(item.passkey.counter))));
     const { revision, ...rest } = self;
     this.known = { revision, epoch: self.epoch, mode: self.mode };
     this.doubt = null;
-    return { stored: { self: rest, browsers: good }, sound, whole: good.length === browsers.length };
+    return { stored: { self: rest, browsers: good }, sound: soundOf(self), whole: good.length === browsers.length,
+      dropped: browsers.filter(item => !good.includes(item) && ids.test(item.id)).map(({ id }) => id) };
+  }
+
+  // What the database says now, for whoever would rely on something that was stored before.
+  // Null when that is not known. adopt() makes it what the next write goes over.
+  look(): { self: Self; adopt(): void } | null {
+    this.settle();
+    if (this.db.isTransaction) return null;
+    try {
+      const { self } = this.read();
+      if (!soundOf(self)) return null;
+      const { revision, ...rest } = self;
+      return { self: rest, adopt: () => {
+        this.known = { revision, epoch: self.epoch, mode: self.mode };
+        this.doubt = null;
+      } };
+    } catch {
+      return null;
+    }
   }
 
   private read(): { self: Self & { revision: number }; browsers: Browser[] } {
@@ -189,14 +211,16 @@ export class RemoteRecords {
 
   // Writes everything in one transaction, or throws and keeps nothing. Unless the database is
   // exactly as this object left it, nothing is written and the answer is false. The same when
-  // a number would go down.
-  save(next: Stored, events: readonly Entry[] = []): boolean {
+  // a number would go down. over: write over whatever stands there. Only for numbers that are
+  // none, and the revision then counts on from the new ones.
+  save(next: Stored, events: readonly Entry[] = [], over = false): boolean {
     this.settle();
+    if (over) this.known = { revision: next.self.lastEpoch, epoch: next.self.epoch, mode: next.self.mode };
     // Outside the try. When this fails there is nothing of ours to roll back.
     this.db.exec("BEGIN IMMEDIATE");
     let doubt: string | null = null;
     try {
-      const done = this.write(next, events);
+      const done = this.write(next, events, over);
       if (done) doubt = shape(next);
       this.db.exec("COMMIT");
       if (done) this.advance(next);
@@ -236,17 +260,17 @@ export class RemoteRecords {
     return false;
   }
 
-  private write({ self, browsers }: Stored, events: readonly Entry[]): boolean {
+  private write({ self, browsers }: Stored, events: readonly Entry[], over: boolean): boolean {
     const { addresses, password } = self;
     const { revision, epoch, mode } = this.known;
     const { changes } = this.run(`UPDATE dash_remote_self SET mode=?, epoch=?, lastEpoch=?, keySet=?, lastKeySet=?,
       page=?, relayAddress=?, way=?, passwordNumber=?, passwordSalt=?, passwordCost=?, passwordCheck=?, lastPassword=?,
-      leftovers=?, revision=revision+1
-      WHERE revision = ? AND epoch = ? AND mode = ? AND epoch <= ? AND lastEpoch <= ? AND lastKeySet <= ? AND lastPassword <= ?`,
+      leftovers=?, revision=?
+      WHERE ? = 1 OR revision = ? AND epoch = ? AND mode = ? AND epoch <= ? AND lastEpoch <= ? AND lastKeySet <= ? AND lastPassword <= ?`,
       self.mode, self.epoch, self.lastEpoch, self.keySet, self.lastKeySet,
       addresses?.page ?? null, addresses?.relayAddress ?? null, addresses?.way ?? null,
       password?.number ?? null, password?.salt ?? null, password?.cost ?? null, password?.check ?? null,
-      self.lastPassword, self.leftovers.join(" "),
+      self.lastPassword, self.leftovers.join(" "), revision + 1, Number(over),
       revision, epoch, mode, self.epoch, self.lastEpoch, self.lastKeySet, self.lastPassword);
     if (Number(changes) !== 1) return false;
     this.run("DELETE FROM dash_remote_browsers");

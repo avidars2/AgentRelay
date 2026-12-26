@@ -1,0 +1,591 @@
+// #49, step 4b, the stored state: an end that also outlives a power cut, a second revoke, the
+// ways out of a damaged database, and a changed page address. The store is simulated, see the
+// kit. No test here looks at a journal of the database.
+import "./no-store.js";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { Permit, permitName } from "../src/dashboard/remote/permit.js";
+import type { Mode } from "../src/dashboard/remote/records.js";
+import type { Removed, RemoteState } from "../src/dashboard/remote/state.js";
+import { addresses, id, minute, names, ready, self, world, type Place, type World } from "./ar11-remote-kit.js";
+import { right } from "./ar11-remote-sign-in-kit.js";
+
+const both = [id(1), id(2)], ok = { ok: true };
+const no = (why: string, browser?: string) => ({ ok: false, why, ...browser !== undefined && { browser } });
+const moved = { page: "https://new.example.com", relayAddress: "wss://new.example.com", way: "alone" } as const;
+const file = (of: World) => join(of.home, "tasks.sqlite");
+const closed = (of: World, label = "") => assert.deepEqual([of.state.open, of.inside(), of.state.serviceKeys()], [false, [], null], label);
+const edit = (of: World, change: string) => of.db.exec("UPDATE dash_remote_self SET " + change);
+// A power cut that takes the commits since then with it. The other two places are as they were.
+async function powerCut(of: World, before: Buffer) {
+  of.db.close();
+  fs.writeFileSync(file(of), before);
+  of.db = of.connect();
+  return of.restart();
+}
+async function inMode(of: World, mode: Mode) {
+  if (mode === "off") of.state.turnOff();
+  if (mode === "revoked") of.state.revoke();
+  if (mode === "locked") of.state.lock();
+  await of.idle();
+}
+// Switches on whatever the mode is, for everyone that may come back.
+async function openAll(of: World) {
+  if (of.state.mode === "off") return of.state.turnOn();
+  if (of.state.mode === "on") return of.state.open ? ok : of.state.start();
+  return of.state.letBackIn(of.state.browsers().filter(({ state }) => state === "suspended").map(({ id }) => id));
+}
+
+test("an end or a removal counts as saved only when the folder was synced, and what is told as saved outlives a power cut", async t => {
+  const places = ["permit", "database", "store", "folder"] as Place[];
+  let untold = 0;
+  for (const from of ["on", "off"] as const) for (const act of ["revoke", "lock", "remove"] as const) for (let mask = 0; mask < 16; mask++) {
+    const failing = places.filter((_, index) => mask & (1 << index));
+    const label = `${act} from ${from}, failing: ${failing.join(", ") || "none"}`;
+    const of = await ready(t, 2, from === "on");
+    const before = fs.readFileSync(file(of));
+    for (const place of failing) of.failing.add(place);
+    const lasts = !failing.includes("database") && !failing.includes("folder");
+    let saved: boolean;
+    if (act === "remove") {
+      const result = await of.state.remove(id(1)) as Removed;
+      saved = result.saved;
+      assert.equal(result.database, lasts, label);
+      assert.equal(result.permit === "kept", lasts, label);
+    } else {
+      const ended = of.state[act]();
+      assert.equal(ended.database, lasts, label);
+      saved = ended.permit || ended.database || await ended.store;
+    }
+    assert.equal(of.state.unsaved, !saved, label);
+    if (!saved) untold++;
+    // Without the sync the last commits can be gone. With it they are there.
+    if (lasts) await of.restart(); else await powerCut(of, before);
+    if (of.state.mode === "off") await of.state.turnOn();
+    if (saved) assert.ok(!of.inside().includes(id(1)), label);
+    of.db.close();
+  }
+  assert.ok(untold > 0 && untold < 40);
+});
+
+test("the folder is synced after the commit, once, and the database file is never opened for it", async t => {
+  const of = await ready(t, 2, false);
+  const steps = () => of.trace.splice(0).filter(step => step === "commit" || step === "folder");
+  steps();
+  // From "off" there is no permit whose deletion would be synced too.
+  const ended = of.state.revoke();
+  assert.deepEqual(steps(), ["folder", "commit", "folder"]);
+  assert.equal(ended.database, true);
+  await of.idle();
+  steps();
+  await of.state.remove(id(1));
+  assert.deepEqual(steps(), ["commit", "folder", "commit"]);
+  // What the permit opens, by name. The folder stands for itself.
+  const names_: string[] = [];
+  const watched = new Permit(of.home, self, { ...fs, openSync: ((path: string, flags: string) => { names_.push(path); return fs.openSync(path, flags); }) as typeof fs.openSync });
+  assert.equal(watched.syncCommit(), true);
+  assert.deepEqual(names_, [of.home]);
+  assert.doesNotMatch(fs.readFileSync("src/dashboard/remote/state.ts", "utf8") + fs.readFileSync("src/dashboard/remote/records.ts", "utf8"), /PRAGMA/);
+});
+
+test("where a folder cannot be synced the commit alone counts, and only there", async t => {
+  const fails = { ...fs, openSync: (() => { throw Object.assign(Error("no"), { code: "EPERM" }); }) as typeof fs.openSync };
+  const { home } = world(t);
+  assert.deepEqual(["win32", "darwin", "linux"].map(platform => new Permit(home, self, fails, platform).syncCommit()), [true, false, false]);
+  // The deletion of a permit needs more than that on every system.
+  const of = await ready(t, 1, false);
+  of.abandon();
+  of.open(self, { platform: "win32" });
+  await of.state.start();
+  of.failing.add("folder").add("store");
+  assert.equal(of.state.revoke().database, true);
+  assert.equal(of.state.unsaved, false);
+});
+
+test("an end or a removal whose folder was not synced is repeated each minute until it is", async t => {
+  for (const act of ["revoke", "remove"] as const) {
+    const of = await ready(t, 2, false);
+    of.failing.add("folder").add("store");
+    await (act === "revoke" ? of.state.revoke().store : of.state.remove(id(1)));
+    await of.pass();
+    assert.deepEqual([of.state.unsaved, of.timers.size], [true, 1], act);
+    of.failing.delete("folder");
+    await of.pass();
+    assert.deepEqual([of.state.unsaved, of.timers.size], [false, 0], act);
+  }
+  // A lock that is not sure to last is no place that a revoke may rely on.
+  const lock = await ready(t, 2, false);
+  lock.failing.add("folder").add("store");
+  assert.equal(lock.state.lock().database, false);
+  assert.deepEqual([lock.state.revoke().database, lock.state.unsaved], [false, true]);
+  // A second revoke tries at once.
+  const of = await ready(t, 2, false);
+  of.failing.add("folder").add("store");
+  assert.equal(of.state.revoke().database, false);
+  assert.equal(of.state.revoke().database, false);
+  of.failing.delete("folder");
+  assert.equal(of.state.revoke().database, true);
+  assert.equal(of.state.unsaved, false);
+});
+
+test("a return whose permit was synced settles what was not, and its repeat takes no permit", async t => {
+  const of = await ready(t);
+  of.failing.add("folder").add("store");
+  await of.state.remove(id(1));
+  of.state.turnOff();
+  assert.equal(of.state.unsaved, true);
+  of.failing.delete("store");
+  // It fails for the commit, and works for the permit after it.
+  const real = Permit.prototype.write;
+  t.mock.method(Permit.prototype, "write", function (this: Permit, epoch: number) { of.failing.clear(); return real.call(this, epoch); });
+  assert.deepEqual(await of.state.turnOn(), ok);
+  t.mock.restoreAll();
+  await of.pass();
+  assert.deepEqual([of.state.unsaved, of.hasPermit(), of.timers.size], [false, true, 0]);
+  assert.deepEqual(await of.restart(), ok);
+  assert.deepEqual(of.inside(), [id(2)]);
+});
+
+test("a sign-out says that it is not saved when the folder was not synced, and a new password syncs it too", async t => {
+  const of = await ready(t, 2, true, { password: right });
+  of.failing.add("folder");
+  assert.equal(of.state.signOut(id(1)), false);
+  assert.equal(of.hasPermit(), true, "no sign of an attack");
+  of.failing.clear();
+  assert.equal(of.state.signOut(id(1)), true);
+  const synced = () => of.trace.splice(0).filter(step => step === "folder").length;
+  synced();
+  assert.deepEqual(await of.state.setPassword(right + " again"), ok);
+  await of.idle();
+  assert.equal(synced(), 1);
+  assert.deepEqual(of.state.removePassword(), ok);
+  await of.idle();
+  assert.equal(synced(), 1);
+});
+
+test("a browser that is replaced is removed as any other: without the sync the permit goes", async t => {
+  const of = await ready(t);
+  const wanted = { name: "New phone", key: "ab".repeat(32), provenAt: of.clock.now, replaces: id(1),
+    passkey: { id: "other", user: "u", key: "k", algorithm: -7, counter: 0, eligible: true, backedUp: false } };
+  of.failing.add("folder");
+  const made = of.state.newBrowser();
+  assert.deepEqual(await of.state.enrol(made, wanted, () => true), ok);
+  assert.deepEqual([of.state.unsaved || of.vault.has(names.pin(id(1))) === false, of.hasPermit()], [true, false]);
+  assert.deepEqual(of.inside().sort(), [id(2), made.id].sort());
+  of.failing.clear();
+  await of.pass();
+  assert.deepEqual([of.state.unsaved, of.timers.size], [false, 0]);
+  assert.deepEqual(await of.restart(), no("revoked"));
+  assert.equal(of.rows()[id(1)], "removed");
+});
+
+test("a second revoke or lock reads what is stored, and closes in full when that is no end any more", async t => {
+  for (const [first, second] of [["revoke", "revoke"], ["lock", "lock"], ["lock", "revoke"], ["revoke", "lock"]] as const) {
+    for (const now of ["off", "on"] as const) for (const restarted of [false, true]) {
+      const label = `${first}, edited to ${now}, ${second}${restarted ? " after a restart" : ""}`;
+      const of = await ready(t);
+      // Only the database had the first one.
+      of.failing.add("store");
+      await of.state[first]().store;
+      if (restarted) { await of.restart(); await of.idle(); of.vault.set(names.access(1), "ab".repeat(32)); }
+      edit(of, `mode='${now}'`);
+      of.db.exec("UPDATE dash_remote_browsers SET state='active'");
+      const epoch = of.state.epoch;
+      of.calls.length = 0;
+      const ended = of.state[second]();
+      assert.equal(ended.database, true, label);
+      closed(of);
+      assert.deepEqual([of.state.epoch, of.self().epoch], [epoch + 1, epoch + 1], label);
+      assert.equal(of.self().mode, first === "revoke" ? "revoked" : second === "revoke" ? "revoked" : "locked", label);
+      assert.deepEqual(of.rows(), { [id(1)]: "suspended", [id(2)]: "suspended" }, label);
+      await of.idle();
+      assert.deepEqual(of.calls.slice(0, 1), ["delete " + names.access(epoch)], label);
+      await of.restart();
+      closed(of, label);
+      assert.deepEqual(await of.state.turnOn(), no("not_now"), label);
+    }
+  }
+});
+
+test("a second revoke over a database that was replaced takes its numbers, and none goes down", async t => {
+  const of = await ready(t);
+  await of.state.revoke().store;
+  edit(of, "mode='on', epoch=7, lastEpoch=8, lastPassword=9, lastKeySet=4, revision=3");
+  assert.equal(of.state.revoke().database, true);
+  const row = of.self();
+  assert.deepEqual([row.mode, row.epoch, row.lastEpoch, row.lastPassword, row.lastKeySet, row.keySet], ["revoked", 9, 9, 9, 4, 1]);
+  await of.idle();
+  assert.ok(of.calls.includes("delete " + names.access(7)), "the secret that a restart would have read");
+  // An older copy has lower ones, and those of the service stay.
+  assert.deepEqual(await of.state.letBackIn(both), ok);
+  await of.state.revoke().store;
+  edit(of, "mode='on', epoch=1, lastEpoch=1, lastPassword=0, lastKeySet=1, revision=2");
+  assert.equal(of.state.revoke().database, true);
+  assert.deepEqual([of.self().epoch, of.self().lastPassword], [12, 9]);
+  // Numbers that are none cannot be written over by a revoke. It is told as not saved.
+  edit(of, "mode='on', epoch=1.5");
+  const ended = of.state.revoke();
+  assert.deepEqual([ended.permit, ended.database, of.state.unsaved], [false, false, true]);
+  await of.restart();
+  closed(of);
+});
+
+test("a second revoke that cannot read what is stored says so, and is repeated", async t => {
+  const of = await ready(t);
+  await of.state.revoke().store;
+  const real = of.db.prepare;
+  let broken = true;
+  t.mock.method(Object.getPrototypeOf(of.db) as { prepare: typeof real }, "prepare", function (this: unknown, sql: string) {
+    if (broken && sql.startsWith("SELECT")) throw Error("Simulated failure of a read");
+    return Reflect.apply(real, of.db, [sql]) as unknown;
+  });
+  of.failing.add("database");
+  const ended = of.state.revoke();
+  assert.deepEqual([ended.permit, ended.database, await ended.store, of.state.unsaved], [false, false, false, true]);
+  closed(of);
+  broken = false;
+  of.failing.clear();
+  await of.pass();
+  assert.deepEqual([of.state.unsaved, of.self().mode, of.self().epoch], [false, "revoked", of.state.epoch]);
+  t.mock.restoreAll();
+  await of.restart();
+  closed(of);
+});
+
+test("a permit with a second name is only deleted, and the other file keeps its content", async t => {
+  const of = await ready(t);
+  const other = join(of.home, "other"), text = fs.readFileSync(of.permit, "utf8");
+  fs.linkSync(of.permit, other);
+  // A backup may work with such names, so the permit still counts.
+  assert.deepEqual(await of.restart(), ok);
+  assert.equal(of.state.revoke().permit, true);
+  assert.deepEqual([fs.readFileSync(other, "utf8"), fs.existsSync(of.permit)], [text, false]);
+  // When it can be deleted neither, it is not destroyed. When its folder was not synced neither.
+  const permit = new Permit(of.home, self, { ...fs, unlinkSync: () => { throw Error("Simulated failure"); } });
+  fs.linkSync(other, of.permit);
+  assert.equal(permit.destroy(), false);
+  const unsynced = new Permit(of.home, self, { ...fs, fsyncSync: () => { throw Error("Simulated failure"); } });
+  assert.equal(unsynced.destroy(), false);
+  assert.equal(unsynced.destroy(), false);
+  assert.equal(fs.readFileSync(other, "utf8"), text);
+  assert.equal(join(of.home, permitName), of.permit);
+});
+
+test("the secret of a browser whose row is damaged is deleted once the operator has answered", async t => {
+  const of = await ready(t, 3);
+  of.db.exec(`UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`);
+  of.db.exec(`UPDATE dash_remote_browsers SET id='../x', tries=-1 WHERE id='${id(3)}'`);
+  const before = of.dump();
+  assert.deepEqual(await of.restart(), no("damaged"));
+  await of.idle();
+  assert.deepEqual([of.dump() === before, of.entries("browser").length], [true, 3], "nothing before that");
+  assert.equal(of.state.turnOff().database, true);
+  assert.equal(of.self().leftovers, names.pin(id(1)), "noted, and only a name of ours");
+  assert.deepEqual(await of.state.turnOn(), ok);
+  await of.idle();
+  assert.deepEqual(of.inside(), [id(2)]);
+  assert.deepEqual([of.entries("browser"), of.self().leftovers], [[names.pin(id(2)), names.pin(id(3))], ""]);
+  assert.deepEqual(await of.restart(), ok);
+});
+
+const damaged = ["epoch='x'", "epoch=-1", "epoch=1.5", "keySet='x'", "keySet=2", "lastEpoch=0", "lastPassword='x'", "revision='x'", "mode='on', epoch=0",
+  ...["epoch", "lastEpoch", "keySet", "lastKeySet", "lastPassword", "revision", "passwordNumber"].map(field => `${field}=${2n ** 60n}`), `lastEpoch=${2n ** 48n + 1n}`];
+
+test("starting over leads out of damaged numbers, and all numbers begin anew at the clock", async t => {
+  for (const change of damaged) for (const mode of ["on", "revoked"] as const) {
+    if (mode === "revoked" && change.startsWith("mode")) continue;
+    const of = await ready(t, 2, true, { password: right });
+    await inMode(of, mode);
+    const seen = new Set(of.calls.concat([...of.vault.keys()].map(name => "set " + name)).map(call => call.split(" ")[1]));
+    edit(of, change);
+    assert.deepEqual(await of.restart(), no("damaged"), change);
+    of.calls.length = 0;
+    assert.deepEqual(await of.state.startOver(), ok, change);
+    await of.idle();
+    for (const call of of.calls.filter(call => call.startsWith("set"))) assert.ok(!seen.has(call.split(" ")[1]), "an old name came again: " + call);
+    const row = of.self(), now = of.clock.now;
+    assert.deepEqual([row.mode, row.epoch, row.lastEpoch, row.keySet, row.lastKeySet, row.passwordNumber, row.lastPassword],
+      ["off", now + 1, now + 1, now + 1, now + 1, null, now], change);
+    assert.ok(Number(row.revision) > now);
+    assert.deepEqual([of.rows(), of.hasPermit(), of.entries("browser"), row.leftovers],
+      [{ [id(1)]: "removed", [id(2)]: "removed" }, false, [], ""], change);
+    // The numbers that could be read led to the old entries.
+    if (["lastEpoch=0", "revision='x'"].includes(change)) assert.equal(of.entries().length, 3, change);
+    assert.deepEqual([...of.state.log().map(({ event }) => event)].slice(-3), ["revoked", "removed", "removed"]);
+    // It is an ordinary database again.
+    assert.deepEqual(await of.restart(), ok, change);
+    assert.deepEqual(await of.state.turnOn(), ok, change);
+    assert.deepEqual(await of.state.setPassword(right), ok);
+    assert.equal(of.self().passwordNumber, now + 1);
+    await of.state.revoke().store;
+    assert.deepEqual(await of.state.letBackIn([]), ok, change);
+    assert.deepEqual(await of.restart(), ok, change);
+    assert.equal(of.state.open, true, change);
+    of.db.close();
+  }
+});
+
+test("starting over from damaged numbers with a clock that is wrong or was set back gives no old name again", async t => {
+  const of = await ready(t);
+  edit(of, "revision='x'");
+  await of.restart();
+  const before = of.dump(), { now } = of.clock;
+  for (const wrong of [NaN, 0, -1, 1.5, Infinity, 2 ** 47]) {
+    of.clock.now = wrong;
+    assert.deepEqual(await of.state.startOver(), no("not_now"), String(wrong));
+    assert.equal(of.dump(), before);
+  }
+  of.clock.now = now;
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.idle();
+  const first = of.entries();
+  of.clock.now = now - 40 * 24 * 60 * minute;
+  edit(of, "revision='x'");
+  await of.restart();
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.idle();
+  assert.equal(of.entries().length, 3);
+  assert.deepEqual(of.entries().filter(name => first.includes(name)), []);
+  assert.ok(Number(of.self().lastEpoch) > now + 1);
+});
+
+test("starting over from damaged numbers fails as a whole or not at all, and a crash leaves no way in", async t => {
+  for (const place of ["database", "store", "folder"] as Place[]) {
+    const of = await ready(t);
+    edit(of, "lastEpoch=0");
+    await of.restart();
+    const before = of.dump();
+    of.failing.add(place);
+    assert.deepEqual(await of.state.startOver(), no(place === "store" ? "store_locked" : "database"), place);
+    closed(of);
+    if (place === "database") assert.equal(of.dump(), before);
+    assert.equal(of.hasPermit(), false);
+    of.failing.clear();
+    assert.deepEqual(await of.state.startOver(), ok, place);
+    await of.pass();
+    assert.deepEqual([of.state.unsaved, of.timers.size, of.entries("remote").length], [false, 0, 3], place);
+  }
+  const whole = await ready(t);
+  edit(whole, "lastEpoch=0");
+  await whole.restart();
+  whole.steps.count = 0;
+  await whole.state.startOver();
+  await whole.idle();
+  const { count } = whole.steps;
+  assert.ok(count > 10);
+  for (let crashAt = 1; crashAt <= count; crashAt++) {
+    const of = await ready(t);
+    edit(of, "lastEpoch=0");
+    await of.restart();
+    Object.assign(of.steps, { count: 0, crashAt });
+    await of.state.startOver();
+    await of.idle();
+    await of.restart();
+    closed(of, `step ${crashAt}`);
+    if (of.state.mode !== "off" || of.self().keySet === 0 || of.rows()[id(1)] !== "removed") assert.deepEqual(await of.state.startOver(), ok, `step ${crashAt}`);
+    await of.idle();
+    assert.deepEqual(await of.state.turnOn(), ok, `step ${crashAt}`);
+    await of.idle();
+    assert.deepEqual([of.inside(), of.entries().length, of.self().leftovers], [[], 3, ""], `step ${crashAt}`);
+    of.db.close();
+  }
+});
+
+test("starting over is not told as done when its second write is not sure to last", async t => {
+  const of = await ready(t);
+  let syncs = 0;
+  const real = Permit.prototype.syncCommit;
+  t.mock.method(Permit.prototype, "syncCommit", function (this: Permit) { return ++syncs !== 2 && real.call(this); });
+  of.failing.add("store");
+  assert.deepEqual(await of.state.startOver(), no("database"));
+  assert.equal(of.state.unsaved, true);
+  assert.equal(of.self().keySet, 0);
+  // Not at the second try either while the folder still cannot be synced.
+  of.failing.add("folder");
+  assert.deepEqual(await of.state.startOver(), no("database"));
+  of.failing.clear();
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.pass();
+  assert.deepEqual([of.state.unsaved, of.timers.size, of.rows()], [false, 0, { [id(1)]: "removed", [id(2)]: "removed" }]);
+});
+
+test("a time that is none keeps no removal and no end from being read again", async t => {
+  for (const wrong of [NaN, 1.5, -1, Infinity, 2 ** 48 + 1]) {
+    const of = await ready(t);
+    const { now } = of.clock;
+    of.clock.now = wrong;
+    assert.equal((await of.state.remove(id(1)) as Removed).database, true, String(wrong));
+    assert.equal(of.state.revoke().database, true, String(wrong));
+    of.clock.now = now;
+    assert.deepEqual(await of.restart(), ok, String(wrong));
+    const { removedAt } = of.state.browser(id(1))!;
+    assert.ok(Number.isSafeInteger(removedAt) && removedAt! > 0);
+    assert.ok(of.state.log().every(({ at }) => Number.isSafeInteger(at) && at > 0));
+    assert.deepEqual(await of.state.letBackIn([id(2)]), ok);
+  }
+});
+
+test("a changed page address takes the permit and every browser, and the service keeps its keys", async t => {
+  for (const mode of ["on", "off", "revoked", "locked"] as const) {
+    const of = await ready(t, 2, true, { password: right });
+    await inMode(of, mode);
+    const old = fs.readFileSync(file(of)), epoch = of.state.epoch, keys = of.entries("remote.key").concat(of.entries("remote.room"));
+    of.lost.length = 0;
+    assert.deepEqual(of.state.changeAddresses(moved), ok, mode);
+    // In this turn.
+    closed(of, mode);
+    assert.deepEqual([of.hasPermit(), of.rows()], [false, { [id(1)]: "removed", [id(2)]: "removed" }], mode);
+    assert.deepEqual(of.lost.sort(), mode === "on" ? both : [], mode);
+    const row = of.self();
+    assert.deepEqual([row.mode, row.epoch, row.page, row.relayAddress, row.way], [mode === "on" ? "off" : mode, epoch, moved.page, moved.relayAddress, moved.way], mode);
+    await of.idle();
+    assert.deepEqual([of.entries("browser"), of.entries("remote.key").concat(of.entries("remote.room")), of.state.hasPassword], [[], keys, true], mode);
+    assert.equal(of.state.party?.id, "new.example.com");
+    // Access is opened by the same act as before, for nobody.
+    if (mode === "revoked" || mode === "locked") assert.deepEqual(await of.state.turnOn(), no("not_now"));
+    assert.deepEqual(await openAll(of), ok, mode);
+    assert.deepEqual([of.state.open, of.inside()], [true, []], mode);
+    assert.deepEqual(await of.restart(), ok);
+    // The old database brings nobody back.
+    await powerCut(of, old);
+    await openAll(of);
+    assert.deepEqual(of.inside(), [], mode);
+    of.db.close();
+  }
+});
+
+test("a row from before a changed page address is not let in, also with its pin", async t => {
+  const of = await ready(t, 1);
+  const rows = of.db.prepare("SELECT * FROM dash_remote_browsers").all()[0]!, pin = of.vault.get(names.pin(id(1)))!;
+  const back = () => {
+    of.db.exec("DELETE FROM dash_remote_browsers");
+    of.db.prepare(`INSERT INTO dash_remote_browsers VALUES(${Object.keys(rows).map(() => "?").join(",")})`).run(...Object.values(rows));
+    of.vault.set(names.pin(id(1)), pin);
+  };
+  assert.deepEqual(of.state.changeAddresses(moved), ok);
+  await of.idle();
+  back();
+  await of.restart();
+  assert.deepEqual(await of.state.turnOn(), ok);
+  assert.deepEqual([of.inside(), of.rows()], [[], { [id(1)]: "suspended" }]);
+  // Both ways back look at the second seal themselves.
+  assert.deepEqual(await of.state.letBackOne(id(1)), no("altered", id(1)));
+  await of.state.revoke().store;
+  assert.deepEqual(await of.state.letBackIn([id(1)]), no("altered", id(1)));
+  closed(of);
+});
+
+test("an address that no passkey can belong to is refused at both places, and nothing changes", async t => {
+  const wrong = ["http://agents.example.com", "https://agents.example.com/", "https://agents.example.com/path", "https://agents.example.com?q", "https://agents.example.com#f",
+    "https://user@agents.example.com", "https://192.0.2.7", "https://[2001:db8::1]", "https://localhost", "http://localhost:4180", "agents.example.com", ""];
+  const of = await ready(t), before = of.dump();
+  const none = world(t);
+  none.open();
+  for (const page of wrong) {
+    assert.deepEqual(of.state.changeAddresses({ ...addresses, page }), no("address"), page);
+    assert.deepEqual(await none.state.setUp({ ...addresses, page }), no("address"), page);
+  }
+  assert.deepEqual([of.dump(), of.inside(), none.vault.size], [before, both, 0]);
+  // A port is no other form, and the same address again ends nothing.
+  const ticket = of.state.guard.ticket();
+  assert.deepEqual(of.state.changeAddresses({ ...addresses }), ok);
+  assert.deepEqual([of.dump(), of.inside(), ticket.holds()], [before, both, true]);
+  assert.deepEqual(of.state.changeAddresses({ ...addresses, page: "https://agents.example.com:8443" }), ok);
+  assert.deepEqual(none.state.changeAddresses(moved), no("not_set_up"));
+  // Another way to the relay is another address too.
+  const relay = await ready(t);
+  assert.deepEqual(relay.state.changeAddresses({ ...addresses, relayAddress: "wss://relay.example.com" }), ok);
+  assert.deepEqual(relay.inside(), []);
+  assert.deepEqual(await relay.state.setUp(moved), no("not_now"), "not by the first set-up");
+});
+
+test("a changed address that is not stored has done nothing but switch off", async t => {
+  for (const [at, place] of [[1, "database"], [2, "database"], [1, "folder"], [2, "folder"]] as const) {
+    const of = await ready(t), label = `${place} ${at}`;
+    of.failing.add("store");
+    let count = 0;
+    const real = Permit.prototype.syncCommit;
+    if (place === "folder") t.mock.method(Permit.prototype, "syncCommit", function (this: Permit) { return ++count !== at && real.call(this); });
+    else {
+      const exec = of.db.exec.bind(of.db), proto = Object.getPrototypeOf(of.db) as { exec: typeof exec }, plain = proto.exec;
+      t.mock.method(proto, "exec", function (this: typeof of.db, sql: string) {
+        if (sql.startsWith("BEGIN") && ++count === at) throw Error("Simulated failure");
+        plain.call(this, sql);
+      });
+    }
+    assert.deepEqual(of.state.changeAddresses(moved), no("database"), label);
+    t.mock.restoreAll();
+    closed(of, label);
+    assert.equal(of.hasPermit(), false, label);
+    const changed = place === "folder" && at === 2;
+    assert.equal(of.self().page, changed ? moved.page : addresses.page, label);
+    assert.deepEqual(of.rows(), changed ? { [id(1)]: "removed", [id(2)]: "removed" } : { [id(1)]: "active", [id(2)]: "active" }, label);
+    // The browsers of a change that may be undone are shown as not saved.
+    if (changed) {
+      assert.equal(of.state.unsaved, true);
+      of.failing.add("folder");
+      assert.deepEqual(of.state.changeAddresses(moved), no("database"), "nor is the same address told as done");
+    }
+    of.failing.clear();
+    assert.deepEqual(of.state.changeAddresses(moved), ok, label);
+    await of.pass();
+    assert.deepEqual([of.state.unsaved, of.timers.size, of.self().page], [false, 0, moved.page], label);
+  }
+  const damaged_ = await ready(t);
+  damaged_.db.exec(`UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`);
+  await damaged_.restart();
+  assert.deepEqual(damaged_.state.changeAddresses(moved), no("damaged"));
+  await damaged_.state.stop();
+  assert.deepEqual(damaged_.state.changeAddresses(moved), no("stopped"));
+});
+
+test("place 5: a changed page address wins over everything that was under way", async t => {
+  type Under = [string, Mode, "store" | "hash", (state: RemoteState) => Promise<unknown>];
+  const wanted = { name: "New phone", key: "ab".repeat(32), provenAt: 1, replaces: null,
+    passkey: { id: "other", user: "u", key: "k", algorithm: -7, counter: 0, eligible: true, backedUp: false } };
+  const under: Under[] = [
+    ["on", "off", "store", state => state.turnOn()], ["a return", "revoked", "store", state => state.letBackIn(both)],
+    ["a new browser", "on", "store", state => state.enrol(state.newBrowser(), wanted, () => true)],
+    ["one that takes a place", "on", "store", state => state.enrol(state.newBrowser(), { ...wanted, replaces: id(1) }, () => true)],
+    ["a new password", "on", "hash", state => state.setPassword(right + " again")], ["its entry", "on", "store", state => state.setPassword(right + " again")],
+    ["a password", "on", "hash", state => state.provePassword(id(2), right, () => true)], ["new keys", "on", "store", state => state.startOver()]
+  ];
+  let waits = 0;
+  for (const [name, mode, kind, run] of under) for (let at = 1; at <= 6; at++) {
+    const of = await ready(t, 2, true, { password: right, tries: 0 });
+    await inMode(of, mode);
+    const wait = kind === "store" ? of.hold(at) : of.holdHash(at), label = `${name}, wait ${at}`;
+    let over = false;
+    const result = run(of.state).finally(() => { over = true; });
+    await Promise.race([wait.arrived, result]);
+    // A deletion after the last write is no wait of it any more.
+    for (let i = 0; i < 3; i++) await new Promise(go => setImmediate(go));
+    if (over) { wait.release(); of.db.close(); break; }
+    const settled = of.state.changeAddresses(moved);
+    // While new keys are being made nothing is set up, so there is no address to change.
+    if (name === "new keys" && !settled.ok) { wait.release(); await result; of.db.close(); continue; }
+    assert.deepEqual(settled, ok, label);
+    wait.release();
+    assert.equal((await result as { ok: boolean }).ok, false, label);
+    waits++;
+    await of.idle();
+    closed(of, label);
+    assert.deepEqual([of.self().page, of.self().mode, of.entries("browser")], [moved.page, mode === "on" ? "off" : mode, []], label);
+    assert.ok(Object.values(of.rows()).every(state => state === "removed"), label);
+    assert.equal(of.entries("remote.access").length, mode === "revoked" ? 0 : 1, label);
+    assert.deepEqual([of.entries("remote.pass").length, of.self().leftovers], [1, ""], label);
+    of.db.close();
+  }
+  assert.ok(waits >= 16, String(waits));
+});
+
+test("an address that is missing beside the keys can be given again", async t => {
+  const of = await ready(t);
+  edit(of, "page=NULL");
+  await of.restart();
+  assert.deepEqual(of.state.changeAddresses(moved), ok);
+  assert.deepEqual(await of.state.turnOn(), ok);
+  assert.deepEqual(of.inside(), []);
+});

@@ -1,7 +1,7 @@
 import { Guard, type RemoteParts, type Ticket } from "./guard.js";
 import { entryOf, matches, newSalt, passwordBytes, slowHash, usable, weakness, type SlowHash, type Weak } from "./password.js";
 import { Permit, type Files } from "./permit.js";
-import { keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Passkey, type Stored, wholeTime } from "./records.js";
+import { highestStart, keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Mode, type Passkey, type Stored, wholeTime } from "./records.js";
 import { entryNames, knockOf, newSecret, pinSealHolds, pinSealOf, sealHolds, sealOf, Secrets, type EntryNames, type Read } from "./secrets.js";
 import { alike, nameOf } from "./enrol-link.js";
 import { checkProof, partyOf, type Asserted, type Party } from "./webauthn.js";
@@ -11,6 +11,8 @@ export type StateOptions = Omit<RemoteParts, "freezeAll"> & {
   // Returns what cancels it. The wait does not depend on the clock above.
   schedule?: (run: () => void, delayMs: number) => () => void;
   files?: Files;
+  // Only for tests: how it goes where a directory cannot be synced.
+  platform?: string;
   // Tests hold it or make it fast.
   slowHash?: SlowHash;
   // Only for tests: passkeys of a page at http://localhost.
@@ -36,6 +38,8 @@ export type Why =
   // The row of a browser is not the one that was enrolled. It has to be added again.
   | "altered"
   | "database" | "permit"
+  // The page's address is none that a passkey can belong to.
+  | "address"
   // The permit or the access secret was missing, so every browser was suspended.
   | "revoked"
   // Five wrong passwords.
@@ -55,7 +59,8 @@ export type Proven = { ok: true; at: number } | { ok: false; why: Why };
 // Where the end of access holds. One of the three is enough after a restart. permit is true
 // only when the missing permit tells the next start something: while the database says "on".
 // With any other mode a permit is missing anyway. database is true also when the database had
-// an earlier end already.
+// an earlier end already. It is true only after the folder was synced, because a power cut can
+// undo a commit before that.
 export type Ended = { permit: boolean; database: boolean; store: Promise<boolean> };
 // saved: the browser stays out after a restart. When it is false, the operator has to remove
 // it again after the next start, because the list then still has it. The permit goes at
@@ -84,6 +89,7 @@ export type Wanted = {
 };
 type Loaded = { keys: Keys; pins: Map<string, string>; unusable: string[] };
 type Failed = Extract<Result, { ok: false }>;
+type Saved = { mode: Mode; epoch: number };
 
 // Of all browsers together.
 export const mostTries = 5;
@@ -93,6 +99,7 @@ export const mostBrowsers = 8;
 const repeatMs = 60_000;
 // The times of the last connection and the last use are written at most this often.
 const useMs = 60_000;
+const isEnd = (mode: Mode) => mode === "revoked" || mode === "locked";
 const stopMs = 3_000;
 const done: Result = { ok: true };
 const no = (why: Why, browser?: string): Failed => ({ ok: false, why, ...browser !== undefined && { browser } });
@@ -131,8 +138,9 @@ export class RemoteState {
   readonly #wentBack = new Set<string>();
   // What counts while the service runs, also when the database did not get it.
   #stored: Stored;
-  // The numbers in the database are no numbers. Then nothing is opened and nothing is written.
-  readonly #unsound: boolean;
+  // The numbers in the database are no numbers. Then nothing is opened, and nothing is
+  // written until the operator starts over.
+  #unsound: boolean;
   // A row in the database is none that this program wrote. Access stays closed until the
   // operator starts over.
   #foreign: boolean;
@@ -148,6 +156,10 @@ export class RemoteState {
   readonly #unsavedRemovals = new Map<string, { pin: string; gone: boolean }>();
   // What the log has to say about them once the database works again.
   #events: Entry[] = [];
+  // A write that has to last was committed, and the folder could not be synced after it.
+  #unsynced = false;
+  // The last time that the clock gave, for what must not fail when it gives none.
+  #lastTime = 1;
   #repeating = false;
   #cancel: (() => void) | null = null;
 
@@ -160,14 +172,16 @@ export class RemoteState {
     this.#names = entryNames(self);
     this.#records = new RemoteRecords(db);
     this.#secrets = new Secrets(credentials, this.#names.ours);
-    this.#permit = new Permit(directory, self, files);
+    this.#permit = new Permit(directory, self, files, options.platform);
     this.#clock = clock;
     this.#schedule = schedule;
-    const { stored, sound, whole } = this.#records.load();
+    const { stored, sound, whole, dropped } = this.#records.load();
     this.#stored = stored;
     this.#unsound = !sound;
     this.#foreign = !whole;
     this.#stored.self.leftovers = this.#stored.self.leftovers.filter(this.#names.ours);
+    // Those browsers have to be added again. This is written once the operator has answered.
+    for (const id of dropped) this.#note(this.#stored, this.#names.pin(id));
     this.guard = new Guard(() => ({ mode: this.mode, epoch: this.epoch, state: id => this.#find(id)?.state }), () => this.#report("watcher_failed"));
   }
 
@@ -220,15 +234,39 @@ export class RemoteState {
     this.#stored = next;
     this.#events = [];
     this.#foreign = false;
-    // The whole state was written, so nothing is missing there any more.
+    // The whole state was written, so nothing is missing there any more once it lasts.
+    if (this.#unsynced || this.#end?.database === false || this.#unsavedRemovals.size) this.#lasts();
+    return true;
+  }
+
+  // In the turn of a commit that a power cut must not undo: an end, a removal, a sign-out and a
+  // new password. The folder is synced once. Only then the database counts as saved.
+  #lasts(): boolean {
+    this.#unsynced = !this.#permit.syncCommit();
+    if (this.#unsynced) return false;
     this.#unsavedRemovals.clear();
     if (this.#end) this.#end.database = true;
     return true;
   }
 
+  // The same for a write that removed these browsers. While it does not last, it is repeated and
+  // the operator hears of it.
+  #removalLasts(browsers: readonly string[]): boolean {
+    if (this.#lasts()) return true;
+    for (const id of browsers) this.#unsavedRemovals.set(id, { pin: this.#names.pin(id), gone: false });
+    this.#plan();
+    return false;
+  }
+
   // After a stop the files may belong to the next run.
   #destroyPermit() { return !this.#stopped && this.#permit.destroy(); }
-  #entry(event: Entry["event"], browser: string | null = null): Entry { return { at: this.#clock(), event, browser }; }
+  #entry(event: Entry["event"], browser: string | null = null): Entry { return { at: this.#time(), event, browser }; }
+  // For the log and for a removal. A clock that gives no time must not hold up either of them,
+  // and with that time the row could not be read again.
+  #time() {
+    const now = this.#clock();
+    return wholeTime(now) ? this.#lastTime = now : this.#lastTime;
+  }
 
   // At the start of the service, and for "Try again" when the store did not answer.
   async start(): Promise<Result> {
@@ -290,7 +328,7 @@ export class RemoteState {
   turnOff(): Ended {
     if (this.#stopped || !this.#ready || this.mode === "revoked" || this.mode === "locked" ||
       (this.mode === "off" && this.#records.saved.mode === "off")) return this.#closedAlready();
-    return this.#close("off");
+    return this.#close("off", this.#records.saved);
   }
 
   revoke() { return this.#shut("revoked"); }
@@ -300,10 +338,24 @@ export class RemoteState {
 
   #shut(mode: "revoked" | "locked"): Ended {
     if (this.#stopped || !this.#ready) return this.#closedAlready();
-    const { saved } = this.#records;
+    const saved = this.#relied();
     // The database has an end that is at least as strong. A second one has nothing to end.
-    if (saved.mode === "revoked" || (saved.mode === "locked" && mode === "locked")) return this.#closedAlready();
-    return this.#close(this.mode === "revoked" ? "revoked" : mode);
+    if (saved?.mode === "revoked" || (saved?.mode === "locked" && mode === "locked")) return this.#closedAlready();
+    return this.#close(this.mode === "revoked" ? "revoked" : mode, saved);
+  }
+
+  // What a restart would find. An end that was stored before is read again before anybody relies
+  // on it, because the database can have been edited or replaced since. Null: it could not be read.
+  #relied(): Saved | null {
+    const { saved } = this.#records;
+    if (!isEnd(saved.mode) || this.#unsound) return saved;
+    const found = this.#records.look();
+    if (!found || isEnd(found.self.mode)) return found && found.self;
+    // It is over. The next write goes over what stands there, and no number may go down.
+    found.adopt();
+    const { self } = this.#stored;
+    for (const name of ["lastEpoch", "lastKeySet", "lastPassword"] as const) self[name] = Math.max(self[name], found.self[name]);
+    return found.self;
   }
 
   // There is nothing to end, but something may be under way that would open. It loses.
@@ -313,20 +365,21 @@ export class RemoteState {
     const destroyed = this.#destroyPermit();
     if (end) end.destroyed ||= destroyed;
     if (this.#stopped || this.#unsound) return { permit: false, database: false, store };
-    // The operator has answered a damaged row. The mode stays, so this opens nothing.
-    if (this.#foreign) this.#save(this.#stored);
+    // The operator has answered a damaged row, or an earlier end is not sure to last. The mode
+    // stays, so this opens nothing.
+    if (this.#foreign || this.#unsynced) this.#save(this.#stored);
     return { permit: end !== null && end.destroyed && end.counts, database: !end || end.held || end.database, store };
   }
 
   // One turn, whatever fails: memory, the permit, the database. Then the store is asked to
   // delete the access secret, without waiting for it.
-  #close(mode: "off" | "revoked" | "locked"): Ended {
-    const { saved } = this.#records, before = this.#end;
+  #close(mode: "off" | "revoked" | "locked", saved: Saved | null): Ended {
+    const before = this.#end;
     // [A7] Without this secret no stored browser counts any more, so an old copy of the files
     // brings nobody back. That is why a password alone cannot let anyone back in. It is the
     // secret of the epoch in the database, because a restart reads that one. After a revoke
     // or a lock there is none.
-    const secret = mode !== "off" && (saved.mode === "on" || saved.mode === "off") ? this.#names.access(saved.epoch) : null;
+    const secret = mode !== "off" && saved && !isEnd(saved.mode) ? this.#names.access(saved.epoch) : null;
     this.guard.rise();
     const inside = [...this.#pins.keys()];
     this.#keys = null;
@@ -340,8 +393,8 @@ export class RemoteState {
     next.self.mode = mode;
     if (secret) this.#note(next, secret);
     this.#stored = next;
-    const end: End = { destroyed: this.#destroyPermit(), counts: saved.mode === "on",
-      held: saved.mode === "locked", database: false, gone: secret !== null && before?.secret === secret && before.gone, secret };
+    const end: End = { destroyed: this.#destroyPermit(), counts: saved?.mode === "on",
+      held: saved?.mode === "locked" && !this.#unsynced, database: false, gone: secret !== null && before?.secret === secret && before.gone, secret };
     this.#end = end;
     this.#save(next);
     this.#plan();
@@ -414,6 +467,8 @@ export class RemoteState {
     // One that was read early may have been removed while a later one was read.
     this.#pins = new Map([...pins].filter(([id]) => this.#find(id)?.state === "active"));
     this.#end = null;
+    // The permit was written into the same folder, so this may work now.
+    if (this.#unsynced) this.#lasts();
     this.#plan();
     if (!unusable.length) return;
     // Without its pin or a right seal one browser is out. The others are not. The epoch stays,
@@ -433,7 +488,42 @@ export class RemoteState {
     if (this.#stopped) return no("stopped");
     if (this.#unsound) return no("damaged");
     if (this.#stored.self.keySet) return no("not_now");
+    if (!this.#fits(addresses)) return no("address");
     return this.#makeKeys(addresses);
+  }
+
+  #fits({ page }: Addresses) { return partyOf(page, this.#localPage) !== null; }
+
+  // The place 5, at the machine only and after a question. Passkeys and what the browsers stored
+  // belong to the old address, so every browser has to be added again. It switches off first, and
+  // when only that worked, nothing else has happened. The keys of the service and the password
+  // stay. Afterwards access is off, or still revoked or locked. [A7] It waits for nothing. The
+  // same goes for another address of the relay and another way of deploying.
+  changeAddresses(addresses: Addresses): Result {
+    if (this.#stopped) return no("stopped");
+    if (this.#unsound || this.#foreign) return no("damaged");
+    if (!this.#stored.self.keySet) return no("not_set_up");
+    if (!this.#fits(addresses)) return no("address");
+    const { page, relayAddress, way } = addresses, old = this.#stored.self.addresses;
+    if (old?.page === page && old.relayAddress === relayAddress && old.way === way) return this.#settled() ? done : no("database");
+    if (!this.turnOff().database) return no("database");
+    const next = structuredClone(this.#stored), gone = this.#strikeAll(next);
+    next.self.addresses = { page, relayAddress, way };
+    // Only after somebody took the old address out of the database. Then "off" had nothing to end.
+    if (next.self.mode === "on") next.self.mode = "off";
+    if (!this.#save(next, gone.map(id => this.#entry("removed", id)))) return no("database");
+    for (const id of gone) this.guard.changed(id);
+    void this.#clean();
+    return this.#removalLasts(gone) ? done : no("database");
+  }
+
+  // Whether everything that was committed is sure to last. Tries once more when it is not.
+  #settled() { return !this.#unsynced || (this.#save(this.#stored) && !this.#unsynced); }
+
+  #strikeAll(next: Stored): string[] {
+    const here = next.browsers.filter(item => item.state !== "removed");
+    for (const browser of here) this.#strike(next, browser);
+    return here.map(({ id }) => id);
   }
 
   async #makeKeys(addresses: Addresses): Promise<Result> {
@@ -474,26 +564,57 @@ export class RemoteState {
     return result;
   }
 
-  // For a damaged key or a row that is not ours. Every browser is removed and has to be added
-  // again. When the database fails, nothing has happened but a revoke.
+  // For a damaged key, a row that is not ours and numbers that are none. Every browser is removed
+  // and has to be added again. When the database fails, nothing has happened but a revoke.
   async startOver(): Promise<Result> {
     if (this.#stopped) return no("stopped");
-    if (this.#unsound) return no("damaged");
     const { addresses, keySet } = this.#stored.self;
-    if (!addresses) return no("not_set_up");
-    if (keySet) {
+    if (!addresses) return no(this.#unsound ? "damaged" : "not_set_up");
+    if (this.#unsound) {
+      const failed = this.#renumber();
+      if (failed) return failed;
+    } else if (keySet) {
       if (!this.revoke().database) return no("database");
-      const next = structuredClone(this.#stored);
-      const gone = next.browsers.filter(item => item.state !== "removed");
-      for (const browser of gone) this.#strike(next, browser);
+      const next = structuredClone(this.#stored), gone = this.#strikeAll(next);
       this.#note(next, this.#names.key(keySet));
       this.#note(next, this.#names.room(keySet));
       next.self.keySet = 0;
-      if (!this.#save(next, gone.map(({ id }) => this.#entry("removed", id)))) return no("database");
-    }
+      if (!this.#save(next, gone.map(id => this.#entry("removed", id))) || !this.#removalLasts(gone)) return no("database");
+    } else if (!this.#settled()) return no("database");
     const result = await this.#makeKeys(addresses);
     void this.#clean();
     return result;
+  }
+
+  // The numbers of the database are none, so nothing can be written over them with a condition.
+  // All of them begin anew at the clock in milliseconds. That is above every number that was
+  // counted up from 1. Those that can still be read are looked at too, for a clock that was set
+  // back since an earlier start of this kind. So no old name comes again. The password goes,
+  // because its number may be the damaged one. An entry whose number is lost stays in the store,
+  // and nothing leads to it any more.
+  #renumber(): Failed | null {
+    this.guard.rise();
+    this.#destroyPermit();
+    const now = this.#clock(), fits = (number: number) => wholeTime(number) && number < highestStart;
+    if (!fits(now)) return no("not_now");
+    const next = structuredClone(this.#stored), { self } = next;
+    const at = Math.max(now, ...[self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.password?.number ?? 0,
+      ...next.browsers.map(({ epoch }) => epoch), ...self.leftovers.map(name => Number(name.split(".").at(-1)))].filter(fits));
+    const old = [...[self.keySet, self.lastKeySet].flatMap(set => [this.#names.key(set), this.#names.room(set)]),
+      ...[self.epoch, self.lastEpoch].map(this.#names.access), ...[self.password?.number ?? 0, self.lastPassword].map(this.#names.pass)];
+    for (const name of old.filter(this.#names.ours)) this.#note(next, name);
+    const gone = this.#strikeAll(next);
+    Object.assign(self, { mode: "revoked", epoch: at, lastEpoch: at, keySet: 0, lastKeySet: at, password: null, lastPassword: at });
+    const events = [...this.#events, this.#entry("revoked"), ...gone.map(id => this.#entry("removed", id))];
+    try {
+      if (!this.#records.save(next, events, true)) return no("database");
+    } catch {
+      return no("database");
+    }
+    this.#stored = next;
+    this.#events = [];
+    this.#unsound = this.#foreign = false;
+    return this.#removalLasts(gone) ? null : no("database");
   }
 
   // [A7] The only way back after a revoke or a lock, and only the machine may call it.
@@ -607,8 +728,10 @@ export class RemoteState {
     this.#report("removed", id);
     const unsaved = { pin, gone: false };
     let permit: Removed["permit"] = "kept";
-    if (!this.#save(next)) {
-      this.#unsavedRemovals.set(id, unsaved);
+    // It leaves this list when the database has it and the folder was synced.
+    this.#unsavedRemovals.set(id, unsaved);
+    this.#save(next);
+    if (this.#unsavedRemovals.has(id)) {
       // In this turn, because a crash can come before the store has answered. Where the
       // database says anything but "on", a missing permit holds nobody back.
       permit = this.#destroyPermit() && mode === "on" ? "destroyed" : "failed";
@@ -622,7 +745,7 @@ export class RemoteState {
   }
 
   #strike(next: Stored, browser: Browser) {
-    Object.assign(browser, { state: "removed", removedAt: this.#clock(), tries: 0, provenAt: 0, seal: "", pinSeal: "" });
+    Object.assign(browser, { state: "removed", removedAt: this.#time(), tries: 0, provenAt: 0, seal: "", pinSeal: "" });
     this.#note(next, this.#names.pin(browser.id));
     const removed = next.browsers.filter(item => item.state === "removed").sort((a, b) => b.removedAt! - a.removedAt!);
     // Of two with the same time the one that is removed now stays.
@@ -642,7 +765,7 @@ export class RemoteState {
     browser.provenAt = 0;
     this.#seal(next, browser, pin, this.#keys.access);
     this.#stored = next;
-    const saved = this.#save(next);
+    const saved = this.#save(next) && this.#lasts();
     this.#lost([id]);
     return saved;
   }
@@ -884,6 +1007,8 @@ export class RemoteState {
       if (replaces !== null) {
         this.guard.changed(replaces);
         this.#pins.delete(replaces);
+        // As for a removal. The new browser stays, and after a restart all have to be let back in.
+        if (!this.#removalLasts([replaces])) this.#destroyPermit();
       }
       try { added(); } catch { /* it is enrolled all the same */ }
       if (replaces !== null) {
@@ -957,6 +1082,9 @@ export class RemoteState {
         } else Object.assign(browser, { state: "suspended", provenAt: 0, seal: "" });
       }
       if (!this.#save(made)) return no("database");
+      // When the folder cannot be synced, the entry of the old password is still deleted. So a
+      // power cut could bring back its row, and nobody could use it.
+      this.#lasts();
       this.guard.rise();
       if (this.#keys) this.#keys = { ...this.#keys, pass: secret };
       this.#lost(users);
@@ -981,6 +1109,7 @@ export class RemoteState {
     const users = next.browsers.filter(item => item.method === "password" && item.state !== "removed");
     for (const browser of users) Object.assign(browser, { state: "suspended", provenAt: 0, seal: "" });
     if (!this.#save(next)) return no("database");
+    this.#lasts();
     for (const { id } of users) this.#pins.delete(id);
     if (this.#keys) this.#keys = { ...this.#keys, pass: null };
     this.#lost(users.map(({ id }) => id));
@@ -1056,6 +1185,7 @@ export class RemoteState {
   // Deletes one entry and then its note. A note that stays only costs one more deletion.
   async #discard(name: string): Promise<boolean> {
     if (!await this.#secrets.delete(name)) return false;
+    for (const item of this.#unsavedRemovals.values()) if (item.pin === name) item.gone = true;
     if (this.#stored.self.leftovers.includes(name)) {
       const next = structuredClone(this.#stored);
       this.#drop(next, [name]);

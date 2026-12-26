@@ -23,7 +23,8 @@ export class Permit {
   // stand there again, so "nothing there" is no proof then.
   private unsynced = false;
 
-  constructor(directory: string, private readonly self: string, private readonly files: Files = fs) {
+  constructor(directory: string, private readonly self: string, private readonly files: Files = fs,
+    private readonly platform: string = process.platform) {
     this.path = join(directory, permitName);
   }
 
@@ -33,14 +34,14 @@ export class Permit {
 
   // Opens the permit, or gives undefined when there is no regular file. Throws when it
   // cannot tell.
-  private open(flags: number): { file: number; size: bigint } | undefined {
+  private open(flags: number): { file: number; size: bigint; names: bigint } | undefined {
     const seen = this.files.lstatSync(this.path, { bigint: true, throwIfNoEntry: false });
     if (!seen?.isFile()) return undefined;
     const file = this.files.openSync(this.path, flags | careful);
     try {
       const found = this.files.fstatSync(file, { bigint: true });
       if (!found.isFile() || found.ino !== seen.ino || found.dev !== seen.dev) throw Error("The permit was replaced");
-      return { file, size: found.size };
+      return { file, size: found.size, names: found.nlink };
     } catch (error) {
       this.close(file);
       throw error;
@@ -94,9 +95,11 @@ export class Permit {
     // What is no regular file is no permit. It is not opened, only deleted.
     let there = true, emptied = false;
     try {
-      file = this.open(constants.O_RDWR)?.file;
+      const found = this.open(constants.O_RDWR);
+      file = found?.file;
       there = file !== undefined;
-      if (file !== undefined) {
+      // With a second name it can be the file of somebody else, so it only loses this one.
+      if (file !== undefined && found!.names === 1n) {
         this.files.ftruncateSync(file, 0);
         this.files.fsyncSync(file);
         // An empty file that is on disk counts as destroyed, also when it cannot be deleted.
@@ -117,6 +120,14 @@ export class Permit {
     if (deleted && this.syncDirectory()) this.unsynced = false;
     else if (deleted && there && !emptied) this.unsynced = true;
     return !this.unsynced && (deleted || emptied || !there);
+  }
+
+  // After the commit of an end or a removal. The database is in the same directory, and a power
+  // cut can undo a commit whose journal was deleted without this. It never opens the database
+  // file: closing a second handle on it would drop the locks of SQLite. Windows cannot sync a
+  // directory, so the commit alone counts there. Anywhere else a sync that fails is a failure.
+  syncCommit(): boolean {
+    return this.syncDirectory() || this.platform === "win32";
   }
 
   private unlink(path: string) {

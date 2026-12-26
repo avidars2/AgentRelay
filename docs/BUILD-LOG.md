@@ -2074,3 +2074,56 @@ and passed when run alone. Avi allowed a fix that changes tests only.
   failed in some of them. They depend on real limits of milliseconds or type through many pages.
 - **Not run.** GitHub's Linux runner. The product commits with SQLite's default journal, and
   whether to change that is a question of its own.
+
+## 2026-12-25 · AR11.4 step 4b: removal, revoke, return and the freeze
+
+Built on `feat/ar11-49-step4b-revoke` from `epic/ar11`. It is the service's side only, and nothing in the
+product calls it.
+
+- `revoke.ts` answers "Revoke all" from a page, signed in or locked, without a proof. Access ends first, in
+  one turn. Then the page hears whether that outlives a restart and whether work is frozen. It waits for
+  the credential store only when the permit and the database both failed, and for eight seconds at most.
+  Every other page hears only `revoked`. Two seconds after the answer the link to the relay may close.
+- A request that was made before access was given back is answered and not carried out.
+- `actions/freeze-all.ts` makes the one function that a revoke may use on the work. It can only freeze.
+  Whether work is frozen is read from the state of the work, because a repeated action is confirmed also
+  when work goes on again since.
+- After the commit of an end, a removal, a sign-out or a new password the folder is synced once through
+  Node. An end or a removal counts as saved in the database only if that worked. Where it did not, it is
+  repeated each minute. On Windows, where a folder cannot be synced, the commit alone counts.
+- A second revoke or lock reads the stored mode before it relies on the first one. If that is no end any
+  more, it closes again in full. If it cannot be read, the answer is "not saved" and it is repeated.
+- A permit that has a second name is only deleted, so the other file keeps its content.
+- A damaged row of a browser: its secret is noted for deletion once the operator has answered.
+- "Start over" also leads out of damaged numbers. All of them begin anew at the clock in milliseconds.
+- `changeAddresses` changes the page's address. It ends everything under way, takes the permit and removes
+  every browser. `setUp` still refuses a second call, and both refuse an address that no passkey can use.
+- A clock that gives no time no longer makes a removal unreadable at the next start.
+
+`letBackIn` and `letBackOne` refused a row with a wrong second seal already. The tests now also hold that
+for a row from before a changed address.
+
+Taken the strict way, where the design left it open:
+
+- Only Windows counts as a system that cannot sync a folder. Any other failure is "not saved".
+- Another relay address or another way of deploying also removes every browser.
+- After a changed address access is off, or still revoked or locked. The operator switches it on.
+- "Start over" from damaged numbers also removes the password.
+- A replaced browser whose removal is not sure to last takes the permit with it, as a removal does.
+
+Not run: a real power cut, a browser, a phone, the real credential store, Windows and a hostile relay. The
+power cut is an older copy of the database file that is put back.
+
+Owed by later steps of #49:
+
+- Step 5: the local route for removal, return, "Start over" and the address, each after its question.
+- Step 6: the page makes the 16 random bytes of a request once and keeps them until it has an answer.
+- Step 7: joins `createRevoke` and `createFreezeAll`, closes the link, and stops enrolments, revoke,
+  browsers and state in this order. A revoke at the machine has to close the link too.
+- Step 9: the messages `revoke_all`, `revoke_result` and `revoke_old` belong in the protocol.
+
+In copies of the built files 59 protections were taken out or weakened, one at a time, and a test fails for
+each. Both typechecks passed, the full root suite passed with 2,048 tests, 803 of them for `ar11`, and the
+dashboard's 1,241 unit tests passed.
+
+Next permitted step: the security review of step 4b.
