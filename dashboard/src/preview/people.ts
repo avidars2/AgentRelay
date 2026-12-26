@@ -9,7 +9,7 @@ import { wakeSetting } from "./chats";
 import { followRole, refreshWaiting } from "./messages";
 import { checkHome, clearMark, mark } from "./own";
 import { activeAgent, derive, findAgent, holderOf, isActive, isAway, isClosed, primaryOf } from "./rules";
-import { advance, checkVersion, findTask, record } from "./tasks";
+import { advance, checkVersion, findTask, keepQuestions, record } from "./tasks";
 import { need, type State } from "./types";
 
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
@@ -54,6 +54,7 @@ function checkDuration(ms: number) {
 // is never shown as primary, but its role stays open for whoever replaces it.
 // Revoking was a decision of the operator, so the interrupts are too.
 function endSession(state: State, agent: Agent) {
+  keepQuestions(state);
   agent.session = null;
   // Nothing is known of its chat any more, and it stands in the way of no other.
   for (const key of ["claims", "reach", "wake", "wakes", "wakeShared", "fingerprint", "awaySince"] as const) delete agent[key];
@@ -171,6 +172,7 @@ export function changeRole(state: State, body: Body<"role">) {
   const wasPrimary = agent.primary;
   // Tier C was confirmed for the old role, so it never follows into another one.
   const lowered = agent.role !== body.role && agent.tier === "C";
+  keepQuestions(state);
   if (lowered) agent.tier = "B";
   agent.primary = false;
   agent.role = body.role;
@@ -225,22 +227,29 @@ export function replace(state: State, body: Body<"replace">) {
   return withMessages(state, next, authority(state, "replace", summary, body.evidence));
 }
 
+// The words of src/dashboard/actions/authority.ts.
+const stillAsks = " A task that waits for your approval, or needed it when it was sent, still asks.";
+
 export function changeTier(state: State, body: Body<"tier">) {
   const { agent } = session(state, body.agentId);
   checkHome(state.view, agent, body);
   need(body.tier !== "C" || body.confirmed, "confirmation_required",
     `Confirm that ${agent.name} may work with few questions.`);
+  keepQuestions(state);
+  const raised = body.tier > agent.tier;
   agent.tier = body.tier;
-  return authority(state, "tier", `${agent.name} now works at tier ${body.tier}. Earlier approvals must be given again.`);
+  return authority(state, "tier", `${agent.name} now works at tier ${body.tier}.${raised ? stillAsks : ""} Earlier approvals must be given again.`);
 }
 
 export function changeRoute(state: State, { from, to, tier }: Body<"route">) {
   const { view } = state;
   const rest = view.routes.filter(rule => rule.from !== from || rule.to !== to);
   need(tier || rest.length < view.routes.length, "invalid", "There is no such role communication limit.");
+  keepQuestions(state);
+  const before = view.routes.find(rule => rule.from === from && rule.to === to)?.tier;
   view.routes = tier ? [...rest, { from, to, tier }] : rest;
-  return authority(state, "route", tier ? `The role communication limit from ${from} to ${to} is tier ${tier} now.`
-    : `Removed the role communication limit from ${from} to ${to}.`);
+  return authority(state, "route", (tier ? `The role communication limit from ${from} to ${to} is tier ${tier} now.`
+    : `Removed the role communication limit from ${from} to ${to}.`) + (before && (!tier || tier > before) ? stillAsks : ""));
 }
 
 export function pause(state: State, { agentId, paused }: Body<"pause">) {

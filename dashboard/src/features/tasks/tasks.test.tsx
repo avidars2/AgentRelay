@@ -652,6 +652,27 @@ test("a finding that no longer fits after a review of the latest state is not se
   expect(confirm()).toHaveAttribute("aria-disabled", "true");
 });
 
+test("handing over a push that was sent at tier B says that a builder at tier C still needs an approval", async () => {
+  const { user, source } = await openPreview("Normal day");
+  const seen = await source.snapshot();
+  const task = seen.tasks.find(item => item.title === "Merge the seam fix")!;
+  expect([seen.agents.find(agent => agent.id === task.owner)!.tier, task.under]).toEqual(["B", { assign: "B", work: "B" }]);
+  for (const [at, agentId] of ["moss", task.origin!].entries()) await act(async () => {
+    const now = await source.snapshot();
+    await source.submit({ kind: "tier", agentId, tier: "C", confirmed: true, policyVersion: now.policyVersion, operationId: `raise-${at}`, expectedVersion: now.version });
+  });
+  await act(async () => {
+    const now = await source.snapshot();
+    await source.submit({ kind: "route", from: "orchestrator", to: "builder", tier: null, policyVersion: now.policyVersion, operationId: "limit", expectedVersion: now.version });
+  });
+  // Its own builder is still at tier B, and nothing else holds the new one back.
+  expect((await source.snapshot()).routes.some(rule => rule.from === "orchestrator" && rule.to === "builder")).toBe(false);
+  await user.click(card("Merge the seam fix"));
+  await user.click(within(detail("Merge the seam fix")).getByRole("button", { name: "Hand off" }));
+  await user.selectOptions(within(dialog()).getByLabelText(/^New owner/), "moss");
+  expect(within(dialog()).getByText("Moss needs your approval before it starts this merge work.")).toBeVisible();
+});
+
 test("a hand-off target that left the list is not sent", async () => {
   const { user, source } = await openPreview("Normal day");
   await user.click(card("Merge the seam fix"));

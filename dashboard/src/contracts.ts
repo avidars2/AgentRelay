@@ -308,6 +308,9 @@ export type TaskView = {
     "profile_required" | "inactive_grant" | null;
   overdue: boolean;
   changedAt: number;
+  // The strictest tiers that applied to an open task so far. It asks as these
+  // say, also after a tier or limit was raised. work is null until it is sent.
+  under: { assign: Tier; work: Tier | null } | null;
 };
 
 export type Approval = {
