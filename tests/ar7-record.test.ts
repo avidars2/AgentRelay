@@ -468,3 +468,31 @@ test("clearing in the service is for the page at the machine alone, and leaves r
   for (const view of [host.view(), f.away.view()]) assert.ok(!Object.keys(view).some(name => /record/i.test(name)));
   await until(() => !JSON.stringify(f.away.view()).includes("river"), "the other page");
 });
+
+test("what was left out stays as long as the list, and its marks as long as the line", t => {
+  const f = store(t), left = [{ parts: ["a", "way"], reason: "link" as const }, { parts: ["b", ".git"], reason: "git_pointer" as const }];
+  f.add(1, { kind: "folder", notSent: 2, git: true });
+  f.add(2);
+  assert.deepEqual([f.line(1)!.notSent, f.line(1)!.git, "notSent" in f.line(2)!, "git" in f.line(2)!], [2, true, false, false]);
+  // The same id once more changes nothing.
+  assert.equal(f.add(1, { notSent: 7 }), false);
+  f.step(it => it.list(key(1), names(2), null, left));
+  // Before the offer the chat hears nothing of it, also when the names are stored already.
+  const early = f.record.ofChat(f.chat, key(1))!;
+  assert.ok(!("left" in early || "notSent" in early.line || "git" in early.line));
+  f.walk(1, ["allowed", "offered"]);
+  f.restart();
+  assert.deepEqual([f.record.left(key(1)), f.record.left(key(2)), f.record.left(key(9))], [left, [], []]);
+  const seen = f.record.ofChat(f.chat, key(1))!;
+  assert.deepEqual([seen.line.notSent, seen.line.git, seen.left], [2, true, left]);
+  assert.equal(f.record.ofChat("somebody", key(1)), null);
+  // The list goes when there are too many, and the marks stay.
+  f.walk(1, ["cancelled"]);
+  for (let n = 10; n < 10 + recordLimits.lists; n++) { f.add(n); f.step(it => it.list(key(n), names(1))); }
+  assert.deepEqual([f.line(1)!.listKept, f.record.left(key(1)), f.line(1)!.notSent, f.line(1)!.git], [false, [], 2, true]);
+  f.add(3, { kind: "folder", notSent: 2 });
+  f.step(it => it.list(key(3), names(1), null, left));
+  f.walk(3, ["cancelled"]);
+  f.step(it => it.clear(5_000));
+  assert.deepEqual([f.count("dash_transfer_record_left"), f.count("dash_transfer_record_marks")], [0, 0]);
+});
