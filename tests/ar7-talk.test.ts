@@ -672,8 +672,9 @@ test("the whole talk of a sender has one end, and its two waits share one patien
   assert.ok(took > 550 && took < 900, `${took}`);
   // There is no work before the list is there.
   assert.deepEqual((await waits(true))[0], fails("protocol"));
-  // It takes the list so slowly that each frame is in time.
-  const long = plain(...Array.from({ length: 6_000 }, (_, at) => String(at).padStart(5, "0") + "\u4e2d".repeat(200))), slow = a.allow(out(peer.machine, long, { kind: "folder", first: "Rock" })), going = a.talk.open(slow), it = await asReceiver(peer, slow);
+  // It takes the list so slowly that each frame is in time, and no other wait is near its end.
+  const b = await computer(t, "Studio", { limits: { wish: 3_000, turn: 20_000, listTime: 500, all: 20_000 } }), other = await stranger(b);
+  const long = plain(...Array.from({ length: 6_000 }, (_, at) => String(at).padStart(5, "0") + "\u4e2d".repeat(200))), slow = b.allow(out(other.machine, long, { kind: "folder", first: "Rock" })), going = b.talk.open(slow), it = await asReceiver(other, slow);
   await it.hear();
   it.socket.pause();
   const sip = setInterval(() => { it.socket.resume(); setImmediate(() => it.socket.pause()); }, 50), began = performance.now();
@@ -889,8 +890,9 @@ test("a computer that is dialed can have a half-open connection replaced while t
 
 test("two computers with folders do not keep a third one from a plain file", long, async t => {
   const folderOf = anyFolder(), rows = [folder("art"), file(4, "art", "a")], ends: (() => void)[] = [];
-  t.after(() => { for (const end of ends) end(); });
-  const a = await computer(t, "Studio", { received: { ...folderOf, accept: async offer => { if (offer.kind === "folder") await new Promise<void>(done => { ends.push(done); }); return folderOf.accept(offer); } } });
+  let over = false;
+  t.after(() => { over = true; for (const end of ends) end(); });
+  const a = await computer(t, "Studio", { received: { ...folderOf, accept: async offer => { if (offer.kind === "folder" && !over) await new Promise<void>(done => { ends.push(done); }); return folderOf.accept(offer); } } });
   for (const letter of ["c", "d"]) {
     const it = await offers(await stranger(a, { machine: letter.repeat(32) }), offerOf(rows, { kind: "folder", first: "Rock" }));
     assert.deepEqual(await it.answer(), { op: "go" });
