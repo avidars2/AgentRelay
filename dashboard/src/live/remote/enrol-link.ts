@@ -41,7 +41,8 @@ export function readBytes(text: string): Bytes | null {
 export function takeFromAddress(address: Pick<Location, "origin" | "hash" | "pathname" | "search">, history: Pick<History, "replaceState">): string | null {
   const { hash } = address;
   if (!/^#enrol/i.test(hash)) return null;
-  history.replaceState(null, "", address.pathname + address.search);
+  // The whole address, because a path that begins with // alone would name another server.
+  history.replaceState(null, "", address.origin + address.pathname + address.search);
   if (address.hash) throw Error("The address could not be changed");
   return `${address.origin}/${hash}`;
 }

@@ -116,7 +116,7 @@ const browser = (): EnrolOutside => ({
   history: () => history,
   // Without this method only a reader of CBOR would find the key.
   passkeys: () => typeof AuthenticatorAttestationResponse === "function" && "getPublicKey" in AuthenticatorAttestationResponse.prototype
-    ? navigator.credentials : null,
+    ? navigator.credentials ?? null : null,
   agent: () => navigator.userAgent,
   record: timers => readRecord(indexedDB, timers),
   tryStorage: (timers, key) => tryStorage(indexedDB, timers, key),
@@ -250,7 +250,7 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
   function look() {
     let text: string | null = null;
     try { text = takeFromAddress(outside.address(), outside.history()); } catch {
-      if (current) return;
+      if (current || state.step === "done") return;
       forget();
       return fail("failed");
     }
@@ -280,7 +280,9 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
     }
     let pair: CryptoKeyPair;
     try { pair = await subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]) as CryptoKeyPair; } catch { return stop(run, "too_old"); }
+    if (over(run)) return;
     const publicKey = new Uint8Array(await subtle.exportKey("raw", pair.publicKey));
+    if (over(run)) return;
     const kept = await outside.tryStorage(timers, pair.privateKey);
     if (over(run)) return;
     if (!kept) return stop(run, "no_storage");
@@ -355,7 +357,8 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
     try { frame = Object(JSON.parse(text)) as Fields; } catch { /* not a frame */ }
     if (frame?.type === "enrol_refused") return stop(run, refusals.find(reason => reason === frame.reason) ?? "mismatch");
     const wrong = () => stop(run, "mismatch");
-    if (!frame || frame.type !== run.expects) return wrong();
+    // Nothing may come while the page waits for a tap, also no frame whose type is null.
+    if (!frame || !run.expects || frame.type !== run.expects) return wrong();
     run.expects = null;
     switch (frame.type) {
       case "enrol_ready": {

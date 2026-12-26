@@ -133,21 +133,47 @@ type Wire = {
   send(data: Uint8Array): void; close(): void; drop(): void; say(frame: object | string): void;
 };
 
+// The buffers that held a link while run() took it: all its bytes, and the copy of its secret. Taking
+// a link has no pause in it, so nothing else makes a buffer meanwhile.
+function linkBuffers<T>(into: Uint8Array[], run: () => T): T {
+  const real = Uint8Array;
+  globalThis.Uint8Array = new Proxy(real, { construct(target, args) {
+    const bytes = Reflect.construct(target, args) as Uint8Array;
+    // The other ones of that moment are a workspace or shorter.
+    if (bytes.length > 32) into.push(bytes);
+    return bytes;
+  } });
+  Object.defineProperty(real.prototype, "slice", { configurable: true, value(this: Uint8Array, ...args: number[]) {
+    const bytes = Reflect.apply(Object.getPrototypeOf(real.prototype).slice, this, args) as Uint8Array;
+    if (shown(bytes) === enrol.secret) into.push(bytes);
+    return bytes;
+  } });
+  try { return run(); } finally {
+    globalThis.Uint8Array = real;
+    delete (real.prototype as Partial<Uint8Array>).slice;
+  }
+}
+
 export async function enrolPage(given: { hash?: string; meet?(digest: Buffer): Met | null; keys?: { service: Uint8Array; workspace: Uint8Array };
   time?: { clocks: Clocks; timers: Timers; pass(ms: number): void }; outside?: Partial<EnrolOutside>; protocol?: string; extensions?: string;
-  store?: ReturnType<typeof storage>; rooms?: string; silent?: boolean; delay?: number; hold?(): Promise<void> | void } = {}) {
+  store?: ReturnType<typeof storage>; rooms?: string; silent?: boolean; delay?: number;
+  // What the page takes from the real browser after all, and what happens before Web Crypto gives a result back.
+  real?: (keyof EnrolOutside)[]; answer?(operation: { name: string; args: unknown[] }): void; hold?(): Promise<void> | void } = {}) {
   const time = given.time ?? twoClocks(), store = given.store ?? storage(), keys = passkeys();
   // Every buffer that Web Crypto was given or gave back, to look at it later.
   const seen: { name: string; args: unknown[]; result: unknown }[] = [];
-  const { subtle, idle: quiet } = webCrypto(undefined, "", operation => { seen.push(operation); });
+  const { subtle, idle: quiet } = webCrypto(undefined, "", operation => { seen.push(operation); given.answer?.(operation); });
   const idle = async () => { for (let i = 0; i < 3; i++) await quiet(); };
-  const wires: Wire[] = [], states: EnrolState[] = [], psks: Uint8Array[] = [];
+  const wires: Wire[] = [], states: EnrolState[] = [], psks: Uint8Array[] = [], links: Uint8Array[] = [];
   const texts: string[] = [];
   let reloads = 0;
   const address = { origin, hostname: "agents.example.com", pathname: "/", search: "", hash: given.hash ?? codeOf(linkFor()) };
   const history = { entries: [] as unknown[], replaceState(state: unknown, _: string, url?: string | URL | null) {
+    // As a browser: read from the address of now, and only on the same server.
+    const to = new URL(url ?? "", origin + address.pathname + address.search + address.hash);
+    if (to.origin !== origin) throw Error("SecurityError");
     history.entries.push([state, url]);
-    address.hash = "";
+    Object.assign(address, { pathname: to.pathname, search: to.search, hash: to.hash });
   } };
   const listeners = { wake: new Set<() => void>(), address: new Set<() => void>() };
   const listen = (to: Set<() => void>) => (call: () => void) => { to.add(call); return () => { to.delete(call); }; };
@@ -200,7 +226,7 @@ export async function enrolPage(given: { hash?: string; meet?(digest: Buffer): M
 
   const tags = { querySelectorAll: (query: string) => [{ getAttribute: () => query.includes("agentrelay-relay") ? "wss://agents.example.com"
     : given.rooms ?? Buffer.from(given.keys?.workspace ?? hex(workspace)).toString("base64url") }] } as unknown as Document;
-  const page = openEnrol({
+  const outside: EnrolOutside = {
     framed: () => false, able: () => true, subtle, page: () => tags, address: () => address, history: () => history, passkeys: () => keys.container,
     agent: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Version/19.0 Mobile/15E148 Safari/604.1",
     record: timers => readRecord(store.factory, timers), tryStorage: (timers, key) => tryStorage(store.factory, timers, key),
@@ -209,12 +235,19 @@ export async function enrolPage(given: { hash?: string; meet?(digest: Buffer): M
     open(options: PageEnd) { psks.push(options.psk); return openEnrolEnd(options, { subtle, ...(given.hold && { hold: async () => given.hold!() }) }); },
     clocks: time.clocks, timers: time.timers, onWake: listen(listeners.wake), onAddress: listen(listeners.address), reload: () => { reloads++; },
     ...given.outside
-  });
+  };
+  const taken: Partial<EnrolOutside> = outside;
+  for (const name of given.real ?? []) delete taken[name];
+  const opened = linkBuffers(links, () => openEnrol(taken));
+  const page = Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(opened),
+    take: { value: (text: string) => linkBuffers(links, () => opened.take(text)) } }) as typeof opened;
   states.push(page.state);
   page.watch(() => { states.push(page.state); });
 
   const kit = {
-    page, time, store, keys, wires, states, address, history, listeners, seen, psks, idle,
+    page, time, store, keys, wires, states, address, history, listeners, seen, psks, links, idle,
+    // A link that is opened in this tab, or another part of the address.
+    open(hash: string) { address.hash = hash; linkBuffers(links, () => { for (const call of [...listeners.address]) call(); }); },
     // Texts of the page to the service, and all kinds of them.
     texts, frames: () => texts.map(text => JSON.parse(text)),
     get wire() { return wires.at(-1)!; }, get reloads() { return reloads; },
@@ -245,11 +278,11 @@ export async function enrolPage(given: { hash?: string; meet?(digest: Buffer): M
       assert.equal(kit.step, "confirm");
       return kit;
     },
-    // The bytes that must be gone once it is over. The first three are what the page derived and gave on.
+    // The bytes that must be gone once it is over. The link itself too, also when nothing was derived from it.
     secrets() {
       const derived = seen.filter(({ name, args }) => name === "deriveBits" && (args[0] as Algorithm).name === "HKDF").map(({ result }) => result);
       const secret = seen.filter(({ name, args }) => name === "importKey" && args[2] === "HKDF").map(({ args }) => args[1]);
-      return [...secret, ...psks, ...derived].map(bytes => shown(new Uint8Array(bytes as ArrayBuffer)));
+      return [...links, ...secret, ...psks, ...derived].map(bytes => shown(new Uint8Array(bytes as ArrayBuffer)));
     }
   };
   await idle();

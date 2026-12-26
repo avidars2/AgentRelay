@@ -14,14 +14,14 @@ import { computer, enrolKit, publicKeys } from "./ar11-remote-enrol-kit.js";
 import { device } from "./ar11-remote-kit.js";
 
 type Page = Awaited<ReturnType<typeof enrolPage>>;
-const zeros = "00".repeat(32), otherWorkspace = "ab".repeat(32);
+const zeros = "00".repeat(32), isZero = (bytes: string) => /^(00)+$/.test(bytes), otherWorkspace = "ab".repeat(32);
 const here = { origin, workspaces: [Buffer.from(hex(made.workspace)).toString("base64url")] };
 const real = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (handle: unknown) => clearTimeout(handle as number) };
 
 // Nothing of an enrolment that failed is anywhere.
 function nothingStays(page: Page, what = "") {
   assert.deepEqual([page.record(), page.store.kept.size, page.reloads], [undefined, 0, 0], what);
-  for (const bytes of page.secrets()) assert.equal(bytes, zeros, what);
+  for (const bytes of page.secrets()) assert.ok(isZero(bytes), `${what}: a secret stays`);
   assert.ok(!("groups" in page.page.state), what);
   assert.equal(page.wires.every(wire => wire.closed), true, `${what}: closed`);
 }
@@ -37,7 +37,10 @@ test("the link leaves the address and its history entry before anything else, wh
   ];
   for (const [hash, result, more] of cases) {
     const page = await enrolPage({ hash, ...more });
-    assert.deepEqual([page.address.hash, page.history.entries], ["", [[null, "/"]]], result);
+    assert.deepEqual([page.address.hash, page.history.entries], ["", [[null, `${origin}/`]]], result);
+    // The buffer with the bytes of the link was seen, and it is empty now.
+    if (result === "elsewhere" || result === "version") assert.equal(page.links.length, 1, result);
+    if (result !== "link") nothingStays(page, result);
     assert.equal(page.page.state.step === "failed" ? page.why : page.step, result);
     await page.begin();
     if (result !== "link") assert.deepEqual([page.wires.length, page.store.log, page.seen.length], [0, [], 0], `${result}: no key and no connection`);
@@ -50,6 +53,13 @@ test("the link leaves the address and its history entry before anything else, wh
     const kept = await enrolPage({ outside: { history: () => ({ replaceState }) } });
     await kept.begin();
     assert.deepEqual([kept.why, kept.wires.length], ["failed", 0]);
+  }
+  // A path that would be another server when it stands alone.
+  for (const pathname of ["//a", "///", "//other.example.com/x"]) {
+    const page = await enrolPage({ hash: "" });
+    Object.assign(page.address, { pathname, search: "?a=1" });
+    page.open(right);
+    assert.deepEqual([page.step, page.address.pathname, page.address.search, page.address.hash], ["link", pathname, "?a=1", ""]);
   }
 });
 
@@ -102,7 +112,7 @@ test("a link that is opened or pasted later is taken, and one that comes while a
   assert.equal(page.step, "link");
   page.page.cancel();
   assert.equal(page.step, "none");
-  const open = () => { page.address.hash = codeOf(linkFor()); for (const call of page.listeners.address) call(); };
+  const open = () => page.open(codeOf(linkFor()));
   open();
   assert.deepEqual([page.step, page.address.hash], ["link", ""]);
   await page.begin();
@@ -112,6 +122,42 @@ test("a link that is opened or pasted later is taken, and one that comes while a
   page.page.close();
   await page.idle();
   assert.deepEqual([page.listeners.address.size, page.listeners.wake.size, page.page.take(linkFor())], [0, 0, false]);
+});
+
+test("the secret of a link is overwritten wherever it ends, also when nothing was derived from it", async () => {
+  const link = linkFor(), gone = (page: Page, buffers: number, what: string) => {
+    assert.equal(page.links.length, buffers, `${what}: the buffers were seen`);
+    nothingStays(page, what);
+  };
+  // All bytes of the link are gone at once. The secret stays until its use, or until the link is dropped.
+  const drops: [string, (page: Page) => void, number][] = [
+    ["cancel", page => page.page.cancel(), 2], ["close", page => page.page.close(), 2], ["another link", page => { page.page.take("nonsense"); }, 2],
+    ["a link with the last letter wrong", page => { page.page.take(`${link.slice(0, -1)}${link.endsWith("B") ? "C" : "B"}`); }, 3],
+    ["an address that cannot change", page => {
+      page.history.replaceState = () => { throw Error("SecurityError"); };
+      page.open(codeOf(link));
+    }, 2]
+  ];
+  for (const [what, drop, buffers] of drops) {
+    const page = await enrolPage();
+    assert.deepEqual(page.links.map(bytes => [bytes.length, shown(bytes)]), [[97, "00".repeat(97)], [32, made.secret]]);
+    drop(page);
+    gone(page, buffers, what);
+  }
+  // While the page prepares, at each step of it. After the end it asks for nothing more and leaves the storage alone.
+  for (const how of ["cancel", "close"] as const) for (const [step, times, trial] of [["generateKey", 1, 0], ["exportKey", 1, 0], ["importKey", 1, 3], ["deriveBits", 1, 3], ["deriveBits", 2, 3]] as const) {
+    let left = times as number, ended: string[] = [];
+    const page: Page = await enrolPage({ answer({ name }) {
+      if (name !== step || --left) return;
+      page.page[how]();
+      ended = page.seen.map(operation => operation.name);
+    } });
+    await page.begin();
+    const what = `${how} at ${step} ${times}`;
+    assert.deepEqual([page.why, page.wires.length, page.store.log.length], ["left", 0, trial], what);
+    if (!trial) assert.deepEqual(page.seen.map(operation => operation.name), ended, what);
+    gone(page, 2, what);
+  }
 });
 
 // --- The good way ---
@@ -161,12 +207,17 @@ test("a browser enrols with a passkey: what is asked, what is shown and when, an
   assert.deepEqual(rest, { workspace: here.workspaces[0], knock: lasting, browser: page.ready().id, method: "passkey", credential: page.keys.own.id });
   const found = await readRecord(page.store.factory, real);
   assert.ok(typeof found === "object" && found.knock === lasting);
-  assert.equal(page.secrets().length, 4);
-  for (const bytes of page.secrets()) assert.equal(bytes, zeros);
+  // The link and its secret, then the secret, the shared key and both derived values as Web Crypto and the channel saw them.
+  assert.equal(page.secrets().length, 6);
+  for (const bytes of page.secrets()) assert.ok(isZero(bytes));
   assert.equal(page.wire.closed, true);
   // Nothing goes on, and the page does nothing more.
   await page.pass(120_000);
   assert.deepEqual([page.wires.length, page.reloads, page.page.take(linkFor())], [1, 1, false]);
+  // Also when a link is opened now, in a browser that does not let the address change.
+  page.history.replaceState = () => { throw Error("SecurityError"); };
+  page.open(codeOf(linkFor()));
+  assert.deepEqual([page.page.state, page.reloads], [{ step: "done", computer: "Studio desk" }, 1]);
 });
 
 test("a browser enrols with the password, only when the service offers it", async () => {
@@ -226,7 +277,7 @@ test("only a sealed enrol_done is a good end: after every other one nothing of t
   const ends: [string, (page: Page) => Promise<void>, string][] = [
     ["a bye", page => page.say({ type: "bye", reason: "shutdown" }), "lost"], ["a closed socket", async page => { page.wire.drop(); await page.idle(); }, "lost"],
     ["silence", page => page.pass(70_000), "lost"], ["the end of the service without a word", async page => { page.wire.service!.finish(); await page.idle(); }, "lost"],
-    ["a reason that nobody knows", page => page.say({ type: "enrol_refused", reason: "why" }), "mismatch"], ["no JSON", page => page.say("enrol_done"), "mismatch"],
+    ["a reason that nobody knows", page => page.say({ type: "enrol_refused", reason: "why" }), "mismatch"], ["a type of null", page => page.say({ type: null }), "mismatch"], ["no JSON", page => page.say("enrol_done"), "mismatch"],
     ["a frame of a view", page => page.say({ type: "snapshot" }), "mismatch"], ["the first frame once more", async page => { if (page.step === "connecting") await page.say(page.ready()); await page.say(page.ready()); }, "mismatch"],
     ...reasons.map((reason): [string, (page: Page) => Promise<void>, string] => [`refused ${reason}`, page => page.say({ type: "enrol_refused", reason }), reason])
   ];
@@ -448,6 +499,23 @@ test("a browser without a usable passkey gets the password or a plain end", asyn
   nothingStays(keyless);
 });
 
+test("a browser that knows passkeys and has none to use counts as one without", async t => {
+  const names = ["AuthenticatorAttestationResponse", "navigator"] as const, before = names.map(name => Object.getOwnPropertyDescriptor(globalThis, name));
+  t.after(() => { names.forEach((name, i) => { delete (globalThis as Record<string, unknown>)[name]; if (before[i]) Object.defineProperty(globalThis, name, before[i]); }); });
+  const set = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, value });
+  set("AuthenticatorAttestationResponse", class { getPublicKey() {} });
+  for (const [given, passkey] of [[{}, false], [{ credentials: {} }, true]] as const) {
+    set("navigator", given);
+    const page = await enrolPage({ real: ["passkeys"] });
+    await page.upTo("make");
+    assert.deepEqual(page.page.state, { step: "make", passkey, password: true, again: false });
+    const only = await enrolPage({ real: ["passkeys"] });
+    await only.begin();
+    await only.say(only.ready({ password: false }));
+    assert.equal(passkey ? only.step : only.why, passkey ? "make" : "no_passkey");
+  }
+});
+
 test("a tap at the wrong time does nothing", async () => {
   const page = await enrolPage();
   for (const what of ["makePasskey", "usePasskey", "usePassword"] as const) await page.tap(what);
@@ -626,7 +694,7 @@ test("page and service enrol a browser together, and both show the same fingerpr
     const row = kit.of.state.browser(result.browser)!, record = page.record()!;
     assert.equal(kit.of.state.browsers().length, before + 1);
     assert.deepEqual([record.browser, record.method, record.credential, shown(record.publicKey as Uint8Array)], [row.id, row.method, row.passkey?.id ?? null, row.key]);
-    for (const bytes of page.secrets()) assert.equal(bytes, zeros);
+    for (const bytes of page.secrets()) assert.ok(isZero(bytes));
   }
 });
 

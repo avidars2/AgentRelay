@@ -52,6 +52,14 @@ test("a page without Web Crypto or a storage says so, and a storage that fails u
   enrol = openEnrol();
   expect([enrol.state, location.hash]).toEqual([{ step: "failed", why: "too_old", maybeAdded: false }, ""]);
   vi.stubGlobal("indexedDB", { open() { throw Error("no storage"); } });
+  // As on a page without https, where a browser has crypto without subtle.
+  const { crypto } = globalThis;
+  for (const none of [undefined, {}]) {
+    vi.stubGlobal("crypto", none);
+    expect(enrol.take(`${location.origin}/#enrol=${code}`)).toBe(true);
+    expect(enrol.state).toEqual({ step: "failed", why: "too_old", maybeAdded: false });
+  }
+  vi.stubGlobal("crypto", crypto);
   expect(enrol.take(`${location.origin}/#enrol=${code}`)).toBe(true);
   enrol.begin();
   // The record cannot be read, so the page asks before it would write over one.
