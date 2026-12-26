@@ -2,16 +2,17 @@
 // decisions and answers with facts. It loads no database and nothing for a network, and
 // Node lets it write nothing and start no program, see reader.ts. The service ends it when it hangs.
 import type { TransferRefusal } from "../../../dashboard/src/shared/transfer.js";
-import { refusal, type DecidedFile, type Listed, type Seen } from "./contract.js";
+import { refusal, type DecidedFile, type Listed, type Seen, type Survey } from "./contract.js";
 import { openDisk, type Disk, type DiskRules, type Hooks, type Piece } from "./disk.js";
 
 export type Ask =
   | { do: "start"; rules: DiskRules }
   | { do: "see"; path: string }
   | { do: "list"; folder: string; secrets: boolean }
+  | { do: "survey"; folder: string; time: number }
   | { do: "open"; file: DecidedFile }
   | { do: "next" };
-export type Answer = Seen | Listed | Piece | { ok: true } | TransferRefusal;
+export type Answer = Seen | Listed | Survey | Piece | { ok: true } | TransferRefusal;
 
 // hooks: only for tests.
 export function serve(hooks?: Hooks) {
@@ -25,6 +26,7 @@ export function serve(hooks?: Hooks) {
     switch (ask.do) {
       case "see": return disk.see(ask.path);
       case "list": return disk.list(ask.folder, ask.secrets);
+      case "survey": return disk.survey(ask.folder, ask.time);
       case "open": return disk.open(ask.file);
       case "next": return disk.next();
     }

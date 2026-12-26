@@ -38,6 +38,13 @@ const kept = {
   text_wait: ["hours", "failing", "policyVersion"],
   role_prompt: ["role", "promptVersion", "policyVersion"],
   role_reminder: ["role", "every", "promptVersion", "policyVersion"],
+  folder_look: [],
+  folder_add: ["users", "policyVersion"],
+  folder_users: ["folderId", "folderVersion", "users", "policyVersion"],
+  folder_secrets: ["folderId", "folderVersion", "enabled", "policyVersion"],
+  folder_remove: ["folderId"],
+  transfer_allow: ["questionId", "questionVersion", "policyVersion"],
+  transfer_refuse: ["questionId", "silence"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 

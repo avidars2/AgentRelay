@@ -1,0 +1,107 @@
+// What chats asked to send and what came of it, as it is stored. One row is a transfer that
+// has not started: it waits for the operator (open), he said yes once (allowed), or the rules
+// let it go without him (clear). used, refused and ended are over. Only he refuses, and what
+// the rules or the time stop is ended. The limits against flooding
+// count these rows, so a restart clears none of them (M30). desk.ts decides.
+import type { DatabaseSync } from "node:sqlite";
+import type { Role, Tier, TransferQuestion } from "../../../dashboard/src/contracts.js";
+import type { AddBar, OutsideReason, TransferKind, TransferNotice } from "../../../dashboard/src/shared/transfer.js";
+import { askLimits, shownPath } from "../../../dashboard/src/shared/transfer.js";
+import { touches, type System } from "./places.js";
+
+// To whom it goes. key: that of its working session here. It is made from the pinned key of
+// its machine, so another key there is another reader.
+export type Reader = { session: string; key: string; machine: string };
+// file: the number that the disk has for it, for a second name of the same file.
+export type Place = { given: string; real: string; file: string; outside: OutsideReason | null; bytes: number; modified: number };
+export type RequestFacts = {
+  to: Reader; role: Role; kind: TransferKind; places: Place[];
+  // The fingerprint of M14. It names each file in its state, and not where they lie.
+  print: string;
+  files: number; bytes: number; modified: number | null; leftOut: number; reason: string | null;
+  add: { path: string; files: number } | null; noAdd: AddBar | null;
+};
+export type RequestState = "open" | "allowed" | "clear" | "used" | "refused" | "ended";
+export type StoredRequest = RequestFacts & {
+  id: string; session: string; state: RequestState; version: number;
+  // The strictest tier that applied since it was asked (M32).
+  under: Tier;
+  // When it became a question. Null while it never was one.
+  asked: number | null;
+  ends: number;
+};
+export const live = ["open", "allowed", "clear"] as const satisfies readonly RequestState[];
+const hour = 3_600_000, day = 86_400_000;
+
+export function openRequests(db: DatabaseSync, system: System) {
+  db.exec(`CREATE TABLE IF NOT EXISTS dash_transfer_requests (
+    id TEXT PRIMARY KEY, session TEXT NOT NULL, state TEXT NOT NULL, version INTEGER NOT NULL, under TEXT NOT NULL,
+    made INTEGER NOT NULL, asked INTEGER, ends INTEGER NOT NULL, over INTEGER, notice TEXT, told INTEGER NOT NULL DEFAULT 0, facts TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS dash_transfer_by_state ON dash_transfer_requests (state, session);
+  CREATE TABLE IF NOT EXISTS dash_transfer_silence (session TEXT PRIMARY KEY)`);
+  const request = (row: Record<string, unknown>): StoredRequest => ({
+    ...JSON.parse(String(row.facts)) as RequestFacts, id: String(row.id), session: String(row.session), state: row.state as RequestState,
+    version: Number(row.version), under: row.under as Tier, asked: row.asked as number | null, ends: Number(row.ends)
+  });
+  const rows = (where: string, ...values: (string | number)[]) =>
+    db.prepare(`SELECT * FROM dash_transfer_requests WHERE ${where} ORDER BY made, rowid`).all(...values).map(request);
+  const count = (where: string, ...values: (string | number)[]) =>
+    Number(db.prepare(`SELECT count(*) AS n FROM dash_transfer_requests WHERE ${where}`).get(...values)!.n);
+  const waiting = "state IN ('open','allowed') AND asked IS NOT NULL";
+
+  return {
+    get: (id: string) => rows("id=?", id)[0] ?? null,
+    live: () => rows("state IN ('open','allowed','clear')"),
+    add({ id, session, state, version, under, asked, ends, ...facts }: StoredRequest, at: number) {
+      db.prepare("INSERT INTO dash_transfer_requests (id,session,state,version,under,made,asked,ends,facts) VALUES (?,?,?,?,?,?,?,?,?)")
+        .run(id, session, state, version, under, at, asked, ends, JSON.stringify(facts));
+    },
+    // Only from the state that was judged. False when somebody was faster.
+    move(from: StoredRequest, to: { state: RequestState; at: number; under?: Tier; ends?: number; notice?: TransferNotice | null }): boolean {
+      const over = !(live as readonly string[]).includes(to.state);
+      return Number(db.prepare(`UPDATE dash_transfer_requests SET state=?, version=version+1, under=?, ends=?, over=?, notice=coalesce(?,notice), told=0,
+        asked=CASE WHEN ?='open' THEN coalesce(asked,?) ELSE asked END WHERE id=? AND state=? AND version=?`)
+        .run(to.state, to.under ?? from.under, to.ends ?? from.ends, over ? to.at : null, to.notice ?? null,
+          to.state, to.at, from.id, from.state, from.version).changes) === 1;
+    },
+    // Null when one more question of this chat may be asked.
+    full(session: string, now: number): "too_many_open" | "too_many_asked" | null {
+      if (count(`${waiting} AND session=?`, session) >= askLimits.open || count(waiting) >= askLimits.openInAll) return "too_many_open";
+      return count("session=? AND asked>?", session, now - hour) >= askLimits.hourly ? "too_many_asked" : null;
+    },
+    cleared: (session: string) => count("state='clear' AND session=?", session),
+    // Whether the operator refused one of these places to this chat, or one in it or around it,
+    // or the same file under another name. It holds as long as the working session.
+    refused: (session: string, places: readonly Pick<Place, "real" | "file">[]) => rows("state='refused' AND session=?", session)
+      .some(old => old.places.some(was => places.some(now => was.file === now.file || touches(was.real, now.real, system)))),
+    silence(session: string) { db.prepare("INSERT OR IGNORE INTO dash_transfer_silence VALUES (?)").run(session); },
+    silent: (session: string) => db.prepare("SELECT 1 FROM dash_transfer_silence WHERE session=?").get(session) !== undefined,
+    // What chats have not been told yet. Stored, so a crash after an answer loses none.
+    notices: () => db.prepare("SELECT id, session, notice FROM dash_transfer_requests WHERE notice IS NOT NULL AND told=0 ORDER BY made, rowid").all()
+      .map(row => ({ id: String(row.id), session: String(row.session), notice: row.notice as TransferNotice })),
+    told(id: string) { db.prepare("UPDATE dash_transfer_requests SET told=1 WHERE id=?").run(id); },
+    // A row that is over is kept while its session is, because a refusal and the hourly limit read it.
+    sweep(now: number) {
+      db.prepare(`DELETE FROM dash_transfer_requests WHERE over IS NOT NULL AND over<? AND (state IN ('used','ended')
+        OR session NOT IN (SELECT session FROM task_grants))`).run(now - day);
+      db.prepare("DELETE FROM dash_transfer_silence WHERE session NOT IN (SELECT session FROM task_grants)").run();
+    }
+  };
+}
+export type Requests = ReturnType<typeof openRequests>;
+
+// A question as the page shows it. Everything is a fact of the service but the reason.
+export function shownQuestion(row: StoredRequest, most: number = askLimits.shown): TransferQuestion {
+  const outside = row.places.filter(place => place.outside), places = [...outside, ...row.places.filter(place => !place.outside)];
+  return {
+    id: row.id, version: row.version, state: row.state === "allowed" ? "allowed" : "asked", kind: row.kind,
+    places: places.slice(0, most).map(({ given, real, outside, bytes, modified }) => ({ path: shownPath(real),
+      given: given === real ? null : shownPath(given), outside, bytes, modifiedAt: modified })),
+    more: Math.max(0, places.length - most), outside: outside.length, tierA: row.under === "A",
+    files: row.files, bytes: row.bytes, modifiedAt: row.modified, leftOut: row.leftOut,
+    from: row.session, role: row.role, to: row.to.session, machine: row.to.machine, reason: row.reason,
+    add: row.add, noAdd: row.noAdd, askedAt: row.asked!, ends: row.ends
+  };
+}
+export const questionBytes = (rows: readonly StoredRequest[]) => Buffer.byteLength(JSON.stringify(rows.map(row => shownQuestion(row))));

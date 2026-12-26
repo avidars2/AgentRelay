@@ -88,6 +88,21 @@ export function holds(folder: string, path: string, system: System): boolean {
   const outer = partsOf(folder, system), inner = partsOf(path, system);
   return outer.length < inner.length && outer.every((part, at) => part === inner[at]);
 }
+// Whether one of two places is the other or lies in it, as loosely as a disk could compare
+// them. Only for forbidding: what the operator refused is not asked again by another way in.
+export function touches(one: string, other: string, system: System): boolean {
+  const a = partsOf(one, system), b = partsOf(other, system);
+  return looselyIn(a, b) || looselyIn(b, a);
+}
+// Folders that hold a bit of everything. A chat chooses the file, so the folder of the file is
+// not offered to be approved when it is one of these (M28). By name wherever it is, because
+// they can be moved. A cloud folder with a name of its own is not known here.
+const broadNames = new Set(["documents", "my documents", "desktop", "downloads", "pictures", "movies", "videos", "music", "public", "shared drives"]);
+const cloudName = /^(?:onedrive|google ?drive|my drive|dropbox|icloud ?drive|box(?: sync)?$|nextcloud|owncloud|pcloud|proton ?drive|mega(?:sync)?$|creative cloud files)/;
+export function broad(folder: string, places: Places, volume: boolean): boolean {
+  const name = loose(partsOf(folder, places.system).at(-1)!);
+  return tooWide(folder, places, volume) || broadNames.has(name) || cloudName.test(name);
+}
 // The parts of a path below a folder that holds it.
 export const below = (folder: string, path: string, system: System) =>
   partsOf(path, system).slice(partsOf(folder, system).length);

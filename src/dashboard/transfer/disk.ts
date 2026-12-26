@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { basename, dirname, join, parse } from "node:path";
 import { transferLimits, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
-import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile } from "./contract.js";
+import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile, type Survey } from "./contract.js";
 import { badName, leftOut, sameName } from "./names.js";
 import { badPath, hidden, holds, isClosed, partsOf, tooWide, type Places } from "./places.js";
 import { inName, secretCheck } from "./secrets.js";
@@ -201,6 +201,40 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     return twice ? refusal("same_name", { names: twice }) : { ok: true, real: folder, rows, bytes, leftOut: left };
   }
 
+  // A short look at a folder that may be approved. It opens no file, follows no link, goes into
+  // no closed place and not onto another drive. It ends early instead of refusing.
+  function survey(given: string, time: number, most: number = transferLimits.entries): Survey | TransferRefusal {
+    const top = see(given), end = Date.now() + time;
+    if (!top.ok) return top;
+    if (top.kind !== "folder") return refusal("kind");
+    if (all.some(one => tooWide(top.real, one, top.volume))) return refusal("closed");
+    const found: Survey = { ok: true, real: top.real, volume: top.volume, files: 0, bytes: 0n, whole: true, closed: [], moreClosed: 0 };
+    const todo: { path: string; parts: NameParts; number: string }[] = [{ path: top.real, parts: [], number: `${top.print.device}:${top.print.file}` }];
+    let count = 0;
+    for (let here = todo.pop(); here; here = todo.pop()) {
+      const folder = here;
+      try {
+        const open = opendirSync(folder.path);
+        try {
+          for (let entry = open.readSync(); entry; entry = open.readSync()) {
+            if (++count > most || Date.now() > end) return { ...found, whole: false };
+            const path = join(folder.path, entry.name), parts = [...folder.parts, entry.name], byText = closedText(path);
+            const stats = byText ? null : look(path), mark = stats && number(stats);
+            if (!stats || closedNumber(folder.number, entry.name, mark!) || homeNumbers.has(mark!) || homesNumbers.has(mark!)) {
+              if (found.closed.length < 20) found.closed.push(parts); else found.moreClosed++;
+            } else if (stats.isDirectory() && stats.dev === top.print.device) todo.push({ path, parts, number: mark! });
+            else if (stats.isFile()) { found.files++; found.bytes += stats.size; }
+          }
+        } finally { open.closeSync(); }
+      } catch {
+        // The operator is asked about the folder itself. One that cannot be read at all is refused.
+        if (!folder.parts.length) return refusal("unreadable");
+        found.whole = false;
+      }
+    }
+    return found;
+  }
+
   let file: { handle: number; decided: DecidedFile; read: number; hash: ReturnType<typeof createHash>; check: ReturnType<typeof secretCheck> | null } | null = null;
   // One place in memory for all pieces. A piece holds until the next one is read.
   let space: Buffer | null = null;
@@ -280,5 +314,5 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       return failed(code === "missing" ? "changed" : code);
     }
   }
-  return { guard, see, list, open, next, close };
+  return { guard, see, list, survey, open, next, close };
 }

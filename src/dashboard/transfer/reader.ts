@@ -7,7 +7,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TransferAsk, TransferRefusal, TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
 import type { Answer, Ask } from "./child.js";
-import { refusal, type DecidedFile, type Listed, type Seen, type SentFile } from "./contract.js";
+import { refusal, type DecidedFile, type Listed, type Seen, type SentFile, type Survey } from "./contract.js";
 import type { Piece } from "./disk.js";
 import { badPath, isClosed, type Places } from "./places.js";
 
@@ -104,6 +104,9 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     // folder: the real path that look() gave.
     list: async (folder: string, secrets: boolean, signal?: AbortSignal): Promise<Listed | TransferRefusal> =>
       early(folder) ?? job(signal, step => step<Listed>({ do: "list", folder, secrets }, most.list, "slow")),
+    // How much a folder holds and what in it stays closed, as far as it was counted in time milliseconds.
+    survey: async (folder: string, time = 2_000, signal?: AbortSignal): Promise<Survey | TransferRefusal> =>
+      early(folder) ?? job(signal, step => step<Survey>({ do: "survey", folder, time }, most.list, "slow")),
     // Reads decided files one after another and hands on each piece once it was checked.
     // Pieces that went out before a refusal have to be thrown away by whoever took them.
     async read(files: readonly DecidedFile[], take: (piece: Buffer, at: number) => void | Promise<void>, signal?: AbortSignal): Promise<Sent | TransferRefusal> {

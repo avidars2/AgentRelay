@@ -18,6 +18,7 @@ import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js"
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
+import { aboutFiles, isAboutFiles, noFolders, prepare, type FolderControls } from "./transfers.js";
 import { forgetFolder, inboxHold, noWaking, setWake, wake, wakeAll, wakeTotal, type WakeControls } from "./waking.js";
 
 export { Refusal } from "./refusal.js";
@@ -48,6 +49,8 @@ export type ActionOptions = {
   // Other computers of the operator. See text/own.ts.
   own?: OwnControls;
   prompts?: RolePromptControls;
+  // Approved folders and transfer questions. See transfer/desk.ts.
+  folders?: FolderControls;
   // Whether this agent is a chat on another machine. Such a one is never the primary
   // orchestrator. It gets tasks, and can be the primary builder, only while own says
   // so. Without it no agent is one.
@@ -91,7 +94,7 @@ function sent(deliveries: Delivery[]) {
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, own, prompts, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, folders, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -116,6 +119,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
     const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
     const prompting: Capability = prompts ? yes : { available: false, reason: noPrompts };
+    const files: Capability = folders ? yes : { available: false, reason: noFolders };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -129,7 +133,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
       own_restarts: own ? yes : { available: false, reason: noOwn },
-      role_prompt: prompting, role_reminder: prompting, device
+      role_prompt: prompting, role_reminder: prompting,
+      folder_look: files, folder_add: files, folder_users: files, folder_secrets: files, folder_remove: files,
+      transfer_allow: files, transfer_refuse: files, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -160,8 +166,10 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       : denied("failed", nothingChanged);
   }
 
-  function perform(tx: OperatorConsole, intent: Local): Done {
+  function perform(tx: OperatorConsole, intent: Local, prepared: () => void): Done {
     const step = { tx, name: commandIds(intent.operationId) };
+    // capabilities() refused these already when nothing is injected.
+    if (isAboutFiles(intent)) return aboutFiles(step, intent, folders!, prepared);
     switch (intent.kind) {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.
@@ -227,6 +235,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "chain_resume": return { run: () => messages!.letGoOn!(), goesOn: null };
       case "pause": return intent.paused ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
       case "text_wait": return { run: () => messages!.followTextWait!() };
+      // Looks at the files once more, and starts if it can. It never throws. Until then the yes is stored.
+      case "transfer_allow": return { run: () => { void folders!.begin(intent.questionId); } };
       default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
     }
   }
@@ -249,11 +259,11 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     return owed.has(operationId) ? notFollowed : "";
   }
 
-  function local(intent: Local, request: string): Outcome {
+  function local(intent: Local, request: string, prepared = () => {}): Outcome {
     let done: Done;
     try {
       done = tasks.batch(tx => {
-        const result = perform(tx, intent);
+        const result = perform(tx, intent, prepared);
         ledger.record(intent, request, tx.now, result);
         return result;
       });
@@ -382,7 +392,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     if (intent.kind === "device" && ["revoke", "accept_change", "disown"].includes(intent.action) && !sessions) {
       return denied("unavailable", `Working sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }
-    if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);
+    if (intent.kind !== "message" && intent.kind !== "device" && !isAboutFiles(intent)) return local(intent, request);
 
     const first = waiting.get(intent.operationId);
     if (first) {
@@ -393,7 +403,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     if (waiting.size >= waitingLimit) {
       return denied("failed", "Too many actions wait for an answer. Nothing was sent. Try again in a moment.");
     }
-    const answer = delegated(intent, request);
+    // What reads the disk comes before the commit, and the commit judges again. The reader has time limits of its own.
+    const answer = !isAboutFiles(intent) ? delegated(intent, request)
+      : prepare(intent, folders!).then(prepared => local(intent, request, prepared), refusal);
     waiting.set(intent.operationId, { request, answer });
     try {
       return await answer;

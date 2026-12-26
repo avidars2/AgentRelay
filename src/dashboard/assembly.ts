@@ -25,6 +25,9 @@ import { createTextChannel } from "./text/index.js";
 import { openRolePrompts } from "./text/role-prompts.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
+import { createDesk, type DeskOptions } from "./transfer/desk.js";
+import { placesHere } from "./transfer/here.js";
+import { createReader } from "./transfer/reader.js";
 import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
 import type { FindCodex } from "./wake/programs.js";
 
@@ -48,6 +51,8 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   runsFrom?: WorkspaceView["runsFrom"];
   clock?: () => number;
   timers?: Timers;
+  // Only for tests: other closed places, and stand-ins for what later slices of AR7 bring.
+  files?: Partial<Pick<DeskOptions, "places" | "port" | "tell">>;
   // Shows a new sign-in link to the operator, where the service was started.
   // Called when somebody asked for one. Absent: nobody can ask.
   showLink?: (link: string) => void;
@@ -212,8 +217,37 @@ export async function assemble(options: AssemblyOptions) {
     });
     started.push(wakes.close);
 
+    // Files for another computer. Until slice 7 nothing here calls ask(), so no chat can raise a question.
+    const keyOf = db.prepare("SELECT fingerprint FROM task_grants WHERE session=?");
+    const places = options.files?.places ?? placesHere();
+    const running = (session: string) => isActive(session) ? rules.grantOf(session) : null;
+    const desk = createDesk({
+      db, tasks, clock, timers, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell,
+      people: {
+        chat(session) { const grant = kinds.of(session) === "client" ? running(session) : null; return grant && { session, role: grant.role }; },
+        held(session) {
+          // First, because a pause ends a yes also during a freeze.
+          if (sessions.facts([session]).get(session)?.session?.paused) return "paused";
+          const code = stopOf(session)?.code;
+          return code === undefined || code === "expired" ? null : code === "frozen" ? "frozen" : "other";
+        },
+        reader(session) {
+          const machine = kinds.of(session) === "remote" ? chats.machineOf(session) : null;
+          const grant = machine !== null && own.agreed(machine) ? running(session) : null;
+          return grant && { session, role: grant.role, machine: machine!, key: String(keyOf.get(session)!.fingerprint) };
+        },
+        holder: primary,
+        limit(from, to) {
+          const [one, other] = [rules.grantOf(from), rules.grantOf(to)];
+          return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
+        }
+      },
+      changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
+    });
+    started.push(() => desk.close());
+
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts,
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts, folders: desk.actions,
       // A crash can leave a chat without its kind until its computer lists it again. One that
       // is connected has a kind or is a guest.
       isRemoteChat(agent) {
@@ -231,6 +265,7 @@ export async function assemble(options: AssemblyOptions) {
       text.sweep();
       channel?.sync();
       wakes.review();
+      desk.review();
     }
     // Commits that no operator action made. The state provider hears them too.
     // Trust can also change without one, and text to that machine follows it.
@@ -254,7 +289,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      wakes, own, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      wakes, own, files: desk.view, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
@@ -306,6 +341,7 @@ export async function assemble(options: AssemblyOptions) {
     messages.review(sender => !rules.grantOf(sender));
     for (const agent of messages.waiting().keys()) if (kinds.of(agent) === "client") clients.open(agent);
     wakes.review();
+    void desk.open().catch(() => { /* The page says that a folder was not looked at. */ });
 
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
@@ -326,7 +362,7 @@ export async function assemble(options: AssemblyOptions) {
       recovered: service.recovered,
       // The same parts for the channels to agents, which are no operator input.
       state, actions, tasks, sessions, devices, messages,
-      attachText,
+      attachText, files: desk,
       // When a text waits for a client, and what that client said about itself.
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // Repeated calls share one stop.
