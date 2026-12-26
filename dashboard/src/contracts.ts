@@ -477,6 +477,13 @@ export type WorkspaceView = {
   // shared/remote-view.ts. damaged: what was stored about it could not be read, so the stricter
   // one holds. Absent: this service has no remote access.
   remoteView?: { stricter: boolean; damaged?: true };
+  // How many messages from all remote browsers together may wait for one chat, and the most that can
+  // be chosen. It is also how many of them one "let them go on" can let through for each chat.
+  // damaged, here and below: what was stored could not be read, so the strictest value holds.
+  remotePlaces?: { places: number; most: number; damaged?: true };
+  // For how many minutes one proof in a remote browser counts for most actions there. 0: for one
+  // action. Absent: this service has no remote access.
+  remoteMinutes?: { minutes: number; most: number; damaged?: true };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
   // Only for a remote browser: what each move needs there. A move that is missing is only at
@@ -579,6 +586,9 @@ export type IntentBody =
   | ({ kind: "role_reminder"; role: Role; promptVersion: number; reminder: string | null; every: number | null } & PolicyTarget)
   // What a remote browser gets, see remoteView. Only at the machine, in both directions.
   | ({ kind: "remote_view"; stricter: boolean } & PolicyTarget)
+  // See remotePlaces and remoteMinutes. More only at the machine. Less is never refused as stale.
+  | ({ kind: "remote_places"; limit: number } & PolicyTarget)
+  | ({ kind: "remote_minutes"; minutes: number } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

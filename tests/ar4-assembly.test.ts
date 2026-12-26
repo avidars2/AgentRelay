@@ -28,9 +28,9 @@ test("the launch link works once and only its proof opens the workspace", async 
   assert.deepEqual(view.machines.map(item => [item.name, item.host, item.trust, item.identityWarning]),
     [["Studio desk", true, "paired", null]]);
   // Everything is connected except pairing, which was not asked for, and the switch for remote
-  // browsers, which nothing joins yet.
+  // browsers with the time of a proof there, which nothing joins yet.
   const off = Object.entries(view.capabilities).filter(([, item]) => !item.available).map(([kind]) => kind);
-  assert.deepEqual(off, ["remote_view", "device"]);
+  assert.deepEqual(off, ["remote_view", "remote_minutes", "device"]);
   assert.equal(f.app.devices.port(), null);
   assert.equal(f.vault.seen.size, 0);
 });

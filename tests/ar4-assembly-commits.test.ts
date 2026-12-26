@@ -37,6 +37,7 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "unattended", hours: 2 });
   await agree({ kind: "unattended", hours: null });
   await agree({ kind: "write_limit", limit: 40 });
+  await agree({ kind: "remote_places", limit: 12, policyVersion: f.view().policyVersion });
   await agree({ kind: "text_wait", hours: 3, failing: 0 });
   await agree({ kind: "text_wait", hours: 2, failing: 0 });
   await agree({ kind: "wake", agentId: spareId, enabled: true, perHour: 12 });
@@ -106,9 +107,10 @@ test("every action and every agent command reaches the view without being asked"
   f.settled("a text that waited too long");
   assert.equal(f.view().messages.at(-1)!.deliveries[0]!.state, "failed");
 
-  // Nothing joins the switch for remote browsers yet. The step that does commits it here too.
-  assert.equal(f.app.actions.capabilities().remote_view?.available, false);
-  const kinds = Object.keys(f.app.actions.capabilities()).filter(kind => kind !== "remote_view");
+  // Nothing joins these two for remote browsers yet. The step that does commits them here too.
+  const later = ["remote_view", "remote_minutes"] as const;
+  for (const kind of later) assert.equal(f.app.actions.capabilities()[kind]?.available, false);
+  const kinds = Object.keys(f.app.actions.capabilities()).filter(kind => !later.some(item => item === kind));
   const commands = ["create", "deliver", "accept", "start", "acknowledge", "correct", "cancel", "interrupt", "report", "verify",
     "conflict", "block", "usage"].map(name => `agent ${name}`);
   assert.deepEqual([...kinds, ...commands].filter(kind => !f.committed.has(kind)), []);

@@ -37,6 +37,7 @@ export type StateOptions = {
     // How many texts of agents each agent did not take in time.
     lapsed?(): ReadonlyMap<string, number>;
     chains?(): NonNullable<WorkspaceView["chains"]>;
+    remotePlaces?(): NonNullable<WorkspaceView["remotePlaces"]>;
     textWait?(): Pick<NonNullable<WorkspaceView["textWait"]>, "hours" | "mostHours"> };
   // What connected clients say about themselves, by key, and the agents that
   // name the same chat for waking as another one.
@@ -59,6 +60,8 @@ export type StateOptions = {
   rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
   // What a remote browser gets to see. See remote/shown.ts.
   remoteView?(): NonNullable<WorkspaceView["remoteView"]>;
+  // How long one proof counts there. See remote/minutes.ts.
+  remoteMinutes?(): NonNullable<WorkspaceView["remoteMinutes"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -136,7 +139,8 @@ export function createStateProvider(options: StateOptions): StateProvider {
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
-      ...options.remoteView && { remoteView: options.remoteView() },
+      ...options.remoteView && { remoteView: options.remoteView() }, ...options.remoteMinutes && { remoteMinutes: options.remoteMinutes() },
+      ...messages.remotePlaces && { remotePlaces: messages.remotePlaces() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);

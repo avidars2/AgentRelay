@@ -578,7 +578,7 @@ test("in the service only role.ts and proofs.ts read the rule for a remote brows
     "  const now = () => position.stricter ? stricterSent : plainSent;"]);
   assert.deepEqual(naming(/\bshown\.sent\b/), [signIn, role]);
   assert.deepEqual(text(signIn).match(/.*\bshown\.sent\b.*/g), ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
-  assert.deepEqual(text(role).match(/.*\bshown\.sent\b.*/g), ["      const sent = shown.sent.view(view()), row = sent.tasks.find(item => item.id === id);"]);
+  assert.deepEqual(text(role).match(/.*\bshown\.sent\b.*/g), ["  const seen = () => shown.sent.view(view());"]);
   // Nobody makes one yet. The step that joins it has to make one for all of them.
   assert.deepEqual(naming(/\bcreateShown\b/), [shown]);
   // Nothing creates the facts yet, and nothing but proofs.allows is the rule of the relay's door.

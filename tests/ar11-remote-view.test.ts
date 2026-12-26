@@ -136,31 +136,31 @@ test("a remote browser is told what each move needs, and a kind that is only at 
   const local = Object.fromEntries(kinds.map(kind => [kind, { available: true }]));
   const seen = forRemote({ ...provider.snapshot(), capabilities: local });
   assert.deepEqual(seen.remote, remoteNeeds);
-  assert.deepEqual([kinds.length, Object.values(movesOf).flat().sort()], [36, Object.keys(remoteNeeds).sort()]);
+  assert.deepEqual([kinds.length, Object.values(movesOf).flat().sort()], [38, Object.keys(remoteNeeds).sort()]);
   for (const kind of kinds) {
     const moves: readonly Move[] = movesOf[kind], can = seen.capabilities[kind]!;
     assert.equal(can.available, moves.some(move => (remoteNeeds as Record<Move, string>)[move] !== "machine"), kind);
     if (!can.available) assert.match(can.reason, /^Only at the machine\./);
   }
   assert.deepEqual(kinds.filter(kind => seen.capabilities[kind]!.available).sort(), ["cancel", "chain", "chain_resume", "correct", "create", "decide", "deliver", "device", "freeze", "handoff", "interrupt",
-    "message", "own_restarts", "pause", "reconcile", "resolve", "retire", "revoke", "route", "session", "tier", "unattended", "verify", "wake", "wake_all", "wake_total", "write_limit"]);
+    "message", "own_restarts", "pause", "reconcile", "remote_minutes", "remote_places", "resolve", "retire", "revoke", "route", "session", "tier", "unattended", "verify", "wake", "wake_all", "wake_total", "write_limit"]);
   // What the service cannot do itself stays so, with its own reason, and what is missing stays missing.
   const some = forRemote({ ...provider.snapshot(), capabilities: { freeze: { available: false, reason: `No ${secret}` }, grant: { available: false, reason: "Not here" } } });
   assert.deepEqual(some.capabilities, { freeze: { available: false, reason: `No ${maskMark}` }, grant: { available: false, reason: "Only at the machine. A new working session gives a chat access. Start it there." } });
   // moveOf() names no move under another kind, whatever the facts are.
-  const known: Facts = { now: 1, endOf: () => 1e15, agentOf: () => ({ role: "builder", tier: "B" }), stoppedOf: () => false, limitOf: () => "B", taskOf: () => ({ version: 1, owner: "a", hidden: false }),
+  const known: Facts = { now: 1, endOf: () => 1e15, agentOf: () => ({ role: "builder", tier: "B" }), stoppedOf: () => false, limitOf: () => "B", taskOf: () => ({ version: 1, owner: "a", hidden: false, work: "edit" }), primaryOf: () => "a", readersShown: () => true,
     elsewhere: () => "no", wakeOf: () => ({ enabled: true, perHour: 5 }), numberOf: () => 5, restarts: () => 5 };
-  const nothing: Facts = { ...known, agentOf: () => null, taskOf: () => null, stoppedOf: () => null, limitOf: () => null, elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
+  const nothing: Facts = { ...known, agentOf: () => null, taskOf: () => null, primaryOf: () => null, readersShown: () => false, stoppedOf: () => null, limitOf: () => null, elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
   const found = new Set<Move>();
-  for (const kind of kinds) for (const facts of [known, nothing, { ...known, endOf: () => 0, stoppedOf: () => true }, { ...known, agentOf: (agent: string) => ({ role: "builder" as const, tier: agent === "new" ? "C" as const : "A" as const }) }]) {
+  for (const kind of kinds) for (const facts of [known, nothing, { ...known, readersShown: () => false }, { ...known, endOf: () => 0, stoppedOf: () => true }, { ...known, agentOf: (agent: string) => ({ role: "builder" as const, tier: agent === "new" ? "C" as const : "A" as const }) }]) {
     for (const enabled of [true, false]) for (const tier of ["A", "C"]) for (const action of ["revoke", "trust", "forget", "accept_change", "own", "disown"]) for (const extra of [{}, { secretConfirmedFor: [] }]) {
       const move = moveOf({ kind, enabled, paused: enabled, approved: enabled, primary: enabled, tier, action, target: "new", agentId: "x", taskId: "t", durationMs: 1,
-        perHour: enabled ? 9 : 1, limit: enabled ? 9 : 1, hours: enabled ? 1 : null, from: "builder", to: { kind: "agent", id: "x" }, ...extra } as unknown as IntentBody, facts);
+        perHour: enabled ? 9 : 1, limit: enabled ? 9 : 1, minutes: enabled ? 9 : 1, hours: enabled ? 1 : null, from: "builder", to: { kind: "agent", id: "x" }, ...extra } as unknown as IntentBody, facts);
       assert.ok((movesOf[kind] as readonly Move[]).includes(move), `${kind} ${move}`);
       found.add(move);
     }
   }
-  assert.equal(found.size, 64);
+  assert.equal(found.size, 71);
 });
 
 test("every text that the rule reads of a task is one that is masked, and the other way round", slow, async t => {

@@ -2228,3 +2228,77 @@ that the tests made were a suspected cause. Avi decided to change the setting in
   journal file exists. Before, it failed. The task service still refuses to start there.
 - **Not run.** Windows, and a real power cut. It is not shown that these journal files made the
   system service grow, or that it now stops. A write still changes files.
+
+## 2026-12-25 · AR11.5: what the answers of 26 December change in the table of moves
+
+Scope: decisions 15, 19 and 21 of [ADR 0004](adr/0004-remote-browser-moves.md), and for decision 16 the list of
+covered actions and the stored minutes. No proof covers a second action yet. That is a step of part 4.
+
+- The rule has 71 moves now: 24 free, 14 with one proof and 33 at the machine. `ruleOf` gives the page and the
+  service one answer for each action: the move, what it needs, and whether an earlier proof may cover it.
+- Sending a task to a builder of tier C costs one proof. So does a new instruction for a task that such an agent
+  has, because otherwise a harmless task could be changed for free afterwards.
+- A message that looks like a secret can be sent from a remote browser with a proof for that text and those readers.
+  A proof that was given for something else is not enough, and the message service refuses without one. When the
+  name of a reader is hidden or was cut, the confirmation stays at the machine.
+- How many messages from remote browsers may wait for one chat is a setting from 1 to 50 and starts at 10. The
+  minutes of a proof go from 0 to 15 and start at 5. Both are stored in tables of their own, fall to the stricter
+  end when they are damaged, and go up only at the machine. Each choice of the minutes has a new number, so that a
+  time which a lower setting ended does not go on after a raise.
+- Confirming a result has the same rule on both of its ways.
+- One proof can let up to 10,000 waiting messages go, and it still has to name the true number.
+- The view shows the number of places and reads it each time it is made, which is one more statement. Two bounds in
+  `tests/ar12-text.test.ts` went up for that, from 60 to 61 and from 93 to 95.
+
+`assembly.ts` does not join the minutes yet, so that action is not available in the program. The page has no
+control for either number.
+
+Checks: both typechecks pass, all 1,244 unit tests of the dashboard and all 2,082 tests of the full root suite, 825
+of them `ar11`, none skipped. 50 planted faults, one at a time in a copy of the built files, were each caught by a failed assertion, one of
+them only after an assertion was added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the minutes in the assembled program.
+
+Next permitted step: the review of this revision.
+
+## 2026-12-26 · AR11.5: the fixes after the review of the table of moves
+
+Scope: the security review of `f3a737c`, which found nothing that has to be fixed before the merge and four smaller
+points, and a second reading by another model. `epic/ar11` with the one journal file of the stores is merged into the
+branch.
+
+- `ruleOf` is closed by itself. An action that it does not know is only at the machine. Each kind of work has an
+  entry that says whether an earlier proof covers it, so a new kind stops the build, and an unknown word is not covered.
+- A repair of the two stored numbers makes the table anew whenever it is not exactly the table that belongs there or
+  its number does not count. Then it reads the number back, and the receipt says "could not be stored" when it is
+  another one. Before, a column of the wrong type gave a receipt that said "done", and the stricter number stayed.
+- A choice of the minutes gets a number that nobody was told since the start of the service, also after the highest
+  one that can be stored.
+- The name of a reader has to be the stored one and not empty, or the confirmation of a secret stays at the machine.
+- When a first attempt had no proof and a later one with the same id had it, the receipt names the later one. This
+  is only for a confirmed secret, which the first cannot have sent.
+- ADR 0004 names two more free ways to a builder of tier C, and four rulings for the owner that stood there as settled.
+
+Open, and a condition before remote access can be turned on: the button at the machine that raises a builder to tier C,
+or makes one of tier C the primary builder, has to say how many of its open tasks were sent or changed from a remote
+browser. Somebody with the unlocked phone can lower the builder first, send it a push for free and wait for the raise.
+
+Checks: both typechecks pass, all 1,244 unit tests of the dashboard and all 2,103 tests of the full root suite, 828 of
+them `ar11`, none skipped. 27 planted faults, one at a time in a copy of the built files, were each caught by a failed
+assertion, three of them only after assertions were added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the minutes in the assembled program.
+
+Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.5: one proof may count for up to two hours
+
+Scope: the owner's answer to five rulings in the table of moves. He confirmed them and raised the ceiling of the
+minutes that one proof counts from 15 to 120. The start value stays 5, and 0 still means one proof for one action.
+[ADR 0004](adr/0004-remote-browser-moves.md) now has the five as his decisions. Three rulings about tasks and secrets
+still wait for him.
+
+Checks: both typechecks pass, all 1,244 unit tests of the dashboard and all 2,103 tests of the full root suite, 828 of
+them `ar11`, none skipped. A ceiling of 121 and one of 15, planted in a copy, were each caught by a failed assertion.
+
+Next permitted step: the merge into `epic/ar11`.

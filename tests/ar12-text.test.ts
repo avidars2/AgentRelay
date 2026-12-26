@@ -664,7 +664,10 @@ test("statements, frames and bytes of a send, an empty wait and a wait that gets
   // Bounds, not exact figures: a change that doubles the cost must be seen. The last
   // one was 90 before such a wait counted like a wake: one row to store, one to show.
   // One more since then: the answer asks for the role of its reader at that moment.
-  assert.ok(send.statements <= 60 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 93);
+  // Each time the view is made it also reads how many messages from remote browsers may wait. That
+  // is one more for a send and two for the last one. It is read each time and not kept, because a
+  // kept number could outlive a change that was rolled back, or damage.
+  assert.ok(send.statements <= 61 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 95);
   assert.deepEqual([send.frames, empty.frames, start.frames, got.frames], [1, 1, 0, 1]);
   // About 120 of these bytes tell the reader what to do about a sender that does not direct.
   assert.ok(empty.received < 120 && got.received < 820);
