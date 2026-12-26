@@ -208,6 +208,7 @@ test("the prompt opens only in the tap itself, and after the touch the workspace
   fireEvent.submit(document.querySelector("form")!);
   await kit.request();
   await waitFor(() => expect(isOff("Sign in with your passkey")).toBe(false));
+  await act(async () => { await new Promise(done => setTimeout(done, 200)); });
   expect(kit.prompts).toHaveLength(0);
   act(() => {
     button("Sign in with your passkey").click();
@@ -367,6 +368,10 @@ test("a pasted link leaves the field at once, and a wrong one says why and offer
   await heading("This browser was not added");
   expect(screen.getByText(/^This is not a whole link/).closest("[role=alert]")).not.toBeNull();
   expect(everywhere(kit)).not.toContain(code.slice(0, 40));
+  // The same screen again, so the same field.
+  await paste(link.slice(0, -8));
+  expect(screen.getByLabelText(/^The link from the machine/)).toHaveValue("");
+  expect(isOff("Use this link")).toBe(true);
   await paste(link);
   await heading("Add this browser");
   expect(everywhere(kit)).not.toContain(code.slice(0, 40));
