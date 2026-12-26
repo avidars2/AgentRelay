@@ -11,7 +11,7 @@ import { assembled, hour, minute, type Peer } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { chat, opId, route, settle } from "./ar12-text-kit.js";
 import { markBoth, unmark } from "./ar12-own-kit.js";
-import { listed } from "./ar12-machines-kit.js";
+import { across, joins, admits, listed } from "./ar12-machines-kit.js";
 import { boards, does } from "./ar12-own-tasks-kit.js";
 
 type Service = Awaited<ReturnType<typeof assembled>>;
@@ -292,6 +292,27 @@ test("a builder that was removed and comes back as a reviewer cannot check its o
   await f.start(iris, "Iris", "reviewer");
   assert.equal((await f.step(iris, "verify", work, { evidence })).phase, "completed");
   void lead;
+});
+
+// The preview shows the same, see "shows chats of other paired computers" in dashboard/e2e/chats.spec.ts.
+test("a revoked chat of another computer without an open task leaves the list, whether its home still lists it or not", slow, async t => {
+  const { host, away, iris, irisThere } = await across(t);
+  await joins(away, "Heron", "builder");
+  const heronThere = await admits(host, "Heron", "builder");
+  // Iris gets a new session at home, so her old one is not listed there any more.
+  await iris.leave();
+  confirmed(await away.submit({ kind: "revoke", agentId: iris.id }));
+  await away.start(await chat(away, iris.identity, { client: "codex", folder: "/work/Again" }), "Iris", "reviewer");
+  await until(() => host.agent("Iris").unlisted, "the end of the old chat at home");
+  assert.deepEqual([host.agent("Iris").kind, host.agent("Heron").kind, "unlisted" in host.agent("Heron")], ["remote", "remote", false]);
+  assert.equal(host.agent("Heron").state, "waiting");
+  for (const [name, agentId] of [["Iris", irisThere], ["Heron", heronThere]] as const) {
+    confirmed(await host.submit({ kind: "revoke", agentId }));
+    assert.equal(host.agent(name), undefined, name);
+    assert.ok(!host.view().agents.some(item => item.id === agentId), name);
+  }
+  await settle(200);
+  assert.deepEqual(host.view().agents.map(item => item.name), ["Sable"]);
 });
 
 test("a chat of another computer is removed here only, and its home does not bring it back", slow, async t => {
