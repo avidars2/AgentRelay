@@ -1059,3 +1059,35 @@ On the branch `epic/ar7`, after the question. [What it holds](ar7/record.md) is 
   counted, so it cannot start a limit again.
 - **Not run.** A real transfer, Windows, and a browser.
 - **Next.** The received folder, and then the connection between the two computers.
+
+## 2026-12-26 · AR7, third piece: the received folder
+
+On the branch `feat/ar7-3-received`, from the first piece. Nothing in the running program uses it
+yet. There is no page for it, no connection to another computer and no switch for receiving. The
+rules and what remains are in [the received folder](ar7/received-folder.md).
+
+- **Built.** Choosing the place and checking it, the test file, the states with the words for the
+  other computer, taking a transfer into a folder `.incoming-<id>`, the final name, cleaning up, and the space
+  that has to stay free.
+- **A child process of its own writes.** Node gives it the right to write in the received folder and
+  nowhere else. It also walks to the folder step by step, as the first piece does for reading. A
+  hand trial on a Mac showed Node refusing files, folders and links outside. No kept test proves it.
+- **What Node does not allow there.** With these rights on, Node refuses to sync a file on request.
+  So files are opened in a mode where each write is synced. 1 GiB took about two seconds on this Mac.
+- **The mark for files from elsewhere is on.** Node cannot set the one of macOS, so
+  `/usr/bin/xattr` does it before the final name. The owner still has to decide whether it stays.
+- **Two new tables**, `dash_received` and `dash_received_parts`. Both are made when they are missing.
+- **Not run.** Windows, a second drive, a network drive, a real cloud folder, the question of macOS
+  about Downloads, and what macOS does with a marked program.
+- **After the security review.** A part that another program moved away was still written to when the
+  start flags were off, and the last step could name a folder in the wrong place. Each step now also
+  compares the path. A part lies directly in the received folder, so the last step is a move inside one
+  folder. The mark is set from inside the part. One long list could keep the service busy for four
+  seconds, and its check now takes one pass. A complete transfer without its final name is kept
+  until somebody decides, and long work on one transfer no longer holds up the others.
+- **After the check of those changes.** A hard link in the part got the mark before anybody saw it, and that
+  reached a file elsewhere. The part is now compared before the mark too, and only the files that the system
+  makes for itself are let in, by exact names. A drop after a lost answer could remove the record of a
+  transfer that had already arrived. It now looks at the disk first. Four slow senders could keep a transfer
+  with folders waiting, so making folders has a place of its own.
+- **Next.** The question to the operator, then the connection that brings the bytes.

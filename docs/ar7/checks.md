@@ -2,8 +2,8 @@
 
 This is the first piece of AR7. It decides whether a file or folder of one computer may be
 read for a transfer, and it reads it. [The second piece](approved-folders.md) keeps the approved
-folders and asks the operator. There is no received folder, no page and no connection to
-another computer yet. The code is in `src/dashboard/transfer/`, and the words for each refusal are in
+folders and asks the operator. [The received folder](received-folder.md) is the place for what arrives.
+There is no page and no connection to another computer yet. The code is in `src/dashboard/transfer/`, and the words for each refusal are in
 `dashboard/src/shared/transfer.ts`.
 
 ## The order for one file

@@ -1,5 +1,6 @@
 // The only file that opens, resolves or lists a path of the operator (M1). It runs in a
-// child process, see child.ts, because a call here can hang for ever. It writes nothing.
+// child process, see child.ts, because a call here can hang for ever. openDisk() writes nothing.
+// openReceived() at the end writes, and only in the received folder. It has a child of its own.
 // Every doubt ends in a refusal.
 //
 // The order for a file that is sent:
@@ -12,12 +13,15 @@
 //   7. reading from this open file only, and looking at it again at the end
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
-import { basename, join, parse } from "node:path";
+import { mkdirSync, renameSync, rmdirSync, statfsSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { basename, dirname, join, parse } from "node:path";
 import { transferLimits, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
 import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile, type Survey } from "./contract.js";
 import { badName, leftOut, sameName } from "./names.js";
-import { badPath, hidden, holds, isClosed, isIn, partsOf, tooWide, type Places } from "./places.js";
+import { badPath, hidden, holds, isClosed, isIn, loose, partsOf, tooWide, type Places, type System } from "./places.js";
 import { inName, secretCheck } from "./secrets.js";
+import { asReceived, receivedRefusal, type NearCode, type ReceivedRefusal, type ReceivedRefusalCode } from "../../../dashboard/src/shared/received.js";
+import { cloudMark, inCloud, incoming, isPartId, markArrivals, partFolder, partIdOf, projectMark, systemFile, windowsMark, type Nearby, type Place, type Tidied, type Twig, type Weight } from "./place.js";
 
 // mounts: on macOS the tops of the drives that are part of this computer.
 export type DiskRules = { places: Places; mounts: string[] };
@@ -425,5 +429,371 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const andBack = <A extends unknown[], R>(work: (...given: A) => R) => (...given: A): R => {
     try { return work(...given); } finally { process.chdir(start); }
   };
-  return { guard, see: andBack(see), list: andBack(list), survey: andBack(survey), open: andBack(open), fetch: andBack(fetch), hand, next: andBack(next), close };
+  // For openReceived(), which goes the same ways.
+  const ways = { all, forms, found, changed, lookHere, standing, closedText, closedNumber };
+  return { ways, andBack, guard, see: andBack(see), list: andBack(list), survey: andBack(survey), open: andBack(open), fetch: andBack(fetch), hand, next: andBack(next), close };
 }
+
+// The received folder (M33 to M42). Each work begins at the top of the drive and walks to the
+// folder again, without following a link, and all that it makes, opens, moves and removes
+// has a name of one part in the folder that this process stands in then. The number of a folder
+// tells that it is the same one, and its path that it is still in its place. Both are compared,
+// because a folder that is moved away keeps its number. None of this relies on what Node lets the child do.
+// Only for tests. top: the look for a project above ends there. between: just before a folder is made, a file is
+// opened, a part gets its name or is removed. free: in place of the space that the system tells.
+// makes: the system whose own files are let in beside the accepted ones. Only tests name another one.
+export type ReceivedHooks = Hooks & { top?: string; makes?: System; between?: (moment: "make" | "open" | "name" | "erase") => void; free?: () => bigint };
+const wrong: Record<string, ReceivedRefusalCode> = {
+  ENOENT: "missing", ENOTDIR: "missing", ENXIO: "missing", ENODEV: "missing", ENOSPC: "space", EDQUOT: "space", EACCES: "denied", EPERM: "denied", EROFS: "denied",
+  ERR_ACCESS_DENIED: "denied", EEXIST: "taken", ESTALE: "changed", ELOOP: "changed"
+};
+class Stop extends Error { constructor(readonly code: ReceivedRefusalCode) { super(code); } }
+
+export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
+  const { system } = rules.places, windows = system === "win32", disk = openDisk(rules, hooks), { ways } = disk;
+  const { all, forms, found, changed, lookHere, standing, closedText, closedNumber } = ways;
+  // Like enter() above, but a folder that is locked says so. Only the operator of this computer reads it here,
+  // and no chat. One that is gone was there a moment ago, so it was changed.
+  function enter(name: string, full: string, mark: string) {
+    try { process.chdir("./" + name); } catch (error) { throw ["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "") ? changed() : error; }
+    if (number(lookHere("", full)) !== mark) throw changed();
+  }
+  const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
+  const there = (name: string, full: string) => { try { return lookHere(name, full); } catch (error) { if (missing(error)) return null; throw error; } };
+  const own = ({ uid, mode }: BigIntStats) => windows || uid === BigInt(process.getuid!()) && (mode & 0o022n) === 0n;
+  // Every refusal of a work ends here, and the file that was open is closed.
+  const guarded = <A extends unknown[], R>(work: (...given: A) => R) => disk.andBack((...given: A): R | ReceivedRefusal => {
+    if (!disk.guard) return receivedRefusal("no_guard");
+    try { return work(...given); } catch (error) {
+      shut();
+      return receivedRefusal(error instanceof Stop ? error.code : wrong[(error as NodeJS.ErrnoException).code ?? ""] ?? "failed");
+    }
+  });
+
+  // Whether this process stands at this path. HFS+ writes an accent in another form than the list has it.
+  const same = (one: string, other: string) => one === other || one.normalize("NFC") === other.normalize("NFC");
+  const stay = (at: string) => { if (!same(standing(), at)) throw new Stop("changed"); };
+  // One step down into a real folder of this drive. mark: the number that it has to have.
+  function into(name: string, at: string, device: bigint, mark?: string) {
+    const stats = lookHere(name, at);
+    if (stats.isSymbolicLink()) throw new Stop("link");
+    if (!stats.isDirectory()) throw new Stop("kind");
+    if (stats.dev !== device || mark !== undefined && String(stats.ino) !== mark) throw new Stop("changed");
+    enter(name, at, number(stats));
+    stay(at);
+    return stats;
+  }
+  function out(at: string, mark: string) {
+    process.chdir("..");
+    if (number(lookHere("", at)) !== mark) throw new Stop("changed");
+    stay(at);
+  }
+  // Stands in the folder of this path. The path has to be the real one, with no link in it, and still allowed.
+  function stand(path: string): BigIntStats {
+    const seen = found(path);
+    if (typeof seen === "string") throw new Stop(asReceived(seen));
+    const stats = seen.at(-1)!;
+    if (!stats.isDirectory()) throw new Stop("kind");
+    enter(basename(path), path, number(stats));
+    if (process.cwd() !== path) throw new Stop("changed");
+    return stats;
+  }
+  function standPlace(place: string): BigIntStats {
+    const stats = stand(place);
+    if (!own(stats)) throw new Stop("not_own");
+    return stats;
+  }
+  // The part that this child works on. The whole way is walked once. After that it goes there at once
+  // and looks whether it is the same folder and still in the same place.
+  let part: { at: string; number: string; dev: bigint } | null = null;
+  function standPart(place: string, id: string, mark: string): { at: string; dev: bigint } {
+    if (!isPartId(id)) throw new Stop("unknown");
+    const at = join(place, partFolder(id));
+    if (part?.at === at && part.number === `${part.dev}:${mark}`) {
+      process.chdir(at);
+      if (number(lookHere("", at)) !== part.number) throw new Stop("changed");
+      stay(at);
+      return part;
+    }
+    const { dev } = into(partFolder(id), at, standPlace(place).dev, mark);
+    part = { at, number: `${dev}:${mark}`, dev };
+    return part;
+  }
+  const free = () => { if (hooks.free) return hooks.free(); const { bavail, bsize } = statfsSync(".", { bigint: true }); return bavail * bsize; };
+
+  // What is said about a place before it is chosen, and again at each start. It changes nothing.
+  function judge(given: string, { approved, chats }: Nearby): Place | ReceivedRefusal {
+    if (badPath(given, system) || given.includes("*")) return receivedRefusal("path");
+    if (closedText(given)) return receivedRefusal("closed");
+    const name = basename(given), above = disk.see(dirname(given));
+    // see() gives one answer for a folder on the way that is locked and for one that changed.
+    if (!above.ok) return receivedRefusal(above.code === "changed" ? "above" : asReceived(above.code));
+    if (!name) return receivedRefusal("wide");
+    if (above.kind !== "folder") return receivedRefusal("missing");
+    const typed = join(above.real, name), stats = attempt(() => lstatSync(typed, { bigint: true }));
+    if (stats?.isSymbolicLink()) return receivedRefusal("link");
+    if (stats && !stats.isDirectory()) return receivedRefusal("kind");
+    const path = stats ? real(typed) : typed, seen = found(stats ? path : above.real);
+    if (typeof seen === "string") return receivedRefusal(asReceived(seen));
+    const numbers = seen.map(number), mark = stats ? numbers.at(-1)! : null, last = seen.at(-1)!;
+    if (dirname(path) !== above.real || stats && mark !== number(stats)) return receivedRefusal("changed");
+    if (closedText(path) || !stats && closedNumber(numbers.at(-1)!, name, "")) return receivedRefusal("closed");
+    if (all.some(one => tooWide(path, one, !!stats && seen.at(-2)?.dev !== last.dev))) return receivedRefusal("wide");
+    if (badName([basename(path)])) return receivedRefusal("name");
+    // Whether one of the two holds the other, by the text and by the numbers of the folders. The numbers
+    // also count for the second way of macOS to each folder, /System/Volumes/Data.
+    const numberOf = (other: string) => { const stats = attempt(() => statSync(other, { bigint: true })); return stats ? number(stats) : null; };
+    const upwards = (other: string): string[] => dirname(other) === other ? [other] : [other, ...upwards(dirname(other))];
+    const holdsIt = (other: string) => isIn(other, path, system) || mark !== null && upwards(other).some(at => numberOf(at) === mark);
+    const inIt = (other: string) => isIn(path, other, system) || numbers.includes(numberOf(other) ?? "");
+    const touching = (other: string) => badPath(other, system) ? isIn(other, path, system) || isIn(path, other, system) : forms([other]).some(form => holdsIt(form) || inIt(form));
+    if ([...all[0]!.closed, ...all.map(({ home }) => home)].some(holdsIt)) return receivedRefusal("closed");
+    if (stats && !own(last)) return receivedRefusal("not_own");
+
+    let cloud = inCloud(path, rules.places), project = false, filled = false;
+    for (let at = stats ? path : above.real; ; at = dirname(at)) {
+      if (hooks.top && isIn(hooks.top, at, system)) break;
+      let names: string[];
+      try { names = readdirSync(at); } catch (error) { return receivedRefusal(wrong[(error as NodeJS.ErrnoException).code ?? ""] === "missing" ? "changed" : "unreadable"); }
+      if (stats && at === path) filled = names.some(name => !leftOut(name));
+      project ||= names.some(projectMark);
+      cloud ||= names.some(cloudMark);
+      if (dirname(at) === at) break;
+    }
+    const near: NearCode[] = [...approved.some(touching) ? ["approved" as const] : [], ...chats.some(touching) ? ["chats" as const] : [], ...project ? ["project" as const] : []];
+    return { ok: true, real: path, there: !!stats, filled, cloud, near };
+  }
+  // Only the last folder. A folder above that is missing is never made.
+  function make(path: string): { ok: true } {
+    const seen = found(dirname(path)), name = basename(path);
+    if (typeof seen === "string") throw new Stop(asReceived(seen));
+    if (closedText(path)) throw new Stop("closed");
+    if (seen.length > 1) enter(basename(dirname(path)), dirname(path), number(seen.at(-1)!)); else process.chdir(dirname(path));
+    if (!there(name, path)) mkdirSync("./" + name, 0o700);
+    if (!own(stand(path))) throw new Stop("not_own");
+    return { ok: true };
+  }
+
+  const writing = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (windows ? 0 : constants.O_SYNC | (system === "darwin" ? noLinkAnywhere : constants.O_NOFOLLOW));
+  const reading = constants.O_RDONLY | (windows ? 0 : constants.O_NONBLOCK | (system === "darwin" ? noLinkAnywhere : constants.O_NOFOLLOW));
+  // The test file (M35). It is new, written, read again and removed.
+  function test(place: string, id: string): { ok: true; free: bigint } {
+    standPlace(place);
+    const name = `${incoming}test-${id}`, text = Buffer.from(name), back = Buffer.alloc(text.length + 1), file = "./" + name;
+    if (badName([name])) throw new Stop("name");
+    let handle = openSync(file, writing, 0o600);
+    try {
+      try { writeSync(handle, text); } finally { closeSync(handle); }
+      handle = openSync(file, reading);
+      try { if (readSync(handle, back) !== text.length || !back.subarray(0, text.length).equals(text)) throw new Stop("failed"); } finally { closeSync(handle); }
+    } finally { unlinkSync(file); }
+    stay(place);
+    return { ok: true, free: free() };
+  }
+
+  function makeHere(name: string, above: string) {
+    hooks.between?.("make");
+    mkdirSync("./" + name, 0o700);
+    try { stay(above); } catch (error) { attempt(() => rmdirSync("./" + name)); throw error; }
+  }
+  // The folder of one transfer, still empty.
+  function begin(place: string, id: string): { ok: true; mark: string } {
+    if (!isPartId(id)) throw new Stop("unknown");
+    const { dev } = standPlace(place);
+    makeHere(partFolder(id), place);
+    return { ok: true, mark: String(into(partFolder(id), join(place, partFolder(id)), dev).ino) };
+  }
+  // All folders in it, one by one from the checked list. It goes through the list once and is in each folder once.
+  function folders(place: string, id: string, mark: string, folders: Twig[]): { ok: true } {
+    const { at: top, dev } = standPart(place, id, mark);
+    // The folders that it stands in, and the one that was made last.
+    const way = [{ at: top, number: `${dev}:${mark}` }];
+    let last: string | null = null;
+    for (const [depth, name] of folders) {
+      if (badName([name]) || closedText(join(top, name)) || !(depth >= 1 && depth <= way.length + (last === null ? 0 : 1))) throw new Stop("list");
+      if (depth > way.length) {
+        const at = join(way.at(-1)!.at, last!);
+        way.push({ at, number: number(into(last!, at, dev)) });
+      }
+      while (way.length > depth) { way.pop(); out(way.at(-1)!.at, way.at(-1)!.number); }
+      makeHere(name, way.at(-1)!.at);
+      last = name;
+    }
+    return { ok: true };
+  }
+  let file: { handle: number; at: string; number: string; bytes: number; got: number; hash: ReturnType<typeof createHash> } | null = null;
+  function shut() {
+    const last = file;
+    file = null;
+    if (last) attempt(() => closeSync(last.handle));
+  }
+  // again: a file that an earlier try left there half is removed first. Every other one has to be new.
+  function create(place: string, id: string, mark: string, parts: NameParts, bytes: number, again: boolean): { ok: true; free: bigint } {
+    shut();
+    const top = join(place, partFolder(id)), full = join(top, ...parts), name = "./" + parts.at(-1)!;
+    if (badName(parts) || closedText(full)) throw new Stop("list");
+    const { dev } = standPart(place, id, mark);
+    parts.slice(0, -1).forEach((name, at) => into(name, join(top, ...parts.slice(0, at + 1)), dev));
+    if (again && there(parts.at(-1)!, full)?.isFile()) unlinkSync(name);
+    hooks.between?.("open");
+    const handle = openSync(name, writing, 0o600);
+    const stats = fstatSync(handle, { bigint: true });
+    file = { handle, at: full, number: number(stats), bytes, got: 0, hash: createHash("sha256") };
+    // Moved away at the last moment. No byte is written there, and the empty file goes again.
+    try { stay(dirname(full)); } catch (error) {
+      if (number(lookHere(parts.at(-1)!, full)) === number(stats)) unlinkSync(name);
+      throw error;
+    }
+    if (!stats.isFile() || stats.dev !== dev || stats.nlink !== 1n || !windows && (stats.mode & 0o777n) !== 0o600n) throw new Stop("changed");
+    if (windows && markArrivals) writeFileSync(name + windowsMark.stream, windowsMark.text);
+    return { ok: true, free: free() };
+  }
+  // Whether the open file is still where it was made. It can be moved while it is open.
+  function inPlace({ at, number: mark }: { at: string; number: string }) {
+    if (!same(real(at), at) || number(lstatSync(at, { bigint: true })) !== mark) throw new Stop("changed");
+  }
+  function put(piece: Uint8Array): { ok: true } {
+    if (!file) throw new Stop("unknown");
+    if (!piece.length || file.got + piece.length > file.bytes) throw new Stop("size");
+    inPlace(file);
+    for (let done = 0; done < piece.length;) done += writeSync(file.handle, piece, done);
+    file.got += piece.length;
+    file.hash.update(piece);
+    return { ok: true };
+  }
+  function end(): { ok: true; end: SentFile } {
+    if (!file) throw new Stop("unknown");
+    const { bytes, got, hash } = file;
+    if (got !== bytes) throw new Stop("size");
+    inPlace(file);
+    shut();
+    return { ok: true, end: { bytes, sha256: hash.digest("hex") } };
+  }
+  // Whether the part holds the accepted list and nothing else: names, kinds and sizes. No file may have a second
+  // name, or what is done with it here would reach a file elsewhere. Files that the system makes for itself do not count.
+  function whole(place: string, id: string, mark: string, list: Twig[]) {
+    type Tree = Map<string, number | Tree>;
+    const { at: top, dev } = standPart(place, id, mark), way: Tree[] = [new Map()];
+    for (const [depth, name, bytes] of list) {
+      const above = way[depth - 1], inner: number | Tree = bytes ?? new Map();
+      if (!above) throw new Stop("list");
+      way.length = depth;
+      above.set(name.normalize("NFC"), inner);
+      if (typeof inner !== "number") way.push(inner);
+    }
+    const walk = (tree: Tree, at: string, here: string) => {
+      let count = 0;
+      for (const name of readdirSync(".")) {
+        const full = join(at, name), stats = lookHere(name, full), wanted = tree.get(name.normalize("NFC"));
+        const plain = stats.isFile() && stats.nlink === 1n && stats.dev === dev;
+        if (wanted === undefined && plain && systemFile(name, other => tree.has(other.normalize("NFC")), hooks.makes ?? system)) continue;
+        const fits = typeof wanted === "number" ? plain && stats.size === BigInt(wanted) : wanted !== undefined && stats.isDirectory();
+        if (!fits || stats.dev !== dev) throw new Stop("differs");
+        count++;
+        if (typeof wanted !== "object") continue;
+        into(name, full, dev, String(stats.ino));
+        walk(wanted, full, number(stats));
+        out(at, here);
+      }
+      if (count !== tree.size) throw new Stop("differs");
+    };
+    walk(way[0]!, top, `${dev}:${mark}`);
+  }
+  // Before the mark is set. The last step compares again.
+  function compare(place: string, id: string, mark: string, list: Twig[]): { ok: true } {
+    whole(place, id, mark, list);
+    return { ok: true };
+  }
+  // The last step. Both names are in the folder that it stands in, so no link and no moved folder on a
+  // way can lead the move elsewhere. Onto an empty folder a move would succeed and replace it, so it looks first (M40).
+  function finish(place: string, id: string, mark: string, name: string, list: Twig[]): { ok: true } {
+    shut();
+    if (!isPartId(id) || badName([name]) || name.startsWith(".")) throw new Stop("name");
+    whole(place, id, mark, list);
+    const { dev } = standPlace(place), from = partFolder(id), stats = lookHere(from, join(place, from));
+    if (!stats.isDirectory() || stats.dev !== dev || String(stats.ino) !== mark) throw new Stop("changed");
+    if (there(name, join(place, name))) throw new Stop("taken");
+    hooks.between?.("name");
+    stay(place);
+    try { renameSync("./" + from, "./" + name); } catch (error) {
+      if (windows && ["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new Stop("held");
+      if (["ENOTEMPTY", "EEXIST", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new Stop("taken");
+      throw error;
+    }
+    if (String(lookHere(name, join(place, name)).ino) !== mark) throw new Stop("changed");
+    stay(place);
+    return { ok: true };
+  }
+
+  const late = new Error("The time to remove is over");
+  // Removes one name with all that is in it. A link is removed and not followed.
+  function erase(name: string, at: string, above: BigIntStats, until: number) {
+    if (Date.now() > until) throw late;
+    const stats = lookHere(name, at);
+    if (!stats.isDirectory()) return unlinkSync("./" + name);
+    into(name, at, above.dev, String(stats.ino));
+    for (const inner of readdirSync(".")) erase(inner, join(at, inner), stats, until);
+    out(dirname(at), number(above));
+    rmdirSync("./" + name);
+  }
+  // keep: the parts that go on. folders: those of finished transfers. One is removed only when it is empty.
+  // One that cannot be removed is told and does not stop the others. spend: how many milliseconds it may
+  // remove. What is left then waits for the next time, but everything is looked at.
+  function tidy(place: string, keep: string[], folders: { name: string; mark: string }[], spend = Infinity): Tidied {
+    const top = standPlace(place), kept = new Set(keep), strange: string[] = [], held: string[] = [], here: boolean[] = [];
+    let until: number | null = null, more = false;
+    for (const name of readdirSync(".")) {
+      if (!loose(name).startsWith(".incoming")) continue;
+      const full = join(place, name), id = partIdOf(name);
+      let gone = false;
+      try {
+        const folder = lookHere(name, full).isDirectory();
+        if (id !== null && folder && kept.has(id)) { held.push(id); continue; }
+        if (id !== null && folder) {
+          if (more) continue;
+          until ??= Date.now() + spend;
+          hooks.between?.("erase");
+          erase(name, full, top, until);
+          gone = true;
+        }
+      } catch (error) {
+        if (error === late) gone = more = true;
+        // It may stand somewhere in that part.
+        stand(place);
+      }
+      if (!gone) strange.push(name);
+    }
+    for (const { name, mark } of folders) {
+      try {
+        const stats = badName([name]) ? null : there(name, join(place, name));
+        if (!stats?.isDirectory() || String(stats.ino) !== mark) { here.push(false); continue; }
+      } catch { here.push(true); continue; }
+      try { rmdirSync("./" + name); here.push(false); } catch { here.push(true); }
+    }
+    return { ok: true, strange: strange.slice(0, 20), held, here, more };
+  }
+  // How much lies in a finished folder, for the page. It opens nothing and follows no link.
+  function weigh(place: string, name: string, mark: string): Weight {
+    const { dev } = stand(place), sum: Weight = { ok: true, files: 0, bytes: 0n, whole: true }, until = Date.now() + 5_000;
+    let count = 0;
+    if (badName([name])) throw new Stop("name");
+    const walk = (name: string, at: string, above: string, mark?: string) => {
+      const here = number(into(name, at, dev, mark));
+      for (const inner of readdirSync(".")) {
+        if (++count > transferLimits.entries || Date.now() > until) { sum.whole = false; break; }
+        const stats = lookHere(inner, join(at, inner));
+        if (stats.isDirectory() && stats.dev === dev) walk(inner, join(at, inner), here);
+        else if (stats.isFile()) { sum.files++; sum.bytes += stats.size; }
+      }
+      out(dirname(at), above);
+    };
+    walk(name, join(place, name), number(lookHere("", place)), mark);
+    return sum;
+  }
+  return {
+    guard: disk.guard, judge: guarded(judge), make: guarded(make), test: guarded(test), begin: guarded(begin), folders: guarded(folders),
+    space: guarded((place: string) => { standPlace(place); return { ok: true as const, free: free() }; }), create: guarded(create),
+    put: guarded(put), end: guarded(end), compare: guarded(compare), finish: guarded(finish), tidy: guarded(tidy), weigh: guarded(weigh), close: shut
+  };
+}
+export type ReceivedDisk = ReturnType<typeof openReceived>;

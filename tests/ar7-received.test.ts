@@ -1,0 +1,670 @@
+// The received folder seen from the service: choosing it, its states, taking a transfer and
+// cleaning up. The bytes come from a stand-in. The child processes, the disk and the store are real.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { receivedLimits, receivedRefusal, receivedTold } from "../dashboard/src/shared/received.js";
+import { transferLimits } from "../dashboard/src/shared/transfer.js";
+import { markPart } from "../src/dashboard/transfer/arrival-mark.js";
+import { markArrivals } from "../src/dashboard/transfer/place.js";
+import type { Source } from "../src/dashboard/transfer/received.js";
+import { code, content, file, folder, honest, mac, need, offer, ready, receiver, service } from "./ar7-received-kit.js";
+
+const slow = { timeout: 120_000 };
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const names = (path: string) => readdirSync(path).filter(name => !name.startsWith(".incoming")).sort();
+const parts = (place: string) => readdirSync(place).filter(name => name.startsWith(".incoming")).map(name => name.slice(".incoming-".length));
+const inPart = (place: string, id: string, ...rest: string[]) => join(place, `.incoming-${id}`, ...rest);
+// The processes that this test started and that still run.
+const children = () => execFileSync("/bin/ps", ["-axo", "pid,ppid,stat,comm"], { encoding: "utf8" }).split("\n")
+  .map(line => line.trim().split(/\s+/)).filter(([, parent, state, name]) => parent === String(process.pid) && !state!.startsWith("Z") && !name!.endsWith("ps"));
+async function noneLeft() {
+  for (const end = Date.now() + 10_000; children().length;) {
+    assert.ok(Date.now() < end, "A child is left");
+    await new Promise(done => setTimeout(done, 20));
+  }
+}
+
+test("a place is chosen by its real path, made, tried and stored", slow, async t => {
+  const { received, place, downloads, again, at } = service(t);
+  assert.deepEqual(await received.check(), { state: "off", path: null, problem: receivedRefusal("off"), near: [], cloud: false, reserve: 20_000_000_000, free: null });
+  assert.equal(code(await received.accept(offer([file(1, "a")]))), "off");
+  assert.equal(need(await received.look(place)).there, false);
+  assert.equal(existsSync(place), false);
+  symlinkSync(downloads, at("way"));
+  assert.equal(code(await received.choose(at("way", "AgentRelay"))), "changed");
+  assert.deepEqual(await received.choose(place), { ok: true, path: place });
+  need(received.setReserve(5_000_000_000));
+  const state = await again().check();
+  assert.deepEqual([state.path, state.problem === null || state.problem.code === "space", state.reserve], [place, true, 5_000_000_000]);
+  await noneLeft();
+});
+
+test("a folder that is not empty needs a yes, and a refused place stays unused", slow, async t => {
+  const approved: string[] = [], chats: string[] = [], { received, place, downloads, put, home } = service(t, { nearby: () => ({ approved, chats }) });
+  put(join(place, "from a try"));
+  assert.equal(code(await received.choose(place)), "filled");
+  approved.push(home);
+  assert.equal(code(await received.choose(place, true)), "approved");
+  approved.pop();
+  chats.push(place);
+  assert.equal(code(await received.choose(place, true)), "chats");
+  chats.pop();
+  put(join(downloads, "package.json"));
+  assert.equal(code(await received.choose(place, true)), "project");
+  assert.equal((await received.check()).state, "off");
+  rmSync(join(downloads, "package.json"));
+  assert.equal(code(await received.choose(join(home, "Missing", "AgentRelay"))), "missing");
+  assert.equal(existsSync(join(home, "Missing")), false);
+  assert.equal(code(await received.choose(place, true)), "ok");
+  // The same place again needs no second yes. What came near it later is a warning only.
+  assert.equal(code(await received.choose(place)), "ok");
+  put(join(downloads, ".git"));
+  approved.push(downloads);
+  const { state, near } = await received.check();
+  assert.deepEqual([["ready", "space"].includes(state), near], [true, ["approved", "project"]]);
+});
+
+test("each state of the folder is told, and the other computer learns no path", slow, async t => {
+  const { received, place, again, at, downloads } = await ready(t, { limits: { look: 3_000, test: 3_000 } });
+  need(received.setReserve(5_000_000_000));
+  const told = async (from = received) => {
+    const { state, problem } = await from.check(), said = await from.accept(offer([file(1, "a")]));
+    return [state, problem?.code, code(said), receivedTold(state, problem ?? undefined)];
+  };
+  chmodSync(place, 0o500);
+  assert.deepEqual(await told(), ["blocked", "denied", "denied", "That computer cannot write to its received folder."]);
+  chmodSync(place, 0o700);
+  writeFileSync(at("hang"), "");
+  assert.deepEqual(await told(), ["waiting", "slow", "slow", "That computer cannot write to its received folder yet."]);
+  rmSync(at("hang"));
+  need(received.setReserve(1e15));
+  const { state, problem } = await received.check();
+  assert.equal(state, "space");
+  assert.match(receivedTold(state, problem!)!, /^0 GB and a reserve of 1000000 GB are needed\. \d+(?:\.\d)? GB are missing\.$/);
+  const said = await received.accept(offer([file(10_000_000_000, "a")]));
+  assert.ok(!said.ok);
+  assert.match(receivedTold("space", said)!, /^10 GB and a reserve of 1000000 GB are needed\. /);
+  need(received.setReserve(5_000_000_000));
+  renameSync(place, at("aside"));
+  assert.deepEqual(await told(), ["missing", "missing", "missing", "That computer cannot write to its received folder."]);
+  symlinkSync(at("aside"), place);
+  assert.deepEqual(await told(again()), ["blocked", "link", "changed", "That computer cannot write to its received folder."]);
+  assert.deepEqual(names(downloads), ["AgentRelay"]);
+  await noneLeft();
+});
+
+test("a hanging folder holds up nothing else in the service", slow, async t => {
+  const { received, at } = await ready(t);
+  writeFileSync(at("hang"), "");
+  const stop = new AbortController();
+  let turns = 0;
+  const beat = setInterval(() => { turns++; }, 20);
+  t.after(() => clearInterval(beat));
+  setTimeout(() => stop.abort(), 1_000);
+  assert.equal((await received.check(stop.signal)).problem?.code, "stopped");
+  assert.ok(turns >= 10, `${turns} turns`);
+  await noneLeft();
+});
+
+test("a transfer arrives under a folder of its own, with exact names and its digests", slow, async t => {
+  const { received, place } = await ready(t), rows = [folder("Maps"), file(5, "Maps", "Level.umap"), folder("Maps", "empty"), file(transferLimits.piece + 7, "Rock 1.uasset"), file(0, "none")];
+  const { id } = need(await received.accept(offer(rows, { kind: "folder", first: "Rock" })));
+  assert.deepEqual(names(place), []);
+  assert.equal(code(await received.finish(id, rows)), "unknown");
+  const split: Source = async function* ({ parts, bytes }) { const all = content(parts, bytes); for (let at = 0; at < bytes; at += 1_000_000) yield all.subarray(at, at + 1_000_000); };
+  assert.deepEqual(await received.write(id, rows, split), { ok: true, files: rows.flatMap(row => row.kind === "file" ? [{ parts: row.parts, bytes: row.bytes, sha256: sha(content(row.parts, row.bytes)) }] : []) });
+  assert.deepEqual(await received.finish(id, rows), { ok: true, path: join(place, "0001 Rock"), folder: "0001 Rock" });
+  assert.deepEqual(names(join(place, "0001 Rock")), ["Maps", "Rock 1.uasset", "none"]);
+  assert.deepEqual(names(join(place, "0001 Rock", "Maps")), ["Level.umap", "empty"]);
+  assert.ok(readFileSync(join(place, "0001 Rock", "Rock 1.uasset")).equals(content(["Rock 1.uasset"], transferLimits.piece + 7)));
+  assert.deepEqual(await received.weigh(id), { ok: true, files: 3, bytes: BigInt(transferLimits.piece + 12), whole: true });
+  assert.equal(code(await received.write(id, rows, honest)), "unknown");
+  // The next one never takes the same number, also when a name is there already.
+  mkdirSync(join(place, "0002 Rock and 1 more"));
+  const two = [file(1, "Rock.uasset"), file(1, "Tree.uasset")], next = need(await received.accept(offer(two)));
+  need(await received.write(next.id, two, honest));
+  assert.equal(need(await received.finish(next.id, two)).folder, "0003 Rock and 1 more");
+  assert.deepEqual(names(join(place, "0002 Rock and 1 more")), []);
+});
+
+test("everything that arrives carries the mark of another computer, and without it nothing gets its name", slow, async t => {
+  assert.equal(markArrivals, true);
+  const { received, place, again } = await ready(t), rows = [folder("sub"), file(1, "sub", "run.command"), file(1, "top")], { id } = need(await received.accept(offer(rows, { kind: "folder", first: "Tool" })));
+  need(await received.write(id, rows, honest));
+  if (mac) assert.equal(code(await again({ markTool: "/usr/bin/false" }).finish(id, rows)), "unmarked");
+  assert.deepEqual(names(place), []);
+  const { path } = need(await received.finish(id, rows));
+  if (!mac) return;
+  for (const one of [path, join(path, "sub"), join(path, "sub", "run.command"), join(path, "top")]) {
+    assert.match(execFileSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", one], { encoding: "utf8", env: {} }), /^0081;[0-9a-f]+;AgentRelay;\n$/, one);
+  }
+});
+
+test("a list that is not honest is refused before anything is made", slow, async t => {
+  const { received, place } = await ready(t), long = Array.from({ length: transferLimits.entries + 1 }, (_, at) => file(1, `a${String(at).padStart(6, "0")}`));
+  const lists: [string, ReturnType<typeof offer>][] = [
+    ["up", offer([file(1, "..", "x")], { kind: "folder", first: "a" })], ["slash", offer([file(1, "a/b")])], ["backslash", offer([file(1, "a\\b")])], ["device", offer([file(1, "NUL.txt")])],
+    ["first with a path", offer([file(1, "a")], { kind: "folder", first: "../a" })], ["no folder row", offer([file(1, "sub", "a")], { kind: "folder", first: "a" })],
+    ["one name twice", offer([file(1, "A"), file(1, "a")])], ["file as a folder", offer([file(1, "a"), file(1, "a", "b")], { kind: "folder", first: "x" })],
+    ["not sorted", offer([file(1, "b"), file(1, "a")])], ["negative", offer([file(-1, "a")])], ["half a byte", offer([file(0.5, "a")])], ["sum too large", offer([file(Number.MAX_SAFE_INTEGER, "a"), file(1, "b")])],
+    ["git", offer([folder(".git"), file(1, ".git", "config")], { kind: "folder", first: "x" })], ["keys", offer([folder("a"), folder("a", ".SSH")], { kind: "folder", first: "x" })],
+    ["folder among files", offer([folder("a"), file(1, "b")], { first: "b" })], ["first not in it", offer([file(1, "a")], { first: "b" })], ["none", offer([])],
+    ["id", offer([file(1, "a")], { transfer: "../x" })], ["too many", offer(long)]];
+  for (const [what, list] of lists) assert.equal(code(await received.accept(list)), "list", what);
+  assert.deepEqual(parts(place), []);
+  assert.deepEqual(received.parts(), []);
+  // The same id counts for one machine only.
+  const first = offer([file(1, "a")]);
+  assert.equal(code(await received.accept(first)), "ok");
+  assert.equal(code(await received.accept(first)), "unknown");
+  assert.equal(code(await received.accept({ ...first, machine: "laptop" })), "ok");
+});
+
+test("more or fewer bytes than announced end the writing", slow, async t => {
+  const { received, place } = await ready(t), rows = [file(3, "a"), file(3, "b")], { id } = need(await received.accept(offer(rows)));
+  const sends = (text: string): Source => async function* () { yield Buffer.from("ab"); yield Buffer.from(text); };
+  assert.equal(code(await received.write(id, rows, sends("cd"))), "size");
+  assert.equal(readFileSync(inPart(place, id, "a"), "utf8"), "ab");
+  assert.equal(code(await received.write(id, rows, sends(""))), "size");
+  assert.equal(code(await received.write(id, [file(4, "a"), file(3, "b")], honest)), "list");
+  assert.equal(code(await received.write(id, rows, async function* () { yield Buffer.alloc(transferLimits.piece + 1); })), "size");
+  // Empty pieces without an end would hold a place for ever.
+  let empty = 0;
+  assert.equal(code(await received.write(id, rows, async function* () { for (;;) { empty++; yield Buffer.alloc(0); } })), "size");
+  assert.equal(empty, 1);
+  assert.equal(code(await received.write(id, rows, honest)), "ok");
+});
+
+test("the space of all accepted transfers counts, and it is looked at again while bytes come", slow, async t => {
+  const { received, disk, place } = await ready(t, { checked: 1_000 });
+  need(received.setReserve(5_000_000_000));
+  const free = Number(need(disk().space(place)).free) - 5_000_000_000;
+  assert.ok(free > 1_000_000_000, "This test needs some free space");
+  const large = [file(Math.floor(free * 0.6), "large")];
+  need(await received.accept(offer(large)));
+  assert.equal(code(await received.accept(offer(large))), "space");
+  const rows = [file(3_000, "a"), file(1, "b")], { id } = need(await received.accept(offer(rows)));
+  // Before a file, and between two pieces of one.
+  need(received.setReserve(1e15));
+  let asked = 0;
+  assert.equal(code(await received.write(id, rows, async function* () { asked++; yield Buffer.alloc(3_000); })), "space");
+  assert.equal(asked, 0);
+  need(received.setReserve(5_000_000_000));
+  let sent = 0;
+  assert.equal(code(await received.write(id, rows, async function* () {
+    for (; sent < 6; sent++) { if (sent === 2) need(received.setReserve(1e15)); yield Buffer.alloc(500); }
+  })), "space");
+  assert.equal(sent, 2);
+  need(received.setReserve(5_000_000_000));
+  assert.equal(code(await received.write(id, rows, honest)), "ok");
+  assert.equal(code(received.setReserve(4_999_999_999)), "reserve");
+});
+
+test("after a stop or a new start the complete files stay, and the rest comes again", slow, async t => {
+  const { received, place, again } = await ready(t), rows = [file(4, "a"), file(4, "b"), file(4, "c")], { id } = need(await received.accept(offer(rows)));
+  const stop = new AbortController();
+  assert.equal(code(await received.write(id, rows, async function* (row, at) {
+    yield content(row.parts, 2);
+    if (at === 1) stop.abort();
+    yield content(row.parts, 2);
+  }, stop.signal)), "stopped");
+  const later = again(), asked: number[] = [];
+  need(await later.clean());
+  assert.deepEqual(later.parts().map(({ done, got, state }) => [done, got, state]), [[1, 4, "open"]]);
+  const said = need(await later.write(id, rows, async function* (row, at) { asked.push(at); yield content(row.parts, row.bytes); }));
+  assert.deepEqual([asked, said.files.map(({ parts }) => parts[0])], [[1, 2], ["b", "c"]]);
+  need(await later.finish(id, rows));
+  const last = join(place, "0001 a and 2 more");
+  assert.equal(names(last).map(name => readFileSync(join(last, name), "utf8")).join(), "aaaa,bbbb,cccc");
+  // A connection that breaks is no more than a stop.
+  const other = need(await later.accept(offer([file(2, "x")])));
+  assert.equal(code(await later.write(other.id, [file(2, "x")], async function* () { yield Buffer.from("x"); throw new Error("broken"); })), "stopped");
+});
+
+test("cleaning removes unknown parts and those that did not move for seven days", slow, async t => {
+  const { received, place, put, time } = await ready(t), rows = [file(1, "a")];
+  const old = need(await received.accept(offer(rows)));
+  time.now += receivedLimits.kept - 1_000;
+  const young = need(await received.accept(offer(rows)));
+  put(inPart(place, crypto.randomUUID(), "x"));
+  put(inPart(place, "notes.txt"));
+  put(join(place, "mine.txt"));
+  assert.deepEqual(await received.clean(), { ok: true, strange: [".incoming-notes.txt"], unnamed: [] });
+  assert.deepEqual(parts(place).sort(), [old.id, young.id, "notes.txt"].sort());
+  time.now += 1_000;
+  need(await received.clean());
+  assert.deepEqual(parts(place).sort(), [young.id, "notes.txt"].sort());
+  assert.deepEqual(received.parts().map(({ id }) => id), [young.id]);
+  assert.deepEqual(names(place), ["mine.txt"]);
+});
+
+test("a finished transfer stays until the chat has moved all of it out", slow, async t => {
+  const { received, place, time } = await ready(t), rows = [file(1, "a")], { id } = need(await received.accept(offer(rows)));
+  need(await received.write(id, rows, honest));
+  need(await received.finish(id, rows));
+  time.now += 10 * receivedLimits.kept;
+  need(await received.clean());
+  assert.deepEqual([names(place), received.parts().length], [["0001 a"], 1]);
+  assert.equal(code(await received.drop(id)), "unknown");
+  rmSync(join(place, "0001 a", "a"));
+  need(await received.clean());
+  assert.deepEqual([names(place), received.parts().length], [[], 0]);
+});
+
+test("a stop of the service around the last step is found out by the next cleaning", slow, async t => {
+  const { received, place, db } = await ready(t), rows = [file(1, "a")], ids: string[] = [];
+  for (let at = 0; at < 2; at++) { const { id } = need(await received.accept(offer(rows))); need(await received.write(id, rows, honest)); ids.push(id); }
+  // The first one got its name and the service ended before it wrote that down. The second one did not get it.
+  db.prepare("UPDATE dash_received_parts SET state='placing', folder=CASE id WHEN ? THEN '0001 a' ELSE '0002 a' END").run(ids[0]!);
+  renameSync(inPart(place, ids[0]!), join(place, "0001 a"));
+  need(await received.clean());
+  assert.deepEqual(ids.map(id => received.parts().find(part => part.id === id)!.state), ["here", "full"]);
+  assert.equal(code(await received.finish(ids[1]!, rows)), "ok");
+});
+
+test("dropping a transfer stops it and removes its part only", slow, async t => {
+  const { received, place } = await ready(t), rows = [file(10, "a")], { id } = need(await received.accept(offer(rows))), other = need(await received.accept(offer(rows)));
+  let begun = () => {};
+  const started = new Promise<void>(done => { begun = done; }), end = new AbortController();
+  // A failure on the way must not leave the writing open.
+  t.after(() => end.abort());
+  const writing = received.write(id, rows, async function* (_, __, signal) { yield Buffer.from("x"); begun(); await new Promise(done => signal.addEventListener("abort", done, { once: true })); }, end.signal);
+  await started;
+  assert.equal(code(await received.write(id, rows, honest)), "unknown");
+  assert.equal(code(await received.choose(place)), "running");
+  assert.equal(code(await received.drop(id)), "ok");
+  assert.equal(code(await writing), "stopped");
+  assert.deepEqual(parts(place), [other.id]);
+  await noneLeft();
+});
+
+test("at a move the unfinished parts go and the finished files stay", slow, async t => {
+  const { received, place, home } = await ready(t), rows = [file(1, "a")], done = need(await received.accept(offer(rows)));
+  need(await received.write(done.id, rows, honest));
+  need(await received.finish(done.id, rows));
+  need(await received.accept(offer(rows)));
+  const next = join(home, "work", "AgentRelay");
+  assert.deepEqual(await received.choose(next), { ok: true, path: next });
+  assert.deepEqual([parts(place), names(place), received.parts()], [[], ["0001 a"], []]);
+  const { id } = need(await received.accept(offer(rows)));
+  need(await received.write(id, rows, honest));
+  assert.equal(need(await received.finish(id, rows)).path, join(next, "0002 a"));
+});
+
+test("a name that another program holds is tried again for a while", slow, async t => {
+  const { put, at, again, received } = await ready(t), rows = [file(1, "a")], { id } = need(await received.accept(offer(rows)));
+  need(await received.write(id, rows, honest));
+  // Only Windows gives this answer, so a stand-in for the child gives it here.
+  const program = new URL(`file://${put(at("held.mjs"), "process.on('message', ask => process.send(ask.do === 'start' || ask.do === 'compare' ? { ok: true } : { ok: false, code: 'held', words: '' })); process.on('disconnect', () => process.exit());")}`);
+  const began = Date.now(), held = again({ program, limits: { held: 500, again: 100 } });
+  assert.equal(code(await held.finish(id, rows)), "held");
+  assert.ok(Date.now() - began >= 500);
+  // It is still whole and gets its name later.
+  assert.equal(code(await received.finish(id, rows)), "ok");
+});
+
+test("the real child looks up to the top of the drive, so this checkout is a project", slow, async t => {
+  const { again, place } = service(t);
+  assert.deepEqual(need(await again({ program: undefined }).look(place)).near, ["project"]);
+});
+
+test("the writing child loads no database, no network and no way to start a program", () => {
+  const seen = new Set<string>(), outside = new Set<string>();
+  const follow = (path: string) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    for (const [, name] of readFileSync(path, "utf8").matchAll(/(?:\bfrom|\bimport\s*\(?)\s*["'`]([^"'`]+)["'`]/g)) if (name!.startsWith(".")) follow(resolve(path, "..", name!)); else outside.add(name!);
+  };
+  follow(resolve("dist/src/dashboard/transfer/received-child-main.js"));
+  assert.ok(seen.size > 5);
+  assert.deepEqual([...outside].sort(), ["node:crypto", "node:fs", "node:path", "zod"]);
+});
+
+test("no file of the service loads the writing child, it is only started", () => {
+  const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".ts"));
+  assert.ok(files.length > 50);
+  const loads: string[] = [], starts: string[] = [];
+  for (const name of files) {
+    const text = readFileSync(join("src", name), "utf8");
+    // Every form of an import but one for types only, which leaves nothing behind when it is built.
+    if (/^(?:import(?! type\b)|export(?! type\b))[^;]*["'`][^"'`]*received-child(?:-main)?\.js["'`]/m.test(text) || /\bimport\s*\([^)]*received-child/.test(text)) loads.push(name);
+    if (text.includes("received-child-main.js")) starts.push(name);
+  }
+  assert.deepEqual([loads, starts], [["dashboard/transfer/received-child-main.ts"], ["dashboard/transfer/received.ts"]]);
+});
+
+test("on Windows nothing is received until the check has passed there", async t => {
+  const { received } = service(t, { places: { system: "win32", home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] } });
+  assert.deepEqual(await received.look("D:\\AgentRelay"), receivedRefusal("unchecked"));
+  assert.deepEqual(await received.choose("D:\\AgentRelay"), receivedRefusal("unchecked"));
+});
+
+test("a drive that the system does not call local is refused", slow, async t => {
+  const { again, place } = service(t);
+  if (mac) assert.equal(code(await again({ mount: "/nothing/mount" }).look(place)), "not_local");
+});
+
+test("the mark is set only on the part itself, never through a link or on another folder", slow, async t => {
+  if (!mac) return;
+  const { received, place, at, put } = await ready(t), rows = [file(1, "a")], marked = (path: string) => execFileSync("/usr/bin/xattr", [path], { encoding: "utf8", env: {} }).includes("com.apple.quarantine");
+  const { id } = need(await received.accept(offer(rows))), part = inPart(place, id), foreign = put(at("foreign", "a"), "x");
+  need(await received.write(id, rows, honest));
+  renameSync(part, at("aside"));
+  symlinkSync(at("foreign"), part);
+  assert.equal(code(await received.finish(id, rows)), "link");
+  assert.deepEqual([foreign, at("foreign")].map(marked), [false, false]);
+  // Another folder with the same content in its place.
+  rmSync(part);
+  put(join(part, "a"), "a");
+  assert.equal(code(await received.finish(id, rows)), "changed");
+  assert.equal(marked(join(part, "a")), false);
+  rmSync(part, { recursive: true });
+  renameSync(at("aside"), part);
+  assert.equal(code(await received.finish(id, rows)), "ok");
+});
+
+test("a transfer that came whole is kept without an end until it has its name", slow, async t => {
+  const { received, place, time, again, home } = await ready(t), rows = [file(1, "a")], { id } = need(await received.accept(offer(rows)));
+  need(await received.write(id, rows, honest));
+  time.now += 100 * receivedLimits.kept;
+  assert.deepEqual(await again().clean(), { ok: true, strange: [], unnamed: [id] });
+  assert.deepEqual(parts(place), [id]);
+  // Another place would leave it behind, so that waits.
+  assert.equal(code(await received.choose(join(home, "work", "AgentRelay"))), "unnamed");
+  assert.equal(code(await received.finish(id, [file(2, "a")])), "list");
+  // Something was changed meanwhile.
+  writeFileSync(inPart(place, id, "a"), "longer");
+  assert.equal(code(await received.finish(id, rows)), "differs");
+  writeFileSync(inPart(place, id, "a"), "a");
+  assert.equal(code(await received.finish(id, rows)), "ok");
+});
+
+test("the seven days begin at the last stop, and a part that is being written is never cleaned", slow, async t => {
+  const { received, place, time } = await ready(t), rows = [file(4, "a")], { id } = need(await received.accept(offer(rows))), end = new AbortController();
+  t.after(() => end.abort());
+  let begun = () => {};
+  const started = new Promise<void>(done => { begun = done; });
+  const writing = received.write(id, rows, async function* (_, __, signal) { yield Buffer.from("x"); begun(); await new Promise(done => signal.addEventListener("abort", done, { once: true })); }, end.signal);
+  await started;
+  time.now += 2 * receivedLimits.kept;
+  need(await received.clean());
+  assert.deepEqual([parts(place), received.parts().length], [[id], 1]);
+  end.abort();
+  assert.equal(code(await writing), "stopped");
+  time.now += receivedLimits.kept - 1_000;
+  need(await received.clean());
+  assert.deepEqual(parts(place), [id]);
+  time.now += 1_000;
+  need(await received.clean());
+  assert.deepEqual(parts(place), []);
+});
+
+test("one part that cannot be removed stops neither a cleaning nor a drop", slow, async t => {
+  const { received, place, put } = await ready(t), { id } = need(await received.accept(offer([file(1, "a")]))), locked = crypto.randomUUID(), old = crypto.randomUUID();
+  put(inPart(place, locked, "sub", "x"));
+  put(inPart(place, old, "x"));
+  chmodSync(inPart(place, locked, "sub"), 0);
+  try {
+    assert.deepEqual(await received.drop(id), { ok: true, strange: [`.incoming-${locked}`] });
+    assert.deepEqual(parts(place), [locked]);
+  } finally { chmodSync(inPart(place, locked, "sub"), 0o700); }
+});
+
+test("nothing begins to write while another place is chosen, and a part of another place gets no name", slow, async t => {
+  const { received, place, db } = await ready(t), rows = [file(1, "a")], { id } = need(await received.accept(offer(rows)));
+  const choosing = received.choose(place);
+  await Promise.resolve();
+  assert.equal(code(await received.write(id, rows, honest)), "busy");
+  assert.equal(code(await choosing), "ok");
+  need(await received.write(id, rows, honest));
+  db.prepare("UPDATE dash_received_parts SET place='/elsewhere'").run();
+  assert.equal(code(await received.finish(id, rows)), "unknown");
+});
+
+test("a path that is too long for the system is refused at once, and the longest one arrives", slow, async t => {
+  const { received, place } = await ready(t);
+  if (!mac) return;
+  // One byte for each letter. The name of the part is longer than the final one here.
+  const room = 1_023 - Buffer.byteLength(place) - 2 - ".incoming-".length - 36;
+  const tree = (length: number) => { const parts: string[] = []; for (let left = length; left > 0;) { const next = Math.min(200, left); parts.push("d".repeat(next)); left -= next + 1; } return parts; };
+  const list = (length: number) => { const deep = tree(length); return [...deep.slice(0, -1).map((_, at) => folder(...deep.slice(0, at + 1))), file(1, ...deep)]; };
+  assert.equal(code(await received.accept(offer(list(room + 1), { kind: "folder", first: "a" }))), "long");
+  assert.deepEqual(parts(place), []);
+  const rows = list(room), { id } = need(await received.accept(offer(rows, { kind: "folder", first: "a" })));
+  need(await received.write(id, rows, honest));
+  assert.equal(code(await received.finish(id, rows)), "ok");
+});
+
+test("long work on one transfer keeps no other one waiting, and a drop ends it", slow, async t => {
+  const { received, place, at, put, root } = await ready(t), tree = [folder("a"), folder("a", "b"), file(1, "a", "b", "c")], hang = put(at("hang-folders"));
+  const until = async (seen: () => boolean) => { while (!seen()) await new Promise(done => setTimeout(done, 20)); };
+  t.after(() => rmSync(join(root, "hang-folders"), { force: true }));
+  // Its folders are being made and get no further.
+  const held = received.accept(offer(tree, { kind: "folder", first: "a" }));
+  await until(() => received.parts().length === 1 && parts(place).length === 1);
+  const { id } = received.parts()[0]!, rows = [file(1, "x")];
+  assert.equal((await received.check()).state, "ready");
+  const other = need(await received.accept(offer(rows)));
+  need(await received.write(other.id, rows, honest));
+  need(await received.finish(other.id, rows));
+  // A cleaning keeps the part that is being made, and nothing can begin with it or move the place.
+  need(await received.clean());
+  assert.deepEqual(parts(place), [id]);
+  assert.equal(code(await received.write(id, tree, honest)), "unknown");
+  assert.equal(code(await received.choose(place)), "running");
+  need(await received.drop(id));
+  assert.equal(code(await held), "stopped");
+  assert.deepEqual([parts(place), received.parts().map(({ id }) => id)], [[], [other.id]]);
+  // Without the hold the same one gets all its folders.
+  rmSync(hang);
+  const next = need(await received.accept(offer(tree, { kind: "folder", first: "a" })));
+  need(await received.write(next.id, tree, honest));
+  need(await received.finish(next.id, tree));
+});
+
+test("marking keeps no other transfer waiting, and a drop ends it before the name", slow, async t => {
+  if (!mac) return;
+  const tool = receiver(t), begun = tool.at("begun"), markTool = tool.put(tool.at("tool"), `#!/bin/sh\n: > "${begun}"\nexec /bin/sleep 100\n`);
+  chmodSync(markTool, 0o700);
+  const { received, place } = await ready(t, { markTool }), rows = [file(1, "a")], { id } = need(await received.accept(offer(rows)));
+  need(await received.write(id, rows, honest));
+  const naming = received.finish(id, rows);
+  while (!existsSync(begun)) await new Promise(done => setTimeout(done, 20));
+  assert.equal((await received.check()).state, "ready");
+  const other = need(await received.accept(offer(rows)));
+  assert.equal(code(await received.finish(id, rows)), "unknown");
+  need(await received.drop(id));
+  assert.equal(code(await naming), "stopped");
+  assert.deepEqual([names(place), parts(place)], [[], [other.id]]);
+});
+
+test("a large part is removed in several turns", slow, async t => {
+  const { received, place, put } = await ready(t, { limits: { erase: 1 } }), old = crypto.randomUUID();
+  for (let at = 0; at < 300; at++) put(inPart(place, old, "sub", `f${at}`));
+  assert.deepEqual(await received.clean(), { ok: true, strange: [], unnamed: [] });
+  assert.deepEqual(parts(place), []);
+});
+
+const isMarked = (path: string) => execFileSync("/usr/bin/xattr", ["-s", path], { encoding: "utf8", env: {} }).includes("com.apple.quarantine");
+
+test("the script of the mark looks itself where it stands, and marks nothing with a second name", slow, async t => {
+  if (!mac) return;
+  const { at, put } = receiver(t), part = at("part"), number = () => String(lstatSync(part, { bigint: true }).ino), mark = (wanted: string) => markPart(part, wanted, 1_800_000_000_000, 10_000);
+  const foreign = put(at("foreign", "a"));
+  put(join(part, "sub", "a"));
+  const right = number();
+  // Away, with a link in its place: the same folder, and not where it should be.
+  renameSync(part, at("away"));
+  symlinkSync(at("away"), part);
+  assert.equal(await mark(right), false);
+  assert.deepEqual([at("away"), at("away", "sub", "a")].map(isMarked), [false, false]);
+  // A link to a foreign folder, also with the number of that one.
+  rmSync(part);
+  symlinkSync(at("foreign"), part);
+  for (const wanted of [right, String(lstatSync(at("foreign"), { bigint: true }).ino)]) assert.equal(await mark(wanted), false);
+  // Another folder.
+  rmSync(part);
+  put(join(part, "a"));
+  assert.equal(await mark(right), false);
+  assert.deepEqual([at("foreign"), foreign, part, join(part, "a")].map(isMarked), [false, false, false, false]);
+  rmSync(part, { recursive: true });
+  renameSync(at("away"), part);
+  // The names in it are only names.
+  const odd = put(join(part, "-w $(touch x); 'a\n b\""));
+  linkSync(foreign, join(part, "second"));
+  symlinkSync(at("foreign"), join(part, "link"));
+  assert.equal(await mark(right), true);
+  assert.deepEqual([part, join(part, "sub"), join(part, "sub", "a"), odd].map(isMarked), [true, true, true, true]);
+  assert.deepEqual([foreign, at("foreign"), join(part, "link")].map(isMarked), [false, false, false]);
+});
+
+test("a second name of a file elsewhere gets no mark, and the transfer no name", slow, async t => {
+  const { received, place, at, put } = await ready(t), rows = [file(1, "a")], foreign = put(at("foreign"), "a");
+  for (const name of ["a", "._a", ".DS_Store", "AGENTS.md"]) {
+    const { id } = need(await received.accept(offer(rows)));
+    need(await received.write(id, rows, honest));
+    if (name === "a") rmSync(inPart(place, id, "a"));
+    linkSync(foreign, inPart(place, id, name));
+    assert.equal(code(await received.finish(id, rows)), "differs", name);
+    if (mac) assert.deepEqual([isMarked(foreign), isMarked(inPart(place, id))], [false, false], name);
+    assert.deepEqual(names(place), []);
+    need(await received.drop(id));
+  }
+  assert.equal(readFileSync(foreign, "utf8"), "a");
+});
+
+test("a check beside a marking is answered before the marking is over", slow, async t => {
+  if (!mac) return;
+  const tool = receiver(t), begun = tool.at("begun"), markTool = tool.put(tool.at("tool"), `#!/bin/sh\n: > "${begun}"\n/bin/sleep 5\nexec /bin/sh "$@"\n`);
+  chmodSync(markTool, 0o700);
+  const { received } = await ready(t, { markTool }), rows = [file(1, "a")], { id } = need(await received.accept(offer(rows))), over: string[] = [];
+  need(await received.write(id, rows, honest));
+  const naming = received.finish(id, rows).then(said => { over.push("mark"); return said; });
+  while (!existsSync(begun)) await new Promise(done => setTimeout(done, 20));
+  assert.equal((await received.check().finally(() => over.push("check"))).state, "ready");
+  need(await naming);
+  assert.deepEqual(over, ["check", "mark"]);
+});
+
+test("a drop waits for the last step, and a transfer that got its name first stays", slow, async t => {
+  const { received, place, at, put } = await ready(t), rows = [file(1, "a")], hang = put(at("hang-name"));
+  t.after(() => rmSync(hang, { force: true }));
+  const next = async () => { const { id } = need(await received.accept(offer(rows))); need(await received.write(id, rows, honest)); return id; };
+  const id = await next(), other = await next(), open = need(await received.accept(offer(rows))).id, over: string[] = [];
+  const naming = received.finish(id, rows).then(said => { over.push("name"); return said; });
+  while (received.parts().find(part => part.id === id)!.state !== "placing") await new Promise(done => setTimeout(done, 20));
+  const dropping = received.drop(id).then(said => { over.push("drop"); return said; });
+  // These wait for their turn. Nothing may begin with them any more, and a second drop finds nothing to do.
+  const others = [other, open].map(id => received.drop(id));
+  assert.equal(code(await received.finish(other, rows)), "unknown");
+  assert.equal(code(await received.write(open, rows, honest)), "unknown");
+  assert.equal(code(await received.drop(other)), "unknown");
+  await new Promise(done => setTimeout(done, 300));
+  assert.deepEqual(over, []);
+  rmSync(hang);
+  assert.deepEqual([code(await naming), code(await dropping)], ["ok", "unknown"]);
+  for (const one of others) need(await one);
+  assert.deepEqual([names(place), parts(place), received.parts().map(({ id, state }) => [id, state])], [["0001 a"], [], [[id, "here"]]]);
+});
+
+test("after a lost answer of the last step a drop looks at the disk first", slow, async t => {
+  const { received, place, at, put, db, home } = await ready(t, { limits: { finish: 3_000 } }), rows = [file(1, "a")], hang = put(at("hang-name"));
+  const next = async () => { const { id } = need(await received.accept(offer(rows))); need(await received.write(id, rows, honest)); return id; };
+  const early = await next();
+  // It never got its name.
+  assert.equal(code(await received.finish(early, rows)), "slow");
+  rmSync(hang);
+  assert.equal(received.parts()[0]!.state, "placing");
+  assert.equal(code(await received.choose(join(home, "work", "AgentRelay"))), "unnamed");
+  // While nobody can look, the record stays.
+  chmodSync(place, 0);
+  const blind = await received.drop(early).finally(() => chmodSync(place, 0o700));
+  assert.equal(code(blind), "denied");
+  assert.deepEqual([parts(place), received.parts().map(({ id }) => id)], [[early], [early]]);
+  need(await received.drop(early));
+  assert.deepEqual([parts(place), received.parts()], [[], []]);
+  // It got its name, and only the answer is missing.
+  const late = await next(), { folder } = need(await received.finish(late, rows));
+  db.prepare("UPDATE dash_received_parts SET state='placing' WHERE id=?").run(late);
+  assert.equal(code(await received.drop(late)), "unknown");
+  assert.deepEqual([names(place), received.parts().map(({ id, state, folder }) => [id, state, folder])], [[folder], [[late, "here", folder]]]);
+});
+
+test("senders that stand still keep no transfer with folders waiting", slow, async t => {
+  const { received } = await ready(t), rows = [file(2, "a")], end = new AbortController();
+  t.after(() => end.abort());
+  let begun = 0;
+  const writing: Promise<{ ok: boolean; code?: string }>[] = [];
+  for (let at = 0; at < 4; at++) {
+    const { id } = need(await received.accept(offer(rows)));
+    writing.push(received.write(id, rows, async function* (_, __, signal) { yield Buffer.from("x"); begun++; await new Promise(done => signal.addEventListener("abort", done, { once: true })); }, end.signal));
+  }
+  while (begun < 4) await new Promise(done => setTimeout(done, 20));
+  need(await received.accept(offer([folder("a"), folder("a", "b")], { kind: "folder", first: "x" }), AbortSignal.timeout(30_000)));
+  end.abort();
+  assert.deepEqual((await Promise.all(writing)).map(code), ["stopped", "stopped", "stopped", "stopped"]);
+});
+
+test("a part whose folders were not all made when the service ended is cleaned", slow, async t => {
+  const { received, place, db, home, again } = await ready(t), whole = [folder("a")], { id } = need(await received.accept(offer(whole, { kind: "folder", first: "a" }))), open = need(await received.accept(offer([folder("a"), file(1, "a", "b")], { kind: "folder", first: "a" }))).id;
+  // The mark is stored after the last folder.
+  db.prepare("UPDATE dash_received_parts SET mark=''").run();
+  const next = again();
+  assert.equal(code(await next.finish(id, whole)), "unknown");
+  assert.deepEqual(parts(place).sort(), [id, open].sort());
+  assert.deepEqual(await next.clean(), { ok: true, strange: [], unnamed: [] });
+  assert.deepEqual([parts(place), next.parts()], [[], []]);
+  need(await next.choose(join(home, "work", "AgentRelay")));
+});
+
+test("a long final name counts for the longest path", slow, async t => {
+  const { received, place } = await ready(t);
+  if (!mac) return;
+  // 1 number of 7 digits, a space and 60 letters are more than the name of a part.
+  const room = 1_023 - Buffer.byteLength(place) - 2 - 68, deep: string[] = [];
+  for (let left = room + 1; left > 0;) { const next = Math.min(200, left); deep.push("d".repeat(next)); left -= next + 1; }
+  const rows = [...deep.slice(0, -1).map((_, at) => folder(...deep.slice(0, at + 1))), file(1, ...deep)];
+  assert.equal(code(await received.accept(offer(rows, { kind: "folder", first: "n".repeat(60) }))), "long");
+  need(await received.accept(offer(rows, { kind: "folder", first: "n" })));
+});
+
+test("a database that is closed during work ends it with a refusal", slow, async t => {
+  for (const what of ["accept", "write", "finish"] as const) {
+    const { received, db, at, put } = await ready(t), rows = [folder("a"), file(1, "a", "b")], hang = put(at(what === "accept" ? "hang-folders" : "hang-name")), of = offer(rows, { kind: "folder", first: "a" });
+    if (what !== "accept") {
+      const { id } = need(await received.accept(of));
+      if (what === "write") {
+        assert.equal((await received.write(id, rows, async function* () { db.close(); yield Buffer.from("x"); })).ok, false);
+        continue;
+      }
+      need(await received.write(id, rows, honest));
+      const naming = received.finish(id, rows);
+      while (received.parts()[0]!.state !== "placing") await new Promise(done => setTimeout(done, 20));
+      db.close();
+      rmSync(hang);
+      assert.equal(code(await naming), "failed");
+      continue;
+    }
+    const held = received.accept(of);
+    while (!received.parts().length) await new Promise(done => setTimeout(done, 20));
+    db.close();
+    rmSync(hang);
+    assert.equal(code(await held), "failed");
+  }
+});
+
+test("a locked folder further up is named as a cause", slow, async t => {
+  const { received, place } = await ready(t), far = resolve(place, "../..");
+  if (process.platform === "win32") return;
+  chmodSync(far, 0);
+  try {
+    const seen = await received.look(place), { state, problem } = await received.check();
+    assert.deepEqual([code(seen), state, problem?.code], ["above", "blocked", "above"]);
+    assert.match(problem!.words, /locked.*changed/);
+  } finally { chmodSync(far, 0o700); }
+  assert.equal((await received.check()).state, "ready");
+});

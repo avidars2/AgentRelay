@@ -9,6 +9,7 @@ import type { TransferAsk, TransferRefusal, TransferRefusalCode } from "../../..
 import type { Answer, Ask } from "./child.js";
 import { refusal, type DecidedFile, type Listed, type Seen, type SentFile, type Survey } from "./contract.js";
 import type { Piece } from "./disk.js";
+import type { ReceivedAnswer, ReceivedAsk } from "./received-child.js";
 import { badPath, isClosed, type Places } from "./places.js";
 
 // Turn this on in the change that brings the result of tests/ar7-windows-check.ts from a
@@ -18,7 +19,9 @@ export const passedOnWindows = false;
 // The longest time for one step, in milliseconds. read and check: for one piece.
 export const stepLimits = { start: 10_000, look: 10_000, list: 10_000, open: 10_000, read: 10_000, check: 10_000 };
 // How many children there are at once, and how many jobs wait for one. More are refused.
-// Reading has places of its own, so a long transfer does not keep a look waiting.
+// Reading has places of its own, so a long transfer does not keep a look waiting. Making the folders of a
+// transfer has one: it waits for no other computer, so it always comes to its end, and two at once would
+// only share the disk.
 export const childLimits = { atOnce: 4, waiting: 16 };
 function createLane({ atOnce, waiting } = childLimits) {
   const queue: (() => void)[] = [];
@@ -46,9 +49,11 @@ export type ReaderOptions = {
   limits?: Partial<typeof stepLimits>;
   // Only for tests and for the check on Windows.
   onWindows?: boolean; program?: URL; mount?: string;
+  // The only folder that the child may write in. Absent: it writes nowhere.
+  writes?: string;
 };
 export type Sent = { ok: true; files: SentFile[] };
-type Step = <T extends Answer>(ask: Ask, limit: number, late: TransferRefusalCode) => Promise<T | TransferRefusal>;
+export type Step = <T extends Answer | ReceivedAnswer>(ask: Ask | ReceivedAsk, limit: number, late: TransferRefusalCode) => Promise<T | TransferRefusal>;
 
 // The tops of the drives that macOS calls local. The list of the system does not wait for
 // a server that is gone, and no drive is touched to make it.
@@ -60,6 +65,11 @@ export const localMounts = (list: string) => list.split("\n").flatMap(line => {
 // starts. node:sqlite would write all the same, so it does not exist there. A network is not
 // blocked by Node. What keeps it out is that nothing the child loads uses one.
 export const childMarks = ["--permission", "--allow-fs-read=*", "--no-experimental-sqlite", "--disallow-code-generation-from-strings"];
+// For the received folder, which may not be there yet. A * in the path would open more than this folder.
+export function writeMarks(folder: string, system: Places["system"]) {
+  if (folder.includes("*") || badPath(folder, system)) throw new Error("No folder to write in");
+  return [folder, folder + (system === "win32" ? "\\" : "/") + "*"].map(path => `--allow-fs-write=${path}`);
+}
 // None of them outlives the service.
 const running = new Set<ChildProcess>();
 process.on("exit", () => { for (const child of running) child.kill("SIGKILL"); });
@@ -67,8 +77,8 @@ const mounts = (program: string) => new Promise<string[]>(done => {
   execFile(program, { timeout: 5_000, env: {}, maxBuffer: 4_194_304 }, (error, list) => done(error ? [] : localMounts(list)));
 });
 
-export function createReader({ places, limits, onWindows = passedOnWindows, program = new URL("./child-main.js", import.meta.url), mount = "/sbin/mount" }: ReaderOptions) {
-  const most = { ...stepLimits, ...limits }, { system } = places, looking = createLane(), reading = createLane();
+export function createReader({ places, limits, onWindows = passedOnWindows, program = new URL("./child-main.js", import.meta.url), mount = "/sbin/mount", writes }: ReaderOptions) {
+  const most = { ...stepLimits, ...limits }, { system } = places, looking = createLane(), reading = createLane(), making = createLane({ atOnce: 1, waiting: 16 });
 
   const off = system === "win32" && !onWindows ? refusal("unchecked") : null;
   async function job<T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>, lane = looking): Promise<T | TransferRefusal> {
@@ -79,7 +89,7 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
   async function child<T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>): Promise<T | TransferRefusal> {
     if (signal?.aborted) return refusal("stopped");
     // It gets no environment, so no settings of Node reach it.
-    const child = spawn(process.execPath, [...childMarks, fileURLToPath(program)], {
+    const child = spawn(process.execPath, [...childMarks, ...writes === undefined ? [] : writeMarks(writes, system), fileURLToPath(program)], {
       stdio: ["ignore", "ignore", "ignore", "ipc"], serialization: "advanced", windowsHide: true, cwd: dirname(process.execPath),
       env: system === "win32" ? { SystemRoot: process.env.SystemRoot } : {}
     });
@@ -113,6 +123,8 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
   const early = (path: string) => badPath(path, system) ? refusal("path") : isClosed(path, { ...places, homes: [], closed: [] }) ? refusal("closed") : null;
 
   return {
+    // For received.ts, whose child is another program. long: it takes one of the places for reading, or the one for folders.
+    job: <T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>, long: boolean | "folders" = false) => job(signal, work, long === "folders" ? making : long ? reading : looking),
     // Whether anything can be sent from here. For the start of the service.
     available: (signal?: AbortSignal) => job<{ ok: true }>(signal, async () => ({ ok: true })),
     // Where the named places really are. It opens no file and lists no folder.

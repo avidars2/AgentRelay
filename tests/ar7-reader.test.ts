@@ -210,7 +210,7 @@ test("only one file of the transfer reaches the disk", () => {
     assert.ok(!imports(text).some(name => /^(?:node:)?(?:fs|fs\/promises|module|process|worker_threads|vm)$/.test(name)), file);
     assert.ok(!/getBuiltinModule|createRequire|\brequire\(|process\.binding|realpath/.test(text.replace(/\/\/.*/g, "")), file);
     // The service side gets no function that opens anything. Only the child has the disk.
-    if (file !== "child.ts") assert.ok(!/^import (?!type)[^;]*"\.\/disk\.js"/m.test(text), file);
+    if (file !== "child.ts" && file !== "received-child.ts") assert.ok(!/^import (?!type)[^;]*"\.\/disk\.js"/m.test(text), file);
   }
   assert.ok(!/realpathSync\(/.test(source(join(folder, "disk.ts"))));
 });

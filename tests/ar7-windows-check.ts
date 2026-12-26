@@ -11,14 +11,17 @@
 // once more as an administrator for them. Sending from Windows stays off until the
 // lines are looked at and passedOnWindows in reader.ts is changed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { transferLimits, type TransferRefusal } from "../dashboard/src/shared/transfer.js";
+import type { ReceivedRefusal } from "../dashboard/src/shared/received.js";
 import type { DecidedFile, Seen } from "../src/dashboard/transfer/contract.js";
-import { openDisk, type Hooks } from "../src/dashboard/transfer/disk.js";
+import { openDisk, openReceived, type Hooks } from "../src/dashboard/transfer/disk.js";
+import { downloadsOf, windowsMark, type Twig } from "../src/dashboard/transfer/place.js";
 import { placesHere } from "../src/dashboard/transfer/here.js";
 import type { Places } from "../src/dashboard/transfer/places.js";
 import { childMarks, createReader } from "../src/dashboard/transfer/reader.js";
@@ -220,6 +223,51 @@ async function all() {
   await check("change during the reading", () => {
     const got = read(decided(join(sub, "large.bin")), {}, () => writeFileSync(join(sub, "large.bin"), "x", { flag: "a" }));
     is("a file that grows during the reading is refused", got.end, "changed");
+  });
+
+  // The received folder. It lies in the folder of this check, and the look for a project ends there.
+  await check("received folder", () => {
+    const place = at("users", "me", "AgentRelay"), into = openReceived({ places, mounts: [] }, { top: root }), id = randomUUID(), foreign = put(at("foreign", "x.txt"), "foreign");
+    const said = (answer: { ok: true } | ReceivedRefusal) => answer.ok ? "ok" : answer.code;
+    is("a place for the received folder can be chosen", said(into.judge(place, { approved: [], chats: [] })), "ok");
+    for (const path of ["\\\\localhost\\c$\\x", "\\\\?\\" + place, place.slice(2)]) is(`refused as a place, ${path.replace(root, "...")}`, said(into.judge(path, { approved: [], chats: [] })), "path");
+    is("it is made", said(into.make(place)), "ok");
+    is("the test file is written, read and removed", said(into.test(place, "1")), "ok");
+    const begun = into.begin(place, id);
+    if (!begun.ok) return is("a part is begun", begun.code, "ok");
+    is("its folders are made", said(into.folders(place, id, begun.mark, [[1, "sub", null]])), "ok");
+    is("a file is made in it", said(into.create(place, id, begun.mark, ["sub", "a.txt"], 3, false)), "ok");
+    is("and written", [said(into.put(Buffer.from("abc"))), said(into.end())].join(), "ok,ok");
+    is("a file that is there is not opened again, also in capitals", said(into.create(place, id, begun.mark, ["sub", "A.TXT"], 3, false)), "taken");
+    is("one byte too many is refused", [said(into.create(place, id, begun.mark, ["b.txt"], 1, false)), said(into.put(Buffer.from("ab")))].join(), "ok,size");
+    rmSync(join(place, `.incoming-${id}`, "b.txt"));
+    const list: Twig[] = [[1, "sub", null], [2, "a.txt", 3]];
+    is("the part has the mark of another computer", readFileSync(join(place, `.incoming-${id}`, "sub", "a.txt") + windowsMark.stream, "utf8"), windowsMark.text);
+    mkdirSync(join(place, "0001 empty"));
+    is("an empty folder is not replaced", said(into.finish(place, id, begun.mark, "0001 empty", list)), "taken");
+    is("the part gets its final name", said(into.finish(place, id, begun.mark, "0002 a", list)), "ok");
+    is("the mark is still there", readFileSync(join(place, "0002 a", "sub", "a.txt") + windowsMark.stream, "utf8"), windowsMark.text);
+    const old = randomUUID();
+    put(join(place, `.incoming-${old}`, "deep", "x.txt"), "x");
+    symlinkSync(at("foreign"), join(place, `.incoming-${old}`, "way"), "junction");
+    is("an unknown part is cleaned", said(into.tidy(place, [], [])), "ok");
+    is("and only that", `${readdirSync(place).filter(name => name.startsWith(".incoming")).length}, ${existsSync(foreign)}`, "0, true");
+    const next = randomUUID(), again = into.begin(place, next);
+    if (!again.ok) return is("a second part is begun", again.code, "ok");
+    renameSync(join(place, `.incoming-${next}`), at("carried"));
+    symlinkSync(at("carried"), join(place, `.incoming-${next}`), "junction");
+    is("a part that was carried away gets no file", said(into.create(place, next, again.mark, ["a.txt"], 1, false)), "link", "changed");
+    is("and nothing is in it", String(readdirSync(at("carried")).length), "0");
+    rmdirSync(join(place, `.incoming-${next}`));
+    symlinkSync(at("foreign"), at("users", "me", "Linked"), "junction");
+    is("a junction as the received folder is refused", said(into.judge(at("users", "me", "Linked"), { approved: [], chats: [] })), "link");
+    rmdirSync(at("users", "me", "Linked"));
+  });
+  await check("downloads folder", async () => {
+    const found = await downloadsOf("win32", homedir(), async script =>
+      run("WindowsPowerShell\\v1.0\\powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]).stdout);
+    // The path itself is not printed, because it holds the name of the user.
+    is("Windows tells where Downloads is", found === null ? "nothing" : "a full path", "a full path");
   });
 
   if (!cloud) return say("skipped", "a file whose content is only in the cloud", "start this again with --cloud and your cloud folder");
