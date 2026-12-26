@@ -650,27 +650,47 @@ export class RemoteState {
   }
 
   // For a damaged key, a row that is not ours and numbers that are none. Every browser is removed
-  // and has to be added again. When the database fails, nothing has happened but a revoke. When
-  // the store fails, every browser is removed already and there are no keys. Access is closed then
-  // and stays so, and only another "Start over" or "Set up" goes on from there.
-  async startOver(): Promise<Result> {
+  // and has to be added again. Without a store nothing happens at all. When a write fails, nothing
+  // has happened but a revoke. When the store fails, or the folder cannot confirm the removals, every
+  // browser is removed already and there are no keys. Access is closed in each of these cases and
+  // stays so, and only another "Start over" or "Set up" goes on from there.
+  // given: only for a database whose addresses are missing or would not be taken today. With
+  // good ones it does nothing, because another address has changeAddresses(). Both are looked at
+  // before anything is written.
+  async startOver(given?: Addresses): Promise<Result> {
     if (this.#stopped) return no("stopped");
-    const { addresses, keySet } = this.#stored.self;
-    if (!addresses) return no(this.#unsound ? "damaged" : "not_set_up");
+    const { addresses, keySet, lastKeySet, epoch, lastEpoch } = this.#stored.self;
     // Somebody can have edited them since they were stored.
-    const wanted = addressesOf(addresses, this.#localPage);
+    const kept = addresses && addressesOf(addresses, this.#localPage);
+    if (given && kept && typeof kept !== "string") return no("not_now");
+    const wanted = given ? addressesOf(given, this.#localPage) : kept;
+    if (!wanted) return no(this.#unsound ? "damaged" : "not_set_up");
     if (typeof wanted === "string") return no(wanted);
+    if (!this.#secrets.available()) return no("no_store");
+    // Every number that is stored may have its entries, whatever mode or key set somebody wrote beside
+    // it. A revoke finds nothing to end where the database says that access has ended.
+    const old = [...[keySet, lastKeySet].flatMap(set => [this.#names.key(set), this.#names.room(set)]),
+      ...[epoch, lastEpoch].map(this.#names.access)].filter(this.#names.ours);
     if (this.#unsound) {
+      // One read that failed at the start looks like damage, and then nobody here knows what is
+      // stored. Only numbers that are none now may be written over.
+      if (this.#records.look() !== "damaged") return no("database");
       const failed = this.#renumber();
       if (failed) return failed;
-    } else if (keySet) {
+    } else if (keySet || given || this.#foreign || !isEnd(this.mode) || this.#stored.browsers.some(item => item.state !== "removed")) {
+      // Without a key set there can still be browsers in an edited database, and an access secret
+      // for an old copy of it. None may stay. What is left out is an attempt that got this far
+      // before: all of it is done, and the keys may be under way.
       if (!this.revoke().database) return no("database");
       const next = structuredClone(this.#stored), gone = this.#strikeAll(next);
-      this.#note(next, this.#names.key(keySet));
-      this.#note(next, this.#names.room(keySet));
+      for (const name of old) this.#note(next, name);
       next.self.keySet = 0;
       if (!this.#save(next, gone.map(id => this.#entry("removed", id))) || !this.#removalLasts(gone)) return no("database");
-    } else if (!this.#settled()) return no("database");
+    } else {
+      // The next write has them. Those of an attempt that is under way are noted already.
+      for (const name of old) this.#note(this.#stored, name);
+      if (!this.#settled()) return no("database");
+    }
     const result = await this.#makeKeys(wanted);
     // A store that has just failed is not asked again.
     if (result.ok) void this.#clean();
@@ -706,6 +726,9 @@ export class RemoteState {
     this.#stored = next;
     this.#events = [];
     this.#unsound = this.#foreign = false;
+    // Whatever could still be read is noted now. A number that is lost stays lost, so "Try again"
+    // could wait for nothing more.
+    if (this.#end) this.#end.known = true;
     return this.#removalLasts(gone) ? null : no("database");
   }
 

@@ -1,4 +1,5 @@
 import type { Scenario, WorkspaceSource } from "../contracts";
+import type { SendRemote } from "./remote-access";
 
 // Extra controls that only the synthetic source has. Live sources never do.
 export interface PreviewSource extends WorkspaceSource {
@@ -25,10 +26,20 @@ export interface PreviewSource extends WorkspaceSource {
   // Shown as a remote browser gets it, in one of its two views. Absent when a source cannot.
   readonly remote?: "full" | "stricter" | null;
   setRemote?(next: "full" | "stricter" | null): void;
+  // Remote access with invented data, and the situations that it can be shown in.
+  readonly remoteAccess?: SendRemote;
+  readonly remoteSituations?: RemoteSituations;
   // The time of a proof runs out, and the page of the remote browser is loaded again.
   endProofTime?(): void;
   loadAgain?(): void;
 }
+
+export type RemoteSituations = {
+  readonly names: readonly string[];
+  readonly name: string;
+  show(name: string): void;
+  watch(changed: () => void): () => void;
+};
 
 export function isPreview(source: WorkspaceSource): source is PreviewSource {
   return "failNext" in source;

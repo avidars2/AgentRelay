@@ -26,7 +26,8 @@ there, and so are these parts of the next three:
   channel are missing, so no browser can be enrolled yet. The service's side of
   removing a browser, of the revoke and of the return is there too, after its review and
   three rounds of fixes. So is the local route through which the page at the machine is
-  to manage all of this. No page uses it yet. This item was built on the orchestrator's
+  to manage all of this. Its page in Settings exists for setting up, on and off, the
+  addresses and the password. Only the preview shows it. This item was built on the orchestrator's
   recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
   owner answered points 10, A and B as assumed. He also confirmed that the password
   brings no access back after a revoke, and he added one-time keys as a way back besides

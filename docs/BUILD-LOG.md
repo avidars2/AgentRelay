@@ -2690,6 +2690,59 @@ touch always holds.
   about.
 - The page names the passkey or the password, whichever this browser has. Both are named only while it does not know.
 
+## 2026-12-26 · AR11.4 step 5b: "Remote access" in Settings
+
+Scope: the page at the machine for setting up, on and off, the link, the workspace id, the addresses and the
+password. The shipped program does not join the route, so its Settings say "Not part of this version yet" and send
+nothing. The preview shows 22 invented situations.
+
+- The page draws only what the service last said. When no answer comes it says that nobody knows what happened, and
+  looks again. It also looks every ten seconds while it is in sight.
+- One line above every page at the machine tells of damage, of an end that is not saved, of an old key that was not
+  deleted and of a relay that refuses. It can be closed. It comes back after a reload if the problem is still there.
+- New addresses name every browser that goes, and ask first. After that only "Let back in" opens access, so the page
+  offers no "Turn on".
+- A password is typed twice and read once. Its fields are empty after each try, and no state of the page holds it.
+- "Start over" takes new addresses where the stored ones are missing or would not be taken today. Before, such a state
+  had no way out. Good stored addresses are never replaced this way, and new ones are checked before the first write.
+- The local source has one new member for the route. It keeps the proof of the session inside. The source of a
+  remote browser does not have it.
+
+The list of browsers, "Revoke all", "Let back in" and "Add a browser" are only named places. Steps 5c and 5d build them.
+
+One test of Settings changed its expectation: without remote access the group used to be absent, and now it says that
+it is not part of this version. The control check of the browser tests now types into password fields. These are
+the first ones in the dashboard, and it had only clicked them.
+
+Checks: both typechecks, 2,320 of 2,320 root tests, 1,356 of 1,356 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 47 planted faults in a copy were each caught, 11 of them for "Start over".
+
+Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
+
+Next permitted step: the review of step 5b.
+
+## 2026-12-26 · AR11.4 step 5b: the page after its review
+
+Scope: the points of the review about the page of remote access in Settings. The service is not touched here.
+
+- What was said about one request goes when the next one starts, also from a dialog. That "Start over" was not finished is
+  said only while every browser is removed, and a new set-up ends it.
+- The page says that it has looked again only when that look worked. Otherwise it says that it could not.
+- A closed line about a relay that refuses stays closed while the link tries again. It counts as over when the link is
+  connected or access is closed.
+- "Turn off" is not offered over anything damaged while access is closed. The preview no longer repairs damaged numbers
+  that way, because the service does not.
+- Access that is on and closed names no cause. "Try again" gives the reason.
+- Stored addresses are shown as plain text, as names are.
+
+One expectation of an older test changed with the sentence about access that is on and closed. A new test holds that the
+shipped program asks nothing about remote access.
+
+Checks: both typechecks, 1,397 of 1,397 unit tests of the dashboard and 130 of 130 browser checks of the small run. 18
+planted faults in a copy were each caught. The root suite was not run, because no file of the service changed.
+
+Next permitted step: the merge into the branch of step 5b.
+
 ## 2026-12-26 · AR11.4, step 7b: enrolments on the link to the relay
 
 Scope: the step of [issue #49](https://github.com/avidars2/AgentRelay/issues/49) that lets a browser with a one-time
@@ -2920,3 +2973,64 @@ button stays off.
 
 After two reviews: a retry is compared by the number that it names itself, so it does not go out when another number waits now. A tier whose
 stored origin is damaged or missing is not known. The dialog says why messages can wait on, and what a freeze holds.
+
+## 2026-12-26 · AR11.4 step 5b: words for a link that cannot come back
+
+Scope: the page for the two values of the link that the joining in step 7c gives, `bad_address` and `broken`, and the
+sentences for every other value without a connection. The page only; the service is not touched.
+
+- Both have a sentence in Settings and in the line above every page. Bad addresses lead to "Change addresses". After a
+  fault only a new start of AgentRelay helps, and the page says so, also in the dialog of "Turn on".
+- With either the page no longer says that a browser can get in, although the mode can still be on. "Try again" is not
+  offered, because it makes no link. "Turn off", "Start over" and "Change addresses" stay.
+- Only with a connection does the page say that a browser can get in. While the relay is away, does not know this
+  computer, belongs to another copy or is just being connected to, it says so and that no browser gets in.
+- A service that another copy replaced tries again by itself, so the line above every page stays silent about it, as it
+  does while the relay is away. Settings says that turning access off and on takes the place back at once.
+- Each new try of the service is `connecting` for a moment. While the relay stays away the page keeps the words of the
+  outage, so they do not change with every try. Decisions read the real value.
+- "Can get in" and the mark "On" belong to `connected` alone. For a value that the page does not know it says so.
+- Over damaged data the page does not send the operator to "Change addresses", which cannot be used then.
+- One function says whether a browser can be added now: only with a connection. Steps 5c and 5d use it.
+- At 360 pixels the line stays inside the window in all four designs, also where the page itself is wider.
+- The preview has a situation for bad addresses, and its fault now lasts as in the service.
+
+Checks, with the epic merged in: both typechecks, 1,513 of 1,513 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 39 planted faults in a copy were each caught, one of them only after a test was completed.
+
+Not run: the page on the joined service, a phone, Windows, the root tests after the merge and the full browser run.
+
+Next permitted step: the merge with the service side of step 5b, then the root tests.
+
+## 2026-12-26 · AR11.4 step 5b: "Start over" after the security review
+
+Scope: the service's side of the review. All of it can be reached only at the machine, and most of it only after somebody
+edited the database. The page is fixed on a branch of its own.
+
+- "Start over" writes over damaged numbers only when they are damaged at that moment. Before, one read that failed at the
+  start looked like damage, and new addresses were then written over good ones.
+- Where the number of the key set was taken out of the database, "Start over" said ok while the browsers, their pins and
+  the access secret stayed. "Let back in" or an old copy of the files could bring the browsers back. Now all of them go.
+- Without a credential store it changes nothing and says so.
+- After a revoke over damaged numbers and "Start over", "Try again" says that it is done.
+- It asks the store to delete the entries of every stored number, whatever mode stands in the database. Before, the old
+  access secret stayed where somebody had written "revoked" or "locked" into it, and an old copy of the files could use it.
+
+Known limit: an old access secret that is gone already is noted once more. When the store then refuses the deletion, the page
+names the old key of a revoke although there is none, until "Try again" worked.
+
+A limit that is older than this: "Start over" can only delete entries whose numbers and rows are still in the database. If
+somebody changes the numbers of the epoch and of the keys there, and later puts back old files with their permit, access
+opens with nobody in, and when the rows of the browsers were deleted too, the browsers come back. The credential store
+gives no list, so the service cannot find such entries.
+
+One expectation of an older test changed. While "Start over" deletes old entries, the page hears of "access" and "service"
+in place of "service" alone.
+
+Checks: the typecheck and all 2,328 tests of the full root suite pass, none skipped. 12 planted faults, one at a time in a
+copy of the built files, were each caught by a failed assertion. After that one test was added and two were extended, for
+three more faults, each caught. No program code changed, and only the `ar11-remote-*` files ran again: 516 of 516.
+
+Not run: the unit tests of the dashboard, a joined route, a phone, a passkey, the real credential store and Windows.
+
+Next permitted step: the check of this round by the reviewer.

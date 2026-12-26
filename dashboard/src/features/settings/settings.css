@@ -17,5 +17,7 @@
   .settings-inline { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
   .settings-control { display: grid; gap: .5rem; justify-items: start; max-width: 44rem; }
   .settings-choices { display: grid; gap: .75rem; padding: 0; border: 0; }
+  .settings-choices legend { font-weight: 600; margin-bottom: .5rem; }
+  .settings-situation { max-width: 28rem; }
   .settings-choices small { display: block; font-weight: 400; color: var(--muted); }
 }

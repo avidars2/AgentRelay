@@ -11,6 +11,7 @@ import type { Prepared, Prover, ProvingSource, Touched } from "../shared/proof";
 import { changedMeanwhile, remoteProofNeeded } from "../shared/remote-role";
 import { plainSent, stricterSent } from "../shared/remote-view";
 import { comeBack, presentOtherKey, setConnected } from "./people";
+import { remoteDouble } from "./remote";
 import type { PreviewSource, RemoteShow, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
@@ -27,6 +28,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
   let online = true;
   let failure: Parameters<PreviewSource["failNext"]>[0] = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const double = remoteDouble(() => online);
   const views = new Set<(view: WorkspaceView) => void>();
   const connections = new Set<(connection: Connection) => void>();
   // The last view that reached the browser stays visible while offline.
@@ -78,6 +80,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
     state = seed(next);
     covering.end();
     failure = null;
+    double.reset();
     const wasOffline = !online;
     online = true;
     if (wasOffline) connection({ state: "online" });
@@ -175,6 +178,8 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
     get remote() { return remote; },
     setRemote(next) { remote = next; covering.end(); show(); },
     get failure() { return failure; },
+    remoteAccess: double.send,
+    remoteSituations: double.situations,
     setService(next) {
       if (next === online) return;
       online = next;
