@@ -3450,6 +3450,8 @@ Found, and not changed here:
 - On a phone of 390 points the design "Catch-up" is 1004 wide. A high dialog then ends below the screen until one zooms
   out. "Workspace" and "Mission Control" fit.
 - In "Command Center" the page Overview has three columns side by side. On a phone only the first is seen in full.
+- Later: both designs fit a phone since the entry
+  "2026-12-26 · AR11.5: the four designs at the width of a phone".
 
 After the security review:
 
@@ -3623,6 +3625,9 @@ Two more gaps at 390 pixels, both in the matrix of the preview. Overview of "Mis
 lies outside the window in some runs and not in others. "Workspace" is left out on every page, because two controls that
 only the preview has make its bar wider than a phone. Its built page is checked at 390 and fits.
 
+Later: the entry "2026-12-26 · AR11.5: the four designs at the width of a phone" closes these gaps, and the matrix
+has all four designs on a phone. That entry names what is still lower than 44 pixels.
+
 The sentence: the service gives a browser that is out no answer, so a new tab or a reload cannot know why it gets no connection. It said
 that the browser may have been removed. Now it says "removed or suspended", and also that remote access may be switched off there. The
 words are the same in every case.
@@ -3630,3 +3635,57 @@ words are the same in every case.
 Not tried: Safari, a phone and a screen reader.
 
 Next permitted step: the review of this step.
+
+## 2026-12-26 · AR11.5: the four designs at the width of a phone
+
+Styles, tests and one line of code. From 360 pixels up no page of a design is wider than its window at normal text size, and the keyboard
+reaches every control. With a mouse nothing changes at 1280 and 1600.
+
+Decisions:
+
+- Each design stacks in its own way. "Command Center" keeps its rail at the side and has one column on its Overview below 1200.
+  "Workspace" lets the words of its navigation flow. "Mission Control" has its tabs in a grid and the panel above the map. "Catch-up"
+  keeps its three groups, and its navigation wraps below 1100. What the four share is in `dashboard/src/styles/narrow.css`.
+- Controls are 44 pixels high up to 768 pixels and on every screen that is touched. Lower are a link inside a sentence, the parts of the map
+  of "Mission Control", and the name of a task whose whole card or row opens it.
+- The line of code is in "Mission Control": when the keyboard gives the focus to a part of the map, the page scrolls the map into view.
+- On a phone a machine is a block with all six values, each under the name of its column. A test compares these names with the
+  heads of the table, because they stand in the style file a second time.
+- A name of 40 characters and a folder of 200 break inside the page.
+- A section keeps a height that grows with the text. When the bar and the navigation leave less than that, the frame around them scrolls.
+  Before, text at 200 percent left about 80 pixels of a section.
+- The limits are in pixels, so a desktop with large text keeps its layout. No test covers that.
+- There is one matrix. It has every page at 360 and 390 in all scenarios, and at 430, 768, 1024 and 1100 in two, each at the machine and in
+  a remote browser. `dashboard/e2e/widths.spec.ts` has dialogs, menus, long names, large text, the map and the touch.
+- Tests of step 8 became stricter and none looser. They now include every design on a phone.
+
+Results on `21af1ed`. The commit after it changes only this log. The browser commands run in `dashboard/`.
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck`, in the root and in `dashboard/` | pass |
+| `npm test` in the root | 2534 of 2534 |
+| `npm test` in `dashboard/` | 1779 of 1779 |
+| `npm run e2e` | 141 of 141 |
+| `npm run e2e:full`, with the matrix and `widths.spec.ts` | 710 of 710, in 18 minutes |
+| `npx playwright test -c e2e/remote.config.ts` | 28 of 28 |
+| `npx playwright test -c e2e/integration.config.ts` | 15 of 15 |
+| `npx playwright test -c e2e/path.config.ts` | 18 of 18 |
+
+At 1280 and 1600 the place and the computed style of 549,930 elements were compared with `d9b4492`. None differed. Each of 25 planted
+faults was caught, seven of them only after a check was made stricter or the fault was planted correctly.
+
+Limits:
+
+- With text at 200 percent, in a window of 390 by 844, a section is 656 to 736 pixels high. That is its size. Before any scrolling 102 to
+  261 pixels of it are in sight, and none in "Catch-up" outside the Overview. After one swipe the page is usable.
+- At 200 percent Agents, Approvals and Settings of "Command Center" scroll sideways inside the page, by 39, 63 and 66 pixels. The page
+  itself does not.
+- In a short window the frame scrolls, and the bar with it. With the line about the last proof, "Freeze all" can leave the window in
+  "Catch-up" at 390 by 664, and in "Workspace" and "Catch-up" at 360 by 560. One swipe brings it back. The tests use a height of
+  844 only, so they show that it stays in the window at that height.
+- A screen reader that moves from cell to cell can hear the name of a machine's column twice. This was seen in the tree that Chromium
+  gives to a screen reader.
+- Not run: a real phone, Safari, Firefox and a screen reader. For a phone held sideways nothing was built.
+
+Next permitted step: the merge of this step into the epic branch.

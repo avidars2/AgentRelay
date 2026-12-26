@@ -477,11 +477,8 @@ for (const size of [desk, phone]) test(`“End now” at ${size.width} asks the 
   watched.problems.length = 0;
 });
 
-// Design D is wider than a phone, so there it is looked at on the desk only.
-for (const design of variations) for (const size of design === "D" ? [desk] : [desk, phone]) {
-  // Overview of A cuts off its second and third column on a phone. That is work of its own.
-  const cuts = design === "A" && size === phone ? "Overview" : null;
-  test(`${design} at ${size.width}: every page${cuts ? ` but ${cuts}` : ""} fits, a dialog and the menu are drawn whole without the styles that the policy stops`, async ({ start, context, watched }) => {
+for (const design of variations) for (const size of [desk, phone]) {
+  test(`${design} at ${size.width}: every page fits, a dialog and the menu are drawn whole without the styles that the policy stops`, async ({ start, context, watched }) => {
     const { served, page, tab } = await begin(start, context, `/#/${design}/overview`);
     await page.setViewportSize(size);
     account(served, tab);
@@ -490,7 +487,7 @@ for (const design of variations) for (const size of design === "D" ? [desk] : [d
     for (const section of sections) {
       await goTo(page, section);
       expect(await sideways(page), section).toBeLessThanOrEqual(0);
-      if (section !== cuts) expect(await cut(page), section).toEqual([]);
+      expect(await cut(page), section).toEqual([]);
     }
     const freeze = button(page, "Freeze all").first(), dialog = page.getByRole("dialog");
     await freeze.focus();

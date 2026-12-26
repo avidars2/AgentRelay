@@ -102,4 +102,24 @@
   .b-available ul { display: flex; flex-wrap: wrap; gap: .375rem; }
   .b-name { min-height: 1.875rem; padding: .125rem .75rem; border: 1px solid var(--line); border-radius: 1rem; overflow-wrap: anywhere; background: var(--surface); font-size: .9375rem; font-weight: 500; cursor: pointer; }
   .b-name:hover { border-color: var(--muted); }
+
+  @media (max-width: 768px) {
+    .b-shell { grid-template-rows: auto minmax(auto, 1fr); }
+    .b-masthead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: .5rem 1rem 0; }
+    .b-brand { max-width: none; }
+    .b-nav { gap: 0; margin: 0 -.5rem; }
+    .b-nav .nav-item { padding-inline: .5rem; }
+    .b-nav .nav-item[aria-current=page]::after { right: .5rem; bottom: .25rem; left: .5rem; }
+    .theme-b .section { padding: 1rem 1rem 1.5rem; }
+    .b-today { gap: 1.75rem; padding-top: .5rem; }
+    .theme-b .b-intro h1 { font-size: 1.75rem; }
+    .b-lead { padding: 1rem; }
+  }
+  /* The state goes below the text of its row. */
+  @container (max-width: 30rem) {
+    .b-row { flex-wrap: wrap; row-gap: .25rem; }
+    .b-row-text { flex-basis: calc(100% - 4rem); }
+    .b-row-end { flex: 1 0 100%; justify-content: flex-start; }
+    .b-row:has(> .b-avatar) .b-row-end { padding-left: 3.125rem; }
+  }
 }
