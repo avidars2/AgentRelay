@@ -57,8 +57,21 @@ He has these answers:
   that is known by its name, the top of a drive, or a folder with a closed place in it. When the folder
   is in the list for this role already with its secret check off, this answer is refused, and only the transfer can be allowed.
 - **Refuse** holds for this place, everything in it and everything around it, as long as the working
-  session of the chat. It also holds when a tier is raised or the folder is approved later. He can also refuse all further questions about files from this chat. A yes
+  session of the chat. It also holds when a tier is raised. He can also refuse all further questions about files from this chat. A yes
   that he gave to another transfer stands.
+
+A folder that he approves after a refusal lifts it for what lies in that folder, because that is his newer word. The other
+rules and checks stay. This holds for a folder that he adds, also with a yes, and for one that he gives to this chat only now.
+
+- A folder that the chat already had at the refusal lifts nothing. Adding it once more for others, or switching its secret check, changes nothing for this chat.
+- When he takes the folder off the list or away from this chat, the refusal counts again.
+- A new refusal after the approval holds.
+- The folder has to hold the refused place itself. When he refused a whole folder, approving a part of it lifts nothing.
+- The chat cannot cause this. A refused file that it moves into another approved folder stays refused, also when he
+  approves the folder where it was. So does one in a folder that it can use only through another role that it got later.
+- A folder inside one that the chat had at the refusal is a new approval, and it lifts what he refused in it.
+
+The chat is not told that a refusal was lifted. Its line in the record stays as it was.
 
 A chat can have three open questions and ask ten new ones an hour. The whole computer has at most ten open
 ones. All questions together have 64 KB, and those of one chat about a third of it. These limits are stored, so a restart
@@ -101,4 +114,5 @@ afar, without the choice to refuse all further questions, because nothing takes 
 - A folder is known as a cloud folder by common names only.
 - The state of an entry is looked at when the service starts and when a chat uses it, not all the time.
 - When another folder takes the place of an approved one later, the entry goes on working for the new one.
-- A refusal holds until the working session of the chat ends. The operator has no action to take it back.
+- A refusal ends with the working session of the chat or by approving the folder. The operator has no action that takes back only the refusal.
+- A chat whose working session does not run when he approves the folder keeps its refusal, also when the session goes on later.

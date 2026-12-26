@@ -77,7 +77,18 @@ type Found = { places: Place[]; print: string; size: TransferSize; modified: num
 const lookHolds = 600_000;
 
 export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, changed, timers }: DeskOptions) {
-  const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system), record = openRecord(db, machine), gate = createGate(clock);
+  const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
+  function covering(session: string) {
+    let mine: Map<string, FolderEntry> | null = null;
+    return (folder: string, path: string) => {
+      if (!mine) {
+        const chat = people.chat(session);
+        mine = new Map(chat ? folders.all().filter(entry => lends(entry, chat)).map(entry => [entry.id, entry]) : []);
+      }
+      const entry = mine.get(folder);
+      return entry !== undefined && folders.has(entry, path);
+    };
+  }
   // What the last look at each approved folder showed. In memory, because only a new look counts.
   const looks = new Map<string, { state: NonNullable<ApprovedFolder["state"]>; at: number }>();
   let look: (FolderLook & { typed: string; mark: string }) | null = null;
@@ -376,7 +387,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
           old.places.length === named.length && old.places.every((place, at) => place.real === named[at]!.real));
         const bars = (now: number): Refused | null => {
           if (asks() && requests.silent(session)) return no("silenced");
-          // Also where nobody would be asked: a refusal is not undone by a higher tier or an approved folder.
+          // Also where nobody would be asked: a refusal is not undone by a higher tier, or by a folder that was approved before it.
           if (requests.refused(session, named)) return no("refused_before");
           if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : null;
           if (named.length > askLimits.shown) return no("too_large");
@@ -420,6 +431,23 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     }
   }
 
+  // After he added a folder or changed for whom it is: it lifts what he refused in it before, for each chat that
+  // did not have this folder until now. A folder that a chat had at the refusal lifts nothing, because
+  // he said no with it in place. was: the entry before the change.
+  function approved(id: string, was: FolderEntry | null) {
+    const entry = folders.get(id)!, same = [...folders.all().filter(other => other.id !== id && other.path === entry.path), ...was ? [was] : []];
+    // For each chat once: null when the folder is not for it, or else the entries with this path that it had.
+    const chats = new Map<string, FolderEntry[] | null>();
+    for (const { request, session, place, was: { real }, by } of requests.allRefused()) {
+      if (!chats.has(session)) {
+        const chat = people.chat(session);
+        chats.set(session, chat && lends(entry, chat) ? same.filter(other => lends(other, chat)) : null);
+      }
+      const had = chats.get(session)!;
+      if (!had) { if (by.includes(id)) requests.unlift(request, place, id); continue; }
+      if ((!had.length || had.some(other => by.includes(other.id))) && folders.has(entry, real)) requests.lift(request, place, id);
+    }
+  }
   const usersBar = (users: FolderUsers): Denied | null => users.kind === "every" || users.agents.every(id => people.chat(id)) ? null
     : deny("unknown_target", "Choose only chats that joined on this computer and have a running working session.");
   const gone = deny("unknown_target", "This folder is not in the list of approved folders any more.");
@@ -459,7 +487,9 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     setUsers(id: string, version: number, users: FolderUsers, now: number): Denied | null {
       const entry = seenEntry(id, version);
       if ("words" in entry) return entry;
-      return usersBar(users) ?? (folders.setUsers(id, users, now) ? null : full);
+      const bar = usersBar(users) ?? (folders.setUsers(id, users, now) ? null : full);
+      if (!bar) approved(id, entry);
+      return bar;
     },
     setSecrets(id: string, version: number, on: boolean, now: number): Denied | null {
       const entry = seenEntry(id, version);
@@ -522,6 +552,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     if (id === "full") return full;
     looks.set(id, { state: "works", at: now });
     look = null;
+    approved(id, null);
     return id;
   }
 
