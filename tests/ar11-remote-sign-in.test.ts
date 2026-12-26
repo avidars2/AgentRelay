@@ -587,7 +587,10 @@ test("five wrong passwords end every page of that browser, and another browser g
   await kit.prove(first, null, wrong);
   await kit.prove(signedIn, null, wrong);
   first.over();
+  // Later than a minute, so the new connection is written into the row too.
+  kit.move(2 * minute);
   const again = tab(2);
+  assert.equal(kit.row(2).connectedAt, of.clock.now);
   await kit.prove(again, null, wrong);
   assert.equal(kit.row(2).tries, 3);
   await kit.prove(signedIn, thaw(), wrong);
