@@ -15,7 +15,8 @@ export type Reader = { session: string; key: string; machine: string };
 // file: the number that the disk has for it, for a second name of the same file.
 // secrets: whether its secret check was on when he was asked, or at the wish when nobody was. The start never checks less.
 // It stays in this table. No chat, page or other computer gets it.
-export type Place = { given: string; real: string; file: string; outside: OutsideReason | null; bytes: number; modified: number; secrets: boolean };
+// otherName: of a named file, when it has a name on the disk that is not named with it.
+export type Place = { given: string; real: string; file: string; outside: OutsideReason | null; bytes: number; modified: number; secrets: boolean; otherName?: true };
 export type RequestFacts = {
   to: Reader; role: Role; kind: TransferKind; places: Place[];
   // The fingerprint of M14. It names each file in its state, and not where they lie.
@@ -101,11 +102,14 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
     // or the same file under another name. It holds as long as the working session, also when
     // the tier is raised, and until he approves a folder that holds the place. The same file stays refused where that
     // folder does not hold it: it can have been moved away before he looked at the folder.
-    refused(session: string, places: readonly Pick<Place, "real" | "file">[]) {
-      const covers = covering(session);
-      return refusals(session).some(({ was, by }) => {
+    // inside: the files that a named folder holds. They are compared only by their numbers, because the path of the folder
+    // says the rest. The files of a refused folder are not known by number.
+    refused(session: string, places: readonly Pick<Place, "real" | "file">[], inside: readonly Pick<Place, "real" | "file">[] = []) {
+      const covers = covering(session), all = refusals(session), paths = new Map<string, string[]>();
+      if (all.length) for (const { real, file } of inside) { const known = paths.get(file); if (known) known.push(real); else paths.set(file, [real]); }
+      return all.some(({ was, by }) => {
         const lifts = (path: string) => by.some(folder => covers(folder, path));
-        return places.some(now => was.file === now.file && !lifts(now.real) || touches(was.real, now.real, system) && !lifts(was.real));
+        return paths.get(was.file)?.some(path => !lifts(path)) || places.some(now => was.file === now.file && !lifts(now.real) || touches(was.real, now.real, system) && !lifts(was.real));
       });
     },
     // The same for paths as the chat wrote them, before the disk is asked.
@@ -147,8 +151,8 @@ export function shownQuestion(row: StoredRequest, most: number = askLimits.shown
   const outside = row.places.filter(place => place.outside), places = [...outside, ...row.places.filter(place => !place.outside)];
   return {
     id: row.id, version: row.version, state: row.state === "allowed" ? "allowed" : "asked", kind: row.kind,
-    places: places.slice(0, most).map(({ given, real, outside, bytes, modified }) => ({ path: shownPath(real),
-      given: given === real ? null : shownPath(given), outside, bytes, modifiedAt: modified })),
+    places: places.slice(0, most).map(({ given, real, outside, bytes, modified, otherName }) => ({ path: shownPath(real),
+      given: given === real ? null : shownPath(given), outside, bytes, modifiedAt: modified, ...otherName && { otherName } })),
     more: Math.max(0, places.length - most), outside: outside.length, tierA: row.under === "A",
     files: row.files, bytes: row.bytes, modifiedAt: row.modified, leftOut: row.leftOut, ...row.notSent && { notSent: row.notSent }, ...row.git && { git: row.git },
     from: row.session, role: row.role, to: row.to.session, machine: row.to.machine, reason: row.reason,

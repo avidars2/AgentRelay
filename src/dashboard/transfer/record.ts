@@ -30,7 +30,7 @@ export type NewLine = TransferKey & {
   digest: string;
   // What the chat wrote as its reason, cleaned.
   words: string | null;
-  // How many entries are left out and named, and whether a .git folder goes along. Absent: none.
+  // How many entries are left out and named, and whether a repository goes along. Absent: none.
   notSent?: number; git?: true;
 };
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
@@ -46,6 +46,8 @@ export type ChatLine = Pick<Line, "machine" | "id" | "state" | "times" | "since"
 export type ChatRow = Omit<LineRow, "digest">;
 
 export const recordLimits = { lists: 200, rows: 200_000, page: recordPage.lines, pageRows: recordPage.files } as const;
+// A chat gets only the first names of what was left out, because its answer has to stay below answerBytes. The line has the number of all.
+export const chatLeft = { names: 20, bytes: 8_192 } as const;
 // Refused calls of one chat are written at most once in this time. Many cost nothing else, so
 // a chat in a loop would keep the service busy with the disk.
 export const refusedEvery = 5_000;
@@ -85,6 +87,9 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     who TEXT NOT NULL, what TEXT NOT NULL, hour INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (who, what, hour)
   ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS dash_transfer_record_cleared (at INTEGER NOT NULL, lines INTEGER NOT NULL)`);
+  // An older version could store a sum that cannot be read back, and then nothing here worked any more. It counts as the largest one.
+  db.exec(`UPDATE dash_transfer_record_files SET bytes=${Number.MAX_SAFE_INTEGER} WHERE bytes>${Number.MAX_SAFE_INTEGER} AND line IN (SELECT seq FROM dash_transfer_record WHERE bytes>${Number.MAX_SAFE_INTEGER});
+    UPDATE dash_transfer_record SET bytes=${Number.MAX_SAFE_INTEGER} WHERE bytes>${Number.MAX_SAFE_INTEGER}`);
   // In memory. It begins with the time, so after a new start of the service it is another one too.
   let version = Date.now();
   const inStep = () => { if (!db.isTransaction) throw Error("Record write outside transaction"); };
@@ -95,8 +100,18 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     const row = db.prepare("SELECT not_sent, git FROM dash_transfer_record_marks WHERE line=?").get(Number(seq));
     return { ...row?.not_sent && { notSent: Number(row.not_sent) }, ...row?.git && { git: true as const } };
   };
-  const leftOf = (seq: number): LeftOut[] => db.prepare("SELECT name, reason FROM dash_transfer_record_left WHERE line=? ORDER BY n").all(seq)
+  // most: below 0 is all.
+  const leftOf = (seq: number, most = -1): LeftOut[] => db.prepare("SELECT name, reason FROM dash_transfer_record_left WHERE line=? ORDER BY n LIMIT ?").all(seq, most)
     .map(row => ({ parts: (JSON.parse(String(row.name)) as NameParts).map(shownPath), reason: row.reason as LeftOut["reason"] }));
+  function leftForChat(seq: number): LeftOut[] {
+    let bytes = 0;
+    // One that is too long is skipped, so it does not hide the others.
+    return leftOf(seq, chatLeft.names).filter(one => {
+      const size = Buffer.byteLength(JSON.stringify(one)) + 1, fits = bytes + size <= chatLeft.bytes;
+      if (fits) bytes += size;
+      return fits;
+    });
+  }
   // From what the line has anyway: its path, or the list as long as that is kept.
   function nameOf(row: Record<string, unknown>): string | null {
     if (row.path !== null) return shownPath(String(row.path).split(/[\\/]/).filter(Boolean).at(-1) ?? "") || null;
@@ -126,12 +141,13 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   const mine = "((machine=:here AND from_chat=:chat) OR (to_machine=:here AND to_chat=:chat))";
 
   // Lists that wait or run stay longest, then those that ran, then questions that came to
-  // nothing. So a chat that asks and asks pushes out no list of a real transfer.
+  // nothing. So a chat that asks and asks pushes out no list of a real transfer. The names of what
+  // was left out are rows like those of the files.
   function trim() {
     let lists = 0, rows = 0;
-    for (const row of db.prepare(`SELECT seq, list_rows FROM dash_transfer_record WHERE list_kept=1
+    for (const row of db.prepare(`SELECT seq, list_rows + (SELECT count(*) FROM dash_transfer_record_left WHERE line=seq) AS names FROM dash_transfer_record WHERE list_kept=1
       ORDER BY state IN (SELECT value FROM json_each(?)), counted IS NULL, seq DESC`).all(ended)) {
-      rows += Number(row.list_rows);
+      rows += Number(row.names);
       if (++lists <= recordLimits.lists && rows <= recordLimits.rows) continue;
       for (const table of ["files", "left"]) db.prepare(`DELETE FROM dash_transfer_record_${table} WHERE line=?`).run(row.seq!);
       db.prepare("UPDATE dash_transfer_record SET list_kept=0 WHERE seq=?").run(row.seq!);
@@ -275,10 +291,11 @@ export function openRecord(db: DatabaseSync, here: () => string) {
 
     // What a chat may know (M53). chat has to come from its connection and never from what it sent.
     // Null: there is none, or it is not its own. The answer is the same, so it tells nothing.
+    // left: the first names of what was left out, with the first rows only. See chatLeft.
     ofChat(chat: string, key: TransferKey, from = 0, limit: number = recordLimits.pageRows): { line: ChatLine; rows: ChatRow[]; left?: LeftOut[] } | null {
       const row = db.prepare(`SELECT * FROM dash_transfer_record WHERE machine=:machine AND id=:id AND ${mine}`).get({ machine: key.machine, id: key.id, here: here(), chat });
       if (!row) return null;
-      const all = line(row), left = wasOffered(all) && all.notSent ? leftOf(all.seq) : [];
+      const all = line(row), left = wasOffered(all) && all.notSent && from <= 0 ? leftForChat(all.seq) : [];
       return { line: forChat(chat, all), rows: wasOffered(all) ? listOf(Number(row.seq), from, limit).map(({ digest: _, ...rest }) => rest) : [], ...left.length && { left } };
     },
     lastOfChat: (chat: string, limit: number = recordLimits.page): ChatLine[] =>
