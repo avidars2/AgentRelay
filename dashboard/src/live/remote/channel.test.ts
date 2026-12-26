@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { beatText } from "../contracts/channel";
 import type { Ending } from "../contracts/ends";
-import { openBrowserEnd } from "./channel";
+import { openBrowserEnd, openEnrolEnd } from "./channel";
 
 const vectors = JSON.parse(readFileSync("../tests/ar11-vectors/handshake.json", "utf8"));
 const frames = JSON.parse(readFileSync("../tests/ar11-vectors/frames.json", "utf8"));
@@ -50,4 +50,26 @@ test("the browser's end gives the handshake of the vectors with Web Crypto alone
   end.receive(bytes(text.frames[0].sealed).buffer);
   expect(await ended).toEqual({ by: "tag", check: 2 });
   expect(texts).toHaveLength(1);
+});
+
+test("the browser's end gives the handshake of an enrolment with Web Crypto alone", async () => {
+  const { scalars, points, messages, psk } = vectors.enrol;
+  const pair = { privateKey: await privateKey(scalars.browserEphemeral),
+    publicKey: await crypto.subtle.importKey("raw", bytes(points.browserEphemeral), x25519, true, []) };
+  const subtle = new Proxy(crypto.subtle, { get(target, name) {
+    if (name === "generateKey") return () => Promise.resolve(pair);
+    return (Reflect.get(target, name) as (...given: unknown[]) => unknown).bind(target);
+  } });
+  const sent: string[] = [];
+  const endings: Ending[] = [];
+  const end = openEnrolEnd({
+    keys: { privateKey: await privateKey(scalars.browserStatic), publicKey: bytes(points.browserStatic) },
+    servicePublic: bytes(points.serviceStatic), workspace: bytes(vectors.workspace), psk: bytes(psk), extensions: "",
+    clocks: { wall: () => 0, steady: () => 0 }, timers: { set: () => 0, clear() {} },
+    socket: { send: data => { sent.push(hex(data)); }, close() {} },
+    onOpen() {}, onText() {}, onEnd: ending => { endings.push(ending); }
+  }, { subtle });
+  end.receive(bytes(messages[1].bytes).buffer);
+  await vi.waitFor(() => expect(sent).toEqual([messages[0].bytes, messages[2].bytes]));
+  expect(endings).toEqual([]);
 });
