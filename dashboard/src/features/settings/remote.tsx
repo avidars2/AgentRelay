@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field } from "../../components/ui";
 import type { WorkspaceView } from "../../contracts";
+import { highest } from "../../shared/from-afar";
 import { useWorkspace } from "../../shared/workspace";
 import { Outdated } from "../agents/parts";
 import { Reasons } from "../machines/gated";
@@ -109,7 +110,7 @@ function NumberChange({ kind, now, least, most, damaged, open: opener, title, la
     <Button gate={can(kind)} aria-haspopup="dialog" onClick={() => { setText(String(now)); setOpen(true); }}>{opener}</Button>
     <ActionDialog kind={kind} title={title} confirm="Save" open={open} onOpenChange={setOpen}
       impact={seen => <>
-        <Field label={label} hint={hint}><input inputMode="numeric" value={text} maxLength={3} required autoComplete="off"
+        <Field label={label} hint={highest(seen, now, hint)}><input inputMode="numeric" value={text} maxLength={3} required autoComplete="off"
           onChange={event => setText(event.target.value.trim())} /></Field>
         <p>Now it is {now}.</p>
         {about(asked)}

@@ -131,6 +131,31 @@ test("a number can be turned down and not up, and its hint ends at the one that 
   expect(workspace().view.chains!.limit).toBe(49);
 });
 
+test("the settings for remote browsers cannot be loosened from one", async () => {
+  const { sent, workspace } = await at("Normal day", "Settings");
+  expect(isOff(button("Change what they see"))).toBe(true);
+  for (const [opens, now, body] of [["Change how long a proof counts", 5, { kind: "remote_minutes", minutes: 4 }],
+    ["Change how many messages may wait", 10, { kind: "remote_places", limit: 9 }]] as const) {
+    sent.length = 0;
+    await user.click(button(opens));
+    expect(dialog()).toHaveTextContent(`Up to ${now}, the number that holds now.`);
+    const field = within(dialog()).getByRole("textbox"), save = button("Save", dialog());
+    for (const higher of [String(now + 1), "50"]) {
+      await user.clear(field);
+      await user.type(field, higher);
+      expect(isOff(save), `${opens} ${higher}`).toBe(true);
+      expect(within(dialog()).getByText(/^Only at the machine\./, { selector: "[role=status]" })).toBeVisible();
+      await user.click(save);
+    }
+    expect(sent).toEqual([]);
+    await user.clear(field);
+    await user.type(field, String(now - 1));
+    await user.click(save);
+    expect(sent).toEqual([expect.objectContaining(body)]);
+  }
+  expect(workspace().view.remoteMinutes!.minutes).toBe(4);
+});
+
 test("the wake limit of one agent and the messages from his other computers go only down too", async () => {
   const { sent, workspace } = await at("Joined chats", "Agents");
   const perHour = fixture("Joined chats").agents.find(agent => agent.id === "iris")!.wake!.perHour;
