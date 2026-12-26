@@ -13,6 +13,7 @@ import { joins, liar, meanwhile, token } from "./ar12-machines-kit.js";
 import { mark as marks, own, ownOf, unmark } from "./ar12-own-kit.js";
 import { grant, mallory, marked, open } from "./ar12-own-liar-kit.js";
 import { settle, type Service } from "./ar12-text-kit.js";
+import { shortLockWait } from "./quick-store.js";
 
 const slow = { timeout: 90_000 };
 const week = 7 * 24 * hour;
@@ -186,6 +187,52 @@ test("a link that stays up keeps it, however little is said, and the seven days 
   assert.equal(endOf(f, "Mallory"), null);
   lasts(f, day + minute);
   assert.ok(isOver(f, "Mallory"));
+});
+
+// The time that is stored for the other computer, or undefined.
+function heardAt(f: Service) {
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+  try { return db.prepare("SELECT at FROM dash_own_heard").get()?.at; } finally { db.close(); }
+}
+
+test("a locked store does not get out of the timer, and the look is repeated after a minute", slow, async t => {
+  shortLockWait(t);
+  const { f, leaves } = await gone(t);
+  const locked = (work: () => void) => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      work();
+    } finally { db.close(); }
+  };
+  const before = heardAt(f);
+  // While it is heard, for the time that is stored.
+  locked(() => { for (const ms of [hour, minute, minute]) assert.doesNotThrow(() => lasts(f, ms)); });
+  assert.equal(heardAt(f), before);
+  lasts(f, minute);
+  assert.equal(heardAt(f), f.time.clock());
+  // While it is silent, for the end.
+  await leaves();
+  lasts(f, 7 * day - minute);
+  locked(() => { for (const ms of [2 * minute, minute]) assert.doesNotThrow(() => lasts(f, ms)); });
+  assert.equal(endOf(f, "Mallory"), null);
+  lasts(f, minute);
+  assert.ok(isOver(f, "Mallory"));
+});
+
+test("the time is stored when the link is lost, and goes with the pairing", slow, async t => {
+  const { f, other, leaves } = await gone(t);
+  lasts(f, 40 * minute);
+  await leaves();
+  assert.equal(heardAt(f), f.time.clock());
+  // Seven days from then, and not from the last full hour.
+  lasts(f, 7 * day - minute);
+  assert.equal(endOf(f, "Mallory"), null);
+  // The sign-in of the page has ended meanwhile.
+  await f.restart();
+  assert.notEqual(heardAt(f), undefined);
+  confirmed(await f.submit({ kind: "device", machineId: other.id, action: "revoke", fingerprint: null }));
+  assert.equal(heardAt(f), undefined);
 });
 
 test("a link on which home never says what holds does not keep it", slow, async t => {

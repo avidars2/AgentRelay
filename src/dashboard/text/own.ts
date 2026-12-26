@@ -22,7 +22,8 @@ import type { TextRules } from "./rules.js";
 // limit here: let the chains of agents start again, or wake a chat past the limits on
 // wakes. null: without a limit.
 export const restartLimits = { first: 15, most: 120 } as const;
-const hourMs = 60 * 60_000;
+const minuteMs = 60_000;
+const hourMs = 60 * minuteMs;
 // Nobody asks what a message lifted once it cannot wait any more. That is the longest
 // time that the operator can set, and not the one of now: he can make it longer while
 // the message waits, and what was forgotten by then would lift a limit again.
@@ -559,13 +560,26 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // there, or that computer is gone. So one here lasts for the longest time after home was
   // heard last. When home speaks again and still keeps it, apply() gives it back.
   let homeTimer: unknown;
-  // mayEnd: not in the middle of other work, so then the timer does it. Returns whether one ended.
-  function watchHomes(mayEnd = true) {
+  // lost: the machine whose link just ended, after it was heard. That can be in the middle of
+  // other work, so then only the timer ends one.
+  function watchHomes(lost?: { heard: string | null }) {
     if (homeTimer !== undefined) timers.clear(homeTimer);
     homeTimer = undefined;
-    if (closed) return false;
+    if (closed) return;
+    let next: number | null = clock() + minuteMs, ended = false;
+    // A store that is locked or full stops nothing else. Then this looks again in a minute.
+    try { ({ next, ended } = lookAtHomes(lost)); } catch {}
+    // An hour at most, also because a timer may stand still while the computer sleeps.
+    if (next !== null) homeTimer = timers.set(() => {
+      homeTimer = undefined;
+      watchHomes();
+    }, Math.min(hourMs, Math.max(1, next - clock())));
+    if (ended) changed();
+  }
+  // Returns when to look again, or null.
+  function lookAtHomes(lost?: { heard: string | null }) {
     const rows = endless.all() as { machine: string; session: string; name: string | null; at: number | null }[];
-    if (!rows.length) return false;
+    if (!rows.length) return { next: null, ended: false };
     const now = clock();
     const over: typeof rows = [];
     let next = Infinity;
@@ -573,9 +587,9 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       const its = rows.filter(row => row.machine === machine);
       let at = its[0]!.at;
       const listens = hears(machine);
-      // While it is heard, the time is stored once an hour.
-      if (at === null || (listens && now - at >= hourMs)) setHeard.run(machine, at = now);
-      if (mayEnd && !listens && now - at >= longest) over.push(...its);
+      // While it is heard, the time is stored once an hour, and once more when that ends.
+      if (at === null || (listens && now - at >= hourMs) || (lost?.heard === machine && now - at < hourMs)) setHeard.run(machine, at = now);
+      if (!lost && !listens && now - at >= longest) over.push(...its);
       else next = Math.min(next, at + (listens ? hourMs : longest));
     }
     if (over.length) {
@@ -588,11 +602,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       });
       dropped();
     }
-    if (next < Infinity) homeTimer = timers.set(() => {
-      homeTimer = undefined;
-      if (watchHomes()) changed();
-    }, Math.max(1, next - now));
-    return over.length > 0;
+    return { next: next < Infinity ? next : null, ended: over.length > 0 };
   }
 
   function hear(machine: string, link: Link, state: OwnState) {
@@ -702,13 +712,9 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     down(machine: string) {
       const link = links.get(machine);
       if (link?.sent.timer !== undefined) timers.clear(link.sent.timer);
-      // Within the hour the last look counts it as heard until now.
-      const until = hears(machine) ? clock() : null;
+      const heard = hears(machine) ? machine : null;
       links.delete(machine);
-      if (closed) return;
-      const row = until === null ? undefined : endless.all().find(item => item.machine === machine);
-      if (row && until! - Number(row.at) < hourMs) setHeard.run(machine, until);
-      watchHomes(false);
+      watchHomes({ heard });
     },
 
     // The first of these messages of the operator from another computer that may wake a
