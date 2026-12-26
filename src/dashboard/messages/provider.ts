@@ -6,6 +6,7 @@ import {
 } from "../../../dashboard/src/contracts.js";
 import type { MessageProvider, SecretProof } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
+import { mostNamed } from "../../../dashboard/src/shared/remote-parts.js";
 import { openPlaces, placesFromAfar } from "./afar.js";
 import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
@@ -59,6 +60,8 @@ export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "t
 export type OwnMessage = { machine: string; id: string; reader: string; text: string; replyTo: string | null; ackRequested: boolean; ageMs: number };
 
 export type MessageService = MessageProvider & {
+  // Everything here is frozen and nothing of it is half done. The task service stays the source.
+  isFrozen(): boolean;
   // Text written by an agent, or a correction. Only server code may call this:
   // it derives the sender from an authenticated agent, never from a browser.
   // A correction replaces only text of lower authority or of its own sender.
@@ -105,7 +108,8 @@ export type MessageService = MessageProvider & {
   // The same, and when each text was written that waits for any reason, oldest
   // first, once for each reader and at most 500.
   // fromOwn: those of counts that he wrote on another computer of his.
-  waitingTexts(): { counts: ReadonlyMap<string, number>; fromOwn: ReadonlyMap<string, number>; since: number[] };
+  // fromAfar: the number that letWaitingPass() compares. Null: more than the action takes.
+  waitingTexts(): { counts: ReadonlyMap<string, number>; fromOwn: ReadonlyMap<string, number>; since: number[]; fromAfar: number | null };
   // Call after a commit that may have changed a session, a route, a tier or a
   // pause. Fails waiting texts that can never be handed over now, and offers
   // those that nothing holds back any more.
@@ -696,12 +700,15 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   function waitingTexts() {
     const barrier = barriers();
     const counts = new Map<string, number>(), fromOwn = new Map<string, number>();
+    const stored = store.waitingRoutes();
+    // Each message once. One that is too old counts until it has failed, as the action counts it.
+    const afar = new Set(stored.filter(row => row.afar === 1).map(row => row.message)).size;
     // One that is too old does not wait any more, also when its timer is late.
-    const rows = store.waitingRoutes().filter(row => clock() - row.at <= holdMs);
+    const rows = stored.filter(row => clock() - row.at <= holdMs);
     for (const row of rows) if (isOpen(row, barrier)) {
       for (const map of isFromOwn(row) ? [counts, fromOwn] : [counts]) map.set(row.agent, (map.get(row.agent) ?? 0) + 1);
     }
-    return { counts, fromOwn, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince) };
+    return { counts, fromOwn, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince), fromAfar: afar <= mostNamed ? afar : null };
   }
 
   function reassign(role: Role, from: string | null, to: string) {
@@ -884,6 +891,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return { entries: withDeliveries(rows.slice(0, limit), toEntry),
         next: rows.length > limit ? cursorOf(rows[limit - 1]!.seq) : null };
     },
+
+    // Whether nothing leaves, and the last freeze came to its end.
+    isFrozen: () => frozen && !halfDone,
 
     // Frozen: new text is recorded and waits, nothing leaves. Outcomes and
     // confirmations of text that already left are still recorded. Resuming

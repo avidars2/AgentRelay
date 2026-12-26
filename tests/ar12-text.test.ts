@@ -667,7 +667,9 @@ test("statements, frames and bytes of a send, an empty wait and a wait that gets
   // Each time the view is made it also reads how many messages from remote browsers may wait. That
   // is one more for a send and two for the last one. It is read each time and not kept, because a
   // kept number could outlive a change that was rolled back, or damage.
-  assert.ok(send.statements <= 61 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 95);
+  // It also reads who chose the last tier of each agent: one more for a send and two for the last
+  // one, not kept for the same reason.
+  assert.ok(send.statements <= 62 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 97);
   assert.deepEqual([send.frames, empty.frames, start.frames, got.frames], [1, 1, 0, 1]);
   // About 120 of these bytes tell the reader what to do about a sender that does not direct.
   assert.ok(empty.received < 120 && got.received < 820);

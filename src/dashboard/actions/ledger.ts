@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Intent, IntentKind } from "../../../dashboard/src/contracts.js";
+import type { Intent, IntentKind, Tier } from "../../../dashboard/src/contracts.js";
 import type { ActionOrigin } from "../../../dashboard/src/live/contracts/service.js";
 
 // The fields of each intent that the audit record keeps. Instructions,
@@ -98,8 +98,23 @@ export function openLedger(db: DatabaseSync) {
     at INTEGER NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, target TEXT,
     detail TEXT NOT NULL, summary TEXT NOT NULL
   )`);
+  // For lastTiers(), which every new view asks. An older build leaves it alone.
+  db.exec("CREATE INDEX IF NOT EXISTS dash_actions_tier ON dash_actions (target, seq) WHERE kind = 'tier'");
 
   return {
+    // The newest choice of a tier for each of these agents. The operation of an action begins with
+    // relay: when a remote browser sent it. Only a stored origin that is the machine's counts as that.
+    // afar is null for every other row, also for one from before origins were stored.
+    lastTiers(agentIds: readonly string[]) {
+      return new Map(db.prepare(`SELECT asked.value AS agent, CASE WHEN a.operation GLOB 'relay:*' THEN 1
+            WHEN json_valid(a.detail) AND json_extract(a.detail, '$.origin.transport') = 'local' THEN 0 END AS afar,
+          CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.tier') END AS tier
+        FROM json_each(?) AS asked JOIN dash_actions AS a
+          ON a.seq = (SELECT seq FROM dash_actions WHERE kind = 'tier' AND target = asked.value ORDER BY seq DESC LIMIT 1)`)
+        .all(JSON.stringify(agentIds)).map(({ agent, afar, tier }) =>
+          [String(agent), { tier: tier === "A" || tier === "B" || tier === "C" ? tier as Tier : null, afar: afar === null ? null : afar === 1 }]));
+    },
+
     find(operationId: string) {
       const row = db.prepare("SELECT request, summary FROM dash_actions WHERE operation=?")
         .get(operationId);

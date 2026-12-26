@@ -42,6 +42,7 @@ export { AgentActions } from "./actions";
 export { AddAgent } from "./add-agent-dialog";
 export { AgentChats, AgentWaking, EndedChains } from "./chats";
 export { AgentDetail } from "./detail";
+export { GoOnFromAfar } from "./go-on";
 export { RolePromptLink, RolePrompts } from "./role-prompts";
 export { AgentClients, AgentHierarchy, AgentList, AgentRoles } from "./views";
 

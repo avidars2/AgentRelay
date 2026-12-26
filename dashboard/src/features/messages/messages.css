@@ -69,5 +69,6 @@
   .msg-composer textarea { resize: vertical; }
   /* At the start, where the notices in the lower corner do not cover it. */
   .msg-send { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; font-size: .875rem; }
+  .msg-go-on { display: grid; gap: .375rem; justify-items: start; padding-top: .75rem; border-top: 1px solid var(--line); font-size: .875rem; }
   .msg-thread > header { display: grid; gap: .375rem; justify-items: start; }
 }

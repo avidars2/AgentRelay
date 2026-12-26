@@ -87,7 +87,7 @@ export function enrolDouble(now: () => RemoteAccess, add: (row: ManagedBrowser, 
       return no(script.fails);
     }
     const browser = String(count).padStart(32, "a"), at = Date.now();
-    add({ id: browser, name: wanted.name, method: script.method ?? "passkey", synchronised: !script.method, state: "active", enrolledAt: at,
+    add({ id: browser, name: wanted.name, method: script.method ?? "passkey", synchronised: !script.method, state: "active", altered: false, enrolledAt: at,
       connectedAt: null, usedAt: script.method ? null : at, removedAt: null, tries: 0 }, open.replaces);
     const { replaces } = open;
     end("added", null, browser);

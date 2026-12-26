@@ -29,6 +29,9 @@ export interface PreviewSource extends WorkspaceSource {
   // Remote access with invented data, and the situations that it can be shown in.
   readonly remoteAccess?: SendRemote;
   readonly remoteSituations?: RemoteSituations;
+  // The time of a proof runs out, and the page of the remote browser is loaded again.
+  endProofTime?(): void;
+  loadAgain?(): void;
 }
 
 export type RemoteSituations = {

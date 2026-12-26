@@ -528,15 +528,15 @@ test("names: what may be stored, what the machine proposes, and no two alike", a
   assert.equal((await kit.enrolments.confirm(made.id, made.typed, "Phone")).ok, true);
   assert.equal((kit.show(kit.prepared().id) as { name: string }).name, "Safari on iPhone");
   // Later, at the machine.
-  assert.deepEqual([of.state.rename(id(1), "phone"), of.state.rename(id(1), "\n"), of.state.rename(id(9), "x"), of.state.rename(id(1), "BROWSER 1")],
+  assert.deepEqual([await of.state.rename(id(1), "phone"), await of.state.rename(id(1), "\n"), await of.state.rename(id(9), "x"), await of.state.rename(id(1), "BROWSER 1")],
     [{ ok: false, why: "name_taken" }, { ok: false, why: "name" }, { ok: false, why: "not_now", browser: id(9) }, { ok: true }]);
   assert.deepEqual(await kit.restart(), { ok: true });
   assert.deepEqual([of.state.browser(id(1))!.name, of.inside().length], ["BROWSER 1", 3]);
-  assert.deepEqual(of.state.rename(id(1), "BROWSER 1\u2800"), { ok: false, why: "name" });
+  assert.deepEqual(await of.state.rename(id(1), "BROWSER 1\u2800"), { ok: false, why: "name" });
   await of.state.remove(id(2));
-  assert.deepEqual(of.state.rename(id(2), "Gone"), { ok: false, why: "not_now", browser: id(2) });
+  assert.deepEqual(await of.state.rename(id(2), "Gone"), { ok: false, why: "not_now", browser: id(2) });
   of.failing.add("database");
-  assert.deepEqual(of.state.rename(id(1), "Other"), { ok: false, why: "database" });
+  assert.deepEqual(await of.state.rename(id(1), "Other"), { ok: false, why: "database" });
   assert.equal(of.state.browser(id(1))!.name, "BROWSER 1");
 });
 
@@ -634,20 +634,22 @@ test("a line that breaks under its first message leaves the link with its key", 
   assert.deepEqual(phone.connect().types(), ["enrol_wait"]);
 });
 
-test("a last message that nobody reads is cut after two seconds, and its knock stays until then", async t => {
+test("a last message that nobody reads is cut after two seconds, and the knock of the next link takes the place of its own then", async t => {
   const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link), on = phone.connect({ stuck: true });
   kit.enrolments.cancel(link.id);
   assert.deepEqual([on.ends, kit.enrolments.digests().length, phone.connect().met], [["finish"], 1, false]);
-  const next = kit.start();
-  assert.equal(kit.enrolments.digests().length, 2);
+  // One knock at any time. The next link opens when the last word of this one is out.
+  const next = kit.start(), listed = () => kit.enrolments.digests().map(item => Buffer.from(item));
+  assert.deepEqual([listed(), kit.phone(next.link).connect().met, kit.why(next.id)], [[readLink(link.link).digest], false, "link"]);
   kit.pass(1_999);
   assert.deepEqual(on.ends, ["finish"]);
   const { changes } = kit;
   kit.pass(1);
-  assert.deepEqual([on.ends, kit.enrolments.digests().map(item => Buffer.from(item)), kit.changes], [["finish", "cut"], [readLink(next.link).digest], changes + 1]);
+  assert.deepEqual([on.ends, listed(), kit.changes], [["finish", "cut"], [readLink(next.link).digest], changes + 1]);
+  assert.equal(kit.phone(next.link).connect().types().join(), "enrol_ready");
   // A text that comes meanwhile is nothing.
   on.page!.onText(JSON.stringify(phone.password));
-  assert.equal(kit.why(next.id), "link");
+  assert.equal(kit.why(next.id), "browser");
 });
 
 test("on the real channel: the welcome first, 8,192 bytes, 32 texts, and a refusal without a word", async t => {

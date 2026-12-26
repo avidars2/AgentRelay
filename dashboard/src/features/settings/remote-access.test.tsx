@@ -56,8 +56,9 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     ["The relay does not know this computer", ["The relay does not know this computer yet. Put the workspace id"], ["Turn off"], never],
     ["The relay cannot be reached", ["The service tries again by itself."], ["Turn off"], never],
     ["Another copy has the place at the relay", ["Another copy of this service has the place"], ["Turn off"], never],
-    ["The connection is over", ["does not come back before the service starts again"], ["Turn off"], never],
-    ["The credential store did not answer at the start", ["On, but closed. The credential store did not answer"], ["Try again", "Turn off"], ["Turn on"]],
+    ["The connection is over", ["It comes back only when you start AgentRelay again."], ["Turn off"], never],
+    ["The stored addresses cannot be used", ["The stored addresses cannot be used, so there is no connection."], ["Turn off", "Change addresses", "Start over"], never],
+    ["The credential store did not answer at the start", ["On, but closed. It could not be opened when the service started."], ["Try again", "Turn off"], ["Turn on"]],
     ["No credential store", ["This computer has no credential store that can be used."], ["Set up"], ["Turn on"]],
     ["Revoked", ["Only “Let back in” opens it again"], ["Change addresses", "Start over"], [...never, "Turn off"]],
     ["Locked after five wrong passwords", ["Locked after five wrong passwords.", "Only “Let back in” opens it again"], ["Start over"], [...never, "Turn off"]],
@@ -84,6 +85,163 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     "Revoked, the old key is still there", "Revoked, the old key is being deleted", "Not saved", "Not saved, the folder does not confirm",
     "Damaged entry of a browser", "Damaged numbers", "Damaged numbers and no addresses", "Stored addresses that are refused",
     "The password does not work", "The next answer gets lost"]));
+  expect(names).toHaveLength(47);
+});
+
+const badText = "The stored addresses cannot be used, so there is no connection. Enter other ones with “Change addresses”.";
+const brokenText = "The connection has stopped because of a fault. It comes back only when you start AgentRelay again.";
+
+test("without a link that can come back the page says why, and nowhere that a browser gets in", async () => {
+  for (const [link, situation, says] of [["bad_address", "The stored addresses cannot be used", badText], ["broken", "The connection is over", brokenText]] as const) {
+    for (const open of [true, false]) {
+      const what = `${link} ${open}`;
+      await show(situation, (wanted, double) => wanted ? null : double().then(answer => ({ status: 200, body: { ...answer!.body as RemoteAccess, open } })));
+      expect(row("Relay"), what).toHaveTextContent(says);
+      // Once in Settings, however the line above says it.
+      expect(panel().textContent!.match(/stored addresses cannot be used, so|has stopped because/g), what).toHaveLength(1);
+      expect(row("Access"), what).toHaveTextContent("No connection On, but without a connection. No remote browser gets in.");
+      expect(panel(), what).not.toHaveTextContent(/can get in|Connected\.|Connecting\./);
+      expect(panel(), what).toHaveTextContent("No browser can be added while there is no connection.");
+      expect(buttons(), what).not.toContain("Try again");
+      for (const name of ["Turn off", "Start over", "Change addresses"]) expect(isOff(button(name)), `${what} ${name}`).toBe(false);
+      cleanup();
+      source.close();
+    }
+  }
+  await show("On, connecting to the relay");
+  expect(panel()).not.toHaveTextContent("can get in");
+  expect(panel()).toHaveTextContent("No browser can be added while there is no connection.");
+  await act(async () => source.remoteSituations!.show("On and connected"));
+  expect(panel()).toHaveTextContent("can get in");
+  expect(panel()).not.toHaveTextContent("No browser can be added");
+});
+
+test("without a connection that comes back by itself the page does not say that a browser gets in", async () => {
+  await show();
+  for (const [situation, says, relay] of [
+    ["The relay cannot be reached", "On, but the relay cannot be reached at the moment. No remote browser gets in until it can.", "The service tries again by itself."],
+    ["Another copy has the place at the relay", "On, but another copy of this service has the place at the relay. No remote browser gets in here while it does.",
+      "This one tries again by itself within an hour. To take the place back at once, turn access off and on again here."],
+    ["The relay does not know this computer", "On, but the relay does not know this computer yet. No remote browser gets in until it does.", "Put the workspace id into the configuration of the relay."],
+    ["On, connecting to the relay", "On. The service is connecting to the relay. No remote browser gets in until it is connected.", "Connecting."]
+  ] as const) {
+    await act(async () => source.remoteSituations!.show(situation));
+    expect(row("Access"), situation).toHaveTextContent(`No connection ${says}`);
+    expect(row("Relay"), situation).toHaveTextContent(relay);
+    expect(panel(), situation).not.toHaveTextContent("can get in");
+    expect(panel(), situation).toHaveTextContent("No browser can be added while there is no connection.");
+    expect(buttons(), situation).not.toContain("Try again");
+    expect(isOff(button("Turn off")), situation).toBe(false);
+    expect(line() !== null, situation).toBe(situation === "The relay does not know this computer");
+    await act(async () => source.remoteSituations!.show("On and connected"));
+    expect(row("Access"), situation).toHaveTextContent("On. The remote browsers that you added can get in.");
+    expect(panel(), situation).not.toHaveTextContent("No browser can be added");
+  }
+});
+
+test("over damage nothing sends to other addresses, because they cannot be changed then", async () => {
+  let more: Partial<RemoteAccess> = {};
+  await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  const stored = (await state({})).addresses;
+  for (const damaged of ["numbers", "rows"] as const) for (const addresses of [stored, null]) {
+    const what = `${damaged} ${addresses !== null}`;
+    more = { link: "bad_address", damaged, addresses, open: false, workspace: null };
+    await act(async () => source.remoteSituations!.show("On and connected"));
+    expect(row("Relay"), what).toHaveTextContent(/^RelayThe stored addresses cannot be used, so there is no connection\.$/);
+    expect(line(), what).toHaveTextContent("so remote access stays closed.Show in Settings");
+    expect(document.body, what).not.toHaveTextContent("Enter other ones");
+    expect(isOff(button("Start over")), what).toBe(false);
+  }
+});
+
+test("only a connection says that browsers get in, and an unknown value of the link says nothing about it", async () => {
+  let more: Partial<RemoteAccess> = { link: "none" };
+  await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  expect(row("Access")).toHaveTextContent("No connection On, but without a connection. No remote browser gets in.");
+  more = { link: "newer" as RemoteAccess["link"] };
+  await act(async () => source.remoteSituations!.show("On and connected"));
+  expect(row("Access")).toHaveTextContent("Connection unknown On. This page cannot tell whether there is a connection.");
+  expect(row("Relay")).toHaveTextContent("This page cannot tell whether there is a connection.");
+  expect(panel()).not.toHaveTextContent(/can get in|gets in|No connection|No browser can be added/);
+});
+
+test("without an open access the workspace id is not shown, and the page says so", async () => {
+  await show();
+  for (const situation of ["The stored addresses cannot be used", "The credential store did not answer at the start"]) {
+    await act(async () => source.remoteSituations!.show(situation));
+    expect(row("Workspace id"), situation).toHaveTextContent("Not shown, because access is not open.");
+  }
+});
+
+test("a fault after a closed line about a relay that refuses shows the line again", async () => {
+  const { user } = await show("The relay does not know this computer");
+  await user.click(button("Close this line about remote access", line()!));
+  expect(line()).toBeNull();
+  await act(async () => source.remoteSituations!.show("The connection is over"));
+  expect(line()).toHaveTextContent("The connection has stopped because of a fault.");
+});
+
+test("while the relay stays away the page says the same during every new try", async () => {
+  let more: Partial<RemoteAccess> = { link: "connecting" };
+  await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  const next = (then: Partial<RemoteAccess>) => { more = then; return act(async () => source.remoteSituations!.show("On and connected")); };
+  // The first try after turning on.
+  expect(row("Access")).toHaveTextContent("The service is connecting to the relay.");
+  await next({ link: "waiting" });
+  const said = panel().textContent;
+  expect(said).toContain("the relay cannot be reached at the moment");
+  for (const link of ["connecting", "connecting", "waiting", "connecting"] as const) {
+    await next({ link });
+    expect(panel().textContent, link).toBe(said);
+  }
+  await next({ link: "connected" });
+  expect(row("Access")).toHaveTextContent("can get in");
+  await next({ link: "connecting" });
+  expect(row("Access")).toHaveTextContent("The service is connecting to the relay.");
+  // Other access than the one that was away.
+  await next({ link: "waiting" });
+  await next({ link: "connecting", epoch: 99 });
+  expect(row("Access")).toHaveTextContent("The service is connecting to the relay.");
+  expect(row("Relay")).toHaveTextContent("Connecting.");
+});
+
+test("other addresses lead out of bad ones, and nothing but a restart out of a fault", async () => {
+  const { user } = await show("The stored addresses cannot be used");
+  await user.click(button("Change addresses"));
+  await addresses(user, "https://new.example.com", "wss://new.example.com");
+  await user.click(button("Change and remove", dialog()));
+  expect(line()).toBeNull();
+  expect(row("Relay")).toHaveTextContent("No connection, because access is closed.");
+  await act(async () => source.remoteSituations!.show("The connection is over"));
+  await user.click(button("Turn off"));
+  expect(row("Access")).toHaveTextContent("Off. No remote browser gets in.");
+  expect(row("Relay")).toHaveTextContent(brokenText);
+  await user.click(button("Turn on"));
+  expect(dialog()).toHaveTextContent(brokenText);
+  expect(dialog()).not.toHaveTextContent(/can get in|connects to the relay/);
+  await user.click(button("Turn on", dialog()));
+  expect(row("Access")).toHaveTextContent("On, but without a connection.");
+  expect(panel()).not.toHaveTextContent("can get in");
+});
+
+test("the line above every page tells of both and leads to Settings, also from another page", async () => {
+  for (const [situation, says] of [["The stored addresses cannot be used", badText], ["The connection is over", "The connection has stopped because of a fault. Start AgentRelay again."]] as const) {
+    location.hash = "#/A/overview";
+    const { user } = await show(situation);
+    expect(line(), situation).toHaveTextContent(`Remote access. ${says}`);
+    await user.click(button("Show in Settings", line()!));
+    expect(panel()).toBeInTheDocument();
+    await user.click(button("Close this line about remote access", line()!));
+    expect(line()).toBeNull();
+    // Closed until it was over.
+    await act(async () => source.remoteSituations!.show("On and connected"));
+    await act(async () => source.remoteSituations!.show(situation));
+    expect(line(), situation).toHaveTextContent(says);
+    cleanup();
+    source.close();
+  }
+  await show();
+  expect(line()).toBeNull();
 });
 
 test("the workspace id, what this way trusts and the two warnings about proofs are there", async () => {
@@ -92,7 +250,7 @@ test("the workspace id, what this way trusts and the two warnings about proofs a
   expect(row("Addresses")).toHaveTextContent("Whoever runs that server could change the page.");
   expect(row("Password")).toHaveTextContent("Weaker than a passkey.");
   expect(row("Remote browsers")).toHaveTextContent("A passkey: May be on your other devices too.");
-  for (const later of ["Revoke all", "Let back in"]) expect(buttons()).not.toContain(later);
+  for (const later of ["Let back in"]) expect(buttons()).not.toContain(later);
 });
 
 test("setting up sends one form, without the / of a copied address, and warns about two servers", async () => {
@@ -162,7 +320,7 @@ test("an answer that is no answer may have happened, and the page looks again", 
   await user.click(button("Turn on"));
   await user.click(button("Turn on", dialog()));
   // It did happen, and the page says so. Its dialog went with that, so a notice has the rest.
-  expect(row("Access")).toHaveTextContent("On. The remote browsers");
+  expect(row("Access")).toHaveTextContent("On. The service is connecting to the relay.");
   expect(screen.getByRole("region", { name: "Results of your actions" })).toHaveTextContent("No answer. It may have happened.");
   expect(document.body).not.toHaveTextContent(/nothing was done|not done/i);
   expect(sent).toHaveLength(1);
@@ -348,9 +506,10 @@ test("the line stands above every page until it is closed, and comes again for s
   expect(line()).not.toBeNull();
 });
 
-test("the line is for damage, for what is not saved or not deleted and for an unknown computer, and for nothing else", async () => {
+test("the line is for damage, for what is not saved or not deleted and for an unknown computer and for a link that cannot come back, and for nothing else", async () => {
   await show();
-  const loud = ["The relay does not know this computer", "Revoked, the old key is still there", "Not saved", "Not saved, the folder does not confirm", "Damaged entry of a browser", "Damaged numbers", "Damaged numbers and no addresses"];
+  const loud = ["The relay does not know this computer", "Revoked, the old key is still there", "Not saved", "Not saved, the folder does not confirm", "Damaged entry of a browser", "Damaged numbers", "Damaged numbers and no addresses",
+    "The stored addresses cannot be used", "The connection is over"];
   for (const name of source.remoteSituations!.names) {
     await act(async () => source.remoteSituations!.show(name));
     expect(line() !== null, name).toBe(loud.includes(name));
@@ -363,4 +522,141 @@ test("a reset of the preview shows the usual situation again", async () => {
   expect(line()).toBeNull();
   expect(source.remoteSituations!.name).toBe("On and connected");
   vi.restoreAllMocks();
+});
+
+const answers = async (answer: object, more: Partial<RemoteAccess>) => ({ status: 200, body: { answer, now: await state(more) } });
+const shut: Partial<RemoteAccess> = { mode: "off", open: false, link: "none", workspace: null };
+
+test("what was said about one request ends with the next one, also from a dialog", async () => {
+  const { user } = await show(undefined, wanted => wanted?.do === "off" ? answers({ ok: true, saved: false }, shut) : wanted?.do === "on" ? answers({ ok: true }, {}) : null);
+  await user.click(button("Turn off"));
+  expect(panel()).toHaveTextContent("Access has ended, but that is not saved.");
+  await user.click(button("Turn on"));
+  await user.click(button("Turn on", dialog()));
+  expect(row("Access")).toHaveTextContent("On. The remote browsers");
+  expect(panel()).not.toHaveTextContent("Access has ended");
+});
+
+test("an unfinished start over is said only while every browser is removed, and a new set-up ends it", async () => {
+  let now: Partial<RemoteAccess> = { ...shut, mode: "revoked" };
+  const usual = (await state({})).browsers, removed = usual.map(item => ({ ...item, state: "removed" as const }));
+  const { user } = await show("Revoked", wanted => {
+    if (!wanted) return state(now).then(body => ({ status: 200, body }));
+    if (wanted.do === "change_addresses") return answers({ ok: false, why: "not_set_up" }, now);
+    if (wanted.do === "set_up") return answers({ ok: true }, now = { ...now, mode: "off" });
+    if (wanted.do !== "start_over") return null;
+    now = { ...now, browsers: removed };
+    return answers({ ok: false, why: "store_locked" }, now);
+  });
+  const again = () => act(async () => { source.remoteSituations!.show("Revoked"); });
+  const fails = async () => { await user.click(button("Start over")); await user.click(button("Remove all and start over", dialog())); await user.click(button("Keep as is", dialog())); };
+  await fails();
+  expect(row("Access")).toHaveTextContent("Every remote browser is removed");
+  // Browsers are there again.
+  now = { ...now, browsers: usual };
+  await again();
+  expect(row("Access")).not.toHaveTextContent("Every remote browser is removed");
+  await fails();
+  await user.click(button("Change addresses"));
+  await addresses(user, "https://new.example.com", "wss://new.example.com");
+  await user.click(button("Change and remove", dialog()));
+  now = { ...now, mode: "revoked" };
+  await again();
+  expect(row("Access")).toHaveTextContent("Ended, by a revoke");
+  expect(row("Access")).not.toHaveTextContent("Every remote browser is removed");
+});
+
+test("the page says that it has looked again only when that worked", async () => {
+  let isDead = false;
+  const { user } = await show(undefined, () => isDead ? Promise.resolve(null) : null);
+  await user.click(button("Remove the password"));
+  isDead = true;
+  await user.click(button("Remove it", dialog()));
+  const said = within(dialog()).getByRole("alert");
+  expect(said).toHaveTextContent("No answer. It may have happened. The page could not look again either");
+  expect(said).not.toHaveTextContent("has looked again");
+});
+
+test("closing another problem while the link tries again does not bring the relay back", async () => {
+  let more: Partial<RemoteAccess> = { link: "refused" };
+  const { user } = await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  const next = (then: Partial<RemoteAccess>) => { more = then; return act(async () => source.remoteSituations!.show("On and connected")); };
+  await user.click(button("Close this line about remote access", line()!));
+  await next({ link: "connecting", unsaved: true });
+  await user.click(button("Close this line about remote access", line()!));
+  await next({ link: "refused", unsaved: true });
+  expect(line()).toBeNull();
+});
+
+test("a closed line about a relay that refuses stays closed while the link tries again", async () => {
+  const { user } = await show("The relay does not know this computer");
+  const next = (name: string) => act(async () => source.remoteSituations!.show(name));
+  await user.click(button("Close this line about remote access", line()!));
+  for (const between of ["On, connecting to the relay", "The relay cannot be reached"]) {
+    await next(between);
+    await next("The relay does not know this computer");
+    expect(line(), between).toBeNull();
+  }
+  // It was over in between.
+  for (const between of ["On and connected", "Set up and off"]) {
+    await next(between);
+    await next("The relay does not know this computer");
+    expect(line(), between).not.toBeNull();
+    await user.click(button("Close this line about remote access", line()!));
+  }
+});
+
+test("over damaged numbers there is no way to turn off, and the preview does not repair them that way", async () => {
+  await show("Damaged numbers");
+  expect(buttons()).not.toContain("Turn off");
+  const { body } = (await source.remoteAccess!({ do: "off" }))!;
+  expect(body).toMatchObject({ answer: { ok: true, saved: false }, now: { damaged: "numbers", open: false } });
+  await act(async () => source.remoteSituations!.show("Damaged entry of a browser"));
+  expect(buttons()).not.toContain("Turn off");
+  // Should access ever be open all the same, its end is there.
+  cleanup();
+  await show(undefined, wanted => wanted ? null : state({ damaged: "numbers" }).then(body => ({ status: 200, body })));
+  expect(buttons()).toContain("Turn off");
+});
+
+test("with one problem closed another one still shows, without the first", async () => {
+  let more: Partial<RemoteAccess> = { unsaved: true };
+  const { user } = await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  await user.click(button("Close this line about remote access", line()!));
+  expect(line()).toBeNull();
+  const look = () => act(async () => source.remoteSituations!.show("On and connected"));
+  more = { unsaved: true, undeleted: ["access"] };
+  await look();
+  expect(line()).toHaveTextContent("Remote access. The credential store still has the old key of a revoke.Show in Settings");
+  await user.click(button("Close this line about remote access", line()!));
+  await look();
+  expect(line()).toBeNull();
+});
+
+test("a damaged entry that is cleared and not saved says so", async () => {
+  const { user, sent } = await show("Damaged entry of a browser", wanted => wanted ? answers({ ok: true, saved: false }, { ...shut, damaged: "rows", unsaved: true }) : null);
+  await user.click(button("Clear the damaged entry"));
+  await user.click(button("Turn off and clear", dialog()));
+  expect(sent).toEqual([{ do: "off" }]);
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Access has ended, but that is not saved.");
+});
+
+test("a password is sent as it was typed, with a space at its end", async () => {
+  const madeUp = " nine slow otters ";
+  const { user, sent } = await show();
+  await user.click(button("Change the password"));
+  for (const field of within(dialog()).getAllByLabelText(/^(Password|The same again)$/)) await user.type(field, madeUp);
+  await user.click(button("Save", dialog()));
+  expect(sent).toEqual([{ do: "set_password", password: madeUp }]);
+});
+
+test("the dialog for other addresses says that access ends", async () => {
+  const { user } = await show();
+  await user.click(button("Change addresses"));
+  expect(dialog()).toHaveTextContent("Access ends. Afterwards only “Let back in” opens it again.");
+});
+
+test("a stored address shows what turns the direction around", async () => {
+  await show(undefined, wanted => wanted ? null : state({ addresses: { page: "https://a.example.com\u202emoc", relayAddress: "wss://a.example.com", way: "alone" } }).then(body => ({ status: 200, body })));
+  expect(row("Addresses")).toHaveTextContent("https://a.example.com\\u202emoc");
 });

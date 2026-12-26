@@ -11,6 +11,7 @@ import { elsewhere } from "../../shared/elsewhere";
 import { textRule } from "../../shared/limits";
 import { tierThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
+import { TierOrigin } from "../agents/parts";
 import { RolePromptLink } from "../agents/role-prompts";
 import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
 import { approvalsEnd, Outdated, stillAsks, TierChoice } from "./parts";
@@ -93,7 +94,7 @@ function AgentTiers() {
             <td><AgentChip agent={agent} /></td>
             <td>{tierText[agent.tier]}</td>
             <td><TierChoice label={`Tier of ${agent.name}`} current={agent.tier} gate={tierGate(agent)}
-              onPick={tier => setChange({ agentId: agent.id, name: agent.name, tier })} /></td>
+              onPick={tier => setChange({ agentId: agent.id, name: agent.name, tier })} /><TierOrigin agent={agent} /></td>
           </tr>;
         })}</tbody>
       </table>}
@@ -127,6 +128,7 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
       ["Now", tierLine(agent.tier)],
       ["After", tierLine(change.tier)]
     ]} />
+    {change.tier > agent.tier && <TierOrigin agent={agent} />}
     <ul>
       <li>{agent.name} asks you {change.tier > agent.tier ? "less" : "more"} often, from its next operation on.
         Work in flight is not interrupted.</li>

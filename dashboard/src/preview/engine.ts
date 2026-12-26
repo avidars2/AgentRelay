@@ -145,6 +145,7 @@ function perform(state: State, body: IntentBody, afar: boolean): string {
     case "replace": return people.replace(state, body);
     case "tier": case "route": {
       const summary = body.kind === "tier" ? people.changeTier(state, body) : people.changeRoute(state, body);
+      if (body.kind === "tier") findAgent(view, body.agentId)!.tierFromAfar = afar;
       chats.failClosed(state);
       return summary;
     }
@@ -161,7 +162,7 @@ function perform(state: State, body: IntentBody, afar: boolean): string {
     case "inbox_hold": return chats.setInboxHold(state, body);
     case "forget_folder": return chats.forgetFolder(state, body);
     case "chain": return chats.setChain(state, body);
-    case "chain_resume": return chats.chainResume(state);
+    case "chain_resume": return chats.chainResume(state, body, afar);
     case "own_restarts": return people.recordAuthority(state, "own_restarts", setRestarts(state, body), null);
     case "unattended": return chats.setUnattended(state, body);
     case "write_limit": return chats.setWriteLimit(state, body);

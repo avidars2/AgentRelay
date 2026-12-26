@@ -71,7 +71,7 @@ function filled(rule: AnyRule): unknown {
 }
 
 test("what leaves is listed: these texts masked, these ids as they are, and these fields not at all", () => {
-  assert.deepEqual(at("leave out"), ["agents[].reach.yours", "agents[].wakeProgram", "capabilities", "remote", "runsFrom", "waking.codex"]);
+  assert.deepEqual(at("leave out"), ["agents[].reach.yours", "agents[].tierFromAfar", "agents[].wakeProgram", "capabilities", "remote", "runsFrom", "waking.codex"]);
   assert.deepEqual(at("last name"), ["agents[].claims.folder", "clients[].claims.folder"]);
   assert.deepEqual(at("masked"), [
     "agents[].claims.name", "agents[].claims.version", "agents[].messaging.reason", "agents[].model", "agents[].name", "agents[].provider", "agents[].reach.reason", "agents[].usage.unit",

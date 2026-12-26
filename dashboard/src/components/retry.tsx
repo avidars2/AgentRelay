@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Address, Capability, Intent, Outcome } from "../contracts";
 import { describeIntent } from "../shared/describe";
 import { clockOn, span } from "../shared/format";
-import { isAtMachine } from "../shared/from-afar";
+import { isAtMachine, waitsFromAfar } from "../shared/from-afar";
 import { plainLine, plainText } from "../shared/plain-text";
 import { useWorkspace, type Notice } from "../shared/workspace";
 import { ActionDialog } from "./action-dialog";
@@ -39,10 +39,12 @@ type Row = [string, ReactNode];
 function Whole({ intent }: { intent: Intent }) {
   const words = intent.kind === "message" ? intent.text : intent.kind === "correct" ? intent.instruction
     : "evidence" in intent ? intent.evidence : "note" in intent ? intent.note : "";
-  const { view } = useWorkspace();
+  const { view } = useWorkspace(), now = waitsFromAfar(view);
   return <>
     <Facts rows={[["Action", describeIntent(view, intent)], ...useRows(intent)]} />
     {words && <p className="msg-text msg-preview">{plainText(words)}</p>}
+    {intent.kind === "chain_resume" && intent.waiting !== undefined && !!now && intent.waiting !== now &&
+      <p>This request no longer fits what waits now. Close it and press “Let them go on” beside the message box. That asks for a new proof with the number above.</p>}
     <p>Check the current state first. This repeats the same request, so it cannot run twice.</p>
   </>;
 }
@@ -59,6 +61,11 @@ function useRows(intent: Intent): Row[] {
         : "A message that is not in this view"] as Row],
       ["Acknowledgment", intent.ackRequested ? "Requested from every recipient" : "Not requested"]
     ];
+  }
+  // The request names the number of then. The one of now tells whether it still fits.
+  if (intent.kind === "chain_resume" && intent.waiting !== undefined) {
+    const now = waitsFromAfar(view);
+    return [["Waiting now", now === null ? <Unknown /> : `${now} ${now === 1 ? "message" : "messages"} of yours`]];
   }
   if (intent.kind === "session") {
     const end = view.agents.find(agent => agent.id === intent.agentId)?.session?.expires;

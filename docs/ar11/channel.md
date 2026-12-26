@@ -12,9 +12,11 @@ The shipped program does not use this yet. There are this document, the shared v
 [test vectors](#test-vectors), the code of both ends without a network, the relay, and what joins
 each end to it. The browser's end and the page's connection are in `dashboard/src/live/remote/`. The
 service's end is in `src/dashboard/remote/`, where `link.ts` and `index.ts` join it to the relay and to
-the host. The relay is in `relay/` and can run [as its own app](#the-relay-as-its-own-app). No option of
+the host, and `join.ts` joins the stored state, the enrolments, the sign-in and the page at the machine
+to that. The relay is in `relay/` and can run [as its own app](#the-relay-as-its-own-app). No option of
 the shipped program starts the service's side, and it is not loaded without one. A page that a relay
-serves connects by itself, but only with the record of an enrolment, and nothing makes one yet.
+serves connects by itself, but only with the record of an enrolment. The code that makes one is in
+`dashboard/src/live/remote/enrol.ts`, and no page calls it yet.
 
 **P1** to **P12** mark places where the design allowed two readings or said nothing. All are
 decided. They are listed under [decided points](#decided-points).
@@ -235,7 +237,8 @@ the handshake hash.
 
 The checks are H1 to H3 in the same order. **H4** is another one here: the browser's key is *not*
 in the list, in any state, and no other key has used this link. If either is false the connection
-ends, and the browser learns no reason.
+ends, and the browser learns no reason. If another key has used the link, the whole enrolment ends, also
+for the first browser.
 
 The service sees a wrong shared key only at the last tag of message 3. The browser sees that the
 service has the right one only when the welcome opens, because both transport keys depend on it. Until
@@ -326,8 +329,12 @@ a beat is made. If it joined later, a message with a newer `seen` could leave be
 before `seen` is read or after the place is taken. Nothing holds the queue while the page
 waits for the operator, for example for a passkey, or no beat would be answered. What he then
 gives is a new message with a `seen` of its own. For an action with such a proof the 60
-seconds therefore count from the touch, or from sending the password, and from the first
-press it is at most about three minutes. The exact rule belongs to the document of #49.
+seconds therefore count from the touch, or from sending the password. The page asks for the
+challenge with `prove_begin` when the dialog opens and not at a press, because the prompt of the
+device has to open directly in the tap. It asks again when the action changes and when a request
+gets old. From the last of these requests it is at most about three minutes: 60 seconds until the
+service has it, and the 120 seconds that a request lives. The exact rule belongs to the document
+of #49.
 
 Beats of the service wait their turn in this queue too, also behind a full window.
 
@@ -526,7 +533,18 @@ Only the service's fresh key stops a replayed handshake. If it repeated its ephe
 key, a relay could replay messages 1 and 3 of an old connection, and both transport keys
 would return. So the service remembers digests of its last 4,096 ephemeral public
 keys, those of channels and of enrolments together, and ends remote access with an error if one
-comes again.
+comes again. An open enrolment ends with it. The memory outlives a lost connection to the relay, so a
+key from before is noticed after it too. Remote access stays off until the program starts anew, also when
+it is turned off and on. Each opening makes a new link object, and all of them share the one memory. The page
+at the machine shows it as `broken`. Every sign-in that is stored ends once with it, so each browser needs a
+new proof after the restart. That takes open access: when the fault comes in the last words after "Off", the sign-ins
+end when access is opened again before the restart, and otherwise they stay. Stored addresses are looked at before each link is made. When they may not be
+used there is no link, and the page at the machine shows `bad_address`. Other addresses lead out of that.
+Only the start looks at them before it asks the credential store. "On", "Try again" and "Let back in" ask the store
+first and then make no link.
+A relay can send a recorded message 1 again as often as the
+[limits](#what-the-service-allows-a-relay) allow, and each one makes the service remember a new key. So
+it can push old digests out. That matters only if the generator of the computer repeats itself.
 
 **Not protected:** a saved state of a running machine that is brought back. Its memory
 returns with live keys and counters, and it can seal another frame under a used number.
@@ -897,8 +915,8 @@ costs it no more than this:
 | --- | --- | --- |
 | Handshakes that are not finished, for one digest | 4 | The new `open` is answered with `close` |
 | `open` for one digest | 8 at once, one more each second. A new link begins with 8 | The same |
-| `open` that names an unknown digest or an enrolment, or is refused by the two rows above | 200 in 10 seconds | The link ends |
-| `data` and `closed` for a browser that has ended | 89,120 in 10 seconds, twice what an honest relay can bring about | The link ends |
+| `open` that names an unknown digest, or a link that is not open yet or not any more, or is refused by the two rows above | 200 in 10 seconds | The link ends |
+| `data` and `closed` for a browser that has ended | 89,120 in 10 seconds, more than an honest relay can bring about | The link ends |
 | A number that does not follow the last one, or one that was never told | none | The link ends |
 | One message of the relay | 33,818 bytes, in at most 64 fragments | The link ends |
 | Bytes of `data` that wait in the socket | 262,144. Beyond that nothing is sealed | The browsers' messages wait in front of the seal |
@@ -908,17 +926,32 @@ costs it no more than this:
 | Bytes that wait for one browser's page, and for all together | 2 MiB, and 64 MiB | That page is told `slow`. For all together, the page with most is cut |
 | A goodbye behind a full window | 10,000 ms | The page is cut |
 | Goodbyes to the browsers of digests that are gone, before the new list leaves | 2,000 ms | They are cut, and the list leaves |
+| Enrolments that have finished the handshake | 1 | When the new one is accepted and still there, the older one is closed, and then the new one is admitted. Otherwise the older one stays |
 
 Each waiting message counts 128 bytes more than its length. While a digest is on its way out, an `open` for
-it is refused at once, before the relay has the new list. Enrolments are refused for now, whoever
-asks.
+it is refused at once, before the relay has the new list. The service sends a list only when it differs
+from the last one of this link.
+
+An enrolment has the bounds of every digest: 4 handshakes that are not finished, 8 `open` at once and one
+more each second. An unfinished one takes no place from anybody. The list names one enrolment at most. When
+one ends, its digest stays in the list until its last message is out, or for 2,000 ms. A new link opens only
+then, and until then its knock is unknown. The new list can also have to wait for the goodbye of a browser that
+is removed meanwhile, so together it can take up to 4,000 ms. Its end is not a `bye`: a page that is too slow, or that is gone
+from the list, is cut without a word. Nothing in the shipped program makes a link yet.
+
+When access ends, by "Off", a revoke or a lock, no list follows. The pages hear their goodbye, and 2,000 ms later
+the service closes its connection to the relay. One that is not connected at that moment, or is lost meanwhile, is given
+up at once. After "Revoke all" from a page they count from the answer to that
+page, which can wait 8,000 ms for the credential store. Whoever turns access on again before that gets a new
+connection, once the old one is gone. There are never two. A list that cannot be used ends remote access until the
+program starts anew, because with the old one a removed browser would keep its place at the relay.
 
 When the service ends a browser, what that browser had sent already still comes. The relay lets a browser
 send 120 messages at once, so a low bound would let one enrolled browser end the link for all others.
 The bound is therefore twice the worst that 8 browsers can do through a relay that keeps to its own limits.
 Each has 26 connections in 10 seconds with 120 messages at once, and 60 a second in its 4 places. The 200
 refused `open` add two messages each. The design had 1,000 here, which 9 connections of one browser passed
-in about a second.
+in about a second. An open enrolment is a ninth digest, and with it the bound is about 1.8 times the worst.
 
 The relay of this project sends no WebSocket pings to the service, only `beat`. A proxy in between may send some.
 Pings that arrive together count together, also when their answers are read. On a slow line an answer waits behind
@@ -1088,6 +1121,7 @@ There is no padding.
 | Both | Stays sealed | Both of the above, and so a full man in the middle |
 | Keys of an open connection | That connection only | That connection only |
 | Knock | Nothing | He can use up the attempts of that one browser. No view, no action |
+| Link of an enrolment, while it is open | Stays sealed | He can be the browser that is enrolled, but only if the operator confirms his fingerprint at the machine. When two browsers use the link, it ends for both. With the knock alone he can use up the attempts, and the operator makes a new link |
 | Memory of the relay | Nothing | It holds sealed frames on their way, digests, and a knock for the moment of its connection. A digest is worth nothing, a knock what the row above says |
 | Room public key | Nothing | Nothing. AgentRelay does not log it. A proxy that keeps the header of a claim has it, which is harmless |
 | Room private key | Nothing | He can take the place and hold it, so remote access is lost. He reads nothing. The other rooms of the relay go on. The remedy is a new room key, and with it a new workspace id, a new configuration of the relay and a new enrolment of every browser |
@@ -1106,7 +1140,8 @@ specification leaves them to the application:
 | A last frame, and no rekeying | Nothing changes |
 | Knock and claim, before Noise | They share no key with the channel. A failure there costs a place |
 
-Such analyses cover the pattern and not our code.
+Such analyses cover the pattern and not our code. They are about `XK`. An enrolment is `XKpsk3`, the same
+pattern with a shared key at the end, and this table says nothing about analyses of that one.
 
 ## Test vectors
 

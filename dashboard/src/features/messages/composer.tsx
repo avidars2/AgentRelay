@@ -8,6 +8,7 @@ import { ago } from "../../shared/format";
 import { plainText } from "../../shared/plain-text";
 import { secretMessage, secretsIn } from "../../shared/secret";
 import { useWorkspace, type Notice } from "../../shared/workspace";
+import { GoOnFromAfar } from "../agents";
 import { AddressFields, Reach } from "./address";
 import { textFieldId, useCompose } from "./compose";
 import { sendGate } from "./gate";
@@ -219,6 +220,7 @@ export function Composer() {
       {/* The button carries the same words for assistive technology. */}
       {gate && !gate.available && !serious && <span className="text-muted" aria-hidden="true">{gate.reason}</span>}
     </div>
+    <GoOnFromAfar />
     {address && key && <ActionDialog kind="message" title="Send this instruction" confirm={`Send to ${label}`}
       open={open} onOpenChange={setOpen}
       body={() => inDialog || (secret && !sure) ? null : message(address)}

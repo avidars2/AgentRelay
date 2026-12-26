@@ -104,6 +104,9 @@ export type Wanted = {
 };
 type Loaded = { keys: Keys; pins: Map<string, string>; unusable: string[] };
 type Failed = Extract<Result, { ok: false }>;
+// The suspended browsers whose row is the one that was enrolled, and those without a pin. One that is
+// in neither list is altered, or it changed meanwhile.
+export type Checked = { ok: true; right: string[]; missing: string[] } | Failed;
 type Saved = { mode: Mode; epoch: number };
 
 // Of all browsers together.
@@ -163,6 +166,8 @@ export class RemoteState {
   #foreign: boolean;
   #keys: Keys | null = null;
   #pins = new Map<string, string>();
+  // The browsers whose second seal did not hold when it was last looked at.
+  readonly #altered = new Set<string>();
   #stopped = false;
   // Entries that are being written now. They are noted for deletion already.
   readonly #making = new Set<string>();
@@ -238,6 +243,9 @@ export class RemoteState {
   // Copies, so nobody can change a row from outside.
   browsers(): Browser[] { return structuredClone(this.#stored.browsers); }
   browser(id: string): Browser | null { return structuredClone(this.#find(id) ?? null); }
+  // Whether its row was found to be another one than was enrolled. False also says that nobody has
+  // looked, because that needs the pin. See check().
+  altered(id: string) { return this.#altered.has(id) && this.#find(id)?.state !== "removed"; }
   // Without one every browser with a password is suspended.
   get hasPassword() { return this.#stored.self.password !== null; }
   // Whether a password could be right now: access is open, one is set, and its entry is there.
@@ -496,7 +504,7 @@ export class RemoteState {
   // Everything that is needed to open. The caller goes on in the same turn.
   async #load(ticket: Ticket): Promise<Loaded | Failed> {
     if (!this.#secrets.available()) return no("no_store");
-    const { keySet } = this.#stored.self, { page } = this.#stored.self.addresses!;
+    const { page } = this.#stored.self.addresses!;
     const access = await this.#entryOf(this.#names.access(this.epoch));
     if (!ticket.holds()) return no("changed");
     // A locked store has not said that the secret is gone. A damaged one can never be used again.
@@ -512,11 +520,11 @@ export class RemoteState {
       // It may have been removed or signed out meanwhile, so this is the row as it is now.
       const row = this.#find(id);
       if (row?.state !== "active") continue;
+      const isSame = read.secret !== null && this.#enrolled(id, read.secret);
       // Without the entry of the password its browsers can prove nothing. One that is missing
       // can also mean that this file is older than a new password.
       if (read.secret !== null && row.epoch === this.epoch && (row.method !== "password" || keys.pass !== null) &&
-        sealHolds(read.secret, access.secret, page, row, this.#stored.self.password?.number ?? null) &&
-        pinSealHolds(read.secret, page, keySet, row)) {
+        sealHolds(read.secret, access.secret, page, row, this.#stored.self.password?.number ?? null) && isSame) {
         pins.set(id, read.secret);
       } else unusable.push(id);
     }
@@ -650,32 +658,47 @@ export class RemoteState {
   }
 
   // For a damaged key, a row that is not ours and numbers that are none. Every browser is removed
-  // and has to be added again. When the database fails, nothing has happened but a revoke. When
-  // the store fails, every browser is removed already and there are no keys. Access is closed then
-  // and stays so, and only another "Start over" or "Set up" goes on from there.
+  // and has to be added again. Without a store nothing happens at all. When a write fails, nothing
+  // has happened but a revoke. When the store fails, or the folder cannot confirm the removals, every
+  // browser is removed already and there are no keys. Access is closed in each of these cases and
+  // stays so, and only another "Start over" or "Set up" goes on from there.
   // given: only for a database whose addresses are missing or would not be taken today. With
   // good ones it does nothing, because another address has changeAddresses(). Both are looked at
   // before anything is written.
   async startOver(given?: Addresses): Promise<Result> {
     if (this.#stopped) return no("stopped");
-    const { addresses, keySet } = this.#stored.self;
+    const { addresses, keySet, lastKeySet, epoch, lastEpoch } = this.#stored.self;
     // Somebody can have edited them since they were stored.
     const kept = addresses && addressesOf(addresses, this.#localPage);
     if (given && kept && typeof kept !== "string") return no("not_now");
     const wanted = given ? addressesOf(given, this.#localPage) : kept;
     if (!wanted) return no(this.#unsound ? "damaged" : "not_set_up");
     if (typeof wanted === "string") return no(wanted);
+    if (!this.#secrets.available()) return no("no_store");
+    // Every number that is stored may have its entries, whatever mode or key set somebody wrote beside
+    // it. A revoke finds nothing to end where the database says that access has ended.
+    const old = [...[keySet, lastKeySet].flatMap(set => [this.#names.key(set), this.#names.room(set)]),
+      ...[epoch, lastEpoch].map(this.#names.access)].filter(this.#names.ours);
     if (this.#unsound) {
+      // One read that failed at the start looks like damage, and then nobody here knows what is
+      // stored. Only numbers that are none now may be written over.
+      if (this.#records.look() !== "damaged") return no("database");
       const failed = this.#renumber();
       if (failed) return failed;
-    } else if (keySet || given) {
-      // Without a key set there can still be browsers in an edited database, and none may stay.
+    } else if (keySet || given || this.#foreign || !isEnd(this.mode) || this.#stored.browsers.some(item => item.state !== "removed")) {
+      // Without a key set there can still be browsers in an edited database, and an access secret
+      // for an old copy of it. None may stay. What is left out is an attempt that got this far
+      // before: all of it is done, and the keys may be under way.
       if (!this.revoke().database) return no("database");
       const next = structuredClone(this.#stored), gone = this.#strikeAll(next);
-      if (keySet) for (const name of [this.#names.key(keySet), this.#names.room(keySet)]) this.#note(next, name);
+      for (const name of old) this.#note(next, name);
       next.self.keySet = 0;
       if (!this.#save(next, gone.map(id => this.#entry("removed", id))) || !this.#removalLasts(gone)) return no("database");
-    } else if (!this.#settled()) return no("database");
+    } else {
+      // The next write has them. Those of an attempt that is under way are noted already.
+      for (const name of old) this.#note(this.#stored, name);
+      if (!this.#settled()) return no("database");
+    }
     const result = await this.#makeKeys(wanted);
     // A store that has just failed is not asked again.
     if (result.ok) void this.#clean();
@@ -711,6 +734,9 @@ export class RemoteState {
     this.#stored = next;
     this.#events = [];
     this.#unsound = this.#foreign = false;
+    // Whatever could still be read is noted now. A number that is lost stays lost, so "Try again"
+    // could wait for nothing more.
+    if (this.#end) this.#end.known = true;
     return this.#removalLasts(gone) ? null : no("database");
   }
 
@@ -732,7 +758,7 @@ export class RemoteState {
       if (!ticket.holds()) return no("changed");
       // No seal of an epoch holds now, so this one says whether the row is still the browser
       // that was enrolled.
-      if (!this.#enrolled(id, pin)) return no("altered", id);
+      if (!this.#enrolled(id, pin)) return this.#refuseAltered(id);
       pins.set(id, pin);
     }
     const keys = await this.#loadKeys(ticket);
@@ -776,7 +802,7 @@ export class RemoteState {
     const pin = await this.#pinOf(id, ticket);
     if (typeof pin !== "string") return pin;
     if (!ticket.holds()) return no("changed");
-    if (!this.#enrolled(id, pin)) return no("altered", id);
+    if (!this.#enrolled(id, pin)) return this.#refuseAltered(id);
     if (this.#find(id)!.method === "password" && !this.#keys!.pass) return no("no_password", id);
     const next = structuredClone(this.#stored);
     this.#readmit(next, next.browsers.find(item => item.id === id)!, pin, this.#keys!.access);
@@ -797,7 +823,43 @@ export class RemoteState {
 
   #enrolled(id: string, pin: string) {
     const row = this.#find(id), { addresses, keySet } = this.#stored.self;
-    return row !== undefined && pinSealHolds(pin, addresses!.page, keySet, row);
+    const isSame = row !== undefined && pinSealHolds(pin, addresses!.page, keySet, row);
+    if (isSame) this.#altered.delete(id);
+    // The log says it once, or opening the same dialog again and again would fill it.
+    else if (row !== undefined && !this.#altered.has(id)) {
+      this.#altered.add(id);
+      this.#report("altered", id);
+    }
+    return isSame;
+  }
+  // Where no other write follows that would carry the entry of the log.
+  #refuseAltered(id: string): Failed {
+    if (this.#events.length) this.#save(this.#stored);
+    return no("altered", id);
+  }
+
+  // At the machine only, before the operator chooses whom to let back in. An edited name or date
+  // looks like any other until the row is held against its pin. It changes nothing but what
+  // altered() and the log say, and it ends at the first pin that the store does not give, because each try may
+  // open a dialog of the system. A return looks again at whom it lets in.
+  async check(): Promise<Checked> {
+    if (this.#stopped) return no("stopped");
+    if (this.#unsound || this.#foreign) return no("damaged");
+    if (!this.#ready) return no("not_set_up");
+    if (!this.#secrets.available()) return no("no_store");
+    const ticket = this.guard.ticket(), right: string[] = [], missing: string[] = [];
+    for (const { id } of this.#stored.browsers.filter(item => item.state === "suspended")) {
+      if (this.#find(id)?.state !== "suspended") continue;
+      const pin = await this.#pinOf(id, ticket);
+      if (typeof pin !== "string" && pin.why !== "no_pin") return pin;
+      if (!ticket.holds()) return no("changed");
+      // It may have been removed or let back in meanwhile.
+      if (this.#find(id)?.state !== "suspended") continue;
+      if (typeof pin !== "string") missing.push(id);
+      else if (this.#enrolled(id, pin)) right.push(id);
+      else this.#refuseAltered(id);
+    }
+    return { ok: true, right, missing };
   }
 
   // It needs a proof first, because somebody else may hold it by now.
@@ -1120,17 +1182,33 @@ export class RemoteState {
     return result.ok && permit ? { ok: true, permit } : result;
   }
 
-  // At the machine only. The name is not sealed, because it proves nothing. Every write says
+  // At the machine only. The second seal has the name, so it is made anew, and only over a row
+  // that is still the one that was enrolled. Otherwise a new name would make an edited key or date
+  // right. While the browser is in, its pin is here. Otherwise the store is asked. Every write says
   // that the rows are whole again, so there is none for a name while they are not.
-  rename(id: string, name: string): Result {
-    if (this.#stopped) return no("stopped");
-    if (this.#unsound || this.#foreign) return no("damaged");
-    const row = this.#find(id);
-    if (!row || row.state === "removed") return no("not_now", id);
-    const flaw = this.#nameFlaw(name, id);
-    if (flaw) return flaw;
-    const next = structuredClone(this.#stored);
-    next.browsers.find(item => item.id === id)!.name = name;
+  async rename(id: string, name: string): Promise<Result> {
+    const look = () => {
+      if (this.#stopped) return no("stopped");
+      if (this.#unsound || this.#foreign) return no("damaged");
+      const row = this.#find(id);
+      if (!row || row.state === "removed" || !this.#ready) return no("not_now", id);
+      return this.#nameFlaw(name, id);
+    };
+    const early = look();
+    if (early) return early;
+    // Otherwise a missing store would look like a missing pin, and that one asks for a new enrolment.
+    if (!this.#pins.has(id) && !this.#secrets.available()) return no("no_store");
+    const ticket = this.guard.ticket([id]), pin = this.#pins.get(id) ?? await this.#pinOf(id, ticket);
+    if (typeof pin !== "string") return pin;
+    if (!ticket.holds()) return no("changed");
+    // Another browser may have got this name during the wait.
+    const late = look();
+    if (late) return late;
+    if (!this.#enrolled(id, pin)) return no("altered", id);
+    const next = structuredClone(this.#stored), { addresses, keySet } = next.self;
+    const row = next.browsers.find(item => item.id === id)!;
+    row.name = name;
+    row.pinSeal = pinSealOf(pin, addresses!.page, keySet, row);
     return this.#save(next) ? done : no("database");
   }
 
