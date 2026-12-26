@@ -9,9 +9,9 @@ import type { Body, Step } from "./tasks.js";
 
 export type { FolderControls } from "../transfer/desk.js";
 export const noFolders = "Sending files is not connected to this workspace service.";
-type Ours = Body<"folder_look" | "folder_add" | "folder_users" | "folder_secrets" | "folder_remove" | "transfer_allow" | "transfer_refuse" | "record_clear">;
+type Ours = Body<"folder_look" | "folder_add" | "folder_users" | "folder_secrets" | "folder_remove" | "folder_check" | "transfer_allow" | "transfer_refuse" | "record_clear">;
 const kinds: Record<Ours["kind"], true> = { folder_look: true, folder_add: true, folder_users: true, folder_secrets: true,
-  folder_remove: true, transfer_allow: true, transfer_refuse: true, record_clear: true };
+  folder_remove: true, folder_check: true, transfer_allow: true, transfer_refuse: true, record_clear: true };
 export const isAboutFiles = (intent: { kind: string }): intent is Ours => Object.hasOwn(kinds, intent.kind);
 
 function sure<T>(answer: T | Denied): T {
@@ -27,6 +27,7 @@ export async function prepare(intent: Ours, folders: FolderControls): Promise<()
   switch (intent.kind) {
     case "folder_look": return sure(await folders.look(intent.path));
     case "folder_add": sure(await folders.beforeAdd(intent.lookId, intent.path)); return nothing;
+    case "folder_check": sure(await folders.check(intent.folderId)); return nothing;
     case "transfer_allow": sure(await folders.beforeAllow(intent.questionId, intent.add)); return nothing;
     default: return nothing;
   }
@@ -55,6 +56,7 @@ export function aboutFiles({ tx }: Step, intent: Ours, folders: FolderControls, 
     case "folder_remove":
       sure(folders.remove(intent.folderId));
       return { target: null, result: {}, summary: "Removed an approved folder. What has not started from it ends." };
+    case "folder_check": return { target: null, result: {}, summary: "Looked at an approved folder again." };
     case "transfer_allow": {
       checkPolicy(tx, intent.policyVersion);
       const { from, role } = sure(folders.allow(intent.questionId, intent.questionVersion, intent.add, tx.now));

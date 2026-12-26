@@ -10,15 +10,15 @@ import { nextPrimary } from "../messages/input.js";
 import type { MessageService } from "../messages/index.js";
 import { chain, chainResume, textWait, unattended, writeLimit } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
-import { openLedger, type Ledger } from "./ledger.js";
+import { openLedger, type Committed, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
-import { aboutReceiving, isAboutReceiving, noReceiving } from "./receiving.js";
-import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
+import { isAboutReceiving, noReceiving, prepareReceiving, type ReceivingControls } from "./receiving.js";
+import { checkPolicy, command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
-import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
+import { advance, create, decide, readTask, type Body, type Done, type Step } from "./tasks.js";
 import { aboutFiles, isAboutFiles, noFolders, prepare, type FolderControls } from "./transfers.js";
 import { forgetFolder, inboxHold, noWaking, setWake, wake, wakeAll, wakeTotal, type WakeControls } from "./waking.js";
 
@@ -52,6 +52,8 @@ export type ActionOptions = {
   prompts?: RolePromptControls;
   // Approved folders and transfer questions. See transfer/desk.ts.
   folders?: FolderControls;
+  // The received folder, the switch for receiving and the limit of transfers.
+  receiving?: ReceivingControls;
   // Whether this agent is a chat on another machine. Such a one is never the primary
   // orchestrator. It gets tasks, and can be the primary builder, only while own says
   // so. Without it no agent is one.
@@ -62,6 +64,8 @@ export type ActionOptions = {
 
 type Delegated = Body<"message"> | Body<"device">;
 type Local = Exclude<Intent, Delegated>;
+// What the disk showed before the commit, for its step. Only that of the received folder is the whole step.
+type Prepared = (step: Step) => Committed | void;
 type Effect = { run: () => void; goesOn?: string | null };
 
 // Message and device actions that still wait for their provider.
@@ -95,7 +99,7 @@ function sent(deliveries: Delivery[]) {
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, own, prompts, folders, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, folders, receiving, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -121,7 +125,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
     const prompting: Capability = prompts ? yes : { available: false, reason: noPrompts };
     const files: Capability = folders ? yes : { available: false, reason: noFolders };
-    const receiving: Capability = { available: false, reason: noReceiving };
+    const receives: Capability = receiving ? yes : { available: false, reason: noReceiving };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -138,8 +142,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       role_prompt: prompting, role_reminder: prompting,
       folder_look: files, folder_add: files, folder_users: files, folder_secrets: files, folder_remove: files,
       transfer_allow: files, transfer_refuse: files, record_clear: files,
-      receive_from: receiving, received_look: receiving, received_choose: receiving, received_check: receiving, received_reserve: receiving,
-      received_name: receiving, received_delete: receiving, folder_check: receiving, transfer_limit: receiving, device
+      receive_from: receives, received_look: receives, received_choose: receives, received_check: receives, received_reserve: receives,
+      received_name: receives, received_delete: receives, folder_check: files, transfer_limit: receives, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -170,11 +174,11 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       : denied("failed", nothingChanged);
   }
 
-  function perform(tx: OperatorConsole, intent: Local, prepared: () => void): Done {
+  function perform(tx: OperatorConsole, intent: Local, prepared: Prepared): Done {
     const step = { tx, name: commandIds(intent.operationId) };
     // capabilities() refused these already when nothing is injected.
-    if (isAboutFiles(intent)) return aboutFiles(step, intent, folders!, prepared);
-    if (isAboutReceiving(intent)) return aboutReceiving(intent);
+    if (isAboutFiles(intent)) return aboutFiles(step, intent, folders!, () => { prepared(step); });
+    if (isAboutReceiving(intent)) return prepared(step) as Committed;
     switch (intent.kind) {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.
@@ -242,6 +246,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "text_wait": return { run: () => messages!.followTextWait!() };
       // Looks at the files once more, and starts if it can. It never throws. Until then the yes is stored.
       case "transfer_allow": return { run: () => { void folders!.begin(intent.questionId); } };
+      // It tests the folder again, now that more or less has to stay free. The action does not wait for it.
+      case "received_reserve": return { run: () => { void receiving!.folder.refresh(); } };
       default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
     }
   }
@@ -264,7 +270,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     return owed.has(operationId) ? notFollowed : "";
   }
 
-  function local(intent: Local, request: string, prepared = () => {}): Outcome {
+  function local(intent: Local, request: string, prepared: Prepared = () => {}): Outcome {
     let done: Done;
     try {
       done = tasks.batch(tx => {
@@ -397,7 +403,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     if (intent.kind === "device" && ["revoke", "accept_change", "disown"].includes(intent.action) && !sessions) {
       return denied("unavailable", `Working sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }
-    if (intent.kind !== "message" && intent.kind !== "device" && !isAboutFiles(intent)) return local(intent, request);
+    if (intent.kind !== "message" && intent.kind !== "device" && !isAboutFiles(intent) && !isAboutReceiving(intent)) return local(intent, request);
 
     const first = waiting.get(intent.operationId);
     if (first) {
@@ -409,8 +415,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       return denied("failed", "Too many actions wait for an answer. Nothing was sent. Try again in a moment.");
     }
     // What reads the disk comes before the commit, and the commit judges again. The reader has time limits of its own.
-    const answer = !isAboutFiles(intent) ? delegated(intent, request)
-      : prepare(intent, folders!).then(prepared => local(intent, request, prepared), refusal);
+    const answer = isAboutReceiving(intent) ? prepareReceiving(intent, receiving!, seen => { tasks.batch(tx => { checkPolicy(tx, seen); }); }).then(prepared => local(intent, request, prepared), refusal)
+      : !isAboutFiles(intent) ? delegated(intent, request) : prepare(intent, folders!).then(prepared => local(intent, request, prepared), refusal);
     waiting.set(intent.operationId, { request, answer });
     try {
       return await answer;

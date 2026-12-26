@@ -21,6 +21,7 @@ export async function folderActions(f: Service, path: string) {
   confirmed(await f.submit({ kind: "folder_users", folderId: id, folderVersion: 1, users: { kind: "every" } }));
   confirmed(await f.submit({ kind: "folder_secrets", folderId: id, folderVersion: 2, enabled: false }));
   confirmed(await f.submit({ kind: "folder_secrets", folderId: id, folderVersion: 2, enabled: true }));
+  confirmed(await f.submit({ kind: "folder_check", folderId: id }));
   confirmed(await f.submit({ kind: "folder_remove", folderId: id }));
   confirmed(await f.submit({ kind: "record_clear" }));
 }
