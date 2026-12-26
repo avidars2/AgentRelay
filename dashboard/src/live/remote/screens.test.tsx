@@ -9,13 +9,13 @@ import { wasReloaded } from "../../shared/cover";
 import { fromBefore } from "../../shared/actions";
 import { plainSent } from "../../shared/remote-view";
 import { App } from "../../shell/app";
-import { linkDropped, notAddedText, signOutUnsaved, stopsAfterSignIn } from "../../shell/remote-words";
+import { linkDropped, notAddedText, signOutUnsaved, stopsAfterSignIn, stopsAgain } from "../../shell/remote-words";
 import type { ByeReason } from "../contracts/ends";
 import { protocolVersion } from "../contracts/wire";
 import { createViewStore } from "../state";
 import { accountText, openRemotePage } from "./account";
 import type { EnrolOutside } from "./enrol";
-import type { Outside } from "./source";
+import { remoteText, type Outside } from "./source";
 
 // Made up, for these tests only.
 const right = "seven quiet herons at noon";
@@ -411,33 +411,193 @@ test("the view goes with the press on “Sign out”, and stays away without an 
   nothingOf(kit);
 }, 20_000);
 
-test("a sign-out that did not count is asked for again, and going on brings a view that is new", async () => {
+const signOuts = (kit: Kit) => kit.wires.map(wire => wire.sent.filter(({ type }) => type === "sign_out").length);
+const keptSignOut = () => localStorage.getItem("agentrelay.sign_out");
+const again = "This page sends the sign-out again on each connection until the machine has confirmed it.";
+
+test("a sign-out that got lost is sent again on each connection until it is confirmed, and no view comes back meanwhile", async () => {
   const kit = open();
   await signOut(kit);
+  expect(keptSignOut()).toBe(JSON.stringify({ workspace, browser }));
   await kit.bye("busy");
   await heading("The sign-out is not confirmed");
-  await kit.signedIn(2);
-  await heading("You are still signed in");
-  nothingOf(kit);
-  await user.click(button("Sign out"));
-  await heading("Signing out");
-  await cut(kit);
-  await kit.signedIn(3);
-  await heading("You are still signed in");
-  await user.click(button("Stay signed in"));
+  expect(screen.getByRole("main")).toHaveTextContent(again);
+  for (const count of [2, 3]) {
+    await kit.signedIn(count);
+    await waitFor(() => expect(signOuts(kit).at(-1)).toBe(1));
+    // Another account on the same connection sends no second one.
+    await kit.account("signed_in");
+    await heading("The sign-out is not confirmed");
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    nothingOf(kit);
+    await cut(kit);
+  }
   await kit.signedIn(4);
-  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
-  expect(isOff("Freeze all")).toBe(false);
+  await waitFor(() => expect(signOuts(kit)).toEqual([1, 1, 1, 1]));
+  await kit.say({ type: "signed_out", saved: true });
+  await heading("You are signed out");
+  expect(keptSignOut()).toBeNull();
+  nothingOf(kit);
 }, 20_000);
 
-test("another view chosen meanwhile does not bring the workspace back, and without a connection he hears that nothing was sent", async () => {
+test("after a reload the lost sign-out holds the view back from the start, and is sent again", async () => {
+  const before = open();
+  await signOut(before);
+  await cut(before);
+  cleanup();
+  before.source.close();
+  const kit = open();
+  // Before any connection stands.
+  await heading("The sign-out is not confirmed");
+  nothingOf(kit);
+  await kit.signedIn();
+  await waitFor(() => expect(signOuts(kit)).toEqual([1]));
+  nothingOf(kit);
+  await kit.account("locked", "no_proof");
+  await heading("You are signed out");
+  expect(keptSignOut()).toBeNull();
+}, 15_000);
+
+test("access that is switched off and on again does not bring the workspace back after a sign-out", async () => {
+  const kit = open();
+  await signOut(kit);
+  await kit.bye("off");
+  await heading("Remote access is switched off");
+  expect(keptSignOut()).not.toBeNull();
+  await user.click(button("Try again"));
+  await kit.signedIn(2);
+  await heading("The sign-out is not confirmed");
+  await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
+  nothingOf(kit);
+}, 15_000);
+
+test("five wrong passwords in another tab end a lost sign-out once this browser is let back in", async () => {
+  // told: let back in it needs a proof. Not saved, and undone by a restart, the sign-in is still there.
+  for (const told of ["locked", "signed_in"] as const) {
+    localStorage.clear();
+    const kit = open();
+    await signOut(kit);
+    await kit.bye("locked");
+    await heading("This browser is suspended");
+    expect(keptSignOut()).not.toBeNull();
+    nothingOf(kit);
+    await user.click(button("Try again"));
+    await kit.connect(2);
+    await kit.account(told, "no_proof");
+    await heading(told === "locked" ? "You are signed out" : "The sign-out is not confirmed");
+    if (told === "locked") expect([keptSignOut(), signOuts(kit)]).toEqual([null, [1, 0]]);
+    else await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
+    nothingOf(kit);
+    cleanup();
+    kit.source.close();
+  }
+}, 20_000);
+
+test("a sign-in after a lost sign-out stays, also after a reload and in the tab that had asked", async () => {
+  const kit = open();
+  await signOut(kit);
+  await cut(kit);
+  await kit.connect(2);
+  await kit.account("locked", "no_proof");
+  await heading("You are signed out");
+  // He signs in on purpose.
+  await kit.account("signed_in");
+  await kit.snapshot();
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  await cut(kit);
+  await kit.signedIn(3);
+  expect(isOff("Freeze all")).toBe(false);
+  expect(signOuts(kit)).toEqual([1, 0, 0]);
+  // This sign-in runs out later. That is no sign-out of his.
+  await kit.account("locked");
+  await heading("Your sign-in has ended");
+  cleanup();
+  kit.source.close();
+  const next = open();
+  await next.signedIn();
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(signOuts(next)).toEqual([0]);
+  // Another tab hears that the next one was done, and he signs in there.
+  await user.click(button("This browser"));
+  await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  await waitFor(() => expect(signOuts(next)).toEqual([1]));
+  await cut(next);
+  localStorage.removeItem("agentrelay.sign_out");
+  await next.signedIn(2);
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(signOuts(next)).toEqual([1, 0]);
+}, 20_000);
+
+test("another tab with a view takes over the lost sign-out, and a mark of another browser is about nobody", async () => {
+  localStorage.setItem("agentrelay.sign_out", JSON.stringify({ workspace, browser: "f".repeat(32) }));
+  const kit = open();
+  await kit.signedIn();
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect([signOuts(kit), keptSignOut()]).toEqual([[0], null]);
+  localStorage.setItem("agentrelay.sign_out", JSON.stringify({ workspace, browser }));
+  await cut(kit);
+  await kit.signedIn(2);
+  await heading("The sign-out is not confirmed");
+  await waitFor(() => expect(signOuts(kit)).toEqual([0, 1]));
+  nothingOf(kit);
+}, 15_000);
+
+test("without a storage the sign-out is repeated for as long as the page is open, and the page says so", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("full"); });
+  const kit = open();
+  await signOut(kit);
+  await cut(kit);
+  await heading("The sign-out is not confirmed");
+  expect(screen.getByRole("main")).toHaveTextContent("Keep it open, because this browser cannot remember the sign-out.");
+  await kit.signedIn(2);
+  await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
+  nothingOf(kit);
+}, 15_000);
+
+test("a kept “Revoke all” of another tab goes before the repeated sign-out, and its answer is told", async () => {
+  localStorage.setItem("agentrelay.sign_out", JSON.stringify({ workspace, browser }));
+  localStorage.setItem("agentrelay.revoke", JSON.stringify({ request: "ab".repeat(16), epoch: 1, freeze: false, asked: Date.now() - 1_000, workspace }));
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("signed_in");
+  await waitFor(() => expect(kit.wire.sent.map(({ type }) => type)).toEqual(["revoke_all", "sign_out"]));
+  await answer(kit);
+  await heading(done);
+}, 10_000);
+
+test("no answer for 20 seconds on a connection that stands makes a new one, which asks again", async () => {
+  const kit = open();
+  await signOut(kit);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  cleanup();
+  kit.source.close();
+  try {
+    const next = open();
+    await next.signedIn();
+    await waitFor(() => expect(signOuts(next)).toEqual([1]));
+    await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+    expect(next.wires).toHaveLength(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    await heading("The sign-out is not confirmed");
+    await next.signedIn(2);
+    await waitFor(() => expect(signOuts(next)).toEqual([1, 1]));
+    expect(document.body).not.toHaveTextContent("was not sent");
+    nothingOf(next);
+  } finally { vi.useRealTimers(); }
+}, 20_000);
+
+test("another view chosen meanwhile does not bring the workspace back, and one that was not sent goes with the next connection", async () => {
   const kit = open();
   await signOut(kit);
   await kit.bye("view_changed");
   await heading("The sign-out is not confirmed");
   await kit.signedIn(2);
-  await heading("You are still signed in");
+  await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
+  await heading("The sign-out is not confirmed");
+  nothingOf(kit);
   cleanup();
+  kit.source.close();
+  localStorage.clear();
   const off = open();
   await off.signedIn();
   await screen.findByText(/^River Studio/);
@@ -445,9 +605,51 @@ test("another view chosen meanwhile does not bring the workspace back, and witho
   await user.click(button("This browser"));
   await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
   await heading("You are not signed out");
-  expect(screen.getByRole("main")).toHaveTextContent("The sign-out was not sent.");
+  expect(screen.getByRole("main")).toHaveTextContent("The sign-out was not sent yet.");
+  nothingOf(off);
+  await off.signedIn(2);
+  await heading("Signing out");
+  await waitFor(() => expect(signOuts(off)).toEqual([0, 1]));
   nothingOf(off);
 }, 20_000);
+
+test.each(["goes once its place is free", "was done by another tab"])("a sign-out behind a proof without an answer %s", async how => {
+  const kit = open();
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  // As a dialog does. The answer to this proof does not come yet, and until then nothing else of the account can be sent.
+  const asked = kit.source.proof.prepare({ kind: "freeze", enabled: false, policyVersion: 1, expectedVersion: 1, operationId: "op-2" });
+  await kit.request();
+  const request = await asked as unknown as { touch(): Promise<unknown> };
+  await act(async () => { void request.touch(); });
+  await act(async () => { kit.prompts[0]!.touch(); });
+  await waitFor(() => expect(kit.proofs).toHaveLength(1));
+  await user.click(button("This browser"));
+  await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  await heading("You are not signed out");
+  nothingOf(kit);
+  if (how === "was done by another tab") {
+    localStorage.removeItem("agentrelay.sign_out");
+    await kit.account("signed_in");
+    await kit.signedIn(2);
+    expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+    return expect(signOuts(kit)).toEqual([0, 0]);
+  }
+  await kit.say({ type: "outcome", ref: "r-1", status: 403, body: { status: "denied", code: "forbidden", message: "Not now." } });
+  await waitFor(() => expect(signOuts(kit)).toEqual([1]), { timeout: 4_000 });
+  await heading("Signing out");
+}, 15_000);
+
+test("with the press on “Sign out” the source has no view any more, and no action leaves", async () => {
+  const kit = open();
+  await signOut(kit);
+  const read = vi.fn();
+  void kit.source.snapshot().then(read, () => {});
+  const outcome = await kit.source.submit({ kind: "freeze", enabled: true, policyVersion: 1, expectedVersion: 0, operationId: "op-1" });
+  expect(outcome).toMatchObject({ status: "denied", message: expect.stringContaining(remoteText.notSignedIn) });
+  await act(async () => { await new Promise(next => setTimeout(next, 30)); });
+  expect([read.mock.calls.length, intents(kit)]).toEqual([0, []]);
+});
 
 test("after another view was chosen at the machine the old one goes at once, and the new one comes by itself", async () => {
   const kit = open();
@@ -1310,7 +1512,7 @@ test("with an old view after a reconnect only freeze, pause, reject and revoking
   expect(document.body).toHaveTextContent(/Old data\./);
   await kit.connect(2);
   await kit.account("signed_in");
-  expect(document.body).toHaveTextContent(/Updating\. What you see is from \d\d:\d\d\./);
+  expect(document.body).toHaveTextContent(/Updating\. What you see is from \d\d:\d\d\. You can already freeze all work/);
   expect(names.map(isOff)).toEqual([true, false, false]);
   expect(document.getElementById(button(names[0]!).getAttribute("aria-describedby")!)).toHaveTextContent("Wait until the view is up to date.");
   await user.click(button("Reject"));
@@ -1335,6 +1537,88 @@ test("with an old view after a reconnect only freeze, pause, reject and revoking
   await go("approvals");
   await kit.snapshot();
   expect(names.map(isOff)).toEqual([false, false, false]);
+}, 15_000);
+
+test("with an old view nothing works before this connection has said that he is signed in", async () => {
+  location.hash = "#/A/approvals";
+  const kit = open({ scenario: "Approvals pending" });
+  const go = (section: string) => act(async () => { location.hash = `#/A/${section}`; dispatchEvent(new HashChangeEvent("hashchange")); });
+  const off = (name: string | RegExp) => screen.getAllByRole("button", { name })[0]!.getAttribute("aria-disabled") === "true";
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  await cut(kit);
+  await kit.connect(2);
+  expect(document.body).toHaveTextContent(/Updating\. What you see is from \d\d:\d\d\. Actions wait until the machine has confirmed that you are signed in\./);
+  expect(document.body).not.toHaveTextContent("You can already freeze");
+  const all = async (is: boolean) => {
+    await go("approvals");
+    expect([off("Freeze all"), off("Reject")]).toEqual([is, is]);
+    await go("machines");
+    expect(off(/^Revoke the working session of/)).toBe(is);
+    await go("agents");
+    await user.click(button("Actions for Moss"));
+    expect(screen.getByRole("menuitem", { name: /^Pause Moss/ }).getAttribute("aria-disabled") === "true").toBe(is);
+    await user.keyboard("{Escape}");
+  };
+  await all(true);
+  // Also not past the buttons, for every one of the four.
+  const pass = { policyVersion: kit.view.policyVersion, expectedVersion: kit.view.version };
+  for (const body of [{ kind: "freeze", enabled: true }, { kind: "pause", agentId: "moss", paused: true }, { kind: "decide", approvalId: "a-1", approved: false }, { kind: "revoke", agentId: "moss" }]) {
+    expect(await kit.source.submit({ ...pass, ...body, operationId: `op-${body.kind}` } as never)).toMatchObject({ status: "denied", message: expect.stringContaining(remoteText.notSignedIn) });
+  }
+  expect(kit.wire.sent).toEqual([]);
+  await kit.account("signed_in");
+  await all(false);
+  // The same page, but it turns out locked.
+  await cut(kit);
+  await kit.connect(3);
+  await all(true);
+  await kit.account("locked");
+  await heading("Your sign-in has ended");
+  expect([kit.wire.sent.filter(({ type }) => type === "intent"), kit.wires.length]).toEqual([[], 3]);
+}, 20_000);
+
+// The service always tells the account first. A double that forgets it has to be corrected, and not the guard.
+test("a view without an account before it does not let an action out: “Freeze all” is refused", async () => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.snapshot();
+  await user.click(await screen.findByRole("button", { name: "Freeze all" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "Freeze all" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(remoteText.notSignedIn);
+  expect(kit.wire.sent).toEqual([]);
+  await kit.account("signed_in");
+  await user.click(dialog.getByRole("button", { name: "Freeze all" }));
+  await waitFor(() => expect(intents(kit)).toMatchObject([{ kind: "freeze", enabled: true }]));
+});
+
+test("“Resume work” does not work with an old view", async () => {
+  const kit = open();
+  Object.assign(kit.view, { frozen: true });
+  await kit.signedIn();
+  expect(await screen.findByRole("button", { name: "Resume work" })).not.toHaveAttribute("aria-disabled");
+  await cut(kit);
+  await kit.connect(2);
+  await kit.account("signed_in");
+  expect(isOff("Resume work")).toBe(true);
+}, 10_000);
+
+test("a kept request that waits for a view that does not come goes on a new connection", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await askRevoke("the workspace");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await kit.bye("expired");
+  await kit.connect(2);
+  await kit.account("locked");
+  await kit.account("signed_in");
+  await kit.pass(8_000);
+  await kit.connect(3);
+  expect(revokes(kit)).toHaveLength(1);
+  await kit.account("signed_in");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(2));
+  expect(revokes(kit)[1]).toEqual(revokes(kit)[0]);
 }, 15_000);
 
 test("a view that comes after a goodbye, or on a locked page, is shown by nobody and kept by nobody", async () => {
@@ -1376,6 +1660,9 @@ test("at another view the history list goes too, and an action from before names
   await reply(kit, { status: "unknown", message: "Heron did not answer." });
   await kit.bye("view_changed");
   await heading("The view was changed");
+  // He is still signed in.
+  expect(screen.getByRole("main")).toHaveTextContent(stopsAgain);
+  expect(screen.getByRole("main")).not.toHaveTextContent("once you have signed in");
   expect(everywhere(kit)).not.toContain("Heron");
   noStops(kit);
   await kit.signedIn(2);

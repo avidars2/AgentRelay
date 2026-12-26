@@ -74,6 +74,8 @@ export async function serveRelay() {
       if (!connection) return null;
       const page = { line, key: Buffer.from(key).toString("hex"), texts: [] as string[] };
       pages.push(page);
+      // As the service does: first how this browser stands, and without that the page sends no action.
+      line.send(JSON.stringify({ type: "account", now: view.now, epoch: 1, state: "signed_in", expires: view.now + 9_000_000, why: null, needs: "passkey", window: null }));
       line.firstView(connection.start);
       return { early: () => true, onText(text) { page.texts.push(text); connection.receive(text); }, closed: () => connection.closed() };
     }

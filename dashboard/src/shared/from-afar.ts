@@ -31,6 +31,8 @@ export const onlyTakes = (body: IntentBody) => body.kind === "freeze" ? body.ena
 // The connection stands, and what is on the screen is from before.
 export const isUpdating = (view: WorkspaceView, connection: Connection) => !!view.remote && "connected" in connection && connection.connected === true;
 export const waitForView = "Wait until the view is up to date.";
+// Before the machine has told on this connection how this browser stands.
+export const waitForAccount = "Wait until the machine has confirmed that you are signed in.";
 
 const start = "Only at the machine.";
 export const isAtMachine = (gate: Capability | undefined): gate is Extract<Capability, { available: false }> =>

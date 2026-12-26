@@ -57,6 +57,6 @@ export function LiveGate({ source, connection, gone, theme = "theme-plain", page
       : "reason" in connection && !("connected" in connection) && <button type="button" className="btn btn-primary"
           // Another tab may have signed in, or the service may be back.
           onClick={() => source.reconnect()}>{out ? "Check again" : "Try now"}</button>}
-    {page && actions && connection.state !== "error" && <Stops page={page} source={source} actions={actions} signedOut={out} />}
+    {page && actions && connection.state !== "error" && <Stops page={page} source={source} actions={actions} out={!out ? null : connection.cause === "changed" ? "view" : "sign_in"} />}
   </main></OverlayRoot></div>;
 }
