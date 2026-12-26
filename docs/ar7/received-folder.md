@@ -74,11 +74,14 @@ AgentRelay goes into each folder and then compares its number and its path. If a
 moved a folder away, the work ends and no more bytes are written. This holds without the start
 flags of the child process, and the tests run without them.
 
-Files can be read and written by this user only, and nobody may run them. AgentRelay opens, runs and
-unpacks none of them.
+Files can be read and written by this user only. AgentRelay opens, runs and unpacks none of them.
+
+AgentRelay gives no arriving file the right to run. A program on this computer that works for the same user can change
+that. On Windows this right does not exist in this form, so a hook can run there the next time Git is used.
 
 A folder named `.git` may lie anywhere below the folder that was sent. What is in it passes the same checks. A file with that name is refused, and
-so is a transfer that has this name itself. This computer notes that a repository came along from the list that it checked.
+so is a transfer that has this name itself. This computer notes that a repository came along from the list that it checked, also one
+without that name. [The checks](checks.md) say what the note does not see.
 **Such a folder can name programs that Git starts**, in its settings and hooks, the next time somebody uses Git there. A hook arrives without the right to run.
 The settings need none.
 

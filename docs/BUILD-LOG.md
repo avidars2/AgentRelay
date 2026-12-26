@@ -1049,7 +1049,7 @@ what remains are in [the checks](ar7/checks.md).
   swapped a folder for a link. So the real path is opened with a flag of macOS that refuses each link.
   Node has no name for this flag. A test at the start of each child process shows that it works, and without that nothing is sent.
 - **Strict choices that the owner still has to confirm.** A file with a second name on the disk
-  is refused everywhere. The checkout of AgentRelay and `~/Library` stay closed, and so do
+  was refused everywhere, which the owner has changed since. The checkout of AgentRelay and `~/Library` stay closed, and so do
   `/Users/Shared` and whatever a dot name in the home folder links to.
 - **A second drive** was tried once by hand on a Mac, with a disk image. The tests change what the
   system says about the drive instead.
@@ -1066,7 +1066,16 @@ what remains are in [the checks](ar7/checks.md).
   Documents or Downloads was tried.
 - **Links and `.git`.** The owner decided both. A link in a sent folder is left out and named, and a `.git` folder goes along with a
   mark. The receiving side takes such a folder too. A `.git` that is a file is left out like a link, which he still has to confirm.
-  Files with a second name still refuse the folder.
+- **Second names.** The owner decided that a file with a second name elsewhere on the disk is sent like an ordinary one. The refusal had also
+  stopped the original of a local `git clone`, because both share their files. On the receiving side nothing changes: AgentRelay writes into no file
+  with a second name and marks none.
+- **After the review of links and `.git`.** A repository without the name `.git` gets the mark too, when its three parts are in one folder. A chat
+  gets at most 20 names of what was left out, and these names count in the limit of the record. The documents say what the secret check
+  does not see in a repository, and what the missing right to run is worth.
+- **After the review of second names.** It found one gap older than that step: a folder of very large empty files had a sum that the store could
+  not give back, and then no chat could ask any more, also after a restart. Such a sum is refused before anything is stored, and a store that holds one opens again.
+  A refused file no longer goes by its other name with a folder. Keys and sign-ins of a short list, and AgentRelay's own data, stay closed under a second name. Reading that
+  list took 85 ms on this Mac with 2,000 empty files in each of its places. A question about a file that was named by itself carries that it has another name. The page does not show it yet.
 - **Next.** The list of approved folders with the question to the operator, and the received folder.
 
 ## 2026-12-26 · AR7, second piece: approved folders and the question

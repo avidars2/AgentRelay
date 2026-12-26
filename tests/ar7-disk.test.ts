@@ -3,19 +3,20 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { transferLimits } from "../dashboard/src/shared/transfer.js";
 import { holdsGit, refusal, type SeenFile } from "../src/dashboard/transfer/contract.js";
-import { noLinkAnywhere, openDisk, provesNoLinks } from "../src/dashboard/transfer/disk.js";
+import { keyLimits, noLinkAnywhere, openDisk, provesNoLinks, type Disk } from "../src/dashboard/transfer/disk.js";
 import { isGit } from "../src/dashboard/transfer/places.js";
 import { overlap, secretCheck } from "../src/dashboard/transfer/secrets.js";
 import { code, computer, decided, inode, mac, madeUpToken, readAll, seen, system, tokenKind } from "./ar7-kit.js";
 
 const sha = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 const piece = transferLimits.piece;
-// Some disks tell two changes apart only when a few milliseconds lie between them.
+// Some disks give two changes the same time when only a few milliseconds lie between them. APFS does not, so on a Mac the
+// tests also pass without this wait.
 const moment = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
 const pipe = (path: string) => execFileSync("mkfifo", [path], { env: { PATH: "/usr/bin:/bin" } });
 
@@ -165,15 +166,199 @@ test("a pipe is no file and does not hold the reader up", { timeout: 20_000 }, t
   assert.ok(Date.now() - started < 3_000, "The opening waited for the other end");
 });
 
-test("in a folder a file with a second name and one of another drive are refused", t => {
-  const { at, put, disk, game } = computer(t), path = put("users/me/work/game/note.txt");
+// Every file of a folder, with its bytes as they came through the checks.
+function sentAll(disk: Disk, folder: string, secrets = true) {
+  const list = disk.list(folder, secrets);
+  assert.ok(list.ok, code(list));
+  const files = list.rows.flatMap(row => row.kind === "file" ? [row] : []);
+  for (const { parts, print } of files) {
+    const file = { real: join(folder, ...parts), print, within: folder, secrets, ...parts.slice(0, -1).some(isGit) && { git: true as const } }, read = readAll(disk, file);
+    assert.equal(code(read), "ok", parts.join("/"));
+    assert.deepEqual(Buffer.concat(read.pieces), readFileSync(file.real), parts.join("/"));
+  }
+  return files.map(({ parts }) => parts.join("/"));
+}
+
+test("a file with a second name is sent like any other", t => {
+  const { at, put, disk, game } = computer(t), path = put("users/me/work/game/note.txt", "a note");
   linkSync(path, at("second"));
-  assert.equal(seen(disk(), path).names, 2);
-  assert.equal(code(disk().open(decided(disk(), path, game))), "second_name");
-  // Also when the operator allowed it once: he cannot be told where the other name is.
-  assert.deepEqual(readAll(disk(), decided(disk(), path, null)), { ...refusal("second_name"), pieces: [] });
-  assert.deepEqual(disk().list(game, true), refusal("second_name", { names: [["note.txt"]] }));
-  rmSync(at("second"));
+  linkSync(path, join(game, "same.txt"));
+  assert.equal(seen(disk(), path).names, 3);
+  for (const within of [game, null]) for (const name of ["note.txt", "same.txt"]) assert.equal(code(readAll(disk(), decided(disk(), join(game, name), within, true))), "ok", name);
+  // Both names in the folder go as two files.
+  assert.deepEqual(sentAll(disk(), game), ["note.txt", "rock.txt", "same.txt"]);
+  // Each of them counts in the size, because the other computer needs room for both.
+  const list = disk().list(game, true), survey = disk().survey(game, 5_000), all = BigInt(2 * "a note".length + "a rock".length);
+  assert.ok(list.ok && survey.ok);
+  assert.deepEqual([list.bytes, survey.bytes, survey.files], [all, all, 3]);
+});
+
+// The owner decided this. A chat that may give a file a second name but may not read it gets it read this way.
+test("the place of the other name does not count, also when it is closed", t => {
+  const { at, home, put, disk, game } = computer(t);
+  put("users/me/.config/tool/settings");
+  put("users/me/Library/Cookies/x");
+  for (const [name, other] of [["key.txt", join(home, ".config", "tool", "settings")], ["relay.txt", at("checkout", "src", "main.txt")], ["other.txt", at("users", "other", "notes.txt")], ["cookies.txt", join(home, "Library", "Cookies", "x")]] as const) {
+    linkSync(other, join(game, name));
+    assert.equal(code(disk().see(other)), "closed", "by its own name");
+  }
+  assert.deepEqual(sentAll(disk(), game), ["cookies.txt", "key.txt", "other.txt", "relay.txt", "rock.txt"]);
+});
+
+test("a second name of a dot file of the home folder stays closed wherever it lies", t => {
+  const { put, disk, game } = computer(t), name = join(game, "sub", "net.txt");
+  put("users/me/work/game/sub/a.txt");
+  const { print } = seen(disk(), join(game, "rock.txt"));
+  linkSync(put("users/me/.netrc", "closed"), name);
+  assert.deepEqual(disk().see(name), refusal("closed"));
+  assert.deepEqual(disk().list(game, false), refusal("closed"));
+  assert.equal(code(disk().open({ real: name, print, within: game, secrets: false })), "closed");
+});
+
+test("a second name of a key or a sign-in stays closed wherever it lies", t => {
+  const kept = [".ssh/id_made_up", ".ssh/config", ".gnupg/private-keys-v1.d/a.key", ".aws/credentials", ".azure/tokens.json", ".kube/config", ".docker/config.json", ".docker/contexts/meta/a/meta.json",
+    ".config/gh/hosts.yml", ".config/gcloud/legacy_credentials/me/adc.json", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ...mac ? ["Library/Keychains/a/keychain.db"] : []];
+  for (const path of [...kept.map(path => `users/me/${path}`), "data/relay.txt", "data/a/b/log.txt", "codex/auth.json"]) {
+    const { put, at, disk, game } = computer(t), name = join(game, "sub", "note.txt");
+    put("users/me/work/game/sub/a.txt");
+    const { print } = seen(disk(), join(game, "rock.txt"));
+    linkSync(put(path, "closed"), name);
+    assert.deepEqual(disk().see(name), refusal("closed"), path);
+    assert.deepEqual(disk().list(game, false), refusal("closed"), path);
+    assert.equal(code(disk().open({ real: name, print, within: game, secrets: false })), "closed", path);
+    const survey = disk().survey(game, 5_000);
+    assert.ok(survey.ok);
+    assert.deepEqual([survey.closed, survey.files], [[["sub", "note.txt"]], 2], path);
+    // It was replaced since then. What it held before has lost its closed place, and this name is the only one.
+    renameSync(put("new"), at(path));
+    assert.equal(code(disk().see(name)), "ok", path);
+  }
+});
+
+test("reading the places of keys has limits, and what lies on top in them comes first", t => {
+  const { put, disk, game } = computer(t), link = (path: string) => { const name = join(game, path.replaceAll("/", "-")); linkSync(put(`users/me/${path}`), name); return name; };
+  const deep = link(".aws/a/b/c/key"), deeper = link(".aws/a/b/c/d/key"), top = link(".kube/config"), cached = link(".kube/cache/a/b");
+  assert.deepEqual([deep, deeper, top, cached].map(path => code(disk().see(path))), ["closed", "ok", "closed", "closed"]);
+  // A large folder uses up the number of its own place only, and only after the files beside it.
+  for (let n = 0; n < 5; n++) put(`users/me/.kube/cache/${n}`);
+  assert.deepEqual([deep, top, cached].map(path => code(disk({ keys: { entries: 3 } }).see(path))), ["ok", "closed", "ok"]);
+  assert.equal(code(disk({ keys: { entries: 4 } }).see(deep)), "closed");
+  // One folder that goes deep does not come before the one beside it.
+  const beside = ["p", "q"].map(name => { for (let n = 0; n < 3; n++) put(`users/me/.gnupg/${name}/sub/${n}`); return link(`.gnupg/${name}/key`); });
+  assert.deepEqual(beside.map(path => code(disk({ keys: { entries: 6 } }).see(path))), ["closed", "closed"]);
+  // Without any time nothing is known by its number, and the rest works.
+  assert.equal(code(disk({ keys: { time: -1 } }).see(top)), "ok");
+  assert.equal(code(disk({ keys: { time: -1 } }).see(join(game, "rock.txt"))), "ok");
+  // More than the most in one place, and the one after it is read all the same.
+  for (let n = 0; n < keyLimits.entries + 10; n++) put(`users/me/.docker/many/${n}`);
+  const last = link(".config/gcloud/key");
+  assert.equal(code(disk().see(last)), "closed");
+});
+
+test("the time to read the places of keys is for all of them together", t => {
+  const { put, disk, game } = computer(t), name = join(game, "note.txt");
+  for (let n = 0; n < 4; n++) put(`users/me/.gnupg/${n}`);
+  linkSync(put("users/me/.aws/key"), name);
+  // Each look at the clock takes a millisecond here. The key is the seventh entry, and no place has more than four.
+  const after = (time: number) => {
+    let now = 0;
+    const clock = t.mock.method(Date, "now", () => now++), made = disk({ keys: { time } });
+    clock.mock.restore();
+    return code(made.see(name));
+  };
+  assert.deepEqual([after(5), after(20)], ["ok", "closed"]);
+});
+
+test("a link in a place of keys is not followed, and a place that is a link is", t => {
+  const { home, put, at, disk, game } = computer(t);
+  put("apart/key");
+  put("users/me/work/dots/config");
+  symlinkSync(at("apart"), join(home, ".aws"));
+  symlinkSync(join(home, "work", "dots", "config"), join(home, ".ssh", "config"));
+  linkSync(at("apart", "key"), join(game, "a.txt"));
+  linkSync(join(home, "work", "dots", "config"), join(game, "b.txt"));
+  assert.deepEqual(["a.txt", "b.txt"].map(name => code(disk().see(join(game, name)))), ["closed", "ok"]);
+});
+
+test("the secret check reads a file with a second name too", t => {
+  const { home, put, disk, game } = computer(t);
+  linkSync(put("users/me/.config/tool/made_up", `x ${madeUpToken}`), join(game, "note.txt"));
+  assert.equal(code(readAll(disk(), decided(disk(), join(game, "note.txt"), game, true))), "secret");
+  // By the name under which it is sent.
+  linkSync(join(home, "work", "game-keys", "rock.txt"), join(game, "server.pem"));
+  assert.deepEqual(disk().list(game, true), refusal("secret", { names: [["server.pem"]], secrets: ["a private key file"] }));
+});
+
+test("a file that changes through its other name is refused", t => {
+  const { at, put, disk, game } = computer(t), path = put("users/me/work/game/large.bin", Buffer.alloc(2 * piece, "x ")), other = at("other.bin");
+  linkSync(path, other);
+  const file = () => {
+    const list = disk().list(game, true);
+    assert.ok(list.ok);
+    return { real: path, print: (list.rows.find(({ parts }) => parts[0] === "large.bin") as SeenFile).print, within: game, secrets: true };
+  };
+  // Between the list and the reading, with the old size and times.
+  const old = file(), { atime, mtime } = statSync(path);
+  moment();
+  writeFileSync(other, Buffer.alloc(2 * piece, "y "));
+  utimesSync(other, atime, mtime);
+  // Only the number of pieces: to show 8 MB as a difference takes all the memory there is.
+  const late = readAll(disk(), old);
+  assert.deepEqual([code(late), late.pieces.length], ["changed", 0]);
+  // times: of the file before the change.
+  type Times = { atime: Date; mtime: Date };
+  for (const [what, change] of [
+    ["the same size", () => writeFileSync(other, Buffer.alloc(2 * piece, "z "))],
+    ["the same size and the old times", ({ atime, mtime }: Times) => { writeFileSync(other, Buffer.alloc(2 * piece, "z ")); utimesSync(other, atime, mtime); }],
+    ["a new name", () => linkSync(path, at("fourth.bin"))],
+    ["longer", () => writeFileSync(other, "more", { flag: "a" })], ["shorter", () => truncateSync(other, piece)]
+  ] as const) {
+    writeFileSync(other, Buffer.alloc(2 * piece, "x "));
+    const now = file(), times = statSync(path);
+    moment();
+    assert.equal(code(readAll(disk(), now, count => { if (count === 1) change(times); })), "changed", what);
+  }
+  // One name more is a change of the file too.
+  const before = file();
+  moment();
+  linkSync(path, at("third.bin"));
+  assert.equal(code(disk().open(before)), "changed");
+});
+
+test("a local clone and its original can both be sent, though they share files", t => {
+  const { root, home, put, disk } = computer(t), work = join(home, "work"), first = join(work, "first"), second = join(work, "second");
+  // A made-up repository, without any setting of the user.
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=made up", "-c", "user.email=made-up@example.com", "-c", "commit.gpgsign=false", ...args],
+    { stdio: "pipe", env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(root, "none") } });
+  git("init", "--quiet", "--template=", first);
+  put("users/me/work/first/a.txt", "one");
+  git("-C", first, "add", "a.txt");
+  git("-C", first, "commit", "--quiet", "-m", "a change");
+  const alone = sentAll(disk(), first), objects = alone.filter(path => /^\.git\/objects\/..\//.test(path));
+  git("clone", "--quiet", "--local", "--template=", first, second);
+  assert.equal(objects.length, 3);
+  for (const path of objects) assert.equal(statSync(join(second, path)).nlink, 2, path);
+  assert.deepEqual(sentAll(disk(), first), alone);
+  const cloned = sentAll(disk(), second);
+  for (const path of ["a.txt", ...objects]) assert.ok(cloned.includes(path), path);
+});
+
+test("a tree of packages that shares files with a store is sent, and its links are left out", t => {
+  const { put, disk, game } = computer(t), kept = put("users/me/store/v3/files/ab/cdef", "module.exports = 1;"), names = ["one", "two"];
+  const inner = (name: string) => ["node_modules", ".pnpm", `${name}@1.0.0`, "node_modules", name];
+  for (const name of names) {
+    mkdirSync(join(game, ...inner(name)), { recursive: true });
+    linkSync(kept, join(game, ...inner(name), "index.js"));
+    symlinkSync(join(...inner(name).slice(1)), join(game, "node_modules", name));
+  }
+  assert.equal(statSync(kept).nlink, 3);
+  assert.deepEqual(sentAll(disk(), game), [...names.map(name => [...inner(name), "index.js"].join("/")), "rock.txt"]);
+  const list = disk().list(game, true);
+  assert.deepEqual(list.ok && list.left, names.map(name => ({ parts: ["node_modules", name], reason: "link" })));
+});
+
+test("in a folder a file of another drive is refused", t => {
+  const { put, disk, game } = computer(t), path = put("users/me/work/game/note.txt");
   // No second drive is made here. What the system says about the file is changed instead.
   const moved = disk({ stat: (stats, at) => { if (at === null || at === path) stats.dev += 1n; return stats; } });
   const print = decided(disk(), path, game);
@@ -671,11 +856,13 @@ test("the secret check looks into a .git folder as anywhere", t => {
   assert.ok(disk().list(game, false).ok);
 });
 
-test("a file with a second name still refuses a folder that has links too", t => {
+test("in one folder a file with a second name goes, and a link to that name is left out", t => {
   const { at, disk, game } = computer(t);
   linkSync(join(game, "rock.txt"), at("again.txt"));
   symlinkSync(at("again.txt"), join(game, "way"));
-  assert.deepEqual(disk().list(game, true), refusal("second_name", { names: [["rock.txt"]] }));
+  assert.deepEqual(sentAll(disk(), game), ["rock.txt"]);
+  const list = disk().list(game, true);
+  assert.deepEqual(list.ok && list.left, [{ parts: ["way"], reason: "link" }]);
 });
 
 // Not run on a Mac. A junction needs no rights on Windows.

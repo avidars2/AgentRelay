@@ -11,7 +11,8 @@ import {
   askRefusals, endedTransfer, transferNotices, transferRefusals, transferStates, type TransferRow, type TransferState
 } from "../dashboard/src/shared/transfer.js";
 import { listDigest } from "../src/dashboard/transfer/contract.js";
-import { openRecord, recordLimits, refusedEvery, type NewLine, type TransferRecord } from "../src/dashboard/transfer/record.js";
+import { chatLeft, openRecord, recordLimits, refusedEvery, type NewLine, type TransferRecord } from "../src/dashboard/transfer/record.js";
+import { answerBytes } from "../src/dashboard/text/client-frames.js";
 import { TaskService } from "../src/task-service.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -517,6 +518,46 @@ test("what was left out stays as long as the list, and its marks as long as the 
   f.walk(3, ["cancelled"]);
   f.step(it => it.clear(5_000));
   assert.deepEqual([f.count("dash_transfer_record_left"), f.count("dash_transfer_record_marks")], [0, 0]);
+});
+
+test("a chat gets the first names of what was left out, and never more than fits", t => {
+  const f = store(t), short = Array.from({ length: 1_000 }, (_, at) => ({ parts: ["way", String(at).padStart(4, "0")], reason: "link" as const }));
+  // As long as a name can be, and longer once it can be read.
+  const deep = Array.from({ length: 1_000 }, (_, at) => ({ parts: [...Array(4).fill("\u3000".repeat(250)) as string[], String(at)], reason: "link" as const }));
+  for (const [n, left] of [[1, short], [2, deep]] as const) {
+    f.add(n, { kind: "folder", notSent: left.length });
+    f.step(it => it.list(key(n), names(2), null, left));
+    f.walk(n, ["allowed", "offered"]);
+    assert.equal(f.record.left(key(n)).length, 1_000);
+  }
+  const got = f.record.ofChat(f.chat, key(1))!;
+  assert.deepEqual([got.line.notSent, got.left, got.rows.length], [1_000, short.slice(0, chatLeft.names), 2]);
+  assert.ok(Buffer.byteLength(JSON.stringify(got)) < answerBytes);
+  // With the later rows they do not come again.
+  const later = f.record.ofChat(f.chat, key(1), 1)!;
+  assert.deepEqual([later.rows.map(row => row.n), "left" in later, later.line.notSent], [[1], false, 1_000]);
+  const long = f.record.ofChat(f.chat, key(2))!;
+  assert.ok((long.left ?? []).length < 2 && Buffer.byteLength(JSON.stringify(long)) < answerBytes);
+  assert.equal(long.line.notSent, 1_000);
+  // One that is too long is skipped, and the next ones come.
+  const mixed = [deep[0]!, ...short.slice(0, 2), deep[1]!, ...short.slice(2, 5)];
+  f.add(3, { kind: "folder", notSent: mixed.length });
+  f.step(it => it.list(key(3), names(2), null, mixed));
+  f.walk(3, ["allowed", "offered"]);
+  assert.deepEqual(f.record.ofChat(f.chat, key(3))!.left, short.slice(0, 5));
+});
+
+test("the names of what was left out count in the limit of the lists", t => {
+  const f = store(t), left = Array.from({ length: 1_000 }, (_, at) => ({ parts: [`l${at}`], reason: "link" as const })), rows = names(4_000);
+  const kept = (count: number) => Array.from({ length: count }, (_, at) => f.line(at + 1)!.listKept);
+  // 40 lists of 5,000 are just the limit. The first one goes with the next row.
+  for (let n = 1; n <= 40; n++) { f.add(n); f.step(it => it.list(key(n), rows, null, left)); }
+  assert.deepEqual(kept(40), Array(40).fill(true));
+  f.add(41);
+  f.step(it => it.list(key(41), [], null, left.slice(0, 1)));
+  assert.deepEqual(kept(41), [false, ...Array(40).fill(true)]);
+  assert.deepEqual([f.record.left(key(1)), f.count("dash_transfer_record_left"), f.count("dash_transfer_record_files")], [[], 39_001, 156_000]);
+  assert.equal(f.line(2)!.rows, 4_000);
 });
 
 test("a line has a name as long as something here names it, and says who said its state", t => {

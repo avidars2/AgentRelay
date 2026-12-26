@@ -752,6 +752,14 @@ test("a .git folder arrives with its folder, is marked by this computer, and no 
   assert.deepEqual(names(place), ["0001 x"]);
   for (const row of rows) assert.equal(lstatSync(join(path, ...row.parts)).mode & 0o777, row.kind === "file" ? 0o600 : 0o700, row.parts.join("/"));
   assert.ok(!("git" in need(await received.accept(offer([folder("git"), file(1, "git", "x")], { kind: "folder", first: "y" })))));
+  // The word of the other computer does not count, neither for it nor against it.
+  const lying = { ...offer([file(1, "a")], { kind: "folder", first: "z" }), git: true };
+  assert.ok(!("git" in need(await received.accept(lying))));
+  // A repository without the name, and with the sent folder as the repository itself.
+  const bare = [file(1, "HEAD"), folder("objects"), folder("refs")];
+  assert.equal(need(await received.accept({ ...offer(bare, { kind: "folder", first: "tool" }), git: false } as Parameters<typeof received.accept>[0])).git, true);
+  // The mark of the system is on everything in it.
+  if (mac) for (const row of rows) assert.ok(isMarked(join(path, ...row.parts)), row.parts.join("/"));
 });
 
 // A source that sends one byte and then waits until it may end, whatever the signal says.

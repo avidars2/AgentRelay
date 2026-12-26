@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { win32 } from "node:path";
 import { endedTransfer, transferLimits, transferRefusals, transferStates, type TransferRefusalCode } from "../dashboard/src/shared/transfer.js";
-import { askShape, byParts, leftDigest, leftPartShape, leftParts, listDigest, listPartShape, listParts, printFrom, printText, refusal, rowShape, sentRows, transferPrint, type Fingerprint, type Seen, type SeenRow } from "../src/dashboard/transfer/contract.js";
+import { askShape, byParts, holdsGit, leftDigest, leftPartShape, leftParts, listDigest, listPartShape, listParts, printFrom, printText, refusal, rowShape, sentRows, transferPrint, type Fingerprint, type Seen, type SeenRow } from "../src/dashboard/transfer/contract.js";
 import { namedRows, standing } from "../src/dashboard/transfer/decide.js";
 import { badName, leftOut, sameName } from "../src/dashboard/transfer/names.js";
 import { badPath, closedPlaces, holds, isClosed, isLink, tooWide, type System } from "../src/dashboard/transfer/places.js";
@@ -64,6 +64,17 @@ test("the closed places are closed in each spelling, with all that is in them", 
   for (const path of ["C:\\Users\\me\\work\\x", "D:\\work\\windows\\x", "D:\\checkouts"]) assert.equal(isClosed(path, windows), false, path);
 });
 
+test("the places of keys are a short list, with the folders that the clients were given", () => {
+  const { keys } = closedPlaces({ system: "darwin", home: "/Users/me", env: { CODEX_HOME: "/work/codex", GEMINI_CLI_HOME: "/work/gemini", CLAUDE_CONFIG_DIR: "/work/claude" }, own, data: ["/data/relay"] });
+  for (const path of ["/Users/me/.ssh", "/Users/me/.gnupg", "/Users/me/.aws", "/Users/me/.azure", "/Users/me/.kube", "/Users/me/.docker", "/Users/me/.config/gh", "/Users/me/.config/gcloud", "/Users/me/Library/Keychains",
+    "/Users/me/.claude/.credentials.json", "/Users/me/.codex/auth.json", "/Users/me/.gemini/oauth_creds.json", "/work/claude/.credentials.json", "/work/codex/auth.json", "/work/gemini/.gemini/oauth_creds.json", "/data/relay"]) assert.ok(keys!.includes(path), path);
+  // Their files have second names in many projects, or they are too large to read for each job.
+  for (const path of ["/Users/me", "/Users/me/Library", "/Users/me/.config", "/Users/me/.local", "/Users/me/.cache", "/Users/me/.claude", "/Users/me/.codex", "/Users/me/.gemini", "/work/codex", "/srv/checkout"]) assert.ok(!keys!.includes(path), path);
+  assert.ok(!windows.keys!.some(path => path.includes("Keychains")) && windows.keys!.includes("C:\\Users\\me\\.ssh") && windows.keys!.includes("D:\\codex\\auth.json"));
+  // Each of them is closed by its text too.
+  for (const path of mac.keys!) assert.ok(isClosed(path, mac), path);
+});
+
 test("a home folder, what is above it and the root of a drive are too wide", () => {
   for (const path of ["/", "/Users", "/Users/me", "/users/ME", "/Volumes"]) assert.equal(tooWide(path, mac, false), true, path);
   for (const path of ["C:\\", "D:\\", "C:\\Users", "c:\\users\\me"]) assert.equal(tooWide(path, windows, false), true, path);
@@ -87,7 +98,9 @@ test("a file outside is told why, and all approved folders around it count", () 
   const folders = [{ real: "/work", device: 1n }, { real: "/work/game", device: 1n }, { real: "/other", device: 1n }];
   assert.deepEqual(standing(file("/work/game/rock"), folders, "darwin"), { inside: folders.slice(0, 2) });
   assert.deepEqual(standing(file("/work-keys/rock"), folders, "darwin"), { outside: "place" });
-  for (const path of ["/work/rock", "/nowhere/rock"]) assert.deepEqual(standing(file(path, { names: 2 }), folders, "darwin"), refusal("second_name"));
+  // A second name of the file changes nothing.
+  assert.deepEqual(standing(file("/work/rock", { names: 2 }), folders, "darwin"), { inside: folders.slice(0, 1) });
+  assert.deepEqual(standing(file("/nowhere/rock", { names: 2 }), folders, "darwin"), { outside: "place" });
   assert.deepEqual(standing(file("/work/rock", { print: print({ device: 2n }) }), folders, "darwin"), { outside: "other_device" });
   // The number of names of a folder counts the folders in it.
   assert.deepEqual(standing(file("/work", { kind: "folder", names: 7 }), folders, "darwin"), { inside: folders.slice(0, 1) });
@@ -137,6 +150,9 @@ test("a fingerprint keeps every digit and changes with each of its values", () =
   assert.equal(transferPrint(rows().reverse()), whole);
   for (const field of ["device", "file", "size", "modified", "changed"] as const) assert.notEqual(transferPrint(rows({ [field]: print()[field] + 1n })), whole, field);
   assert.notEqual(transferPrint([{ kind: "file", parts: ["a/b"], print: print() }]), transferPrint([{ kind: "file", parts: ["a", "b"], print: print() }]));
+  // What is left out counts with its reason: a link .git that becomes a file .git is another folder.
+  const left = (reason: "link" | "git_pointer") => transferPrint(rows(), [{ parts: ["a", ".git"], reason }]);
+  assert.equal(new Set([whole, left("link"), left("git_pointer")]).size, 3);
 });
 
 test("the list for the other computer goes in parts, with one digest and nothing of this computer", () => {
@@ -229,6 +245,18 @@ test(".git closes nothing below a folder that is sent, and everything else stays
   assert.equal(isClosed("/x/.git/y/.git", mac, "/x/.git/y"), true);
   const windows = { system: "win32" as const, home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] };
   assert.deepEqual([isClosed("D:\\work\\a\\.git\\x", windows, "D:\\work\\a"), isClosed("D:\\work\\.git", windows, "D:\\work\\a")], [false, true]);
+});
+
+test("a repository is known by its name or by its parts in one folder", () => {
+  const row = (kind: "file" | "folder", ...parts: string[]) => ({ kind, parts });
+  const bare = (...at: string[]) => [row("file", ...at, "HEAD"), row("folder", ...at, "objects"), row("folder", ...at, "refs")];
+  for (const rows of [[row("folder", "a", ".GIT")], bare(), bare("tool"), bare("a", "b").reverse(), [row("file", "Head"), row("folder", "OBJECTS"), row("folder", "Refs")],
+    // Git finds the other two by this file.
+    [row("file", "tool", "HEAD"), row("file", "tool", "commondir")], [row("file", "CommonDir"), row("file", "head"), row("folder", "objects")]]) assert.equal(holdsGit(rows), true, JSON.stringify(rows));
+  const [head, objects, refs] = bare("tool") as [ReturnType<typeof row>, ReturnType<typeof row>, ReturnType<typeof row>];
+  for (const rows of [[], [head, objects], [objects, refs], [head, refs], [head, objects, row("folder", "other", "refs")], [head, objects, row("file", "tool", "refs")], [row("folder", "tool", "HEAD"), objects, refs],
+    [head, head, objects], [row("file", ".git")], [row("file", "constructor")],
+    [row("file", "commondir")], [head, row("folder", "commondir")], [head, row("file", "sub", "commondir")], [row("file", "commondir"), objects, row("folder", "refs")]]) assert.equal(holdsGit(rows), false, JSON.stringify(rows));
 });
 
 test("what is left out goes in parts of its own, with the checks of other names", () => {
