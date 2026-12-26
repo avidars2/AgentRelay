@@ -734,8 +734,9 @@ test("an accepted new key ends the old connection, and the replaced key never co
   const next = machine(state, "mobile").presentedFingerprint!;
   state = done(state, decideKey(state, "mobile", next));
   expect(machine(state, "mobile")).toMatchObject({ trust: "paired", fingerprint: next, identityWarning: null });
-  // The sessions belonged to the old key. Their running work is unknown now.
-  expect(state.view.agents.filter(item => item.machine === "mobile").map(item => item.session)).toEqual([null, null]);
+  // The sessions belonged to the old key. Their running work is unknown now. Heron had no work,
+  // so it is not on the list any more.
+  expect(state.view.agents.filter(item => item.machine === "mobile").map(item => [item.id, item.session])).toEqual([["flint", null]]);
   expect(task(state, "demo-1").phase).toBe("uncertain");
   expect(state.history.some(item => item.summary.includes("2 working sessions ended."))).toBe(true);
   refused(state, { kind: "pause", agentId: "flint", paused: true, ...rules(state) }, "unknown_target");
@@ -811,10 +812,12 @@ test("devices need a matching fingerprint and never bring a session", () => {
   state = done(state, act("render", "accept_change", "5b07-fe19-d6a2"));
   expect(state.view.agents).toEqual(agents);
   state = done(state, act("remote", "revoke"));
-  expect(agent(state, "moss").session).toBeNull();
+  // Moss had no work, so it is not on the list any more. Rowan stays for the tasks that it directs.
+  expect(state.view.agents.map(item => item.id)).not.toContain("moss");
+  expect(agent(state, "rowan").session).toBeNull();
   state = done(state, act("remote", "forget"));
   expect(state.view.machines.some(machine => machine.id === "remote")).toBe(false);
-  expect(agent(state, "moss").machine).toBeNull();
+  expect(agent(state, "rowan").machine).toBeNull();
   // Its credential store does not answer. Trust can be taken away all the same.
   expect(machine(done(seed("Overnight"), act("render", "revoke")), "render").trust).toBe("revoked");
 });
@@ -1204,4 +1207,29 @@ test("a confirmed text that looks like a secret stays on this computer and with 
   state = vacated;
   refused(state, toRole(here.id), "unavailable");
   expect(run(state, toRole(here.id)).outcome).toMatchObject({ message: secretNeedsReader("builder") });
+});
+
+const listed = (state: State) => state.view.agents.map(item => item.id);
+
+// The listing rule of overview() in src/task-service.ts, which the preview follows.
+test("a chat stays on the list only while something holds it", () => {
+  const start = seed("Overnight");
+  // Ended working sessions that something holds: a task of its own, and a primary place.
+  expect(agent(start, "sable")).toMatchObject({ primary: false, session: { expires: expect.any(Number) } });
+  expect(agent(start, "sable").session!.expires).toBeLessThan(start.view.now);
+  expect(agent(start, "wren")).toMatchObject({ primary: true });
+  expect(agent(start, "wren").session!.expires).toBeLessThan(start.view.now);
+
+  // Heron and Wren own and direct nothing.
+  let state = done(start, { kind: "revoke", agentId: "heron", ...rules(start) });
+  expect(listed(state)).not.toContain("heron");
+  expect(state.view.past).toEqual([{ id: "heron", name: "Heron" }]);
+  state = done(state, { kind: "revoke", agentId: "wren", ...rules(state) });
+  expect(listed(state)).not.toContain("wren");
+  state = done(state, { kind: "revoke", agentId: "sable", ...rules(state) });
+  expect(agent(state, "sable").session).toBeNull();
+  // The last open task of a revoked chat takes it off the list.
+  state = done(state, { kind: "cancel", ...on(state, "launch-page") });
+  expect(listed(state)).not.toContain("sable");
+  expect(state.view.past!.map(item => item.id)).toEqual(["heron", "wren", "sable"]);
 });

@@ -404,8 +404,9 @@ test("a chat of another computer is shown as the service shows it", () => {
   expect(agent(done(start, { kind: "role", agentId: "heron", role: "reviewer", primary: true, ...rules(start) }), "heron").primary).toBe(true);
   // One that is not listed is no waiting client after its access ended.
   const cleared = done(start, { kind: "revoke", agentId: "moss", ...rules(start) });
-  expect(agent(cleared, "moss")).toMatchObject({ kind: "remote", session: null });
-  expect(agent(cleared, "moss")).not.toHaveProperty("unlisted");
+  // It owns and directs no open task, so it is not on the list either.
+  expect(cleared.view.agents.map(item => item.id)).not.toContain("moss");
+  expect(cleared.unlisted).not.toContain("moss");
   expect(cleared.view.clients).toHaveLength(1);
 
   // Its words are forgotten while its computer is away. The reason stays.
@@ -416,7 +417,7 @@ test("a chat of another computer is shown as the service shows it", () => {
   derive(state);
   expect(agent(state, "heron").claims).toMatchObject({ client: "claude-code" });
   const gone = done(state, { kind: "revoke", agentId: "heron", ...rules(state) });
-  expect(agent(gone, "heron").messaging).not.toMatchObject(own);
+  expect(gone.view.agents.map(item => item.id)).not.toContain("heron");
   expect(gone.view.clients.at(-1)).toMatchObject({ machine: "mobile", claims: { wake: "none" } });
 });
 

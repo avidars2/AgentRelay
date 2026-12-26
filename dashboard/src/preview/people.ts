@@ -126,7 +126,7 @@ export function grant(state: State, body: Body<"grant">) {
   // Without a choice the last one goes on.
   const keepHere = body.keepHere ?? client.keptBefore;
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
-  const taken = (id: string) => ["operator", "service"].includes(id) || !!findAgent(view, id);
+  const taken = (id: string) => ["operator", "service"].includes(id) || !!findAgent(view, id) || !!view.past?.some(item => item.id === id);
   let id = base;
   for (let count = 2; taken(id); count++) id = `${base}-${count}`;
   const remote = client.kind === "remote";

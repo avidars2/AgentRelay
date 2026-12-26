@@ -3,6 +3,7 @@ import { seed } from "../fixtures";
 import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
+import { leaveList } from "./messages";
 import { comeBack, presentOtherKey, setConnected } from "./people";
 import type { PreviewSource, State } from "./types";
 
@@ -45,6 +46,7 @@ export function previewSource(first: Scenario): PreviewSource {
   function happen(change: (draft: State) => void) {
     const next = structuredClone(state);
     change(next);
+    leaveList(next);
     if (next.view.version !== state.view.version) commit(next);
   }
   function connection(next: Connection) {
