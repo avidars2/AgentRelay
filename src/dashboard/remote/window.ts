@@ -56,7 +56,8 @@ export function createWindows({ state, covering, clock, steady }: {
   }
   // The clock that leaves less counts. One that gives no number leaves nothing.
   const left = ({ until, ends, session }: Window) => Math.min(until - clock(), session.expires - clock(), ends - steady());
-  const endOf = ({ until, session }: Window) => Math.min(until, session.expires);
+  // What is shown. After the clock was set back, until alone would name more than the steady one leaves.
+  const endOf = ({ until, ends, session }: Window) => Math.min(until, session.expires, Math.floor(clock() + ends - steady()));
   // Asked for each action, and once more directly before it runs.
   function holds(window: Window): boolean {
     return open.get(window.browser) === window && left(window) > 0 && now().change === window.change && window.ticket.holds();

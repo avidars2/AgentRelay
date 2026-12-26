@@ -260,7 +260,10 @@ export function createBrowsers(options: BrowsersOptions) {
         shown = opened?.show() ?? null;
         if (shown) say(tab, { type: "window", ...shown } satisfies WindowFrame);
         followWindows();
-        const outcome = carry(tab, frame.ref, result);
+        // The door asks once more. When it refuses, the proof counted for nothing, so it covers nothing either.
+        const outcome = carry(tab, frame.ref, result, status => { if (status === 401 || status === 403) opened?.drop(); });
+        // Its line broke with the value. The others are not told of a time that nobody can use.
+        if (tab.over) opened?.drop();
         greetAll(tab.browser, now);
         return outcome;
       }
@@ -280,12 +283,12 @@ export function createBrowsers(options: BrowsersOptions) {
   }
   // To the door, and its answer to the page. answered() is called in the turn of the answer, also when
   // the page is gone.
-  async function carry(tab: Tab, ref: unknown, { session, action, given }: Allowed, answered = () => {}) {
+  async function carry(tab: Tab, ref: unknown, { session, action, given }: Allowed, answered: (status: number) => void = () => {}) {
     let stop = () => {};
     const answer = door.submit(session, { value: action }, end => { tab.running.add(stop = end); }, given);
     const { status, body } = await answer.catch(() => ({ status: 500, body: { error: "internal" } }));
     tab.running.delete(stop);
-    answered();
+    answered(status);
     say(tab, { type: "outcome", ref, status, body });
   }
   // An action that an earlier proof in this browser covers. It moves neither the end of the sign-in

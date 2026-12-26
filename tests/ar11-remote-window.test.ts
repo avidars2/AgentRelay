@@ -246,12 +246,15 @@ test("a page that is gone before it gets the value leaves no window, and the oth
     const old = before ? await kit.opened(other) : null;
     const body = text(unpause);
     kit.ask(page, body);
+    const { length } = other.frames;
     page.send(kit.answer(page, body));
     // The proof is stored and nothing was handed over yet.
     happen(kit, page);
     await settle();
     assert.deepEqual([kit.list(), page.last("window")], [[], undefined], what);
     if (other.open) assert.equal(other.last("account")!.window, null, what);
+    // Not for a moment either.
+    if (!before) assert.ok(other.frames.slice(length).every(({ type, window }) => type !== "account" || window === null), what);
     // The one before was replaced in the turn of the proof.
     if (old && other.open) await kit.over(other, old, what);
   }
@@ -601,6 +604,81 @@ test("a page that is gone before its covered action runs takes it along, and the
   }
 });
 
+test("the time ends when the door refuses the proven action itself, and stays when only the action is denied", async t => {
+  const refusedAt = (change: (kit: Kit) => void) => {
+    let armed = true;
+    const made: Promise<Kit> = windowKit(t, { doorHas: door => ({ ...door, async submit(...asked) {
+      if (armed) { armed = false; change(await made); }
+      return door.submit(...asked);
+    } }) });
+    return made;
+  };
+  // The window was opened and shown, and then the last look of the door refuses.
+  const kit = await refusedAt(made => { made.known.version = 2; }), page = kit.at(1), other = kit.at(1), value = await kit.opened(page, approve);
+  assert.ok(value);
+  assert.deepEqual([page.last("outcome")!.status, kit.acts.calls.length, kit.list()], [403, 0, []]);
+  assert.deepEqual([page, other].map(each => each.last("account")!.window), [null, null]);
+  kit.known.version = 1;
+  await kit.over(other, value, "refused at the door");
+  // By what the door answers.
+  for (const [code, stays] of [[401, false], [403, false], [429, true], [500, true], [504, true]] as const) {
+    let armed = true;
+    const by = await windowKit(t, { doorHas: door => ({ ...door, submit(...asked) {
+      if (!armed) return door.submit(...asked);
+      armed = false;
+      return Promise.resolve({ status: code, body: { error: "x" } });
+    } }) }), there = by.at(1), held = await by.opened(there);
+    if (stays) ok(await by.cover(there, unpause, held), String(code));
+    else await by.over(there, held, String(code));
+  }
+  // The operator proved himself, and the action layer says no for a reason of its own.
+  const denied = await windowKit(t), only = denied.at(1), answer = denied.acts.answer;
+  denied.acts.answer = async () => ({ status: "denied", code: "failed", message: "There is no such task." });
+  const kept = await denied.opened(only);
+  assert.deepEqual([only.last("outcome")!.status, (only.last("outcome")!.body as { status: string }).status], [200, "denied"]);
+  denied.acts.answer = answer;
+  ok(await denied.cover(only, unpause, kept));
+});
+
+test("what is shown is never more than the steady clock leaves", async t => {
+  const kit = await windowKit(t), page = kit.at(1), value = await kit.opened(page);
+  kit.pass(minute);
+  kit.of.clock.now -= 4 * minute;
+  ok(await kit.cover(page, unpause, value));
+  const end = kit.of.clock.now + 4 * minute;
+  assert.deepEqual([page.last("account")!.window, kit.list()], [{ until: end, count: 1 }, [{ browser: phoneId, until: end, count: 1 }]]);
+  kit.pass(4 * minute);
+  await kit.over(page, value, "at the time that was shown");
+  // Set forward: the wall clock leaves less, and a part of a millisecond is no time.
+  const ahead = await windowKit(t), there = ahead.at(1);
+  await ahead.opened(there);
+  const { until } = there.last("window")!;
+  ahead.of.clock.now += minute;
+  assert.equal(ahead.list()[0]!.until, until);
+  ahead.of.clock.now -= minute;
+  ahead.of.steady.now += 0.5;
+  assert.equal(ahead.list()[0]!.until, until - 1);
+});
+
+test("a covered action that waits does not run after a refused proof in its browser", async t => {
+  for (const number of [1, 2]) {
+    let go = () => {}, hold = false;
+    const kit = await windowKit(t, { doorHas: door => ({ ...door, async submit(...asked) {
+      if (hold) await new Promise<void>(done => { go = done; });
+      return door.submit(...asked);
+    } }) }), page = kit.at(number), other = kit.at(number), value = await kit.opened(page);
+    hold = true;
+    const ref = kit.send(page, unpause, value), body = text(thaw);
+    if (number === 2) await kit.prove(other, body, wrong);
+    else { kit.ask(other, body); other.send(kit.answer(other, body + " ")); }
+    await settle();
+    assert.deepEqual([kit.outcome(page, ref), kit.list()], [undefined, []]);
+    go();
+    await settle();
+    assert.deepEqual([kit.outcome(page, ref), kit.acts.calls.length], [refusal(needsProof), 1]);
+  }
+});
+
 test("two covered actions of a browser can wait at once, the next is told so, and a freeze gets in", async t => {
   const kit = await windowKit(t), page = kit.at(1), laptop = kit.at(2), [value, kept] = [await kit.opened(page), await kit.opened(laptop)];
   const answers: (() => void)[] = [];
@@ -698,6 +776,18 @@ test("every freeze of the task service ends all windows before it writes, and a 
     assert.equal(frozen(), true, what);
     await kit.over(page, value, what);
     await kit.over(laptop, other, what);
+  }
+  // While a covered resume waits: it does not undo the freeze.
+  for (const [what, freeze] of ways) {
+    const [held] = await both();
+    await status(here({ kind: "freeze", enabled: false }));
+    const ran = kit.acts.calls.length, first = what === "from a page";
+    // Two texts of pages run in the order in which they came, so there the resume comes second.
+    const early = first ? freeze() : null, ref = kit.send(page, { kind: "freeze", enabled: false }, held);
+    await (early ?? freeze());
+    await settle();
+    assert.deepEqual([kit.outcome(page, ref)?.status, frozen()], [403, true], what);
+    assert.equal(kit.acts.calls.length, ran + (first ? 1 : 0), what);
   }
   // One that fails has ended them all the same.
   const [value] = await both();
