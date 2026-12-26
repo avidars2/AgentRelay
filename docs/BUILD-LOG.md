@@ -2720,3 +2720,25 @@ checks of the small run. 47 planted faults in a copy were each caught, 11 of the
 Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
 
 Next permitted step: the review of step 5b.
+
+## 2026-12-26 · AR11.4 step 5b: the page after its review
+
+Scope: the points of the review about the page of remote access in Settings. The service is not touched here.
+
+- What was said about one request goes when the next one starts, also from a dialog. That "Start over" was not finished is
+  said only while every browser is removed, and a new set-up ends it.
+- The page says that it has looked again only when that look worked. Otherwise it says that it could not.
+- A closed line about a relay that refuses stays closed while the link tries again. It counts as over when the link is
+  connected or access is closed.
+- "Turn off" is not offered over anything damaged while access is closed. The preview no longer repairs damaged numbers
+  that way, because the service does not.
+- Access that is on and closed names no cause. "Try again" gives the reason.
+- Stored addresses are shown as plain text, as names are.
+
+One expectation of an older test changed with the sentence about access that is on and closed. A new test holds that the
+shipped program asks nothing about remote access.
+
+Checks: both typechecks, 1,397 of 1,397 unit tests of the dashboard and 130 of 130 browser checks of the small run. 18
+planted faults in a copy were each caught. The root suite was not run, because no file of the service changed.
+
+Next permitted step: the merge into the branch of step 5b.
