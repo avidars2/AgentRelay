@@ -2929,4 +2929,18 @@ faults 37 were caught at once and two after a test was corrected. The other two 
 
 Not run: a prompt of a real browser, a real wake lock, a password manager, Safari, a phone and a real relay.
 
-Next permitted step: the review of this step.
+The review found one thing that had to change, and it is done:
+
+- **A confirmed sign-out clears the page at once.** Before, the view and the minutes stayed until the goodbye after it, and a relay can
+  hold that back. A sign-out that was not saved says so at the same moment.
+- After another view was chosen at the machine the old view and an open dialog go at once. The new view comes by itself.
+- Without a connection the view goes when the time of the sign-in is over. The page measures it from what the service said, so a clock
+  that is set wrong changes nothing. This is a ruling of the orchestrator, listed for the owner.
+- The screens of a browser that is not added have their own sentences, so two tests look for those now. A second link during an
+  enrolment is told as dropped. A refused request empties the password field.
+
+Checks after it, with step 7c merged in: both typechecks, 2,414 of 2,414 root tests, 1,512 of 1,512 unit tests of the dashboard,
+132 of 132 browser checks of the small run, which now has two of these screens, 10 of 10 of the remote page and 9 of 9 of its screens.
+23 more planted faults: 21 were caught at once and two after a test was completed.
+
+Next permitted step: the merge into `epic/ar11`, after step 5c, because two texts send the operator to "Let back in".
