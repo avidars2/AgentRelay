@@ -2315,3 +2315,28 @@ that the tests made were a suspected cause. Avi decided to change the setting in
   journal file exists. Before, it failed. The task service still refuses to start there.
 - **Not run.** Windows, and a real power cut. It is not shown that these journal files made the
   system service grow, or that it now stops. A write still changes files.
+
+## 2026-12-26 · AR11.4 step 4b: the second round of fixes
+
+The check of the first fixes found three things. `epic/ar11` is merged in again, with the stores that keep one
+journal file. Only this log conflicted. All three need somebody who can write to the database, or a disk
+that refuses writes, mostly together with a credential store that does not answer.
+
+- **An epoch of 0 beside anything that was set up is damaged.** A key set, an address, a password or a browser
+  is enough. Before, a revoke took such a database for one in which nothing was ever set up, said "saved" and
+  did nothing. The entry above says "only when nothing was ever set up", and that is true only now. In a
+  damaged database every revoke says "not saved", and "Start over" is the way out.
+- **Access that opens does not forget a removal.** When the database had refused the removal of a browser, "Try
+  again" cleared the note of it without writing it. Now it writes it first.
+- **An end owes every secret until the store has confirmed each.** Before, it kept only one. So a revoke over an
+  older database could say "deleted" while its own secret was still there, and a second revoke that could not read
+  the database gave up the secret of the first.
+
+One limit was found and stays. After a restart over an older file the program does not know the newer epoch. A revoke then
+deletes only the older secret and says "saved". If today's file is put back with access "off", "On" lets everybody in.
+Only a fixed entry in the credential store that names the newest epoch can cure that. It is to be decided with the one-time keys.
+
+In copies of the built files 27 protections of this round were taken out or weakened, one at a time, and a named
+test fails for each. Not run: a real power cut, a browser, a phone, the real credential store and Windows.
+
+Next permitted step: the merge into `epic/ar11`.

@@ -69,9 +69,13 @@ export type Removed = { saved: boolean; database: boolean; store: boolean; permi
 
 // destroyed: no valid permit is left. counts: that ends access after a restart. held: the
 // database had an earlier lock already. database: it has this end.
-// secret is the one that a restart could use: that of the epoch which the database had.
-type End = { destroyed: boolean; counts: boolean; held: boolean; database: boolean; gone: boolean; secret: string | null };
-const holds = (end: End) => end.held || end.database || end.gone || (end.destroyed && end.counts);
+// secrets: every access secret that this end owes the store, and whether it is gone. One could be
+// read by a restart, another one by a copy of the files. known: they are all of them, because it
+// was known which epoch the database had. Empty for "off", which deletes none.
+type End = { destroyed: boolean; counts: boolean; held: boolean; database: boolean; known: boolean; secrets: Map<string, boolean> };
+const gone = ({ known, secrets }: End) => known && secrets.size > 0 && [...secrets.values()].every(Boolean);
+const left = ({ secrets }: End) => [...secrets].filter(([, isGone]) => !isGone).map(([name]) => name);
+const holds = (end: End) => end.held || end.database || gone(end) || (end.destroyed && end.counts);
 // pass belongs to the password. Null: there is none, or its entry cannot be used.
 type Keys = { key: string; room: string; access: string; pass: string | null };
 // permit: only when a browser was replaced and its removal is not sure to last. Then the permit
@@ -153,8 +157,7 @@ export class RemoteState {
   #stopped = false;
   // Entries that are being written now. They are noted for deletion already.
   readonly #making = new Set<string>();
-  // The last end of access, until the permit is destroyed and the database has it. secret is
-  // the access secret of the epoch that the database had then, and gone that it is deleted.
+  // The last end of access, until the permit is destroyed and the database has it.
   #end: End | null = null;
   // Removals that the database did not get: the browser, its pin, and whether that is gone.
   readonly #unsavedRemovals = new Map<string, { pin: string; gone: boolean }>();
@@ -354,25 +357,27 @@ export class RemoteState {
   // the mode at "revoked" when that is what it finds.
   lock() { return this.#shut("locked"); }
 
-  // Only an epoch of 0 says that there never was anything to end. A missing address or key set
-  // says nothing, because it can come back.
+  // Only an epoch of 0 says that there never was anything to end, and only in a sound database. A
+  // missing address or key set says nothing, because it can come back. Damaged numbers say
+  // nothing either, so there every end is made in full and told as not saved.
   #shut(mode: "revoked" | "locked", saved?: Saved | null): Ended {
-    if (this.#stopped || this.epoch === 0) return this.#closedAlready();
+    if (this.#stopped || (this.epoch === 0 && !this.#unsound)) return this.#closedAlready();
     saved ??= this.#relied();
     // The database and memory have an end, and the stored one is at least as strong. A second
     // one has nothing to end.
-    if (isEnd(this.mode) && (saved?.mode === "revoked" || (saved?.mode === "locked" && mode === "locked"))) return this.#closedAlready();
+    if (!this.#unsound && isEnd(this.mode) && (saved?.mode === "revoked" || (saved?.mode === "locked" && mode === "locked"))) return this.#closedAlready();
     return this.#close(this.mode === "revoked" ? "revoked" : mode, saved);
   }
 
   // What a restart would find. It is read again before anybody relies on it, because the
   // database can have been edited or replaced since. The next write goes over what stands there,
-  // and no number may go down. Null: an end was stored, and it could not be read again. When
-  // anything else cannot be read, what was known before counts.
+  // and no number may go down. Null: an end was stored and could not be read again, or somebody
+  // made the numbers damaged since. When anything else cannot be read, what was known before counts.
   #relied(): Saved | null {
     const { saved } = this.#records;
     if (this.#unsound) return saved;
     const found = this.#records.look();
+    if (found === "damaged") return null;
     if (!found) return isEnd(saved.mode) ? null : saved;
     found.adopt();
     const { self } = this.#stored;
@@ -394,26 +399,25 @@ export class RemoteState {
     if (this.#foreign || this.#unsynced) this.#save(this.#stored);
     this.#plan();
     const database = end ? end.held || end.database : !this.#unsynced;
-    // The secret of an end that is not sure to last is tried again at once.
-    const store = !end || database || end.gone || !end.secret ? Promise.resolve(!database && end !== null && end.gone)
-      : this.#discard(end.secret).then(gone => end.gone ||= gone);
+    // The secrets of an end that is not sure to last are tried again at once.
+    const store = !end || database ? Promise.resolve(false) : this.#discardAll(end);
     return { permit: end !== null && end.destroyed && end.counts, database, store };
   }
 
   // One turn, whatever fails: memory, the permit, the database. Then the store is asked to
   // delete the access secret, without waiting for it.
   #close(mode: "off" | "revoked" | "locked", saved: Saved | null): Ended {
-    const before = this.#end;
-    // [A7] Without this secret no stored browser counts any more, so an old copy of the files
-    // brings nobody back. That is why a password alone cannot let anyone back in. It is the
-    // secret of the epoch in the database, because a restart reads that one. After a revoke
-    // or a lock there is none, unless that end is not sure to last: then a restart could still
-    // read the one from before it.
-    const own = mode !== "off" && !isEnd(this.mode) ? this.#names.access(this.epoch) : null;
-    const owed = before && !before.database && !before.held ? before.secret : null;
-    // When nobody knows what is stored, no deletion says that access has ended.
-    const secret = mode === "off" || !saved ? null : isEnd(saved.mode) ? owed ?? own : this.#names.access(saved.epoch);
-    const isGone = (name: string | null) => name !== null && before?.secret === name && before.gone;
+    // [A7] Without its access secret no stored browser counts any more, so an old copy of the files
+    // brings nobody back. That is why a password alone cannot let anyone back in. Every secret
+    // goes that a restart could read: the one of the epoch in the database, our own, which a
+    // copy of the files from today has, and what an earlier end still owes. Only in an
+    // edited or replaced database the highest epoch is another one than ours. Then it is the best
+    // guess at the real one. The mode in a damaged one says nothing about our own secret.
+    // The one that a restart would read comes first.
+    const earlier = this.#end?.secrets, { epoch, lastEpoch } = this.#stored.self;
+    const names = mode === "off" ? [] : [...saved && !isEnd(saved.mode) ? [this.#names.access(saved.epoch)] : [], ...earlier?.keys() ?? [],
+      ...!isEnd(this.mode) || (this.#unsound && !this.#end) ? [epoch, lastEpoch].map(this.#names.access) : []];
+    const secrets = new Map(names.filter(this.#names.ours).map(name => [name, earlier?.get(name) === true]));
     this.guard.rise();
     const inside = [...this.#pins.keys()];
     this.#keys = null;
@@ -425,20 +429,24 @@ export class RemoteState {
       for (const browser of next.browsers) if (browser.state === "active") browser.state = "suspended";
     }
     next.self.mode = mode;
-    // Ours too when the database had another epoch. A copy of the files from today has it.
-    const others = mode === "off" ? [] : [owed, own].filter(name => name !== null && name !== secret && !isGone(name)) as string[];
-    for (const name of [secret, ...others]) if (name && !isGone(name)) this.#note(next, name);
+    for (const [name, isGone] of secrets) if (!isGone) this.#note(next, name);
     this.#stored = next;
     const end: End = { destroyed: this.#destroyPermit(), counts: saved?.mode === "on",
-      held: saved?.mode === "locked" && !this.#unsynced, database: false, gone: isGone(secret), secret };
+      held: saved?.mode === "locked" && !this.#unsynced && !this.#unsound, database: false,
+      // When nobody knows what is stored, no deletion says that access has ended.
+      known: saved !== null && !this.#unsound, secrets };
     this.#end = end;
     this.#save(next);
     this.#plan();
     this.#lost(inside);
     const { database, held } = end;
-    const store = secret === null || end.gone ? Promise.resolve(end.gone) : this.#discard(secret).then(gone => end.gone ||= gone);
-    for (const name of others) void this.#discard(name);
-    return { permit: end.destroyed && end.counts, database: database || held, store };
+    return { permit: end.destroyed && end.counts, database: database || held, store: this.#discardAll(end) };
+  }
+
+  // Every secret that this end still owes. True only when all of them are gone, and they are all.
+  async #discardAll(end: End): Promise<boolean> {
+    await Promise.all(left(end).map(async name => { if (await this.#discard(name)) end.secrets.set(name, true); }));
+    return gone(end);
   }
 
   // The mode says "on", but the permit or the access secret is not there. So an end did not
@@ -511,8 +519,10 @@ export class RemoteState {
     // One that was read early may have been removed while a later one was read.
     this.#pins = new Map([...pins].filter(([id]) => this.#find(id)?.state === "active"));
     this.#end = null;
-    // The permit was written into the same folder, so this may work now.
-    if (this.#unsynced) this.#lasts();
+    // The folder may work now. A removal that the database did not get has to be written first,
+    // because a sync alone would forget it.
+    if (this.#unsavedRemovals.size) this.#save(this.#stored);
+    else if (this.#unsynced) this.#lasts();
     this.#plan();
     if (!unusable.length) return;
     // Without its pin or a right seal one browser is out. The others are not. The epoch stays,
@@ -1217,7 +1227,7 @@ export class RemoteState {
     // For an end the store is asked again only while no other place has it, since each try may
     // open a dialog of the system. For a removal it is asked in each repeat, as long as there are any.
     const jobs: Promise<unknown>[] = [];
-    if (end?.secret && !holds(end)) jobs.push(this.#discard(end.secret).then(gone => { end.gone ||= gone; }));
+    if (end && !holds(end)) jobs.push(this.#discardAll(end));
     for (const item of removals) if (!item.gone) {
       jobs.push(this.#discard(item.pin).then(gone => { item.gone ||= gone; }));
     }

@@ -1399,11 +1399,11 @@ test("a second revoke deletes the secret of the saved epoch, and only one that c
   assert.equal(of.calls.length, 1);
   assert.deepEqual([of.state.epoch, of.dump()], [epoch, dump]);
   assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked"]);
-  // The same after a lock, although this one is written.
+  // After a lock that was stored, this one is written. The secret is gone already.
   const locked = await ready(t);
   await locked.state.lock().store;
   locked.calls.length = 0;
-  assert.equal(await locked.state.revoke().store, false);
+  assert.equal(await locked.state.revoke().store, true);
   await locked.idle();
   assert.deepEqual([locked.self().mode, locked.calls], ["revoked", []]);
 });

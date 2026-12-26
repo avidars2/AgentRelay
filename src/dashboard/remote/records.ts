@@ -102,12 +102,16 @@ const shape = ({ self, browsers }: Stored) => JSON.stringify([self, [...browsers
   (_, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value);
 const flag = (value: unknown) => value === 1n;
-// Whether the numbers are numbers, and fit each other.
-const soundOf = (self: Self & { revision: number }) => [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
+// Whether the numbers are numbers, and fit each other. An epoch of 0 says that nothing was ever set
+// up, and it is written only while there is nothing else either. Beside any of these somebody
+// changed it, and "there is nothing to end" would be wrong.
+const soundOf = ({ self, browsers }: { self: Self & { revision: number }; browsers: readonly Browser[] }) =>
+  [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
   ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked", "locked"].includes(self.mode) &&
   self.lastEpoch >= self.epoch && self.lastKeySet >= self.keySet &&
   // Otherwise the next password would get the name of this one.
-  (!self.password || (self.password.number > 0 && self.password.number <= self.lastPassword)) && (self.mode === "off" || self.epoch > 0);
+  (!self.password || (self.password.number > 0 && self.password.number <= self.lastPassword)) &&
+  (self.epoch > 0 || (self.mode === "off" && !self.keySet && !self.addresses && !self.password && !browsers.length));
 
 // The non-secret facts about remote access. New tables only, so an older build that opens
 // the same database does not notice them.
@@ -159,18 +163,19 @@ export class RemoteRecords {
     const { revision, ...rest } = self;
     this.known = { revision, epoch: self.epoch, mode: self.mode };
     this.doubt = null;
-    return { stored: { self: rest, browsers: good }, sound: soundOf(self), whole: good.length === browsers.length,
+    return { stored: { self: rest, browsers: good }, sound: soundOf(stored), whole: good.length === browsers.length,
       dropped: browsers.filter(item => !good.includes(item) && ids.test(item.id)).map(({ id }) => id) };
   }
 
   // What the database says now, for whoever would rely on something that was stored before.
-  // Null when that is not known. adopt() makes it what the next write goes over.
-  look(): { self: Self; adopt(): void } | null {
+  // "damaged" when the numbers are none, and null when it cannot be read. adopt() makes it what
+  // the next write goes over.
+  look(): { self: Self; adopt(): void } | "damaged" | null {
     this.settle();
     if (this.db.isTransaction) return null;
     try {
-      const { self } = this.read();
-      if (!soundOf(self)) return null;
+      const read = this.read(), { self } = read;
+      if (!soundOf(read)) return "damaged";
       const { revision, ...rest } = self;
       return { self: rest, adopt: () => {
         this.known = { revision, epoch: self.epoch, mode: self.mode };
