@@ -2754,3 +2754,34 @@ checks of the small run. 47 planted faults in a copy were each caught, 11 of the
 Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
 
 Next permitted step: the review of step 5b.
+
+## 2026-12-26 · AR11.4 step 5c: the list of remote browsers
+
+Scope: the list at the machine with rename and remove, "Revoke all", "Let back in" and the last events. Before that,
+one change of the stored state. As in step 5b only the preview shows the page.
+
+**The name and the date of the enrolment are sealed.** The operator chooses by them whom to let back in, and an
+edited database could change both. They are in the second seal now.
+
+- An entry with an edited or swapped name or date is out at the next start, and "Let back in" refuses it.
+- A new name is sealed again, only over an entry that is whole. For a browser that is not in, the credential store
+  is asked for its key. When that or the database fails, the name and the seal stay as they were.
+- An old copy of an entry from before a new name brings the old name of that same browser back. The last connection,
+  the last use and the state are not sealed.
+- Nobody uses remote access yet, so nothing is converted. An entry from before this change counts as changed.
+
+**The page.**
+
+- "Let back in" ticks nobody at first. It shows only what is sealed: name, method and the day the browser was added.
+  It names the end of access that was shown, and another end takes the ticks away.
+- A changed entry shows only when somebody tries it. After that it can only be removed.
+- Each result of a removal has its sentence, also when the browser may come back after a restart.
+- "Revoke all" waits for nothing else and does not ask about the freeze.
+- "Add a browser" is a named place for step 5d.
+
+Checks, with step 7b merged in: both typechecks, 2,353 of 2,353 root tests, 1,407 of 1,407 unit tests of the dashboard
+and 130 of 130 browser checks of the small run. 44 planted faults in a copy were each caught, 13 of them for the seal.
+
+Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
+
+Next permitted step: the security review of the seal and the review of the page.
