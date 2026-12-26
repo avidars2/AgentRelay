@@ -2772,20 +2772,23 @@ edited database could change both. They are in the second seal now.
 
 **The page.**
 
-- "Let back in" ticks nobody at first. It shows only what is sealed: name, method and the day the browser was added.
-  It names the end of access that was shown, and another end takes the ticks away.
+- "Let back in" chooses nothing at first, and its button is off until browsers or "Nobody yet" are chosen, so no key
+  opens access by itself. It shows only what is sealed: name, method and the day the browser was added.
+  It names the end of access that was shown, and another end takes every choice away.
 - A changed entry shows only when somebody tries it. After that it can only be removed.
 - Each result of a removal has its sentence, also when the browser may come back after a restart.
 - "Revoke all" waits for nothing else and does not ask about the freeze. It is there also while "Turn on" or "Let
-  back in" still waits for the credential store, and ends that.
+  back in" still waits for the credential store, and ends that. After one of them got no answer it stays until access
+  is open or an end is answered.
 - Without a browser to let back in the dialog says why: after other addresses, or after a "Start over" that was not
   finished.
 - "Add a browser" is a named place for step 5d.
 
-Checks, with step 7b merged in: both typechecks, 2,353 of 2,353 root tests, 1,411 of 1,411 unit tests of the dashboard
-and 130 of 130 browser checks of the small run. 50 planted faults in a copy were each caught, 13 of them for the seal.
+Checks, with step 7b merged in: both typechecks, 2,353 of 2,353 root tests, 1,419 of 1,419 unit tests of the dashboard
+and 130 of 130 browser checks of the small run. 71 planted faults in a copy were each caught, 13 of them for the seal and
+21 for the changes after the review of the page.
 The root tests ran before the last changes, which touch only the page.
 
 Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
 
-Next permitted step: the security review of the seal and the review of the page.
+Next permitted step: the security review of the seal. The page was reviewed.

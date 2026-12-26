@@ -89,8 +89,7 @@ export const openedAgain = "Access was opened again after a revoke or a lock.";
 // What the machine says after a removal. isOn: access was on, so the other browsers count on the
 // file that allows access.
 export function removedText({ database, store, permit }: Extract<RemoteAnswer<"remove">, { ok: true }>, isOn: boolean): Said {
-  if (database || (store && permit !== "destroyed")) return { tone: "ok", text: "Removed." };
-  if (store) return { tone: "warn", text: "Removed. After a restart you have to let the other browsers back in." };
+  if (database || store) return permit !== "destroyed" ? { tone: "ok", text: "Removed." } : { tone: "warn", text: "Removed. After a restart you have to let the other browsers back in." };
   return { tone: "danger", text: `This removal was not saved. Remove it again after a restart.${
     isOn ? " You also have to let the other browsers back in then." : ""}` };
 }

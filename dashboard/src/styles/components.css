@@ -70,6 +70,7 @@
   /* Only the body scrolls, so what the dialog can do is always in sight. The
      padding keeps focus rings inside the scrolling box. */
   .dialog > form { display: flex; flex-direction: column; min-height: 0; }
+  .dialog { overflow-wrap: anywhere; }
   .dialog-body { position: relative; display: grid; gap: .875rem; min-height: 0; margin: -.25rem; padding: .25rem; overflow: auto; }
   .dialog-body ul { list-style: disc; padding-left: 1.25rem; }
   .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1.25rem; }

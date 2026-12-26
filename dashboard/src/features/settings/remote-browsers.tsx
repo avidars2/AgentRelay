@@ -13,8 +13,8 @@ const no = (reason: string) => ({ available: false as const, reason });
 type Row = Readonly<ManagedBrowser>;
 
 function RenameDialog({ remote, row, gate, hear }: { remote: Remote; row: Row; gate: Capability | undefined; hear: Hear }) {
-  const [name, setName] = useState(row.name), wanted = name.trim();
-  return <RemoteDialog trigger="Rename" label={`Rename ${row.name}`} title="Rename this browser" confirm="Save the name" gate={gate} onOpen={() => setName(row.name)}
+  const [name, setName] = useState(row.name), wanted = name.trim().replace(/\s+/g, " ");
+  return <RemoteDialog trigger="Rename" label={`Rename ${row.name}`} title={`Rename ${isolated(row.name)}`} confirm="Save the name" gate={gate} onOpen={() => setName(row.name)}
     missing={!wanted ? "Type a name first." : wanted === row.name ? "Nothing has changed." : null}
     send={async () => {
       const told = await remote.ask({ do: "rename", browser: row.id, name: wanted });
@@ -97,7 +97,7 @@ export function Events({ now }: { now: Known }) {
   const names = new Map(now.browsers.map(row => [row.id, row.name])), latest = now.events.toReversed();
   return <div className="settings-control">
     <ol className="settings-events" aria-label="Last events of remote access">{(all ? latest : latest.slice(0, few)).map((item, index) => <li key={latest.length - index}>
-      <span className="text-muted">{when(item.at)}</span> {item.event === "returned" && item.browser === null ? openedAgain : eventText[item.event] ?? "Something that this page does not know."}
+      <span className="text-muted">{when(item.at)}</span> {item.event === "returned" && item.browser === null ? openedAgain : Object.hasOwn(eventText, item.event) ? eventText[item.event] : "Something that this page does not know."}
       {item.browser !== null && <> <bdi>{names.get(item.browser) ?? "A browser that is no longer in the list"}</bdi></>}</li>)}</ol>
     {latest.length > few && <Button onClick={() => setAll(!all)}>{all ? "Show fewer events" : `Show all ${latest.length} events`}</Button>}
   </div>;

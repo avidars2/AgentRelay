@@ -41,16 +41,18 @@ const noEnd: Said = { tone: "danger", text: "Something stored is damaged, so not
 const signOf = (row: Row) => JSON.stringify([row.id, row.name, row.method, row.enrolledAt]);
 
 export function LetBackIn({ remote, now, gate, marks, hear }: { remote: Remote; now: Known; gate: Capability | undefined; marks: Marks; hear: Hear }) {
-  const [ticked, setTicked] = useState<readonly string[]>([]);
-  // The end that this dialog shows. After another one nothing is ticked any more.
+  // "nobody" is a choice too, so that no key opens access by itself. An empty list: nothing is chosen.
+  const [ticked, setTicked] = useState<readonly string[] | "nobody">([]);
+  // The end that this dialog shows. After another one nothing is chosen any more.
   const [shown, setShown] = useState({ epoch: now.epoch, again: false });
   if (shown.epoch !== now.epoch) {
     setShown({ epoch: now.epoch, again: true });
     setTicked([]);
   }
   const rows = now.browsers.filter(row => row.state === "suspended");
-  const chosen = rows.filter(row => ticked.includes(signOf(row)) && !flawOf(now, row, marks[row.id]));
-  return <RemoteDialog trigger="Let back in" title="Let browsers back in" confirm={chosen.length ? "Let back in" : "Turn on without a browser"} gate={gate}
+  const chosen = rows.filter(row => ticked !== "nobody" && ticked.includes(signOf(row)) && !flawOf(now, row, marks[row.id]));
+  return <RemoteDialog trigger="Let back in" title="Let browsers back in" confirm={ticked === "nobody" ? "Turn on without a browser" : "Let back in"} gate={gate}
+    missing={ticked === "nobody" || chosen.length ? null : rows.length ? "Choose who gets back in, or nobody." : "Tick the line first."}
     onOpen={() => { setTicked([]); setShown({ epoch: now.epoch, again: false }); }}
     send={async () => {
       if (shown.epoch === null) return noEnd;
@@ -59,16 +61,19 @@ export function LetBackIn({ remote, now, gate, marks, hear }: { remote: Remote; 
       return saidOf("let_back_in", told, now);
     }}>
     <p>First remove what you do not know. Then choose who gets back in. The others stay suspended.</p>
-    {shown.again && <p role="status" className="callout" data-tone="warn">Access was ended once more since you opened this. Nothing is ticked any more.</p>}
+    {shown.again && <p role="status" className="callout" data-tone="warn">Access was ended once more since you opened this. Nothing is chosen any more.</p>}
     {rows.length ? <fieldset className="settings-choices"><legend>Suspended browsers</legend>{rows.map(row => {
       const flaw = flawOf(now, row, marks[row.id]), sign = signOf(row), isOn = chosen.includes(row);
       return <label key={row.id} className="check">
         <input type="checkbox" checked={isOn} disabled={flaw !== null} title={flaw ?? undefined}
-          onChange={() => setTicked(isOn ? ticked.filter(item => item !== sign) : [...ticked, sign])} />
+          onChange={() => setTicked(old => old === "nobody" ? [sign] : isOn ? old.filter(item => item !== sign) : [...old, sign])} />
         <span><bdi>{row.name}</bdi><Sealed row={row} />{flaw && <small>{flaw}</small>}</span></label>;
     })}</fieldset> : <><p>No browser is suspended, so there is nobody to let back in. That is so after other addresses, because every browser was removed.
       You can turn access on now and add them again.</p>
       <p>It is also so after a “Start over” that was not finished. Then this does nothing and says so, and you start over again.</p></>}
+    <div className="settings-choices"><label className="check"><input type="checkbox" checked={ticked === "nobody"} onChange={() => setTicked(ticked === "nobody" ? [] : "nobody")} />
+      <span>Nobody yet<small>Access opens, and nobody gets in. {rows.length > 0 && "All of these stay suspended. "}Then you can add a browser{
+        rows.length > 0 && ", or let one back in later"}.</small></span></label></div>
     {rows.length > 0 && <Warning />}
   </RemoteDialog>;
 }
@@ -83,7 +88,9 @@ export function LetBackOne({ remote, now, row, mark, gate, hear }: {
       if (epoch === null) return noEnd;
       const told = await remote.ask({ do: "let_back_one", epoch, browser: row.id });
       hear(told);
-      return saidOf("let_back_one", told, now);
+      const said = saidOf("let_back_one", told, now);
+      // It goes on naming the end that it was opened for.
+      return said && told.kind === "answer" && !told.answer.ok && told.answer.why === "changed" ? { ...said, text: `${said.text} Close this and open it again.` } : said;
     }}>
     <p><strong><bdi>{row.name}</bdi></strong></p><p><Sealed row={row} /></p>
     <Warning />

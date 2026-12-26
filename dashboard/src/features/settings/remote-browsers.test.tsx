@@ -26,7 +26,9 @@ const list = () => within(panel()).getByRole("list", { name: "Remote browsers" }
 const entry = (name: string) => within(list()).getByText(name).closest("li")!;
 const fact = (name: string) => within(panel()).getByText(name, { selector: "dt" }).parentElement!;
 const notices = () => screen.getByRole("region", { name: "Results of your actions" });
-const ticks = () => within(dialog()).queryAllByRole("checkbox") as HTMLInputElement[];
+// The browsers that can be chosen. "Nobody yet" is a line of its own.
+const nobody = () => within(dialog()).getByRole<HTMLInputElement>("checkbox", { name: /^Nobody yet/ });
+const ticks = () => (within(dialog()).queryAllByRole("checkbox") as HTMLInputElement[]).filter(item => !/^Nobody yet/.test(item.closest("label")!.textContent!));
 type User = ReturnType<typeof userEvent.setup>;
 
 // between: answers in place of the double, or null to let it answer.
@@ -91,6 +93,17 @@ test("a new name is sent as it was typed without the spaces around it, and a ref
   expect(entry("Hall phone")).toBeVisible();
 });
 
+test("spaces inside a name are joined, the dialog names the browser, and an unknown event has words", async () => {
+  const { user, sent } = await show(undefined, (wanted, double) => wanted ? null : double().then(answer => ({ status: 200,
+    body: { ...answer!.body as RemoteAccess, events: [{ at: 1, event: "constructor", browser: null }] } })));
+  expect(fact("Last events")).toHaveTextContent("Something that this page does not know.");
+  await user.click(button("Rename Pocket phone"));
+  expect(dialog()).toHaveAccessibleName("Rename \u2068Pocket phone\u2069");
+  await user.keyboard("{Escape}");
+  await rename(user, "Pocket phone", " Hall   phone ");
+  expect(sent.at(-1)).toEqual({ do: "rename", browser: id(1), name: "Hall phone" });
+});
+
 test("an entry that was changed is known only after a try, and then it can only be removed", async () => {
   const { user } = await show("Revoked, and one entry was changed");
   expect(entry("Kitchen tablet")).not.toHaveTextContent("Its entry was changed.");
@@ -120,6 +133,10 @@ test("a removal sends the id, and each of the answers has its sentence", async (
   for (const [database, store, permit, isOn, text, tone] of [
     [true, true, "kept", true, "Removed.", "ok"], [true, false, "kept", true, "Removed.", "ok"],
     [false, true, "destroyed", true, "Removed. After a restart you have to let the other browsers back in.", "warn"],
+    // The permit is gone, whatever the database says.
+    [true, true, "destroyed", true, "Removed. After a restart you have to let the other browsers back in.", "warn"],
+    [true, false, "destroyed", true, "Removed. After a restart you have to let the other browsers back in.", "warn"],
+    [true, true, "failed", true, "Removed.", "ok"],
     [false, false, "destroyed", true, lost + back, "danger"], [false, false, "failed", true, lost + back, "danger"],
     [false, true, "failed", false, "Removed.", "ok"], [false, false, "failed", false, lost, "danger"]
   ] as const) expect(removedText({ ok: true, saved: database || store, database, store, permit }, isOn), `${database} ${store} ${permit} ${isOn}`).toEqual({ tone, text });
@@ -201,6 +218,7 @@ test("Revoke all ends what is still opening access", async () => {
     const { user, sent } = await show(situation, (request, double) => request?.do === wanted
       ? new Promise(done => { release = () => { void says({ ok: false, why: "changed" })(request, double).then(done); }; }) : null);
     await user.click(button(open));
+    if (wanted === "let_back_in") await user.click(nobody());
     await user.click(button(press, dialog()));
     await user.keyboard("{Escape}");
     expect(isOff(button("Revoke all")), situation).toBe(false);
@@ -251,11 +269,13 @@ test("opening it again starts without a tick, and it says when it lets nobody in
   await user.click(button("Let back in"));
   await user.click(ticks()[1]!);
   await user.click(ticks()[1]!);
-  expect(within(dialog()).queryByRole("button", { name: "Let back in" })).toBeNull();
+  expect(isOff(button("Let back in", dialog()))).toBe(true);
+  expect(button("Let back in", dialog())).toHaveAccessibleDescription("Choose who gets back in, or nobody.");
   await user.click(ticks()[1]!);
   await user.click(button("Keep as is", dialog()));
   await user.click(button("Let back in"));
   expect(ticks().some(item => item.checked)).toBe(false);
+  await user.click(nobody());
   await user.click(button("Turn on without a browser", dialog()));
   expect(sent).toEqual([{ do: "let_back_in", epoch: 3, browsers: [] }]);
   await situation("Revoked, and no browser is left");
@@ -264,9 +284,104 @@ test("opening it again starts without a tick, and it says when it lets nobody in
   expect(dialog()).toHaveTextContent("also so after a “Start over” that was not finished");
 });
 
+test("no key opens access before somebody or nobody is chosen", async () => {
+  for (const name of ["Revoked", "Revoked, and no browser is left"]) {
+    const { user, sent } = await show(name);
+    button("Let back in").focus();
+    await user.keyboard("{Enter}");
+    expect(dialog()).toBeVisible();
+    await user.keyboard("{Enter}{Enter}");
+    expect(sent, name).toEqual([]);
+    expect(isOff(button("Let back in", dialog()))).toBe(true);
+    expect(dialog()).toHaveTextContent("Access opens, and nobody gets in.");
+    expect(/All of these stay suspended/.test(dialog().textContent!)).toBe(name === "Revoked");
+    nobody().focus();
+    await user.keyboard(" {Enter}");
+    expect(sent, name).toMatchObject([{ do: "let_back_in", browsers: [] }]);
+    cleanup();
+    source.close();
+  }
+  await show();
+});
+
+test("nobody and a browser are never chosen together", async () => {
+  const { user, sent } = await show("Revoked");
+  await user.click(button("Let back in"));
+  await user.click(ticks()[0]!);
+  await user.click(ticks()[1]!);
+  await user.click(nobody());
+  expect([nobody().checked, ...ticks().map(item => item.checked)]).toEqual([true, false, false]);
+  expect(button("Turn on without a browser", dialog())).toBeVisible();
+  await user.click(ticks()[1]!);
+  expect([nobody().checked, ...ticks().map(item => item.checked)]).toEqual([false, false, true]);
+  await user.click(nobody());
+  await user.click(nobody());
+  expect([nobody().checked, ...ticks().map(item => item.checked)]).toEqual([false, false, false]);
+  expect(isOff(button("Let back in", dialog()))).toBe(true);
+  await user.click(ticks()[1]!);
+  await user.click(button("Let back in", dialog()));
+  expect(sent).toEqual([{ do: "let_back_in", epoch: 3, browsers: [id(2)] }]);
+});
+
+test("another end takes nobody away too, and one browser is let back in only against the end that was shown", async () => {
+  let epoch = 3;
+  const answers = (wanted: RemoteRequest | undefined, double: SendRemote) => wanted
+    ? says({ ok: false, why: "changed" }, { epoch })(wanted, double)
+    : double().then(answer => ({ status: 200, body: { ...answer!.body as RemoteAccess, epoch } }));
+  const first = await show("Revoked", answers);
+  await first.user.click(button("Let back in"));
+  await first.user.click(nobody());
+  epoch = 5;
+  await situation("Revoked");
+  expect(nobody().checked).toBe(false);
+  expect(dialog()).toHaveTextContent("Access was ended once more since you opened this. Nothing is chosen any more.");
+  await first.user.click(button("Let back in", dialog()));
+  await first.user.keyboard("{Enter}");
+  expect(first.sent).toEqual([]);
+  cleanup();
+  source.close();
+  epoch = 3;
+  const { user, sent } = await show("On, and one browser is suspended", answers);
+  await user.click(button("Let Hall screen back in"));
+  epoch = 5;
+  await situation("On, and one browser is suspended");
+  await user.click(button("Let back in", dialog()));
+  expect(sent).toEqual([{ do: "let_back_one", epoch: 3, browser: id(6) }]);
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Close this and open it again.");
+});
+
+test("Revoke all stays while a request that opens access has no answer, until an end is answered", async () => {
+  let isLost = true;
+  const { user, sent } = await show("Revoked", (wanted, double) => wanted?.do === "let_back_in" && isLost ? Promise.resolve({ status: 500, body: null })
+    : wanted?.do === "revoke" ? says({ ok: true, saved: true } as RemoteAnswer)(wanted, double) : null);
+  expect(names()).not.toContain("Revoke all");
+  await user.click(button("Let back in"));
+  await user.click(ticks()[0]!);
+  await user.click(button("Let back in", dialog()));
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
+  await user.keyboard("{Escape}");
+  expect(isOff(button("Revoke all"))).toBe(false);
+  await situation("Revoked");
+  expect(names()).toContain("Revoke all");
+  isLost = false;
+  await user.click(button("Revoke all"));
+  await user.click(button("Revoke all", dialog()));
+  expect(sent.map(item => item.do)).toEqual(["let_back_in", "revoke"]);
+  expect(names()).not.toContain("Revoke all");
+});
+
+test("a second press while the first waits sends nothing", async () => {
+  const { user, sent } = await show(undefined, wanted => wanted ? new Promise(() => {}) : null);
+  await user.click(button("Revoke all"));
+  await user.click(button("Revoke all", dialog()));
+  await user.click(button("Waiting for the answer", dialog()));
+  expect(sent).toEqual([{ do: "revoke" }]);
+});
+
 test("after a Start over that was not finished the return says that it was not", async () => {
   const { user } = await show("Revoked, and no browser is left", (wanted, double) => wanted ? says({ ok: false, why: "not_set_up" })(wanted, double) : null);
   await user.click(button("Let back in"));
+  await user.click(nobody());
   await user.click(button("Turn on without a browser", dialog()));
   expect(within(dialog()).getByRole("alert")).toHaveTextContent("“Start over” was not finished, so there are no keys yet. Nobody was let in. Start over again.");
 });
