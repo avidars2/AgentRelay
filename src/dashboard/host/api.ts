@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import type { LocalRemote } from "../../../dashboard/src/live/contracts/remote.js";
 import { limits, paths, type SessionReply } from "../../../dashboard/src/live/contracts/wire.js";
 import type { createAccess, Door } from "./access.js";
 import type { Gate } from "./gate.js";
@@ -44,15 +45,21 @@ function readJson(req: IncomingMessage, limit: number, usual = limit, allowed = 
 const close = { connection: "close" };
 const isRolePrompt = (value: unknown) => typeof value === "object" && value !== null && "kind" in value && value.kind === "role_prompt";
 
-// The three HTTP endpoints. Every one passes the gate before it reads a
+// Far more than a password, or the ids of all browsers.
+const remoteBytes = 8_192;
+
+// The HTTP endpoints. Every one passes the gate before it reads a
 // body. Nothing from the request but the JSON body reaches a provider.
 export function createApi(options: {
   gate: Gate;
   // Turns the launch token of a link into a session.
   exchange: ReturnType<typeof createAccess>["exchange"];
   door: Door;
+  // Absent: remote access is not part of this service, and its path is one that nobody knows.
+  // It is given to this route and to no door, so nothing that a remote browser sends gets there.
+  localRemote?: LocalRemote | undefined;
 }) {
-  const { gate, exchange, door } = options;
+  const { gate, exchange, door, localRemote } = options;
 
   const wrongMethod = (res: ServerResponse, allow: string) => send(res, 405, { error: "method" }, { allow });
 
@@ -103,12 +110,33 @@ export function createApi(options: {
     answer(res, door.history(pass.session!, query));
   }
 
+  async function remote(req: IncomingMessage, res: ServerResponse, { read, ask }: LocalRemote) {
+    if (req.method === "GET") {
+      const pass = gate.admit(req, { write: false, proof: "header" });
+      if ("status" in pass) return send(res, pass.status, { error: pass.error });
+      return send(res, 200, read());
+    }
+    if (req.method !== "POST") return wrongMethod(res, "GET, POST");
+    const needs = { write: true, proof: "header" } as const;
+    const pass = gate.admit(req, needs);
+    if ("status" in pass) return send(res, pass.status, { error: pass.error });
+    const body = await readJson(req, remoteBytes);
+    if ("status" in body) return send(res, body.status, { error: "body" }, close);
+    // The body may take its time. The session can end while it arrives.
+    const still = gate.admit(req, needs);
+    if ("status" in still) return send(res, still.status, { error: still.error }, close);
+    const reply = await ask(body.value);
+    // What was wrong is not said. It could repeat a password.
+    if (!res.destroyed) send(res, reply ? 200 : 400, reply ?? { error: "request" });
+  }
+
   // path is the exact request path. query is the raw text after "?".
   return async function api(req: IncomingMessage, res: ServerResponse, path: string, query: string) {
     res.setHeader("cache-control", "no-store");
     if (path === paths.session) return session(req, res);
     if (path === paths.intents) return intents(req, res);
     if (path === paths.history) return history(req, res, query);
+    if (path === paths.remote && localRemote) return remote(req, res, localRemote);
     // Events exist only as an authenticated WebSocket upgrade.
     if (path === paths.events) return send(res, 426, { error: "upgrade" }, { upgrade: "websocket" });
     send(res, 404, { error: "not_found" });
