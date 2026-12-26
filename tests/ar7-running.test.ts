@@ -8,7 +8,7 @@ import { receivedRefusal } from "../dashboard/src/shared/received.js";
 import { openRunning } from "../src/dashboard/transfer/running-store.js";
 import { madeUpToken } from "./ar7-kit.js";
 import { stranger } from "./ar7-talk-kit.js";
-import { before, cut, day, done, files, folderOf, goOn, join, long, minute, relinked, sites, stands, through, until, waits, type Site } from "./ar7-running-kit.js";
+import { before, cut, day, done, files, folderOf, goOn, join, long, minute, relinked, site, sites, stands, through, until, waits, type Site } from "./ar7-running-kit.js";
 
 const arrivedAt = (one: Site, id: string) => one.line(id).path!;
 // Both sides say the same, in the row that goes on and in the record.
@@ -340,7 +340,7 @@ test("his no to that question ends it, and the other computer drops its part", l
   await empty(b);
 });
 
-test("the yes holds only for the same files, and a chat that he silenced is not asked about", long, async t => {
+test("the yes holds only for the same files, and what he had said yes to is not asked about again", long, async t => {
   const { a, b } = await sites(t), { path, ask } = await folderOf(a, 3);
   at(a, 1, () => id, () => { a.control.tier = "A"; });
   let id = "";
@@ -500,7 +500,7 @@ test("a secret in a late piece and a folder that got another file end it, and no
 
 // Several -------------------------------------------------------------------------------------------------
 
-test("two run at a time, the others wait their turn, and a fifth is not taken", long, async t => {
+test("two run at a time, and the others wait their turn", long, async t => {
   const { a, b } = await sites(t), made = [];
   let most = 0, open = () => {};
   const opened = new Promise<void>(go => { open = go; });
@@ -576,6 +576,26 @@ test("at most fifty of these words wait for one computer, for seven days, and ea
   await new Promise(soon => setTimeout(soon, 100));
   assert.deepEqual(heard, ids.slice(30));
   off();
+});
+
+test("a computer that does not answer such a word hears it once at each new link, until it answers", long, async t => {
+  const a = await site(t, "Studio"), c = await stranger(a as never), id = crypto.randomUUID(), said: unknown[] = [];
+  openRunning(a.db).tell(c.machine, id, a.clock.now);
+  // It ends with the link.
+  const listen = async () => { for (;;) { const body = await c.told(); if (body.op === "files_over") said.push(body.id); } };
+  for (const times of [1, 2]) {
+    c.link.socket.destroy();
+    await until(() => !a.row(c.machine)?.connected, "the link to go");
+    a.review();
+    await c.relink();
+    listen().catch(() => {});
+    await until(() => said.length === times, `word ${times}`);
+    for (let n = 0; n < 5; n++) a.review();
+    await new Promise(soon => setTimeout(soon, 150));
+    assert.deepEqual([said, a.toTell()], [Array.from({ length: times }, () => id), [id]]);
+  }
+  c.tell({ op: "files_over_heard", id });
+  await until(() => a.toTell().length === 0, "the answer to count");
 });
 
 test("when the received folder cannot give the name, the files stay and it is tried again", long, async t => {
