@@ -1,7 +1,7 @@
 // The page's side of the minutes after a proof. The service decides, and the page only follows it.
 import { expect, test } from "vitest";
 import type { Intent, Outcome } from "../contracts";
-import { chooseLeaving, createCover, endsOnLeaving, wasReloaded, type CoverTime, type Told } from "../shared/cover";
+import { browserLeaving, browserTabs, chooseLeaving, createCover, endsOnLeaving, wasReloaded, type CoverTime, type Told } from "../shared/cover";
 import { changedMeanwhile, remoteProofNeeded } from "../shared/remote-role";
 
 const first = "a".repeat(43), second = "b".repeat(43);
@@ -9,12 +9,12 @@ const time: CoverTime = { until: 900_000, count: 0 };
 const intent: Intent = { kind: "freeze", enabled: false, policyVersion: 1, operationId: "op-1", expectedVersion: 1 };
 const done: Outcome = { status: "confirmed", duplicate: false, version: 2, summary: "Resumed." };
 
-function page({ reloaded = false, leaves = false }: { reloaded?: boolean; leaves?: boolean } = {}) {
-  const told: Told[] = [], ends: ((done: boolean) => void)[] = [], sent: [Intent, string, number][] = [];
+function page({ reloaded = false, leaves = false, deaf = false }: { reloaded?: boolean; leaves?: boolean; deaf?: boolean } = {}) {
+  const told: Told[] = [], ends: (() => void)[] = [], sent: [Intent, string, number][] = [];
   let hear!: (what: unknown) => void, hide!: () => void, hidden = false;
   const answers: Outcome[] = [], refusals: string[] = [];
   const cover = createCover({
-    end: () => new Promise(answer => { ends.push(answer); }),
+    end: () => new Promise<void>(answer => { ends.push(answer); }),
     send: async (...what) => {
       sent.push(what);
       const outcome = answers.shift() ?? done;
@@ -22,7 +22,7 @@ function page({ reloaded = false, leaves = false }: { reloaded?: boolean; leaves
     }
   }, {
     reloaded, endsOnLeaving: () => leaves,
-    tabs: { tell: what => { told.push(what); }, hear(call) { hear = call; }, close() {} },
+    tabs: { tell(what) { if (deaf) throw Error("closed"); told.push(what); }, hear(call) { hear = call; }, close() {} },
     leaving: { hidden: () => hidden, onHidden(call) { hide = call; return () => {}; } }
   });
   return { cover, told, ends, sent, answers, refusals, hear: (what: unknown) => hear(what), hide() { hidden = true; hide(); }, setHidden() { hidden = true; } };
@@ -86,7 +86,7 @@ test("a page that was loaded again ends the time after its first view, once, and
   expect(ends).toHaveLength(1);
   expect(cover.state().end).toBe("asked");
   cover.account(null);
-  ends[0]!(true);
+  ends[0]!();
   await tick();
   expect(cover.state()).toEqual({ time: null, held: false, end: "no" });
   // The next connection owes nothing.
@@ -107,16 +107,48 @@ test("an end without an answer is not shown as an end, and is asked for again wi
   expect(told.at(-1)).toEqual({ over: true });
   expect(cover.state()).toEqual({ time, held: false, end: "asked" });
   expect((await cover.send(intent, 7)).status).toBe("untouched");
-  ends[0]!(false);
+  ends[0]!();
   await tick();
   expect(cover.state()).toEqual({ time, held: false, end: "open" });
   cover.viewed();
   expect(ends).toHaveLength(2);
-  ends[1]!(true);
+  cover.account(null);
+  ends[1]!();
   await tick();
   expect(cover.state().end).toBe("no");
   cover.viewed();
   expect(ends).toHaveLength(2);
+});
+
+test("an account for another reason that crosses the end is not the end, and it is asked for again", async () => {
+  const { cover, ends } = page();
+  cover.arrived(first);
+  cover.account(time);
+  void cover.end();
+  // Of a covered action of another tab. Then the line breaks, and the service never got the end.
+  cover.account({ ...time, count: 1 });
+  ends[0]!();
+  await tick();
+  expect(cover.state()).toEqual({ time: { ...time, count: 1 }, held: false, end: "open" });
+  cover.account({ ...time, count: 1 });
+  cover.viewed();
+  expect(ends).toHaveLength(2);
+  expect(cover.state().end).toBe("asked");
+  // The answer to this one is lost too, but the next account says that it is over.
+  ends[1]!();
+  await tick();
+  cover.account(null);
+  expect(cover.state()).toEqual({ time: null, held: false, end: "no" });
+  cover.viewed();
+  expect(ends).toHaveLength(2);
+});
+
+test("a tab that cannot be told does not keep the end from the service", () => {
+  const { cover, ends } = page({ deaf: true });
+  cover.arrived(first);
+  cover.account(time);
+  void cover.end();
+  expect(ends).toHaveLength(1);
 });
 
 test("a new proof is not ended by the question about the time before", async () => {
@@ -126,7 +158,7 @@ test("a new proof is not ended by the question about the time before", async () 
   void cover.end();
   cover.arrived(second);
   cover.account(time);
-  ends[0]!(false);
+  ends[0]!();
   await tick();
   cover.viewed();
   expect(ends).toHaveLength(1);
@@ -203,4 +235,29 @@ test("a page counts as loaded again when this tab had it before, or when that ca
   expect(wasReloaded(() => kept, () => "navigate")).toBe(true);
   for (const kind of ["reload", "back_forward", undefined]) expect(wasReloaded(() => storage(), () => kind), kind).toBe(true);
   expect(wasReloaded(broken, () => "navigate")).toBe(true);
+});
+
+test("the tabs of one workspace hear each other over the channel of the browser, and those of another do not", async () => {
+  const [one, two, other] = [browserTabs("a"), browserTabs("a"), browserTabs("b")], heard: [string, unknown][] = [];
+  two.hear(what => { heard.push(["two", what]); });
+  other.hear(what => { heard.push(["other", what]); });
+  one.tell({ over: true });
+  await expect.poll(() => heard).toEqual([["two", { over: true }]]);
+  for (const tab of [one, two, other]) tab.close();
+});
+
+test("only a page that becomes hidden counts as left", () => {
+  let left = 0, state = "visible";
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  const off = browserLeaving.onHidden(() => { left++; });
+  const turn = (next: string) => { state = next; document.dispatchEvent(new Event("visibilitychange")); };
+  turn("visible");
+  expect(left).toBe(0);
+  turn("hidden");
+  expect([left, browserLeaving.hidden()]).toEqual([1, true]);
+  turn("visible");
+  off();
+  turn("hidden");
+  expect(left).toBe(1);
+  delete (document as { visibilityState?: unknown }).visibilityState;
 });

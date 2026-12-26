@@ -28,10 +28,11 @@ export type Cover = {
 export type CoveringSource = WorkspaceSource & { readonly cover: Cover };
 export const coverOf = (source: WorkspaceSource): Cover | null => "cover" in source ? (source as CoveringSource).cover : null;
 
-// What the page needs from the connection. Neither may stay without an answer.
+// What the page needs from the connection. Neither promise may stay open.
 export type CoverLine = {
-  // Sends end_window. True once an "account" came after it, and false without a connection.
-  end(): Promise<boolean>;
+  // Sends end_window. Settles once its "account" was handed over, or when none will come. What it gives
+  // is not looked at: only account(null) is the end, because an "account" for another reason can cross it.
+  end(): Promise<unknown>;
   // Sends a covered action. outcome is as careful as that of submit(). refused: what the service said when
   // it did nothing at this attempt, also where outcome is unknown because of an attempt before it.
   send(intent: Intent, value: string, policyVersion: number): Promise<{ outcome: Outcome; refused: string | null }>;
@@ -63,17 +64,18 @@ export function createCover(line: CoverLine, { reloaded, tabs, leaving, endsOnLe
   async function ask() {
     const mine = ++asking;
     change({ end: "asked" });
-    let done = false;
-    try { done = await line.end(); } catch { /* as without an answer */ }
-    // A new time has begun, or it was asked again.
-    if (mine !== asking) return;
-    if (done) owed = false;
-    change({ end: done ? "no" : "open" });
+    try { await line.end(); } catch { /* as without an answer */ }
+    // It has ended, a new time has begun, or it was asked again.
+    if (mine === asking) change({ end: "open" });
+  }
+  // A tab that cannot be told must not keep the service from hearing it.
+  function tell(what: Told) {
+    try { tabs.tell(what); } catch { /* it asks for a touch, or its value is refused */ }
   }
   async function end() {
     owed = true;
     value = null;
-    tabs.tell({ over: true });
+    tell({ over: true });
     await ask();
   }
   const leave = () => { if (value !== null && endsOnLeaving()) void end(); };
@@ -111,7 +113,7 @@ export function createCover(line: CoverLine, { reloaded, tabs, leaving, endsOnLe
       // What was owed was about the time before, and that is over.
       owed = false;
       asking++;
-      tabs.tell({ value: next });
+      tell({ value: next });
       change({ end: "no" });
       if (leaving.hidden()) leave();
     },
@@ -119,9 +121,10 @@ export function createCover(line: CoverLine, { reloaded, tabs, leaving, endsOnLe
     account(time: CoverTime | null) {
       // Without a time there is nothing for the value to open.
       if (!time) value = null;
-      // The answer to the end that this page had asked for was lost, and the end is there.
-      if (!time && state.end === "open") {
+      // The end that this page has asked for, also when the answer to that was lost.
+      if (!time && state.end !== "no") {
         owed = false;
+        asking++;
         return change({ time, end: "no" });
       }
       change({ time });

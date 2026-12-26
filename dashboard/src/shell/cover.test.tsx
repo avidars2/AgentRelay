@@ -52,7 +52,7 @@ test("the dialog says before the tap what a proof opens, and then what goes with
   expect(dialog()).toHaveTextContent("This needs your passkey.");
   await send();
   await gone();
-  expect(strip()).toHaveTextContent(/No touch for most actions until \d\d:\d\d\. 5 min left\./);
+  expect(strip()).toHaveTextContent(/No touch for most actions until \d\d:\d\d\. [45] min left\./);
   await ask(build, "Seen too");
   expect(dialog()).toHaveTextContent(`${inTime} Your last proof counts for this until`);
   expect(dialog()).not.toHaveTextContent("This needs your passkey.");
@@ -64,6 +64,39 @@ test("the dialog says before the tap what a proof opens, and then what goes with
   expect(page.workspace().outcomeOf(page.covered[0]!.operationId)?.status).toBe("confirmed");
   expect(page.asked).toHaveLength(1);
   expect(strip()).toHaveTextContent("1 action so far.");
+});
+
+test("the time left is rounded down, and the last minute says that it is less than one", async () => {
+  const page = await at("Approvals pending", "Approvals"), { now } = page.workspace().view;
+  const shows = async (ms: number) => {
+    const state = { time: { until: now + ms, count: 0 }, held: true, end: "no" } as const;
+    page.source.cover.state = () => state;
+    // Any change draws it again.
+    await act(async () => { page.workspace().setFilters({ search: `${ms}` }); });
+    return strip()!.textContent!.replace(/^.*?\d\d:\d\d\. | ?End now.*$/g, "");
+  };
+  for (const [ms, says] of [[300_000, "5 min left."], [299_999, "4 min left."], [271_000, "4 min left."], [60_000, "1 min left."], [59_999, "Under a minute left."], [1, "Under a minute left."],
+    [0, "It ends now."], [7_199_999, "1 h 59 min left."]] as const) expect(await shows(ms), `${ms}`).toBe(says);
+});
+
+test("a covered action names the versions of the view that he read, and not those of the newest one", async () => {
+  const page = await at("Approvals pending", "Approvals");
+  await proving(page);
+  const calls: [number, number][] = [], { send: sending } = page.source.cover;
+  page.source.cover.send = (intent, policyVersion) => { calls.push([intent.expectedVersion, policyVersion]); return sending(intent, policyVersion); };
+  await ask(build);
+  const { version, policyVersion } = page.workspace().view;
+  // Something that changes neither the rules nor this task, while the dialog is open.
+  await act(async () => { await page.workspace().submit({ kind: "message", to: { kind: "role", role: "builder" }, text: "Hello", taskId: null, replyTo: null, ackRequested: false }); });
+  expect(page.workspace().view.version).toBeGreaterThan(version);
+  await send();
+  await gone();
+  expect(calls).toEqual([[version, policyVersion]]);
+  // A dialog about old rules sends nothing, so this asks below it.
+  calls.length = 0;
+  const { view } = page.workspace();
+  await act(async () => { await page.workspace().sendCovered({ kind: "freeze", enabled: false, policyVersion: 1 }, { version: view.version - 1, policyVersion: view.policyVersion - 1 }); });
+  expect(calls).toEqual([[view.version - 1, view.policyVersion - 1]]);
 });
 
 test("End now ends it for the next action", async () => {
@@ -213,7 +246,7 @@ test("the dialog of a deploy asks for its touch while the time runs", async () =
   expect(page.covered).toEqual([]);
 });
 
-test("the service has the last word on what is covered", async () => {
+test("a refusal of a covered action is shown as not done", async () => {
   const page = await at("Approvals pending", "Approvals");
   await proving(page);
   await ask(build);

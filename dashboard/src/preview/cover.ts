@@ -12,10 +12,9 @@ export function previewCover(service: { online(): boolean; now(): number; send(i
   const line: CoverLine = {
     async end() {
       await null;
-      if (!service.online()) return false;
+      if (!service.online()) return;
       open = null;
       account();
-      return true;
     },
     async send(intent, value, policyVersion) {
       await null;

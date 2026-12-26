@@ -2702,7 +2702,8 @@ preview has a double.
 - The page takes the end of the time from the service and never from its own clock. Nothing is shown as covered before the
   service has said so. When the time ends while a dialog is open, the dialog says so and waits for a new request.
 - The time left and "End now" stand above every page while the time runs, also when only another tab can use it. An end
-  without an answer is shown as not confirmed and is asked for again.
+  counts only when the service names no time any more. Until then it is shown as not confirmed and is asked for again. The
+  time left is rounded down.
 - A reload ends the time for every tab of the browser. The value goes to other tabs only when it arrives. No tab can ask
   for it.
 - "End the time when I leave this page" is off at first and is kept in the browser. A stored choice that cannot be read
