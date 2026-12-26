@@ -172,6 +172,8 @@ test("an action is handed over and its outcome shown, and a refusal too", async 
   await page.getByRole("button", { name: "Freeze all", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const send = dialog.getByRole("button", { name: "Freeze all", exact: true });
+  // By the stylesheet of the page, because the policy stops the style of the dialog library.
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe("hidden");
   await send.click();
   await expect(dialog.getByText("This action is not allowed from here. This attempt did nothing.")).toBeVisible();
   // A refusal leaves the dialog open, so the next press is in it.
@@ -179,6 +181,7 @@ test("an action is handed over and its outcome shown, and a refusal too", async 
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("region", { name: "Results of your actions" }).getByText("All work is frozen.")).toBeVisible();
   const [first, second] = got.map(text => JSON.parse(text.body) as { kind: string; enabled: boolean; operationId: string });
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe("visible");
   expect(first).toMatchObject({ kind: "freeze", enabled: true });
   expect(first!.operationId).toMatch(/^relay:[0-9a-f-]{36}$/);
   expect(second!.operationId).not.toBe(first!.operationId);

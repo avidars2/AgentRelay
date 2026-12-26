@@ -1,15 +1,15 @@
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode
 } from "react";
 import {
   capability, readsAsOperator, scenarios, sections, variations,
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
+import { createActions, type Actions, type Notice, type Settled } from "./actions";
 import { elsewhere } from "./elsewhere";
-import { clock } from "./format";
 import { operatorAt } from "./own";
-import { plainText, readable, readableOutcome } from "./plain-text";
+import { plainText, readable } from "./plain-text";
 import { settleDrafts } from "./role-prompt-drafts";
 import { isPreview, type PreviewSource } from "./preview";
 
@@ -21,17 +21,7 @@ export type TaskFilters = {
   search: string; agent: string; repository: string; machine: string;
   milestone: string; priority: string; layout: "board" | "table";
 };
-export type Notice = {
-  id: string; tone: "ok" | "danger" | "unknown"; title: string; text: string;
-  // Present when no answer arrived. Retry reuses the same operation.
-  intent?: Intent;
-  // How often it was tried again without a settled answer, and the same in words.
-  tries?: number;
-  again?: string;
-};
-
-export type Settled = Exclude<Outcome, { status: "unknown" }>;
-const settledKept = 50;
+export type { Notice, Settled };
 
 export type Workspace = {
   view: WorkspaceView;
@@ -116,20 +106,20 @@ export function writeHash(variation: Variation, section: Section, scenario: Scen
 // A session from before the rule for names can still have one that reads like him.
 const agentName = (name: string | undefined) => name !== undefined && readsAsOperator(name) ? `Agent “${name}”` : name;
 
-export function WorkspaceProvider({ source, view, connection, children }: {
+export function WorkspaceProvider({ source, view, connection, actions: given, children }: {
   source: WorkspaceSource; view: WorkspaceView; connection: Connection; children: ReactNode;
+  // From whoever keeps them longer than this view. Without it they end with it.
+  actions?: Actions;
 }) {
   const preview = isPreview(source) ? source : null;
   const [place, setPlace] = useState(() => readHash(location.hash));
   const [selection, setSelection] = useState(nothing);
   const [filters, updateFilters] = useState(noFilters);
   const [drafts, updateDrafts] = useState<Record<string, unknown>>({});
-  const [notices, setNotices] = useState<Notice[]>([]);
-  const [settled, setSettled] = useState<[string, Settled][]>([]);
-  const [busy, setBusy] = useState(0);
+  const [own] = useState(createActions);
+  const actions = given ?? own;
+  const { notices, settled, busy } = useSyncExternalStore(actions.subscribe, actions.state);
   const scenario = preview?.scenario ?? null;
-  // Late answers from before a reset belong to a workspace that is gone.
-  const generation = useRef(0);
   // What every section, dialog and notice shows. nameOf reads the names as they were given.
   const shown = useMemo(() => readable(view), [view]);
   const latest = useRef(shown);
@@ -158,14 +148,12 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   // A new seed is a different workspace. Keep only where the operator is.
   const restart = useCallback((run: (source: PreviewSource) => void) => {
     if (!preview) return;
-    generation.current++;
     setSelection(nothing);
     updateDrafts({});
     updateFilters(noFilters);
-    setNotices([]);
-    setSettled([]);
+    actions.clear();
     run(preview);
-  }, [preview]);
+  }, [preview, actions]);
 
   useEffect(() => {
     const follow = () => {
@@ -180,51 +168,10 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     return () => removeEventListener("hashchange", follow);
   }, [preview, restart]);
 
-  const send = useCallback(async (intent: Intent): Promise<Outcome> => {
-    const started = generation.current;
-    setBusy(count => count + 1);
-    let outcome: Outcome;
-    try {
-      outcome = readableOutcome(await source.submit(intent));
-    } catch {
-      outcome = { status: "unknown", message: "The service did not answer." };
-    }
-    setBusy(count => count - 1);
-    if (started !== generation.current) return outcome;
-    if (outcome.status === "confirmed") updateDrafts(all => settleDrafts(all, intent));
-    if (outcome.status !== "unknown") {
-      const answer = outcome;
-      setSettled(all => [[intent.operationId, answer] as [string, Settled],
-        ...all.filter(([id]) => id !== intent.operationId)].slice(0, settledKept));
-    }
-    const notice: Notice = outcome.status === "confirmed"
-      ? { id: intent.operationId, tone: "ok", title: "Confirmed", text: outcome.summary }
-      : outcome.status === "denied"
-        ? { id: intent.operationId, tone: "danger", title: "Not done", text: outcome.message }
-        : { id: intent.operationId, tone: "unknown", title: "No answer. It may have happened.",
-            text: outcome.message, intent };
-    // Never drop an unresolved one. It holds the only safe way to retry.
-    // The answer to a retry has the same operation and takes the place of its notice.
-    setNotices(all => {
-      const before = all.find(item => item.id === notice.id);
-      const tries = (before?.tries ?? 0) + 1;
-      // The same words again would tell nobody that anything happened. What the
-      // service says stays: it can know that the action was done, or what to check.
-      const again = `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(latest.current.now)}.`;
-      const now = before?.intent && notice.intent
-        ? { ...notice, tries, again, text: `${again} ${notice.text.trim() || "Still no answer."}` } : notice;
-      return [...before ? [] : [now], ...all.flatMap(item =>
-        item === before ? [now] : item.tone === "ok" ? [] : [item])
-      ].filter((item, index) => index < 5 || item.intent || item === now);
-    });
-    return outcome;
-  }, [source]);
-
-  const tell = useCallback((title: string, text: string) =>
-    setNotices(all => [{ id: crypto.randomUUID(), tone: "danger", title, text }, ...all]), []);
-  const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
+  const send = useCallback((intent: Intent): Promise<Outcome> => actions.send(source, intent, () => latest.current.now,
+    () => updateDrafts(all => settleDrafts(all, intent))), [source, actions]);
   const value = useMemo<Workspace>(() => ({
-    view: shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss, tell,
+    view: shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss: actions.dismiss, tell: actions.tell,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -260,6 +207,6 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
       : agentName(view.agents.find(item => item.id === id)?.name)
         ?? view.machines.find(item => item.id === id)?.name ?? id)
-  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss, tell]);
+  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, actions]);
   return <Context value={value}>{children}</Context>;
 }
