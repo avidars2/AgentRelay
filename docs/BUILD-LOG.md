@@ -2849,4 +2849,10 @@ sealed channel, because the new test did. The test was changed and the rule stay
 
 Not run: a prompt of a real browser, a password manager, Safari, a phone, and the assembled program.
 
-Next permitted step: the review of this step.
+The review found nothing that must change. Two tests are added: a retry that never left keeps the doubt about the first
+attempt, and a locked page keeps no view in its store. With step 6b and the minutes after a proof merged in, the id of the
+browser comes from its record, and the password field is there only while no earlier proof covers the action. Six more
+planted faults were each caught. Both typechecks pass, 2,374 of 2,374 root tests, 1,460 of 1,460 unit tests of the dashboard
+and 130 of 130 browser checks of the small run.
+
+Next permitted step: the merge into `epic/ar11`, then 6c with the screens.
