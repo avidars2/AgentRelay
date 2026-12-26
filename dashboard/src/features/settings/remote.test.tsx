@@ -55,6 +55,8 @@ test("a longer time tells its price before it is saved, and what it never covers
   await type(user, "120");
   expect(box).toHaveTextContent("somebody with your unlocked phone has up to 120 minutes for every covered action");
   expect(box).toHaveTextContent(/of their own every time: approving a deploy, destructive work, spending or an upload/);
+  expect(box).toHaveTextContent("letting agents go on that a limit has stopped");
+  expect(box).toHaveTextContent("Ending a freeze and resuming a paused agent are covered.");
   await user.click(save());
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ kind: "remote_minutes", minutes: 120, policyVersion: workspace().view.policyVersion });
@@ -85,7 +87,7 @@ test("the places say how many messages one touch lets go, before and after a cha
   const box = await dialog(user, placesButton);
   await type(user, "1");
   expect(box).toHaveTextContent("can let through up to 1 message for each chat.");
-  expect(box).toHaveTextContent("What waits already stays, also with a lower number.");
+  expect(box).toHaveTextContent("What waits already stays, also with a lower number. One “Let them go on” lets all of it through.");
   await user.click(save());
   expect(sent[0]).toMatchObject({ kind: "remote_places", limit: 1 });
   expect(row("Waiting messages")).toHaveTextContent("Up to 1 message from all remote browsers");
@@ -108,6 +110,27 @@ test("the view can be made stricter and back, and says what cannot be taken back
   await user.click(within(again).getByRole("radio", { name: /^Same as at the machine/ }));
   await user.click(save());
   expect(sent[1]).toMatchObject({ kind: "remote_view", stricter: false });
+});
+
+test("a view that another page changes while the dialog is open has to be chosen again", async () => {
+  const user = userEvent.setup();
+  const { source, sent } = await open("Normal day", <Settings />);
+  const box = await dialog(user, viewButton);
+  const turn = (stricter: boolean, operationId: string) => act(async () => {
+    await source.submit({ kind: "remote_view", stricter, policyVersion: 1, operationId, expectedVersion: 1 }); });
+  expect(box).toHaveTextContent("Now they have the same view as at the machine.");
+  await turn(true, "elsewhere");
+  sent.length = 0;
+  expect(box).toHaveTextContent("Now they have the stricter view.");
+  expect(within(box).getByRole("status")).toHaveTextContent("This changed while it was open here. Choose again.");
+  for (const choice of within(box).getAllByRole("radio")) expect(choice).not.toBeChecked();
+  expect(off(save())).toBe(true);
+  await user.click(save());
+  expect(sent).toEqual([]);
+  await user.click(within(box).getByRole("radio", { name: /^Same as at the machine/ }));
+  expect(within(box).queryByRole("status")).toBeNull();
+  await user.click(save());
+  expect(sent).toEqual([expect.objectContaining({ kind: "remote_view", stricter: false })]);
 });
 
 test("a stored value that cannot be read warns, and the strictest one can be stored again", async () => {

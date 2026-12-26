@@ -2464,3 +2464,5 @@ is joined, and until then the group is not shown. The preview shows it.
   touch, somebody with the unlocked phone has up to that many minutes for every covered action.
 - A stored value that could not be read is reported, with the strictest value that counts instead. It can be saved
   again.
+- When another page changes the view while the dialog is open, the dialog says so and nothing can be saved before a new
+  choice.

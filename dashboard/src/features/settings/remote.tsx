@@ -27,27 +27,32 @@ const strict = "They get no full folder paths and no search, and likely secrets 
 function ViewChoice() {
   const { view, can } = useWorkspace();
   const [open, setOpen] = useState(false);
-  const [stricter, setStricter] = useState(true);
+  // What he chose, and what held when he chose it. Once something else holds, he has to choose again.
+  const [chosen, setChosen] = useState({ stricter: true, over: true });
   const name = useId();
   const now = view.remoteView;
   if (!now) return null;
+  const stricter = chosen.over === now.stricter ? chosen.stricter : null;
   return <div className="settings-control">
     <p>{now.stricter ? strict : full}</p>
     {now.damaged && <Damaged>the stricter view is on.</Damaged>}
     <Button gate={can("remote_view")} aria-haspopup="dialog"
-      onClick={() => { setStricter(now.stricter); setOpen(true); }}>Change what they see</Button>
+      onClick={() => { setChosen({ stricter: now.stricter, over: now.stricter }); setOpen(true); }}>Change what they see</Button>
     <ActionDialog kind="remote_view" title="What remote browsers see" confirm="Save" open={open} onOpenChange={setOpen}
-      impact={seen => <>
+      impact={(seen, acted) => <>
+        <p>Now they have {now.stricter ? "the stricter view" : "the same view as at the machine"}.</p>
+        {stricter === null && !acted && <p className="callout" data-tone="warn" role="status">This changed while it was open here.
+          Choose again.</p>}
         <fieldset className="settings-choices"><legend className="sr-only">What remote browsers see</legend>
           {[false, true].map(value => <label key={`${value}`} className="check">
-            <input type="radio" name={name} checked={stricter === value} onChange={() => setStricter(value)} />
+            <input type="radio" name={name} checked={stricter === value} onChange={() => setChosen({ stricter: value, over: now.stricter })} />
             <span>{value ? "Stricter view" : "Same as at the machine"}<small>{value ? strict : full}</small></span></label>)}
         </fieldset>
         <p>The choice counts from now on. Open pages of remote browsers connect again. A page that is not connected may still
           show what it got before.</p>
-        <Outdated seen={seen} policy={!stricter} />
+        <Outdated seen={seen} policy={stricter === false} />
       </>}
-      body={seen => stricter !== now.stricter || now.damaged ? { kind: "remote_view", stricter, policyVersion: seen.policyVersion } : null} />
+      body={seen => stricter !== null && (stricter !== now.stricter || now.damaged) ? { kind: "remote_view", stricter, policyVersion: seen.policyVersion } : null} />
   </div>;
 }
 
@@ -56,7 +61,9 @@ const price = (minutes: number) => minutes === 0
   ? "Somebody with your unlocked phone needs a new touch for every action that costs a proof."
   : `After one touch, somebody with your unlocked phone has up to ${minutesOf(minutes)} for every covered action. Approving a push or a merge is one of them.`;
 const neverCovered = "Some actions ask for a proof of their own every time: approving a deploy, destructive work, spending or an upload, confirming " +
-  "its result, setting a later end of a working session, letting stopped agents go on, and sending a message that looks like a secret.";
+  "its result, setting a later end of a working session, letting agents go on that a limit has stopped, and sending a message that looks like a secret. " +
+  "Ending a freeze and resuming a paused agent are covered.";
+const changedPage = "A page that somebody changed on the server of the relay would have the same time.";
 
 function Minutes() {
   const { view } = useWorkspace();
@@ -70,7 +77,7 @@ function Minutes() {
     <NumberChange kind="remote_minutes" now={now.minutes} least={0} most={now.most} damaged={!!now.damaged}
       open="Change how long a proof counts" title="How long one proof counts" label="Minutes"
       hint={`From 0 to ${now.most}. With 0, each proof counts for one action.`}
-      about={asked => <>{asked !== null && <p>{price(asked)}</p>}<p>{neverCovered}</p></>} />
+      about={asked => <>{asked !== null && <p>{price(asked)}</p>}<p>{neverCovered}</p><p>{changedPage}</p></>} />
   </div>;
 }
 
@@ -86,7 +93,7 @@ function Places() {
       open="Change how many messages may wait" title="Messages from remote browsers that may wait" label="Messages for one chat"
       hint={`From 1 to ${now.most}.`}
       about={asked => <>{asked !== null && <p>{once(asked)}</p>}
-        <p>Messages that you write at the machine have places of their own. What waits already stays, also with a lower number.</p></>} />
+        <p>Messages that you write at the machine have places of their own. What waits already stays, also with a lower number. One “Let them go on” lets all of it through.</p></>} />
   </div>;
 }
 
