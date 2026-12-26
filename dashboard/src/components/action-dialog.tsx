@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
 import type { After } from "../shared/follow-up";
 import { isAtMachine, isOnlyDown, isOvertaken, proofName, proofText, saysChanged, type May } from "../shared/from-afar";
-import { useWorkspace, type Notice } from "../shared/workspace";
+import { useWorkspace, type Notice, type Ready } from "../shared/workspace";
 import { returnFocus } from "./focus";
 import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
@@ -106,10 +106,19 @@ function Form(props: Props & { close: () => void }) {
   const [following, setFollowing] = useState(false);
   // What was not done after the confirmed action.
   const [left, setLeft] = useState<string[]>([]);
+  // From the tap on, until the answer is there. It stays after a lost one.
+  const [proving, setProving] = useState(false);
   const mounted = useRef(true);
+  const fields = useRef<HTMLFieldSetElement>(null);
+  // The request whose prompt is open, or whose answer is on its way.
+  const touching = useRef<Ready>(null);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      // However the dialog goes, a prompt that it opened goes with it.
+      touching.current?.drop();
+    };
   }, []);
   // The answer comes after everything else in the body, which can be out of sight.
   const answer = useRef<HTMLDivElement>(null);
@@ -138,16 +147,22 @@ function Form(props: Props & { close: () => void }) {
       return;
     }
     props.onStart?.();
+    touching.current = request;
     const answer = request ? request.touch() : props.again ? retry(props.again) : submit(body);
     if (request) {
       setMissed(undefined);
       setOutcome(undefined);
+      setProving(true);
+      // A field that goes off would lose the focus to nowhere.
+      if (fields.current?.contains(document.activeElement)) fields.current.form?.querySelector<HTMLElement>("[type=submit]")?.focus();
     }
     setSending(true);
     const result = await answer;
+    touching.current = null;
     if (result.status === "untouched") {
       if (!mounted.current) return;
       setSending(false);
+      setProving(false);
       setMissed(result.message);
       return;
     }
@@ -164,6 +179,7 @@ function Form(props: Props & { close: () => void }) {
       return;
     }
     setSending(false);
+    if (result.status !== "unknown") setProving(false);
     setFollowing(false);
     if (undone.length) setLeft(undone);
     else if (result.status === "confirmed") props.close();
@@ -179,13 +195,16 @@ function Form(props: Props & { close: () => void }) {
   }}>Review the latest state</Button>;
   return <form onSubmit={event => { event.preventDefault(); void run(); }}>
     <div className="dialog-body">
-      {props.impact(seen, sending || locked)}
-      {props.children}
-      {props.note && <Field label={props.note.label} hint={props.note.hint}>
-        <textarea rows={2} maxLength={240} value={note} required={props.note.required}
-          onChange={event => setNote(event.target.value)} /></Field>}
-      {props.acknowledge && <label className="check"><input type="checkbox" checked={confirmed}
-        onChange={event => setConfirmed(event.target.checked)} />{props.acknowledge}</label>}
+      {/* What gets proved is what stands here at the tap, so it stays that until the attempt is over, and after a lost answer too. */}
+      <fieldset role="presentation" ref={fields} className="contents" disabled={proving}>
+        {props.impact(seen, sending || locked)}
+        {props.children}
+        {props.note && <Field label={props.note.label} hint={props.note.hint}>
+          <textarea rows={2} maxLength={240} value={note} required={props.note.required}
+            onChange={event => setNote(event.target.value)} /></Field>}
+        {props.acknowledge && <label className="check"><input type="checkbox" checked={confirmed}
+          onChange={event => setConfirmed(event.target.checked)} />{props.acknowledge}</label>}
+      </fieldset>
       {isOnlyDown(seen, props.kind) && !isAtMachine(gate) && <p className="text-muted">From a remote browser this can only be turned down.</p>}
       {/* In words, because a touch screen shows no title of a button. */}
       {view.remote && !locked && !gate.available && <p role="status" className="callout" data-tone="warn">{gate.reason}</p>}

@@ -2684,5 +2684,8 @@ touch always holds.
 - When the rules or the task changed, the dialog says so before a touch. The operator looks at the latest state and presses
   again. Nothing repeats the touch by itself.
 - A prompt that was closed, or a connection that was lost before, sends nothing and leaves no notice.
-- A retry that needs a proof asks in a dialog that shows the whole request.
+- While the prompt is open the fields are locked, and after a lost answer they stay so. The dialog keeps showing what was
+  proved. Closing the dialog closes the prompt, and nothing is sent.
+- A retry that needs a proof asks in a dialog that shows what was sent and the message, the request or the task that it is
+  about.
 - The page names the passkey or the password, whichever this browser has. Both are named only while it does not know.

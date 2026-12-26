@@ -17,7 +17,9 @@ export type Prepared = {
   // for one call. Then it sends the action and gives the answer of the service. For an action that
   // was sent before it is as careful as submit(): a refusal of this attempt settles nothing.
   touch(password?: string): Promise<Touched>;
-  // It is not needed any more.
+  // It is not needed any more. After touch() it closes a prompt that is still open, and nothing is
+  // sent: touch() then answers untouched. A browser can end a prompt so, with an abort signal. Once
+  // the action was sent it changes nothing, and the answer of the service still comes.
   drop(): void;
 };
 // The service or the page does not ask for this one. message is for the operator.

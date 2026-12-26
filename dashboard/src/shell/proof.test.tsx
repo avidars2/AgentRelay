@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { Outcome, Scenario, Section, WorkspaceView } from "../contracts";
+import type { IntentBody, Outcome, Scenario, Section, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
 import { closeSources, open } from "../features/machines/harness.test-support";
 import { previewSource } from "../preview/source";
@@ -97,7 +97,8 @@ test("another text needs another request, and the button waits for the one of th
   await waitFor(() => expect(held).toHaveLength(3));
   await held[2]!.answer({});
   await user.click(confirm());
-  expect(held.map(item => item.touched)).toEqual([0, 0, 1]);
+  // The next request can be there already, because this prompt was closed.
+  expect(held.slice(0, 3).map(item => item.touched)).toEqual([0, 0, 1]);
 });
 
 test("what is proved is the last text, once for all letters", async () => {
@@ -355,6 +356,149 @@ test("a message with a secret shows its whole text and the name of each reader b
   expect(sent).toEqual(asked);
 });
 
+// A prompt that is open until the test answers it. drop() closes it, as the contract says.
+async function prompting() {
+  const all = await at("Approvals pending", "Approvals"), held = byHand(all.source.proof);
+  let end!: (next: Touched) => void;
+  let dropped = 0;
+  await press();
+  await waitFor(() => expect(held).toHaveLength(1));
+  await held[0]!.answer({ touch: () => new Promise(done => { end = done; }), drop() { dropped++; end({ status: "untouched", message: "The prompt was closed." }); } });
+  return { ...all, held, dropped: () => dropped, answer: (next: Touched) => act(async () => end(next)) };
+}
+const note = () => within(dialog()).getByRole("textbox");
+
+test("what stands in the dialog cannot be changed while the prompt is open, and after a lost answer it is what was proved", async () => {
+  const { answer, held } = await prompting();
+  await user.click(note());
+  // Enter in a field would do the same, with the focus still in it.
+  act(() => { fireEvent.submit(confirm().closest("form")!); });
+  expect(note()).toBeDisabled();
+  expect(button("Waiting for your passkey", dialog())).toHaveFocus();
+  await user.type(note(), " and changed after the tap");
+  expect(note()).toHaveValue("Seen");
+  // A closed prompt gives the fields back.
+  await answer({ status: "untouched", message: "You closed the prompt." });
+  expect(note()).toBeEnabled();
+  await waitFor(() => expect(held).toHaveLength(2));
+  write("Seen all");
+  await held[1]!.answer({});
+  await waitFor(() => expect(held).toHaveLength(3));
+  await held[2]!.answer({ touch: async () => lost });
+  await user.click(confirm());
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
+  expect(note()).toBeDisabled();
+  await user.type(note(), " and more");
+  expect(note()).toHaveValue("Seen all");
+});
+
+test("a refusal gives the fields back", async () => {
+  const { answer } = await prompting();
+  await user.click(confirm());
+  await answer({ status: "denied", code: "forbidden", message: changedMeanwhile });
+  expect(note()).toBeEnabled();
+});
+
+test.each<[string, () => Promise<unknown> | void]>([
+  ["its button", () => user.click(button("Keep as is", dialog()))],
+  ["Escape", () => user.keyboard("{Escape}")],
+  ["a press beside it", () => user.click(document.querySelector(".overlay")!)],
+  ["another section", () => act(async () => { location.hash = "#/A/messages"; dispatchEvent(new HashChangeEvent("hashchange")); })],
+  ["the end of the page", () => cleanup()]
+])("a dialog that is closed by %s closes its prompt, and nothing is sent", async (_, close) => {
+  const { dropped, held, workspace } = await prompting();
+  await user.click(confirm());
+  expect(dropped()).toBe(0);
+  await close();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(dropped()).toBe(1);
+  await act(async () => {});
+  expect(workspace().notices).toEqual([]);
+  expect(held).toHaveLength(1);
+});
+
+test("the prompt of the double closes with the dialog too, and an answer that is there is kept", async () => {
+  const { source, asked, workspace } = await approving();
+  await isReady();
+  await act(async () => {
+    confirm().click();
+    button("Keep as is", dialog()).click();
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await settle();
+  expect(workspace().outcomeOf(asked[0]!.operationId)).toBeUndefined();
+  expect(workspace().notices).toEqual([]);
+  expect((await source.snapshot()).approvals.length).toBe(workspace().view.approvals.length);
+  await press();
+  await isReady();
+  await user.click(confirm());
+  await waitFor(() => expect(workspace().outcomeOf(asked[1]!.operationId)?.status).toBe("confirmed"));
+});
+
+// Lost before it arrived, so nothing of it is done and it can be tried again.
+async function losing(all: Pick<Awaited<ReturnType<typeof at>>, "answers" | "workspace">, body: IntentBody) {
+  all.answers.push(lost);
+  await act(async () => { await all.workspace().submit(body); });
+  await user.click(button("Retry same request"));
+  return screen.findByRole("dialog");
+}
+
+test("the retry of a message shows its task, what it answers, who gets it and whether he asked for an acknowledgment", async () => {
+  const all = await at("Joined chats", "Agents"), { view } = all.workspace();
+  const iris = view.agents.find(agent => agent.name === "Iris")!, answered = view.messages.find(message => message.sender !== "operator")!, task = view.tasks[0]!;
+  const body = { kind: "message", to: { kind: "agent", id: iris.id }, text: `The key is ${madeUp}`, taskId: task.id, replyTo: answered.id,
+    ackRequested: true, secretConfirmedFor: [iris.id] } satisfies IntentBody;
+  const shown = await losing(all, body);
+  expect(shown).toHaveTextContent(`Who gets it${iris.name}`);
+  expect(shown).toHaveTextContent(`About${task.title}`);
+  expect(shown).toHaveTextContent(`Answers${view.agents.find(agent => agent.id === answered.sender)!.name}: “${answered.text.slice(0, 30)}`);
+  expect(shown).toHaveTextContent("AcknowledgmentRequested from every recipient");
+  expect(shown).toHaveTextContent(body.text);
+  await user.keyboard("{Escape}");
+  await user.click(button(/^Dismiss/));
+  const bare = await losing(all, { ...body, taskId: null, replyTo: null, ackRequested: false });
+  expect(bare).toHaveTextContent("AboutNo task");
+  expect(bare).toHaveTextContent("AcknowledgmentNot requested");
+  expect(bare).not.toHaveTextContent("Answers");
+});
+
+test("the retry of an approval shows all that the first dialog showed", async () => {
+  const all = await approving();
+  const facts = () => [...dialog().querySelectorAll(".facts dt")].map(item => `${item.textContent}: ${item.nextElementSibling!.textContent}`);
+  const [action, ...rest] = facts();
+  await isReady();
+  all.answers.push(lost);
+  await user.click(confirm());
+  await user.keyboard("{Escape}");
+  await user.click(button("Retry same request"));
+  await screen.findByRole("dialog");
+  expect(rest.length).toBeGreaterThan(5);
+  expect(facts()).toEqual(expect.arrayContaining([action!.replace("Action", "Request"), ...rest]));
+});
+
+test("the retry of a task action shows the task and what was found", async () => {
+  const all = await at("Conflicting instructions", "Tasks"), task = all.workspace().view.tasks.find(item => item.hold === "conflict")!;
+  const shown = await losing(all, { kind: "resolve", taskId: task.id, taskVersion: task.version, evidence: "The first one stands." });
+  expect(shown).toHaveTextContent(`Instruction${task.instruction}`);
+  expect(shown).toHaveTextContent(`Competing instruction${task.alternative}`);
+  expect(shown).toHaveTextContent("The first one stands.");
+});
+
+test("a retry that only the machine can send by now says so and sends nothing", async () => {
+  const all = await at("Joined chats", "Tasks"), { view } = all.workspace(), limit = view.chains!.limit - 1;
+  all.answers.push(lost);
+  await act(async () => { await all.workspace().submit({ kind: "chain", limit, policyVersion: view.policyVersion }); });
+  // Somebody at the machine goes further down, so the same number is more now.
+  await act(async () => { all.source.setRemote!(null); });
+  await act(async () => { await all.source.submit({ kind: "chain", limit: limit - 1, policyVersion: view.policyVersion, operationId: "op-other", expectedVersion: 1 });
+    all.source.setRemote!("full"); });
+  all.sent.length = 0;
+  await user.click(button("Retry same request"));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Only at the machine.");
+  expect(isOff(button("Retry same request", dialog()))).toBe(true);
+  expect(all.sent).toEqual([]);
+});
+
 test("the double of the preview keeps the rules of the service", async () => {
   const source = previewSource("Normal day", "full");
   const resume = async (operationId: string) => ({ kind: "freeze", enabled: false, operationId, expectedVersion: 1,
@@ -372,6 +516,13 @@ test("the double of the preview keeps the rules of the service", async () => {
   expect((await first.touch()).status).toBe("untouched");
   await second.touch();
   expect((await second.touch()).status).toBe("untouched");
+  // One that is dropped while its prompt is open sends nothing. Afterwards it changes nothing.
+  const closed = await ready("op-5"), touched = closed.touch();
+  closed.drop();
+  expect((await touched).status).toBe("untouched");
+  const done = await ready("op-6"), answer = await done.touch();
+  done.drop();
+  expect(answer.status).not.toBe("untouched");
   // It belongs to one connection.
   const third = await ready("op-4");
   source.setService(false);

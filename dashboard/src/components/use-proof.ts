@@ -71,7 +71,9 @@ export function useProof(action: IntentBody | Intent | null, seen: WorkspaceView
     // until its answer is there: another request would end this one. Null when it does not count any
     // more. Then a new one is on its way.
     take(): Ready | null {
-      const now = run && run === current.current ? run.ready : undefined;
+      // Whether it is still the current one was asked when this was drawn. What ends a run draws
+      // anew or drops its request, and one that was dropped does not stand.
+      const now = run?.ready;
       if (!run || !now) return null;
       if (!now.stands()) {
         setRound(old => old + 1);

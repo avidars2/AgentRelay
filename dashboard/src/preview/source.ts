@@ -106,17 +106,22 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
       if (isOvertaken(intent, seen, seen)) return { refused: changedMeanwhile };
       const mine = request = {}, asked = structuredClone(intent), until = performance.now() + proofMs;
       const stands = () => request === mine && online && performance.now() < until;
+      let ended = false;
       return {
         method: "passkey", forMs: proofMs, stands,
         async touch(): Promise<Touched> {
           if (!stands()) return { status: "untouched", message: "The connection was lost. Please touch once more." };
           request = null;
           await null;
+          if (ended) return { status: "untouched", message: "The prompt was closed." };
           if (!online) return lostService();
           if (isOvertaken(asked, seen, copyOf(state.view))) return { status: "denied", code: "forbidden", message: changedMeanwhile };
           return refusal(asked, true) ?? act(asked, true);
         },
-        drop() { if (request === mine) request = null; }
+        drop() {
+          ended = true;
+          if (request === mine) request = null;
+        }
       } satisfies Prepared;
     }
   };
