@@ -1,6 +1,6 @@
 // Design A, Command Center (#24). A dense console for one operator.
 //
-//   rail       the eight shared sections
+//   rail       the shared sections
 //   status     machines and counts, on every section
 //   Overview   Needs you | Chain of command over Live operations | Inspector
 //
@@ -8,7 +8,7 @@
 // gates come from the shared features. This folder only arranges them.
 import "./command.css";
 import {
-  Activity, Bot, History, ListTodo, MessageSquare, MonitorSmartphone, Settings, ShieldCheck, type LucideIcon
+  Activity, Bot, Folders, History, ListTodo, MessageSquare, MonitorSmartphone, Settings, ShieldCheck, type LucideIcon
 } from "lucide-react";
 import { sections, type Section } from "../../contracts";
 import type { Design } from "../../shared/registry";
@@ -19,7 +19,7 @@ import { StatusStrip } from "./status-strip";
 
 const icons: Record<Section, LucideIcon> = {
   Overview: Activity, Agents: Bot, Tasks: ListTodo, Messages: MessageSquare, Approvals: ShieldCheck,
-  Machines: MonitorSmartphone, History, Settings
+  Machines: MonitorSmartphone, Files: Folders, History, Settings
 };
 
 function Layout() {

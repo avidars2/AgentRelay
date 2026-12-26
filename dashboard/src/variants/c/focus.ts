@@ -3,7 +3,7 @@ import { useDraft, useWorkspace, type Selection } from "../../shared/workspace";
 // What the side panel shows. Agents, tasks, machines and approvals use the
 // shared selection. A link between two agents has no slot there, so its id is
 // kept with the drafts, which also survive a change of design and end with a reset.
-export type Place = { kind: "agent" | "machine" | "task" | "approval" | "link"; id: string };
+export type Place = { kind: "agent" | "machine" | "task" | "approval" | "question" | "link"; id: string };
 type Shared = Pick<Selection, "task" | "agent" | "machine">;
 type Remembered = { place: Place | null; seen: Shared; home: string };
 

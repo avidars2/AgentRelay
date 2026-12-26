@@ -4,11 +4,13 @@ import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Empty, Facts, TaskChip, TierBadge, Unknown } from "../../components/ui";
 import { ago, tierText } from "../../shared/format";
 import { askedBefore } from "../../shared/asks";
+import { waitingCount } from "../../shared/questions";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
-  count, kindText, otherDecisions, roleText, sameRequest, shownApproval, waitingApprovals, type Followed
+  count, kindText, otherDecisions, roleText, sameRequest, selectionOf, shownApproval, shownQuestionId, waitingItems, type Followed
 } from "./model";
 import { Outdated } from "./parts";
+import { Allowed, QuestionDetail, QuestionRow } from "./questions";
 
 const followKey = "approvals.followed";
 const resultKey = "approvals.result";
@@ -44,11 +46,15 @@ function rows(view: WorkspaceView, approval: Approval, inDialog: boolean): [stri
 export function ApprovalQueue({ link = false }: { link?: boolean }) {
   const { view, selection, select, go, nameOf } = useWorkspace();
   const [followed] = useDraft<Followed | null>(followKey, null);
-  const waiting = waitingApprovals(view);
-  const shown = shownApproval(view, selection.approval, followed);
-  if (!waiting.length) return <Empty>Nothing waits for your decision.</Empty>;
-  return <ul className="ap-queue" aria-label="Requests that wait for your decision">
-    {waiting.map(item => <li key={`${item.taskId} ${item.kind}`}>
+  const waiting = waitingItems(view), chosen = shownQuestionId(view, selection);
+  const shown = chosen === null ? shownApproval(view, selection.approval, followed) : null;
+  const allowed = <Allowed link={link} />;
+  if (!waiting.length) return <><Empty>Nothing waits for your decision.</Empty>{allowed}</>;
+  return <><ul className="ap-queue" aria-label="Requests that wait for your decision">
+    {waiting.map(({ approval: item, question }) => question ? <li key={question.id}>
+      <QuestionRow question={question} current={!link && chosen === question.id}
+        onOpen={() => link ? go("Approvals", { question: question.id }) : select({ question: question.id })} />
+    </li> : <li key={`${item.taskId} ${item.kind}`}>
       <button type="button" className="ap-row"
         aria-current={!link && shown !== "gone" && shown?.id === item.id ? "true" : undefined}
         onClick={() => link ? go("Approvals", { approval: item.id }) : select({ approval: item.id })}>
@@ -59,7 +65,14 @@ export function ApprovalQueue({ link = false }: { link?: boolean }) {
           {" · "}{item.target} · Tier {item.tier}</span>
       </button>
     </li>)}
-  </ul>;
+  </ul>{allowed}</>;
+}
+
+// What is chosen in the inbox, a task or a transfer.
+export function DecisionDetail() {
+  const { view, selection } = useWorkspace();
+  const question = shownQuestionId(view, selection);
+  return question === null ? <ApprovalDetail /> : <QuestionDetail id={question} />;
 }
 
 // Holds and unknown outcomes also wait for the operator, but in Tasks.
@@ -106,7 +119,7 @@ export function ApprovalDetail() {
   const lost = notices.flatMap(notice => notice.intent?.kind === "decide" ? [notice.intent] : []);
   // A confirmed decision whose request waits again no longer describes the state.
   const answer = result && !(result.outcome.status === "confirmed" && sameRequest(view, result)) ? result : null;
-  const next = waitingApprovals(view)[0];
+  const next = waitingItems(view)[0];
   const able = can("decide");
   const check = approval?.kind === "human_check";
   // Approving an assignment or a start is new dispatch. Confirming a result is a report.
@@ -133,8 +146,8 @@ export function ApprovalDetail() {
     </div>}
     {shown === "gone" && <div className="ap-panel">
       <p>The request that was open here is no longer waiting. It was decided, or its task changed.</p>
-      {next ? <div className="ap-actions"><Button onClick={() => select({ approval: next.id })}>
-          Show the next of {count(view.approvals.length, "request")}</Button></div>
+      {next ? <div className="ap-actions"><Button onClick={() => select(selectionOf(next))}>
+          Show the next of {count(waitingCount(view), "request")}</Button></div>
         : <p className="text-muted">Nothing else waits for your decision.</p>}
     </div>}
     {approval && <article className="ap-panel ap-request" aria-labelledby={heading}>

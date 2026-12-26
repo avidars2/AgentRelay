@@ -63,6 +63,8 @@ export function readable(view: WorkspaceView): WorkspaceView {
   return { ...view,
     tasks: each(view.tasks, row => plain(row, "title", "instruction", "alternative", "repository", "milestone", "report", "evidence")),
     approvals: each(view.approvals, row => plain(row, "action", "target")),
+    // The service has cleaned the paths of a question, with the stricter rule for names.
+    ...view.transferQuestions && { transferQuestions: each(view.transferQuestions, row => plain(row, "reason")) },
     agents: each(view.agents, agent),
     machines: each(view.machines, row => plain(row, "name", "route")),
     messages: each<Message>(view.messages, row => within(row, "deliveries", deliveries)) };

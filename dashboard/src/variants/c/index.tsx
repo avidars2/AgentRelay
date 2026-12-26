@@ -7,7 +7,7 @@
 //   focus.ts     what the side panel shows, on top of the shared selection
 //   overview.tsx, map.tsx, list.tsx, panel.tsx
 import {
-  Bot, ChartNetwork, History, MessagesSquare, Monitor, Settings2, ShieldCheck, SquareKanban, type LucideIcon
+  Bot, ChartNetwork, Folders, History, MessagesSquare, Monitor, Settings2, ShieldCheck, SquareKanban, type LucideIcon
 } from "lucide-react";
 import { sections, type Section } from "../../contracts";
 import type { Design } from "../../shared/registry";
@@ -19,7 +19,7 @@ import { Overview } from "./overview";
 
 const icons: Record<Section, LucideIcon> = {
   Overview: ChartNetwork, Agents: Bot, Tasks: SquareKanban, Messages: MessagesSquare, Approvals: ShieldCheck,
-  Machines: Monitor, History, Settings: Settings2
+  Machines: Monitor, Files: Folders, History, Settings: Settings2
 };
 
 function Layout() {
