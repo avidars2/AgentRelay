@@ -264,7 +264,7 @@ test("nothing is asked for at the machine, or for what is free", async () => {
   expect(afar.sent).toHaveLength(1);
 });
 
-test("without a way to prove it nothing is sent, and a password has no field yet", async () => {
+test("without a way to prove it nothing is sent, and a password has a field and goes only into the touch", async () => {
   const none = await at(plainSent.view(fixture("Approvals pending")), "Approvals");
   await press();
   expect(await within(dialog()).findByRole("alert")).toHaveTextContent("This page cannot ask for a proof.");
@@ -276,9 +276,18 @@ test("without a way to prove it nothing is sent, and a password has no field yet
   await press();
   expect(dialog()).toHaveTextContent("This needs your password.");
   await waitFor(() => expect(held).toHaveLength(1));
-  await held[0]!.answer({ method: "password" });
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("no field for your password yet");
+  const given: unknown[] = [];
+  await held[0]!.answer({ method: "password", touch: async password => { given.push(password); return { status: "untouched", message: "Not now." }; } });
+  const field = within(dialog()).getByLabelText("Your password");
+  // The request is there, and the button waits until something is typed.
   expect(isOff(confirm())).toBe(true);
+  fireEvent.submit(confirm().closest("form")!);
+  expect(given).toEqual([]);
+  await user.type(field, "seven quiet herons");
+  await user.click(confirm());
+  expect(given).toEqual(["seven quiet herons"]);
+  expect(field).toHaveValue("");
+  expect([all.sent, all.asked]).toEqual([[], []]);
 });
 
 test("only a lost answer keeps its id: the retry shows the whole request and needs a new proof", async () => {
