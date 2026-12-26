@@ -49,7 +49,21 @@ about it. The system does not tell where the other name is. It can be in a close
 question could not say so. A copy of the file has one name only. A file in an approved folder
 that is on another drive counts as a file outside. In a sent folder it refuses the folder.
 
-A folder is sent whole or not at all. A link, a closed place, a name that Windows cannot
+Two things in a folder are left out and named, and the rest goes:
+
+- A link, wherever it leads and also when it leads nowhere. It is never followed, and nothing behind it is looked at. On
+  Windows this holds for a junction and every other reparse point too.
+- A file named `.git`, as a worktree or a submodule has it. It only says where the repository lies on this computer.
+
+The list for the other computer, the question to the operator and the record tell of them. Each has its path in the folder and a reason
+from a fixed list. More than 1,000 of them refuse the folder. A folder with nothing else in it goes as an empty one. When one
+comes, goes or gets another name after the question, the yes does not hold any more.
+
+A folder named `.git` goes along like any other, with the history of the repository and its hooks. The question and the record carry a
+mark for it, and the computer that receives sets its own from the list that it checked. The secret check does not
+see into the packed files of a repository.
+
+Everything else that cannot be sent refuses the whole folder: a closed place, a file with a second name, a name that Windows cannot
 store, two names that differ only in capitals or in the form of an accent, or more than
 20,000 files and folders refuse all of it. The child steps into each folder while it lists it
 and while it follows a path, and asks the system where it is. So a swap of a folder above
@@ -65,7 +79,8 @@ the folder is listed again after the sending, which a later piece does.
 They stay closed inside an approved folder, and a switch for the secret check does not open them.
 
 - Everything directly in the home folder whose name starts with a dot, and what a link with such a name leads to.
-- `.ssh`, `.gnupg`, `.aws` and `.git` anywhere. `.git` counts as a file too.
+- `.ssh`, `.gnupg`, `.aws` and `.git` anywhere. `.git` counts as a file too. Only as a folder in a folder that is sent does it go along. A chat cannot name it, or
+  anything in it, by itself.
 - `~/Library` on macOS and `AppData` on Windows. iCloud Drive and other cloud folders lie in `~/Library`, so they are closed as well.
 - All that lies beside the own home folder in `/Users` or `C:\Users`, also `/Users/Shared`.
 - The folders of the system and of programs, the trash, and all of `/private` with the temporary folders of macOS.

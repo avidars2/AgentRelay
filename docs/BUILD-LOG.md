@@ -1017,6 +1017,9 @@ what remains are in [the checks](ar7/checks.md).
 - **Not run.** Everything about a real Windows computer. Sending from there is off until the check
   script has passed on one. No cloud folder, no network drive, and no question of macOS about
   Documents or Downloads was tried.
+- **Links and `.git`.** The owner decided both. A link in a sent folder is left out and named, and a `.git` folder goes along with a
+  mark. The receiving side takes such a folder too. A `.git` that is a file is left out like a link, which he still has to confirm.
+  Files with a second name still refuse the folder.
 - **Next.** The list of approved folders with the question to the operator, and the received folder.
 
 ## 2026-12-26 · AR7, second piece: approved folders and the question

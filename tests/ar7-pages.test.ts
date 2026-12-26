@@ -82,6 +82,20 @@ test("the files of a transfer come in pages of 500", t => {
   assert.deepEqual(f.pages.files({ ...key(1), from: 5_000 }), { rows: [], next: null });
 });
 
+test("what was left out comes with the first page of its files, and never makes an answer too large", t => {
+  const f = store(t), left = [{ parts: ["Game", "way"], reason: "link" as const }, { parts: ["Game", ".git"], reason: "git_pointer" as const }];
+  const rows = Array.from({ length: 1_000 }, (_, n) => ({ kind: "file" as const, parts: [badName, `f${n}`], bytes: n }));
+  f.add(1);
+  f.add(2);
+  f.step(() => { f.record.list(key(1), rows, null, left); f.record.list(key(2), rows, null, Array.from({ length: 1_000 }, (_, n) => ({ parts: [badName, `l${n}`], reason: "link" as const }))); });
+  const first = f.pages.files(key(1));
+  assert.deepEqual([first.left, Object.hasOwn(f.pages.files({ ...key(1), from: first.next! }), "left")], [left, false]);
+  const long = f.pages.files(key(2));
+  assert.ok(long.left!.length > 0 && long.left!.length < 1_000 && long.rows.length > 0 && long.next, String(long.left!.length));
+  assert.ok(bytes(long) < limits.frameBytes, String(bytes(long)));
+  assert.doesNotMatch(JSON.stringify(long.left), /\u200b/);
+});
+
 test("only the signed-in page at the machine reads the record", long, async t => {
   const f = await sending(t), { host, sable } = f;
   const asked = await f.question(f.put("users/me/work/art/river.png")), machine = host.app.files.record.page()[0]!.machine;

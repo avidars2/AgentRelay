@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { win32 } from "node:path";
 import { endedTransfer, transferLimits, transferRefusals, transferStates, type TransferRefusalCode } from "../dashboard/src/shared/transfer.js";
-import { askShape, listDigest, listPartShape, listParts, printFrom, printText, refusal, sentRows, transferPrint, type Fingerprint, type Seen, type SeenRow } from "../src/dashboard/transfer/contract.js";
+import { askShape, byParts, leftDigest, leftPartShape, leftParts, listDigest, listPartShape, listParts, printFrom, printText, refusal, rowShape, sentRows, transferPrint, type Fingerprint, type Seen, type SeenRow } from "../src/dashboard/transfer/contract.js";
 import { namedRows, standing } from "../src/dashboard/transfer/decide.js";
 import { badName, leftOut, sameName } from "../src/dashboard/transfer/names.js";
-import { badPath, closedPlaces, holds, isClosed, tooWide, type System } from "../src/dashboard/transfer/places.js";
+import { badPath, closedPlaces, holds, isClosed, isLink, tooWide, type System } from "../src/dashboard/transfer/places.js";
 import { localMounts } from "../src/dashboard/transfer/reader.js";
 import { inName } from "../src/dashboard/transfer/secrets.js";
 
@@ -213,4 +213,35 @@ test("more places of Windows are closed, and a home in a folder of the system st
   const linux = closedPlaces({ system: "linux", home: "/var/home/me", env: {}, own: [] });
   assert.ok(!isClosed("/var/home/me/work/x", linux));
   for (const path of ["/var/log/x", "/var/home/me/.ssh/x", "/var/home/me/.config"]) assert.ok(isClosed(path, linux), path);
+});
+
+test("the type in the list of a folder counts on Windows, where lstat does not tell every link", () => {
+  const yes = { isSymbolicLink: () => true }, no = { isSymbolicLink: () => false };
+  for (const system of ["darwin", "linux", "win32"] as const) assert.deepEqual([isLink(system, yes, no), isLink(system, no, no)], [true, false]);
+  assert.deepEqual((["darwin", "linux", "win32"] as const).map(system => isLink(system, no, yes)), [false, false, true]);
+});
+
+test(".git closes nothing below a folder that is sent, and everything else stays closed there", () => {
+  const mac = { system: "darwin" as const, home: "/Users/me", homes: ["/Users"], closed: ["/work/game/.git/own"] }, sent = "/work/game";
+  for (const path of ["/work/game/.git", "/work/game/a/.GIT/x", "/work/game/.git/modules/.git/x"]) assert.deepEqual([isClosed(path, mac), isClosed(path, mac, sent)], [true, false], path);
+  for (const path of ["/work/.git/x", "/work/game-2/.git", "/work/GAME/.git", "/work/game/.git/.ssh", "/work/game/.ssh/.git", "/work/game/.git/own/x", "/work/game/.aws"]) assert.equal(isClosed(path, mac, sent), true, path);
+  // In front of the sent folder it closes as ever.
+  assert.equal(isClosed("/x/.git/y/.git", mac, "/x/.git/y"), true);
+  const windows = { system: "win32" as const, home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] };
+  assert.deepEqual([isClosed("D:\\work\\a\\.git\\x", windows, "D:\\work\\a"), isClosed("D:\\work\\.git", windows, "D:\\work\\a")], [false, true]);
+});
+
+test("what is left out goes in parts of its own, with the checks of other names", () => {
+  assert.deepEqual(leftParts([]), []);
+  const left = Array.from({ length: 1_000 }, (_, at) => ({ parts: ["n".repeat(90), `l${at}`], reason: at % 2 ? "link" as const : "git_pointer" as const })), parts = leftParts(left);
+  assert.ok(parts.length > 3 && parts.every(part => leftPartShape.safeParse(part).success && Buffer.byteLength(JSON.stringify(part)) < 25_000));
+  assert.deepEqual(parts.flatMap(part => part.left), [...left].sort(byParts));
+  let from = 0;
+  for (const part of parts) { assert.deepEqual([part.from, part.total, part.digest], [from, 1_000, leftDigest(left)]); from += part.left.length; }
+  assert.notEqual(leftDigest(left.slice(1)), leftDigest(left));
+  for (const one of [{ parts: ["..", "x"], reason: "link" }, { parts: ["a/b"], reason: "link" }, { parts: ["\u202ex"], reason: "link" }, { parts: ["x".repeat(256)], reason: "link" }, { parts: [], reason: "link" }, { parts: ["a"], reason: "other" }, { parts: ["a"], reason: "link", to: "/x" }])
+    assert.equal(leftPartShape.safeParse({ ...parts[0]!, left: [one] }).success, false, JSON.stringify(one));
+  for (const more of [{ total: 1_001 }, { git: true }, { left: Array(1_001).fill(left[0]) }]) assert.equal(leftPartShape.safeParse({ ...parts[0]!, ...more }).success, false);
+  // The list of the files itself names no link.
+  assert.equal(rowShape.safeParse({ kind: "link", parts: ["a"] }).success, false);
 });

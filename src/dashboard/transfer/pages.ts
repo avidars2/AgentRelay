@@ -4,10 +4,13 @@
 import {
   recordPage, type TransferFile, type TransferFilePage, type TransferFileQuery, type TransferKey, type TransferLine, type TransferLinePage, type TransferLineQuery
 } from "../../../dashboard/src/shared/transfer-record.js";
+import type { LeftOut } from "../../../dashboard/src/shared/transfer.js";
 import type { TransferPages } from "../../../dashboard/src/contracts.js";
 
 // With all that is around the rows an answer stays below 1 MiB.
 export const pageBytes = 900_000;
+// How much of that the names of what was left out may take. The line tells how many there were.
+export const leftBytes = 262_144;
 // The first rows that fit. Always at least one, or the next page would be the same one again.
 export function fitting<T>(rows: readonly T[], most: number): T[] {
   let left = most;
@@ -16,7 +19,7 @@ export function fitting<T>(rows: readonly T[], most: number): T[] {
 }
 
 // What the record gives for reading.
-type Read = { page(before: number | null, limit: number): TransferLine[]; rows(key: TransferKey, from: number, limit?: number): TransferFile[]; cleared(): TransferLinePage["cleared"] };
+type Read = { page(before: number | null, limit: number): TransferLine[]; rows(key: TransferKey, from: number, limit?: number): TransferFile[]; cleared(): TransferLinePage["cleared"]; left(key: TransferKey): LeftOut[] };
 export function recordPages(record: Read): TransferPages {
   return {
     lines({ before, limit = recordPage.lines }: TransferLineQuery): TransferLinePage {
@@ -25,8 +28,9 @@ export function recordPages(record: Read): TransferPages {
     },
     // Without rows when there is no such transfer, or its list is not kept any more.
     files({ machine, id, from = 0 }: TransferFileQuery): TransferFilePage {
-      const key = { machine, id }, rows = fitting(record.rows(key, from), pageBytes), next = (rows.at(-1)?.n ?? 0) + 1;
-      return { rows, next: rows.length && record.rows(key, next, 1).length ? next : null };
+      const key = { machine, id }, left = from === 0 ? fitting(record.left(key), leftBytes) : [];
+      const rows = fitting(record.rows(key, from), pageBytes - Buffer.byteLength(JSON.stringify(left))), next = (rows.at(-1)?.n ?? 0) + 1;
+      return { rows, next: rows.length && record.rows(key, next, 1).length ? next : null, ...left.length && { left } };
     }
   };
 }

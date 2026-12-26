@@ -20,7 +20,7 @@ export type RequestFacts = {
   to: Reader; role: Role; kind: TransferKind; places: Place[];
   // The fingerprint of M14. It names each file in its state, and not where they lie.
   print: string;
-  files: number; bytes: number; modified: number | null; leftOut: number; reason: string | null;
+  files: number; bytes: number; modified: number | null; leftOut: number; notSent?: number; git?: true; reason: string | null;
   add: { path: string; files: number } | null; noAdd: AddBar | null;
   // The message that made the chat ask, when it was handed to this chat. Null: only the chat says so.
   askedBy?: TransferQuestion["askedBy"];
@@ -150,7 +150,7 @@ export function shownQuestion(row: StoredRequest, most: number = askLimits.shown
     places: places.slice(0, most).map(({ given, real, outside, bytes, modified }) => ({ path: shownPath(real),
       given: given === real ? null : shownPath(given), outside, bytes, modifiedAt: modified })),
     more: Math.max(0, places.length - most), outside: outside.length, tierA: row.under === "A",
-    files: row.files, bytes: row.bytes, modifiedAt: row.modified, leftOut: row.leftOut,
+    files: row.files, bytes: row.bytes, modifiedAt: row.modified, leftOut: row.leftOut, ...row.notSent && { notSent: row.notSent }, ...row.git && { git: row.git },
     from: row.session, role: row.role, to: row.to.session, machine: row.to.machine, reason: row.reason,
     add: row.add, noAdd: row.noAdd, askedAt: row.asked!, ends: row.ends, askedBy: row.askedBy ?? null
   };

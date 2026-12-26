@@ -89,15 +89,16 @@ async function all() {
     is("the folder .ssh is closed", code(disk().see(join(places.home, ".SSH", "nothing"))), "closed");
     is("the home folder of this user is not listed", code(openDisk({ places: placesHere(), mounts: [] }).list(realpathSync.native(homedir()), true)), "closed");
   });
+  const left = () => { const list = disk().list(game, false); return list.ok ? list.left.map(({ parts }) => parts.join("/")).join() : list.code; };
   await check("junction", () => {
     symlinkSync(outside, join(game, "way"), "junction");
     symlinkSync(at("data"), join(game, "shut"), "junction");
     is("a junction is told with its real place", seen(join(game, "way", "rock.txt")).real, join(outside, "rock.txt"));
     is("a junction into a closed folder is closed", code(disk().see(join(game, "shut", "relay.txt"))), "closed");
     is("the same when nothing is there", code(disk().see(join(game, "shut", "nothing"))), "closed");
-    is("a folder with a junction into a closed folder is refused", code(disk().list(game, false)), "link");
+    is("a junction into a closed folder is left out and named", left(), "shut,way");
     rmdirSync(join(game, "shut"));
-    is("a folder with another junction is refused", code(disk().list(game, false)), "link");
+    is("another junction is left out and named", left(), "way");
     is("a path through a junction is not opened as it is", read({ ...decided(rock), real: join(game, "way", "rock.txt") }).end, "changed");
     rmdirSync(join(game, "way"));
   });

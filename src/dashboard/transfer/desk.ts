@@ -10,17 +10,17 @@ import { basename, dirname, join, win32 } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { ApprovedFolder, DenialCode, FolderLook, FolderUsers, Role, Tier, TransferQuestion } from "../../../dashboard/src/contracts.js";
 import {
-  askLimits, askRefusals, shownPath, transferNotices, type AddBar, type AskRefusalCode, type TransferAsk, type TransferNotice,
+  askLimits, askRefusals, shownPath, transferNotices, type AddBar, type AskRefusalCode, type LeftOut, type TransferAsk, type TransferNotice,
   transferLimitWords, type TransferKind, type TransferRefusal, type TransferSize
 } from "../../../dashboard/src/shared/transfer.js";
 import type { TaskService } from "../../task-service.js";
 import { redact } from "../messages/redact.js";
-import { askShape, listDigest, refusal, sentRows, transferPrint, type DecidedFile, type Seen, type SeenRow } from "./contract.js";
+import { askShape, holdsGit, listDigest, refusal, sentRows, transferPrint, type DecidedFile, type Seen, type SeenRow } from "./contract.js";
 import { namedRows, standing, type Standing } from "./decide.js";
 import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
 import { openTransferLimit, type TransferLimits } from "./limit.js";
-import { broad, touches, type Places } from "./places.js";
+import { broad, isGit, touches, type Places } from "./places.js";
 import { recordPages } from "./pages.js";
 import type { Reader as Disk } from "./reader.js";
 import { openRecord, type AllowedBy, type EndReason, type TransferKey } from "./record.js";
@@ -41,7 +41,7 @@ export type People = {
   limit(from: string, to: string): Tier | null;
 };
 // All that slice 4 gets. It has everything that was decided, and nothing in it is a wish.
-export type DecidedTransfer = { id: string; from: string; to: Reader; files: DecidedFile[]; rows: SeenRow[]; print: string; under: Tier };
+export type DecidedTransfer = { id: string; from: string; to: Reader; files: DecidedFile[]; rows: SeenRow[]; left: LeftOut[]; git: boolean; print: string; under: Tier };
 export type TransferPort = {
   // Whether the other computer can take so much. This is all that it learns before the yes (M27).
   offer(to: Reader, size: TransferSize): Promise<boolean>;
@@ -79,7 +79,7 @@ const no = (code: AskRefusalCode): Refused => ({ ok: false, code, words: askRefu
 const deny = (code: DenialCode, words: string): Denied => ({ code, words });
 const strictest = (one: Tier, other: Tier) => one < other ? one : other;
 // A place as the disk showed it now, with what holds it.
-type Found = { places: Place[]; print: string; size: TransferSize; modified: number | null; leftOut: number; rows: SeenRow[]; files: DecidedFile[]; used: FolderEntry[] };
+type Found = { places: Place[]; print: string; size: TransferSize; modified: number | null; leftOut: number; left: LeftOut[]; git: boolean; rows: SeenRow[]; files: DecidedFile[]; used: FolderEntry[] };
 const lookHolds = 600_000;
 
 export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, changed, timers }: DeskOptions) {
@@ -144,12 +144,12 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     // work now. For a folder those in it count too. For a file outside it is on (M24).
     // It stays on where it was on at the question, so a yes gets no looser. For a file outside it always was.
     const secrets = seen.map((one, at) => "outside" in stands[at]! || kept[at] === true || checked(chat, one.real));
-    let rows: SeenRow[], leftOut = 0;
+    let rows: SeenRow[], leftOut = 0, left: LeftOut[] = [];
     if (what.kind === "folder") {
       step();
       const listed = await disk.list(seen[0]!.real, secrets[0]!);
       if (!listed.ok) return listed;
-      ({ rows, leftOut } = listed);
+      ({ rows, leftOut, left } = listed);
       // Another drive can have come to this place since the look.
       if (rows.some(row => row.kind === "file" && row.print.device !== seen[0]!.print.device)) return refusal("other_device");
     } else {
@@ -163,11 +163,11 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     const all = rows.flatMap(row => row.kind === "file" ? [row] : []), bytes = Number(all.reduce((sum, { print }) => sum + print.size, 0n));
     const inside = stands.map(stand => "inside" in stand ? stand.inside : null);
     return { ok: true, found: {
-      rows, leftOut, print: transferPrint(rows), size: { files: all.length, bytes }, used: [...new Map(inside.flatMap(list => list ?? []).map(({ entry }) => [entry.id, entry])).values()],
+      rows, leftOut, left, git: what.kind === "folder" && holdsGit(rows), print: transferPrint(rows, left), size: { files: all.length, bytes }, used: [...new Map(inside.flatMap(list => list ?? []).map(({ entry }) => [entry.id, entry])).values()],
       modified: all.length ? all.reduce((last, { print }) => Math.max(last, milliseconds(print.modified)), -Infinity) : null,
       places: seen.map((one, at) => ({ given: one.given, real: one.real, file: String(one.print.file), outside: "outside" in stands[at]! ? (stands[at] as { outside: Place["outside"] }).outside : null,
         bytes: one.kind === "folder" ? bytes : Number(one.print.size), modified: milliseconds(one.print.modified), secrets: secrets[at]! })),
-      files: what.kind === "folder" ? all.map(({ parts, print }) => ({ real: join(seen[0]!.real, ...parts), print, within: seen[0]!.real, secrets: secrets[0]! }))
+      files: what.kind === "folder" ? all.map(({ parts, print }) => ({ real: join(seen[0]!.real, ...parts), print, within: seen[0]!.real, secrets: secrets[0]!, ...parts.slice(0, -1).some(isGit) && { git: true as const } }))
         : seen.map((one, at) => ({ real: one.real, print: one.print, within: inside[at]?.[0]!.real ?? null, secrets: secrets[at]! }))
     } };
   }
@@ -322,8 +322,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (now.places.some((place, at) => place.secrets && !found.places[at]!.secrets)) return "again";
       if (!move(now, { state: "used", at: tx.now })) return "over";
       // Names below a sent folder are written only now, so that a question that came to nothing leaves no long list.
-      if (now.kind === "folder") record.list({ machine: machine(), id }, sentRows(found.rows));
-      port.make({ id, from: now.session, to: now.to, files: found.files, rows: found.rows, print: found.print, under: now.under });
+      if (now.kind === "folder") record.list({ machine: machine(), id }, sentRows(found.rows), null, found.left);
+      port.make({ id, from: now.session, to: now.to, files: found.files, rows: found.rows, left: found.left, git: found.git, print: found.print, under: now.under });
       folders.touch(found.used.map(entry => entry.id), tx.now);
       return "started";
     });
@@ -399,9 +399,9 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         if (instead) return instead;
         // The code and the fixed words, and which of its own paths it is. No name: the chat may not know what lies there.
         if (!result.ok) return { ok: false, code: result.code, words: result.words, ...result.at !== undefined && { at: result.at } };
-        const { found } = result, { places: named, print, size, modified, leftOut } = found;
+        const { found } = result, { places: named, print, size, modified, leftOut, left, git } = found, marks = { ...left.length && { notSent: left.length }, ...git && { git } };
         const sender = input.message ? heard(session, input.message) : null;
-        const facts = { askedBy: sender === null ? null : { message: input.message!, sender }, to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, reason: reason && shortReason(reason) };
+        const facts = { askedBy: sender === null ? null : { message: input.message!, sender }, to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, ...marks, reason: reason && shortReason(reason) };
         const row = (more: Pick<StoredRequest, "state" | "under" | "asked" | "ends"> & Pick<RequestFacts, "add" | "noAdd">): StoredRequest =>
           ({ ...facts, ...more, id: randomUUID(), session, version: 1 });
         const outside = named.some(place => place.outside);
@@ -433,7 +433,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
           requests.add(next, tx.now);
           const rows = sentRows(found.rows), line = { machine: machine(), id: next.id };
           record.add({ ...line, from: session, to: { chat: to.session, machine: to.machine }, kind: next.kind, state: question ? "asked" : "allowed", by: question ? null : "folder",
-            path: next.kind === "files" ? null : named[0]!.real, ...size, digest: listDigest(rows), words: next.reason }, tx.now);
+            path: next.kind === "files" ? null : named[0]!.real, ...size, digest: listDigest(rows), words: next.reason, ...marks }, tx.now);
           // Named files have different names, so each name leads to its path.
           if (next.kind !== "folder") {
             const real = new Map(found.rows.map((row, at) => [row.parts[0], named[at]!.real]));

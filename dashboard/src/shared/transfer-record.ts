@@ -1,7 +1,7 @@
 // The record of transfers as the page at the machine reads it. record.ts of the service writes and
 // reads the tables. Every path and name is cleaned with shownPath() before it leaves the service.
 // Keep it free of browser, Node and bundler imports.
-import type { NameParts, TransferKind, TransferNotice, TransferRefusalCode, TransferState } from "./transfer.js";
+import type { LeftOut, NameParts, TransferKind, TransferNotice, TransferRefusalCode, TransferState } from "./transfer.js";
 
 // The sending service makes the id at random. Two computers can have the same one, also on
 // purpose, so it means nothing without the machine that sends.
@@ -46,4 +46,4 @@ export type TransferLinePage = { lines: TransferLine[]; next: number | null; cle
 export type TransferFileQuery = TransferKey & { from?: number };
 // next: what to send as from. An answer can have fewer rows than recordPage and still have a next.
 // left: what was left out of the sent folder. Only with the first page, and absent when nothing was.
-export type TransferFilePage = { rows: TransferFile[]; next: number | null; left?: { parts: NameParts; reason: "link" | "git_pointer" }[] };
+export type TransferFilePage = { rows: TransferFile[]; next: number | null; left?: LeftOut[] };

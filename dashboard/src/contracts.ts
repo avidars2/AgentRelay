@@ -464,6 +464,9 @@ export type TransferQuestion = {
   bytes: number;
   modifiedAt: number | null;
   leftOut: number;
+  // How many entries are left out and named, and whether a .git folder goes along. Absent: none.
+  notSent?: number;
+  git?: true;
   // Agent ids, the role that the sender had when it asked, and the machine of the reader.
   from: string;
   role: Role;
