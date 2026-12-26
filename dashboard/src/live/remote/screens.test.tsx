@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fixture } from "../../fixtures";
+import { wasReloaded } from "../../shared/cover";
 import { plainSent } from "../../shared/remote-view";
 import { App } from "../../shell/app";
 import type { ByeReason } from "../contracts/ends";
@@ -468,7 +469,7 @@ test("the screen is kept on at the fingerprint, again after the page was hidden,
 
 // --- The minutes after a proof ---
 
-const value = "D".repeat(42) + "A";
+const value = "D".repeat(42) + "A", mark = { "agentrelay.window.here": "1" };
 const ended = (kit: Kit) => kit.wires.flatMap(wire => wire.sent).filter(({ type }) => type === "end_window").length;
 const strip = () => screen.queryByRole("group", { name: "Time of your last proof" });
 const timeOf = (kit: Kit, count = 0) => ({ until: kit.view.now + 300_000, count });
@@ -572,3 +573,32 @@ test.each<ByeReason>(["expired", "signed_out"])("after %s the page has no value 
   await kit.snapshot();
   await waitFor(() => expect(strip()).toHaveTextContent("This page asks for a touch."));
 });
+
+test("the storage of the tab holds one fixed mark and nothing else, whatever happens", async () => {
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "navigate" }] as never);
+  const stored = () => expect([{ ...sessionStorage }, { ...localStorage }]).toEqual([mark, {}]);
+  const reasons: ByeReason[] = ["expired", "shutdown", "slow", "tabs", "busy", "locked", "revoked", "removed", "signed_out", "off", "idle", "view_changed"];
+  for (const reason of reasons) {
+    sessionStorage.clear();
+    const kit = minutes({ reloaded: () => wasReloaded() });
+    await kit.signedIn();
+    stored();
+    await prove(kit);
+    stored();
+    await user.click(button("End now"));
+    await kit.account("signed_in");
+    stored();
+    await user.click(button("This browser"));
+    await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+    await kit.say({ type: "signed_out", saved: true });
+    stored();
+    await kit.bye(reason);
+    stored();
+    cleanup();
+    kit.source.close();
+  }
+  sessionStorage.clear();
+  open({ added: false, minding: {} });
+  await heading("This browser has not been added yet");
+  expect({ ...sessionStorage }).toEqual({});
+}, 40_000);

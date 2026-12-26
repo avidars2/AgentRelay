@@ -69,7 +69,7 @@ test("an enrolled browser gets the view through the sealed channel under the rel
     await expect(page.locator("#content")).toBeVisible();
   }
   expect(served.asked.filter(path => !path.startsWith("/assets/"))).toEqual(["/blank", "/"]);
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ""]);
+  expect(await page.evaluate(() => [localStorage.length, { ...sessionStorage }, document.cookie])).toEqual([0, { "agentrelay.window.here": "1" }, ""]);
   expect(watched.problems).toEqual([]);
 });
 
