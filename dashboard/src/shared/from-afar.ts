@@ -35,8 +35,9 @@ export const proofText = (move: Move) => `This needs your passkey or password.${
 const onlyDown: ReadonlySet<IntentKind> = new Set(["wake", "wake_total", "chain", "write_limit", "own_restarts", "remote_places", "remote_minutes"]);
 export const isOnlyDown = (view: WorkspaceView, kind: IntentKind) => !!view.remote && onlyDown.has(kind);
 // The hint beside a number: what the page at the machine says, or from afar the number that holds now.
-export const highest = (view: WorkspaceView, now: number, atTheMachine: string) =>
-  view.remote ? `Up to ${now}, the number that holds now. A higher one can be set only at the machine.` : atTheMachine;
+// Null: no limit holds, so every number is less.
+export const highest = (view: WorkspaceView, now: number | null, atTheMachine: string) => !view.remote ? atTheMachine
+  : now === null ? `There is no limit now. ${atTheMachine}` : `Up to ${now}, the number that holds now. A higher one can be set only at the machine.`;
 
 // Who passes a limit on wake-ups, as the start of a sentence. A message from a remote browser does not.
 export const yourMessage = (view: WorkspaceView) => view.remote ? "A message that you write at the machine" : "Your own message";

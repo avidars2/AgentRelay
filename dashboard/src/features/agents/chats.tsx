@@ -197,7 +197,7 @@ export function EndedChains({ open = true }: { open?: boolean }) {
   return <>
     <WorkNote />
     {ended.length > 0 && <div className="callout agent-ended" data-tone="warn">
-      <p><strong>A limit stopped messages of agents.</strong> {view.remote ? "They go on when you write to an agent or resume one at the machine, or with this button. A message or a resume from a remote browser does not let them go on."
+      <p><strong>A limit stopped messages of agents.</strong> {view.remote ? "They go on when you write to an agent or resume one at the machine. A message or a resume from a remote browser does not let them go on."
         : "They go on when you write to an agent, when you resume an agent or the workspace, or with this button."}</p>
       <StoppedList rows={ended} why={row => whyEnded(row, chains)} open={open} />
       <ActionDialog kind="chain_resume" title="Let agents go on writing" confirm="Let them go on" trigger="Let them go on"

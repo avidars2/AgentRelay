@@ -79,4 +79,5 @@ test("the words for a proof and for the highest number", () => {
   const view = fixture("Normal day");
   expect(highest(view, 5, "Up to 120.")).toBe("Up to 120.");
   expect(highest(plainSent.view(view), 5, "Up to 120.")).toBe("Up to 5, the number that holds now. A higher one can be set only at the machine.");
+  expect(highest(plainSent.view(view), null, "From 1 to 120.")).toBe("There is no limit now. From 1 to 120.");
 });

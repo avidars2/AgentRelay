@@ -174,6 +174,21 @@ test("the wake limit of one agent and the messages from his other computers go o
   expect(sent).toEqual([]);
 });
 
+test("without a limit for his other computers the hint says so, and every number can be set", async () => {
+  const view = fixture("Joined chats");
+  view.own!.restarts = null;
+  const { sent } = await at(plainSent.view(view), "Agents");
+  await user.click(button("Change how often"));
+  await user.click(within(dialog()).getByRole("checkbox", { name: "No limit" }));
+  expect(dialog()).toHaveTextContent("There is no limit now. From 1 to 120.");
+  expect(dialog()).not.toHaveTextContent("the number that holds now");
+  const field = within(dialog()).getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "120");
+  await user.click(button("Save", dialog()));
+  expect(sent).toEqual([expect.objectContaining({ kind: "own_restarts", perHour: 120 })]);
+});
+
 test("what only gives agents more is off before anything opens", async () => {
   const { sent } = await at("Joined chats", "Agents");
   const work = button("Let them work until …");
@@ -195,7 +210,7 @@ test("agents that a limit stopped: the texts are those of a remote browser, and 
   expect(isOff(go)).toBe(true);
   expect(reasonOf(go)).toHaveTextContent("This page does not know yet how many of your waiting messages it would let through.");
   expect(reasonOf(go)).not.toHaveClass("sr-only");
-  expect(document.body).toHaveTextContent("They go on when you write to an agent or resume one at the machine, or with this button.");
+  expect(document.body).toHaveTextContent("They go on when you write to an agent or resume one at the machine. A message or a resume");
   // Neither a message nor a resume from here starts them again.
   const policyVersion = () => workspace().view.policyVersion;
   let turn = 0;

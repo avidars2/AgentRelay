@@ -62,7 +62,7 @@ export function OwnRestarts() {
         {always ? <p className="callout" data-tone="warn">Without a limit, whoever takes over your other computer can keep the agents
           here running in a loop and wake your chats without end, whatever the limits on wake-ups say. Each wake-up costs turns of your
           subscription. Then only a pause, turning waking off, removing the mark, or Freeze stop that.</p>
-          : <Field label="Most times in one hour" hint={highest(seen, own.restarts ?? own.mostRestarts, `From 1 to ${own.mostRestarts}. A new workspace starts with 15.`)}>
+          : <Field label="Most times in one hour" hint={highest(seen, own.restarts, `From 1 to ${own.mostRestarts}. A new workspace starts with 15.`)}>
             <input inputMode="numeric" value={text} maxLength={4} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>}
         <Outdated seen={seen} />
