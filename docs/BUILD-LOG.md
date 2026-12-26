@@ -2899,3 +2899,26 @@ and one makes no difference because a second guard holds.
 
 Next permitted step: the merge of this step, then 7d. The pages need words for `bad_address` and `broken` before step
 5b can be merged on top.
+
+## 2026-12-26 · AR11.4, step 7d, first half: a practice try, and remote access in Chromium
+
+Scope: the starter for the first try on one computer, and the browser run of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) as far as it goes without the pages that are not in yet.
+
+- **The starter** is in `try/`, outside the program. `node dist/try/main.js` starts the service on a practice
+  workspace with made-up agents and tasks, and the real relay as a process beside it, on loopback only. It takes only
+  a folder that is new, empty or its own. Ctrl+C ends all of it, and the relay ends also when the command is killed.
+- **The gate.** Nothing that ships names that folder, and the shipped program runs from a copy without it. The
+  starter is the one place outside the tests that gives `remoteAccess` and `localPage`.
+- **The browser run** `dashboard/e2e/path.config.ts` has two browsers: the machine, and the phone behind the relay with
+  a virtual passkey. It shows the page of the relay, Off and On, Off without a relay, a link that breaks, and
+  the return after a restart of either program. What a page will do later is marked `STAND-IN`.
+- The assembly returns the public name of the service at the relay, for whoever sets up a relay.
+
+Checks: both typechecks, the 7 tests of the new browser run, all 2,423 tests of the full root suite, 1,080 of them `ar11`,
+none skipped, and all 1,460 unit tests of the dashboard. 19 planted faults: 15 were caught at once. 4 only made a test
+hang, so the tests got limits and clean up after themselves, and now all 4 fail.
+
+Not run: the real credential store, a real passkey, Safari, Firefox, Windows. No browser was enrolled in this run.
+
+Next permitted step: the review of this half. The second half needs the pages in Settings and on the phone.

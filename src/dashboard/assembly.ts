@@ -386,7 +386,7 @@ export async function assemble(options: AssemblyOptions, seams: { remote?: JoinS
       // The list of its browsers and how the connection stands. Never its door.
       remote: remote && { knocks: remote.knocks, state: () => remote.state },
       // back: access that was on has come back, or not. windows: only for the page at the machine.
-      remoteAccess: joined && { back: back!, link: joined.link, windows: joined.windows },
+      remoteAccess: joined && { back: back!, link: joined.link, workspace: joined.workspace, windows: joined.windows },
       // Repeated calls share one stop.
       stop: () => stopped ??= undo()
     };
