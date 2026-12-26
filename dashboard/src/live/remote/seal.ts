@@ -1,6 +1,6 @@
-// The browser's half of Noise_XK_25519_AESGCM_SHA256 over Web Crypto, and the seal of a
-// frame. docs/ar11/channel.md has every step. This file knows no socket and no clock.
-import { handshakeSizes, lastFrame, noiseName, tagBytes } from "../contracts/channel.js";
+// The browser's half of both handshakes over Web Crypto, XK for a channel and XKpsk3 for an
+// enrolment, and the seal of a frame. docs/ar11/channel.md has every step. This file knows no socket and no clock.
+import { enrolNoiseName, handshakeSizes, lastFrame, noiseName, tagBytes } from "../contracts/channel.js";
 import { Refusal } from "../contracts/ends.js";
 
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -39,9 +39,18 @@ export async function openFrame(subtle: SubtleCrypto, key: CryptoKey, number: nu
   try { return bytes(await subtle.decrypt(how, key, sealed)); } catch { return null; }
 }
 
-export function createInitiator(options: {
-  subtle: SubtleCrypto; prologue: Bytes; keys: BrowserKeys; servicePublic: Bytes;
-}) {
+type InitiatorOptions = { subtle: SubtleCrypto; prologue: Bytes; keys: BrowserKeys; servicePublic: Bytes };
+export const createInitiator = (options: InitiatorOptions) => initiator(options, null);
+// psk is the shared key that the link of the enrolment gave. It is copied, so the caller can
+// overwrite its own at once.
+export function createEnrolInitiator(options: InitiatorOptions & { psk: Bytes }) {
+  if (options.psk.length !== keyBytes) throw TypeError("A shared key has 32 bytes");
+  // One that was overwritten already. Everybody could know it.
+  if (options.psk.every(byte => byte === 0)) throw TypeError("The shared key is empty");
+  return initiator(options, options.psk.slice());
+}
+// With a shared key it is XKpsk3, without one XK.
+function initiator(options: InitiatorOptions, psk: Bytes | null) {
   const { subtle, prologue, keys, servicePublic } = options;
   const { type, algorithm, usages } = keys.privateKey;
   if (type !== "private" || algorithm.name !== "X25519" || !usages.includes("deriveBits")) {
@@ -51,7 +60,7 @@ export function createInitiator(options: {
   if (keys.publicKey.length !== keyBytes || servicePublic.length !== keyBytes) throw TypeError("A public key has 32 bytes");
 
   let h: Bytes = new Uint8Array(keyBytes);
-  h.set(new TextEncoder().encode(noiseName));
+  h.set(new TextEncoder().encode(psk ? enrolNoiseName : noiseName));
   let ck: Bytes = h.slice();
   let k: CryptoKey | null = null;
   let n = 0;
@@ -64,7 +73,10 @@ export function createInitiator(options: {
     stage = next;
   }
 
-  const mixHash = async (data: Uint8Array) => { h = bytes(await subtle.digest("SHA-256", join(h, data))); };
+  async function mixHash(data: Uint8Array) {
+    const joined = join(h, data);
+    try { h = bytes(await subtle.digest("SHA-256", joined)); } finally { joined.fill(0); }
+  }
   async function hmac(key: Bytes, ...data: Uint8Array[]) {
     const signing = await subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const joined = join(...data);
@@ -72,14 +84,14 @@ export function createInitiator(options: {
   }
   // Web Crypto gives the result of an HMAC only as bytes. This file overwrites the buffers
   // that it holds itself. What Web Crypto and the engine keep is out of its reach.
-  async function expand(input: Bytes) {
+  async function expand(input: Bytes, results = 2) {
     const t = await hmac(ck, input);
-    let first: Bytes = nothing;
+    const all: Bytes[] = [];
     try {
-      first = await hmac(t, Uint8Array.of(1));
-      return [first, await hmac(t, first, Uint8Array.of(2))] as const;
+      while (all.length < results) all.push(await hmac(t, all.at(-1) ?? nothing, Uint8Array.of(all.length + 1)));
+      return all;
     } catch (error) {
-      first.fill(0);
+      for (const one of all) one.fill(0);
       throw error;
     } finally { t.fill(0); }
   }
@@ -89,7 +101,29 @@ export function createInitiator(options: {
   function drop() {
     stage = Infinity;
     ck.fill(0);
+    psk?.fill(0);
     k = ephemeral = null;
+  }
+  // MixKey, and with three results MixKeyAndHash: the one in the middle goes into the hash.
+  async function mixKey(input: Bytes, results: 2 | 3 = 2) {
+    const all = await expand(input, results);
+    ck.fill(0);
+    ck = all[0]!;
+    try {
+      if (stage <= 3 && results === 3) await mixHash(all[1]!);
+      // Dropped while Web Crypto was at work, so the new values go too.
+      if (stage > 3) {
+        ck.fill(0);
+        throw Error("The handshake was dropped");
+      }
+      k = await cipherKey(all.at(-1)!, "encrypt", "decrypt");
+    } finally { for (const one of all.slice(1)) one.fill(0); }
+    n = 0;
+  }
+  // The public half of an ephemeral key. Beside a shared key it goes into the keys too.
+  async function mixEphemeral(shown: Bytes) {
+    await mixHash(shown);
+    if (psk) await mixKey(shown);
   }
   async function agree(mine: CryptoKey, theirs: Bytes) {
     let shared: Bytes;
@@ -99,20 +133,7 @@ export function createInitiator(options: {
     } catch { throw new Refusal("zero", "H2"); }
     // Web Crypto must refuse this by itself.
     if (shared.every(byte => byte === 0)) throw new Refusal("zero", "H2");
-    let raw: Bytes;
-    try {
-      const both = await expand(shared);
-      ck.fill(0);
-      [ck, raw] = both;
-    } finally { shared.fill(0); }
-    // Dropped while Web Crypto was at work, so the new values go too.
-    if (stage > 3) {
-      raw.fill(0);
-      ck.fill(0);
-      throw Error("The handshake was dropped");
-    }
-    k = await cipherKey(raw, "encrypt", "decrypt");
-    n = 0;
+    try { await mixKey(shared); } finally { shared.fill(0); }
   }
   async function seal(plain: Bytes) {
     const sealed = bytes(await subtle.encrypt(gcm(n++, h), k!, plain));
@@ -137,7 +158,7 @@ export function createInitiator(options: {
       const pair = await subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]) as CryptoKeyPair;
       ephemeral = pair.privateKey;
       const shown = bytes(await subtle.exportKey("raw", pair.publicKey));
-      await mixHash(shown);
+      await mixEphemeral(shown);
       await agree(ephemeral, servicePublic);
       return join(shown, await seal(payload));
     },
@@ -146,7 +167,7 @@ export function createInitiator(options: {
       enter(2);
       if (message.length !== handshakeSizes[1] + payloadBytes) throw new Refusal("length", "H1");
       peer = message.slice(0, keyBytes);
-      await mixHash(peer);
+      await mixEphemeral(peer);
       await agree(ephemeral!, peer);
       ephemeral = null;
       return open(message.slice(keyBytes));
@@ -157,8 +178,9 @@ export function createInitiator(options: {
       enter(3);
       const name = await seal(keys.publicKey);
       await agree(keys.privateKey, peer);
+      if (psk) await mixKey(psk, 3);
       const message = join(name, await seal(payload));
-      const [toService, toBrowser] = await expand(nothing);
+      const [toService, toBrowser] = await expand(nothing) as [Bytes, Bytes];
       drop();
       try {
         return { message, hash: h.slice(), keys: {
@@ -166,7 +188,7 @@ export function createInitiator(options: {
         } };
       } finally { toBrowser.fill(0); }
     },
-    // The handshake is over, however it went. Overwrites the chaining key.
+    // The handshake is over, however it went. Overwrites the chaining key and the shared key.
     drop
   };
 }

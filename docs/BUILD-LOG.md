@@ -2438,3 +2438,25 @@ tests of the dashboard. Two planted faults in a copy were each caught by the new
 Not run: a real power cut, a browser, a phone, the real credential store and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 7a: the handshake of an enrolment
+
+Both ends of the sealed channel can now do the handshake of an enrolment, `XKpsk3`. Nothing joins it to the relay
+yet, so no browser can be enrolled. That is step 7b.
+
+- [`channel.md`](ar11/channel.md) has the steps, the derivation of the shared key and the knock from the link, and what
+  H4 means there: a key that is already in the list is refused. Before, it pointed at #49 for them.
+- The vectors of the enrolment are made by `generate.py`. It first reproduces the published vector of cacophony for this
+  pattern, which is in a file of its own. The vectors of the channel are the same as before, byte for byte.
+- An enrolment is opened by a function of its own at each end. What that returns has no door, no goodbye and no view.
+- The service remembers its used ephemeral keys of both kinds in one list.
+- Each end copies the shared key and overwrites its copy when the handshake is over. An empty key is refused.
+
+Checks: both typechecks pass, all 2,181 tests of the full root suite, 906 of them `ar11`, none skipped, and all 1,245 unit
+tests of the dashboard. In a copy of the built files 43 faults were planted, one at a time, and a named test fails for each.
+Four more changed nothing that can be seen: three touch a counter that is set to 0 before it is used
+again, and one took out an overwriting that happened twice. The second one is gone now.
+
+Not run: a real browser, the relay with an enrolment, and Windows.
+
+Next permitted step: the reviews of this step, then 7b.
