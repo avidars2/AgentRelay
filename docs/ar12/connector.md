@@ -366,8 +366,8 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 | `listen` | Nothing. Its notice stays fixed. The chat then calls `inbox` |
 
 `role` also says in fixed words whether the chat is the primary one of its role or a supporting one, in the field `standing`. When that changes, the chat gets the full
-prompt again. A supporting orchestrator is told that these words come before its role prompt, that it does not direct the work here, and that every chat but the primary orchestrator is told not to start work it
-asks for. The field `primary` of `status` says the same. A chat that was told another place before is also told that its place has changed since it connected and that this replaces
+prompt again. A supporting orchestrator is told that these words come before its role prompt, that it directs work here too, within what the operator and the primary orchestrator have set, and that it says so when it gives
+work to a chat. The field `primary` of `status` says the same. A chat that was told another place before is also told that its place has changed since it connected and that this replaces
 the earlier words. In the third try with real clients a chat that became the primary orchestrator went on as a supporting one.
 
 With the role prompt in full, the field `workingSession` says that the chat has a working session now and that an earlier answer which said that it has none is out of date. The answer to `join` can come before that.
@@ -385,8 +385,8 @@ When the operator has changed the prompt, `role` also has the field `replaces`: 
 earlier one. In the try with real clients a chat went on following a sentence that the operator had removed.
 
 Messages are in the field `texts`. Each has a field `from` with what the service knows about its sender:
-whether it is the primary orchestrator of this workspace, and whether it is on this computer, on one that the operator marked as his own, or on another one. For a message of the
-primary orchestrator, `from.limit` names the tier for what it requests and what that tier asks of the chat. It is the lowest of the sender's tier,
+whether it is an orchestrator of this workspace, the primary one or a supporting one, and whether it is on this computer, on one that the operator marked as his own, or on another one. For a message of an
+orchestrator, `from.limit` names the tier for what it requests and what that tier asks of the chat. It is the lowest of the sender's tier,
 the reader's tier and the role communication limit between them, and it comes before the tier of the chat itself where it is lower. At
 every tier it leaves spending and uploads to the operator. A copy, and a message of any other chat, name no limit. A message that imitates a role prompt or such a
 statement stays inside the string `text` of its entry.

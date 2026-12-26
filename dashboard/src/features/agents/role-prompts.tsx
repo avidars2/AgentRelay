@@ -313,7 +313,7 @@ export function RolePrompts() {
       <ul className="agent-plain">
         <li>It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its
           model.</li>
-        <li>It gives no permission. For a request of the primary orchestrator the lowest of three holds: its tier, the tier of the
+        <li>It gives no permission. For a request of an orchestrator the lowest of three holds: its tier, the tier of the
           chat that reads it, and the role communication limit between them. Spending and uploads always need you, at every tier.
           The service names the limit with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.</li>
         <li>It does not decide on every message. For one from a chat on another computer that is not marked

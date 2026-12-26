@@ -42,11 +42,11 @@ export function tierMeans(tier: Tier) {
 }
 
 // Which place it has in its role. A replaced orchestrator that nobody told went on as the
-// primary one. The default prompt of an orchestrator says that it directs, so for a
-// supporting one these words come first.
+// primary one. Both direct, and what a supporting one owes the primary one stands here as well,
+// because the operator can write a role prompt that leaves it out.
 const standing = (role: Role, leads: boolean) => leads ? `You are the primary ${role} of this workspace.`
-  : `You are a supporting ${role} here and not the primary one.${role === "orchestrator" ? " This comes before your role prompt: you do not direct the work here, " +
-    "and every chat but the primary orchestrator is told not to start work that you ask for, unless its role prompt says otherwise." : ""}`;
+  : `You are a supporting ${role} here and not the primary one.${role === "orchestrator" ? " This comes before your role prompt: you direct work here too, " +
+    "within what the operator and the primary orchestrator have set. When you give work to a chat, say that you do so as a supporting orchestrator." : ""}`;
 
 // The most that goes with a full prompt: the role, its tier and place, and the fixed words above.
 export const wordsBytes = 1_500;

@@ -10,8 +10,8 @@ import { isOpen } from "../../shared/format";
 export const position = (role: Role, primary: boolean) => `${primary ? "primary" : "supporting"} ${role}`;
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export const roleName = (agent: Pick<Agent, "role" | "primary">) => capital(position(agent.role, agent.primary));
-// Whose request in a message counts as one from the orchestrator. The rule of the service.
-export const whoDirects = "In messages only the primary orchestrator directs work. A supporting one does not.";
+// Whose request in a message counts as one from an orchestrator. The rule of the service.
+export const whoDirects = "In messages every orchestrator directs work, a supporting one too. No order between them is enforced.";
 export const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export const findAgent = (view: WorkspaceView, id: string | null | undefined) =>

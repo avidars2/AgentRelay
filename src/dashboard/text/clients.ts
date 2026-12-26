@@ -299,11 +299,11 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function handed(reader: string, id: string, copy: boolean, repeat: boolean): HandedText {
     const { sender, kind, text, at, taskId, replyTo, ackRequested, writtenOn } = messages.read(id)!;
-    const { grant, lead } = sender === "operator" ? { grant: null, lead: null } : rules.senderOf(sender, clock());
+    const { grant, lead, reader: role = null } = sender === "operator" ? { grant: null, lead: null } : rules.senderOf(sender, clock(), reader);
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
     const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
     const from = { sender, grant, lead, paused, writtenOn };
-    const to = { session: reader, grant: () => rules.grantOf(reader) };
+    const to = { session: reader, role, grant: () => rules.grantOf(reader) };
     return { message: id, from: { agent: sender, name,
       role: who?.role ?? null, tier: who?.tier ?? null,
       // Only the operator has the agent "operator", and only his text has a computer. Its
