@@ -1,6 +1,8 @@
 // Shared view data. Never accept a client snapshot as proof of authority.
 // Both adapters (isolated preview and local service) implement WorkspaceSource.
 // Null always means "not reported". Show it as unknown, never as zero or fine.
+import type { AddBar, OutsideReason, TransferKind } from "./shared/transfer.js";
+
 export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
@@ -406,6 +408,74 @@ export type RolePrompt = {
   every: number | null;
 };
 
+// Sending files (AR7). Each path in this part is a field of its own that the service has
+// cleaned with shownPath(). No summary, message or history entry holds one.
+// Who may send from an approved folder. every: each chat that joined on this computer and
+// has a running working session. named: at least one role or agent id.
+export type FolderUsers = { kind: "every" } | { kind: "named"; roles: Role[]; agents: string[] };
+export type ApprovedFolder = {
+  id: string;
+  // Increases with each change of users or secrets. An action names the one that the operator saw.
+  version: number;
+  path: string;
+  users: FolderUsers;
+  // Whether names and content are checked for secrets. On when it is added.
+  secrets: boolean;
+  // moved: the path does not lead to this folder itself any more. away: it is missing, closed
+  // or cannot be read. Nothing is sent from it in both cases. Null: not looked at since the start.
+  state: "works" | "moved" | "away" | null;
+  lookedAt: number | null;
+  addedAt: number;
+  changedAt: number;
+  usedAt: number | null;
+};
+// What the service found at a path that the operator typed. The second step names id and path.
+export type FolderLook = {
+  id: string;
+  given: string;
+  path: string;
+  // Of the files that were counted. whole: false when there are more than that.
+  files: number;
+  bytes: number;
+  whole: boolean;
+  // Places in it that stay closed, relative to path, at most 20, and how many more there are.
+  closed: string[];
+  moreClosed: number;
+  at: number;
+};
+export type TransferQuestion = {
+  id: string;
+  version: number;
+  // allowed: the operator said yes and it has not started yet. It ends at ends.
+  state: "asked" | "allowed";
+  kind: TransferKind;
+  // The real place of each named file or of the folder, those outside first. given: only
+  // where the chat wrote another path. All of them are here, so more is 0. A wish with too many
+  // to show is no question.
+  places: { path: string; given: string | null; outside: OutsideReason | null; bytes: number; modifiedAt: number }[];
+  more: number;
+  // How many of all places no approved folder covers. tierA: a tier or role communication limit asks as well.
+  outside: number;
+  tierA: boolean;
+  // Of everything that would be sent. leftOut: files that the system made for itself.
+  files: number;
+  bytes: number;
+  modifiedAt: number | null;
+  leftOut: number;
+  // Agent ids, the role that the sender had when it asked, and the machine of the reader.
+  from: string;
+  role: Role;
+  to: string;
+  machine: string;
+  // The words of the chat, masked. Never a fact.
+  reason: string | null;
+  // The folder that can be approved with the yes, for that role, or why there is none.
+  add: { path: string; files: number } | null;
+  noAdd: AddBar | null;
+  askedAt: number;
+  ends: number;
+};
+
 export type WorkspaceView = {
   id: string;
   name: string;
@@ -468,6 +538,12 @@ export type WorkspaceView = {
   // One for each role, in the order of roles. Absent: this service has none. bounds: the
   // most characters of a prompt and of a reminder, and the highest value of every.
   rolePrompts?: { prompts: RolePrompt[]; bounds: { prompt: number; reminder: number; mostEvery: number } };
+  // Approved folders, the last look at a folder that may become one, and the transfers that
+  // wait for the operator or were allowed and have not started. Sent on once they were sent.
+  // Absent: this service cannot send files.
+  approvedFolders?: ApprovedFolder[];
+  folderLook?: FolderLook | null;
+  transferQuestions?: TransferQuestion[];
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
@@ -565,6 +641,21 @@ export type IntentBody =
   // The reminder of one role and how often it is repeated, always both. A null reminder
   // restores its default text. A null every turns the reminder off.
   | ({ kind: "role_reminder"; role: Role; promptVersion: number; reminder: string | null; every: number | null } & PolicyTarget)
+  // Approving a folder has two steps. The first looks at a path and shows in folderLook where it
+  // leads. The second names that look and the real path that it showed. It is looked at again,
+  // and refused when it leads elsewhere by now. The secret check of a new folder is on.
+  | { kind: "folder_look"; path: string }
+  | ({ kind: "folder_add"; lookId: string; path: string; users: FolderUsers } & PolicyTarget)
+  | ({ kind: "folder_users"; folderId: string; folderVersion: number; users: FolderUsers } & PolicyTarget)
+  // Turning the check on and removing a folder are never refused as stale.
+  | ({ kind: "folder_secrets"; folderId: string; folderVersion: number; enabled: boolean } & PolicyTarget)
+  | { kind: "folder_remove"; folderId: string }
+  // The two answers to a transfer question. No other action answers one. add: the path of its
+  // add field, to approve that folder too. Null: only this transfer, once.
+  | ({ kind: "transfer_allow"; questionId: string; questionVersion: number; add: string | null } & PolicyTarget)
+  // Never refused as stale, also after a yes that nothing has started on. silence: this chat
+  // asks nothing more in its working session.
+  | { kind: "transfer_refuse"; questionId: string; silence: boolean }
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

@@ -37,6 +37,7 @@ export const endedTransfer: readonly TransferState[] = ["arrived", "refused", "c
 export const transferRefusals = {
   path: "This is not a full path that AgentRelay takes. It needs the full path of a file or folder on a drive of this computer, without . or .. in it.",
   closed: "This place, or a place in it, is closed to AgentRelay. Examples are folders with keys, a .git folder, the data of programs and folders of the system.",
+  leads_out: "This path goes through a link out of its approved folder. AgentRelay does not follow it. Name the real path of the file or folder.",
   missing: "There is no file or folder with this path.",
   unreadable: "AgentRelay cannot read this file or folder.",
   not_plain: "This is neither a plain file nor a folder.",
@@ -80,3 +81,69 @@ export type TransferRow = { kind: "file"; parts: NameParts; bytes: number } | { 
 // One part of the list. from: the place of its first row. rows of all parts together have
 // one digest, so that a part that is missing or changed is seen.
 export type TransferListPart = { from: number; total: number; digest: string; rows: TransferRow[] };
+
+// Why the folder of a file cannot be approved together with the yes.
+export const addBars = {
+  tier: "It is in an approved folder already. It asks because of tier A.",
+  reason: "Approving its folder would not cover this file.",
+  several: "The files outside lie in more than one folder.",
+  name: "The path of the folder has characters that cannot be seen or is too long.",
+  wide: "This folder usually holds more than one project. Add a folder in the list of approved folders instead.",
+  closed: "This folder holds a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.",
+  unknown: "AgentRelay could not look at all of this folder."
+} as const;
+export type AddBar = keyof typeof addBars;
+
+// Limits for the questions of chats (M30). hourly: new ones of one chat. cleared: transfers of
+// one chat that need no answer and wait for the other computer. failedLooks: of one chat in an
+// hour, at places outside its approved folders.
+export const askLimits = {
+  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, reason: 240,
+  // How long a question waits, and how long a yes holds while nothing starts.
+  waits: 86_400_000, holds: 600_000,
+  // Files that one question can name. The bytes of all questions, of those of one chat, and of all
+  // approved folders in a view. Three chats with all of their room fit into the whole.
+  shown: 50, questionBytes: 65_536, chatBytes: 21_504, folderBytes: 32_768
+} as const;
+
+// What a chat is told when nothing was asked, beside the refusals above.
+export const askRefusals = {
+  session: "Only a chat that joined AgentRelay on this computer and has a running working session can send files.",
+  held: "Nothing can be sent now. This chat is paused or has used up its usage, or everything is frozen.",
+  receiver: "Files go only to a chat with a working session on the other computer of the operator.",
+  route: "No role communication limit lets this chat send to that one. The operator can add one under Approvals.",
+  invalid: "This request is not valid. A reason can have at most 240 characters.",
+  busy: "This chat asks too often. Wait a minute, and ask for one transfer after another.",
+  too_many_open: "Too many transfers wait already. Wait until the operator answered or one ended.",
+  too_many_asked: "This chat asked too many times in the last hour.",
+  refused_before: "The operator refused this place, one in it or one around it in this working session. Do not ask again.",
+  silenced: "The operator wants no more questions about files from this chat in this working session.",
+  too_large: "The list of files is too long to show to the operator. Send the folder, or fewer files.",
+  unavailable: "The other computer cannot take files now."
+} as const;
+export type AskRefusalCode = keyof typeof askRefusals;
+
+// The answer to the chat. Fixed words, so nothing of a path or a file is in them.
+export const transferNotices = {
+  allowed: "The operator allowed this transfer. It starts when the other computer is ready.",
+  refused: "The operator refused this transfer. Do not ask for the same place again.",
+  silenced: "The operator refused this transfer and wants no more questions about files in this working session.",
+  late: "This transfer ended, because it was not answered or did not start in time.",
+  over: "This transfer ended with a working session, a pause or the link between the two computers.",
+  rules: "This transfer ended, because the rules of the operator do not allow it any more.",
+  changed: "This transfer ended, because something in it changed before it started. Ask again if it still applies."
+} as const;
+export type TransferNotice = keyof typeof transferNotices;
+
+// A path or name as it can be read (M26). Each character that shows nothing, turns the
+// direction of a text, or looks like a usual space or a slash is written as its number. Stricter than plainText(),
+// because a name has no need for any of these. An added folder has none of them, so what is shown is what is stored.
+const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}|[\u2800\u2044\u2215\u29f8\uff0f]/gu;
+export const shownPath = (path: string) => path.replace(unseen, found => `\\u{${found.codePointAt(0)!.toString(16)}}`);
+// The start and the end of a long path. The end tells which file it is. The page can open the whole.
+export function shortPath(path: string, most: number) {
+  const all = [...path];
+  if (all.length <= most) return path;
+  const end = Math.ceil((most - 1) * 2 / 3);
+  return `${all.slice(0, most - 1 - end).join("")}…${all.slice(-end).join("")}`;
+}

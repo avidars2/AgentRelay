@@ -1,0 +1,97 @@
+# AR7 · Approved folders and the question
+
+This is the second piece of AR7. It keeps the list of approved folders and the questions about
+files outside them. No chat can ask for a transfer yet, and nothing is sent. The page has no
+part for this yet, only the actions and the fields that a later piece shows. The code is in
+`src/dashboard/transfer/`, mostly in `desk.ts`. [The checks](checks.md) are the first piece.
+
+## Approved folders
+
+Adding one takes two steps. The first looks at a path and shows where it really leads, how many
+files are in it as far as two seconds allow, and which places in it stay closed. The second names
+that look and the real path. The path is looked at again and refused when it leads elsewhere by now, or when
+another folder took the place of the one that was shown.
+
+An entry says who may send from it: every chat of this computer with a working session, or named
+roles and chats. The secret check is on when a folder is added, and the operator can switch it off
+for one entry. It is off for a file only when every entry that this chat may use and that holds the
+file has it off. For a sent folder, entries for folders inside it count too. An entry with the check on counts
+also when the name of its folder got another spelling. Closed places stay closed.
+
+An entry holds the real path. When that path leads to another place later, the entry stops working
+and the page says so. AgentRelay does not follow it.
+
+A link in an approved folder is followed only while it stays in the approved folders of this chat. When it leads out,
+the answer is `leads_out`, and the chat has to name the real path. AgentRelay decides this from the text of the link and does not
+look at what it leads to. A file, a folder, a locked folder, a closed place and nothing at all get the same answer. A link to
+something in an approved folder that is not there is answered with `missing`. That tells about the approved folder only.
+
+Only a chat that joined on this computer can send. Guests and chats of other computers cannot, also
+when an entry is for every chat.
+
+## The question
+
+AgentRelay asks the operator when a file is in no approved folder, when it is on another drive than
+its approved folder, or when tier A applies. Before he answers, no outside file is opened. The other
+computer is told only how many files and bytes would come. A name that the secret check knows is
+refused without a question, and the content is checked when it is read.
+For a file that was shown as outside, the check stays on after the yes, also when an entry with its check off holds the file by then.
+
+The question shows each named file, so he never says yes to one that he did not see. A wish with more than 50
+named files is no question, and a chat has to send the folder or fewer files. For a folder the question shows its path,
+the number of files and their size.
+
+He has these answers:
+
+- **Allow once** is for exactly these files in this state, from this chat to that one. It ends after
+  ten minutes when nothing started, and with a pause, an ended working session, or a lost mark or
+  another key of the other computer. It is used up in the same database step that makes the transfer.
+- **Allow and add the folder** also approves the real folder of the file, for the role that the
+  chat had when it asked. It is not offered for a home folder, Documents, Desktop, Downloads, a cloud folder
+  that is known by its name, the top of a drive, or a folder with a closed place in it. When the folder
+  is in the list for this role already with its secret check off, this answer is refused, and only the transfer can be allowed.
+- **Refuse** holds for this place, everything in it and everything around it, as long as the working
+  session of the chat. It also holds when a tier is raised or the folder is approved later. He can also refuse all further questions about files from this chat. A yes
+  that he gave to another transfer stands.
+
+A chat can have three open questions and ask ten new ones an hour. The whole computer has at most ten open
+ones. All questions together have 64 KB, and those of one chat about a third of it. These limits are stored, so a restart
+clears none of them. A question ends after a day.
+
+A chat that asked too much, or was told to stop, gets that answer before AgentRelay looks at the disk. So the answer does not
+tell whether anything is at a place outside its approved folders. A chat that may still ask learns when nothing is there. After ten such
+looks in an hour that ended in a refusal, it cannot ask about places outside for a while.
+
+When several refusals apply, the first of this list is the answer:
+
+1. `silenced`: the chat was told to stop.
+2. `refused_before`: he refused this place.
+3. `too_large`: more than 50 named files, when one of the named paths is in no approved folder or tier A applies.
+4. `too_many_open` or `too_many_asked`: the chat has no question left.
+5. `leads_out`: a path goes through a link out of its approved folder.
+
+The first four are looked at before the disk when a named path is in no approved folder or tier A applies. For a path in an approved
+folder, 1, 2 and 4 are looked at once a link turns out to lead out. So a chat that may not ask gets its usual answer
+there too, and 51 files in approved folders with such a link among them are answered with `leads_out`.
+
+When a tier is lowered to A, a transfer that has not started asks. Raising a tier answers no
+question. A freeze holds a transfer back and blocks a yes, and he can still refuse.
+
+The history and the audit list say what was done, without a path or a name of a file. Characters
+that cannot be seen or that turn a text around are shown as their number.
+
+## From another device
+
+`folder_look`, `folder_add`, `folder_users`, `folder_secrets`, `folder_remove` and `transfer_allow` are only for the
+operator at the machine. Removing an entry is one of them, because it can widen what a chat may send: when a folder with the secret check on lies in one
+with the check off, removing the inner entry lets its files go without the check. `transfer_refuse` can also come from
+afar, without the choice to refuse all further questions, because nothing takes that back. The list of these rules is part of AR11 and not built here.
+
+`approvedFolders`, `folderLook` and `transferQuestions` hold full paths. All three are left out of what a remote browser gets.
+
+## What remains
+
+- A folder is known as a cloud folder by common names only.
+- The state of an entry is looked at when the service starts and when a chat uses it, not all the time.
+- When another folder takes the place of an approved one later, the entry goes on working for the new one.
+- A refusal holds until the working session of the chat ends. The operator has no action to take it back.

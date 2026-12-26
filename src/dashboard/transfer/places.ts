@@ -58,6 +58,12 @@ export const isIn = (path: string, folder: string, system: System) => looselyIn(
 // Directly in a home folder, everything that starts with a dot is closed.
 export const hidden = (name: string) => name.startsWith(".");
 
+// Whether this is a home, or the folder of all homes, on another drive of a Mac, or lies in such a home.
+function awayHome(names: string[], system: System): "home" | "in" | null {
+  if (system !== "darwin" || names.length < 3 || loose(names[0]!) !== "volumes" || loose(names[2]!) !== "users") return null;
+  return names.length > 4 ? "in" : "home";
+}
+
 // Step 2. Whether a path is in a closed place, by its text alone. disk.ts compares the
 // numbers of the folders as well, because one folder can have several names.
 export function isClosed(path: string, places: Places): boolean {
@@ -69,6 +75,8 @@ export function isClosed(path: string, places: Places): boolean {
   const around = (folder: string) => inHome && systemFolders[system].includes(folder) && isIn(places.home, folder, system);
   if (places.closed.some(folder => looselyIn(parts, partsOf(folder, system)) && !around(folder))) return true;
   if (inHome) return hidden(parts[home.length] ?? "") || system === "win32" && loose(parts[home.length] ?? "").startsWith("ntuser.dat");
+  // A copy of a home on another drive of a Mac.
+  if (awayHome(names, system) === "in" && (hidden(names[4]!) || loose(names[4]!) === "library")) return true;
   // The homes on another drive of Windows.
   if (system === "win32" && names.length > 1 && loose(names[0]!) === "users") return true;
   // The folder of all homes itself is no home. tooWide() is for that one.
@@ -83,7 +91,7 @@ export function isClosed(path: string, places: Places): boolean {
 // only the disk can tell.
 export function tooWide(folder: string, places: Places, volume: boolean): boolean {
   const { system } = places, parts = partsOf(folder, system);
-  return volume || parts.length === 1 || system === "darwin" && parts.length === 2 && loose(parts[1]!) === "volumes" ||
+  return volume || parts.length === 1 || system === "darwin" && parts.length === 2 && loose(parts[1]!) === "volumes" || awayHome(parts.slice(1), system) === "home" ||
     [places.home, ...places.homes].some(home => looselyIn(partsOf(home, system), parts));
 }
 
@@ -92,6 +100,21 @@ export function tooWide(folder: string, places: Places, volume: boolean): boolea
 export function holds(folder: string, path: string, system: System): boolean {
   const outer = partsOf(folder, system), inner = partsOf(path, system);
   return outer.length < inner.length && outer.every((part, at) => part === inner[at]);
+}
+// Whether one of two places is the other or lies in it, as loosely as a disk could compare
+// them. Only for forbidding: what the operator refused is not asked again by another way in.
+export function touches(one: string, other: string, system: System): boolean {
+  const a = partsOf(one, system), b = partsOf(other, system);
+  return looselyIn(a, b) || looselyIn(b, a);
+}
+// Folders that hold a bit of everything. A chat chooses the file, so the folder of the file is
+// not offered to be approved when it is one of these (M28). By name wherever it is, because
+// they can be moved. A cloud folder with a name of its own is not known here.
+const broadNames = new Set(["documents", "my documents", "desktop", "downloads", "pictures", "movies", "videos", "music", "public", "shared drives"]);
+const cloudName = /^(?:onedrive|google ?drive|my drive|dropbox|icloud ?drive|box(?: sync)?$|nextcloud|owncloud|pcloud|proton ?drive|mega(?:sync)?$|creative cloud files)/;
+export function broad(folder: string, places: Places, volume: boolean): boolean {
+  const name = loose(partsOf(folder, places.system).at(-1)!);
+  return tooWide(folder, places, volume) || broadNames.has(name) || cloudName.test(name);
 }
 // The parts of a path below a folder that holds it.
 export const below = (folder: string, path: string, system: System) =>

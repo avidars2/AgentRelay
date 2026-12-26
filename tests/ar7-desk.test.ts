@@ -1,0 +1,876 @@
+// Approved folders and the question to the operator (AR7, slice 2), against the disk and the store.
+import assert from "node:assert/strict";
+import { chmodSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
+import { createGate, gateLimits, tooFast } from "../src/dashboard/transfer/gate.js";
+import { broad, touches } from "../src/dashboard/transfer/places.js";
+import { denied, every, minute, only, world, type World } from "./ar7-desk-kit.js";
+import { computer, madeUpToken, ownFolder } from "./ar7-kit.js";
+
+const long = { timeout: 120_000 };
+const state = (answer: { ok: boolean; state?: string; code?: string }) => answer.ok ? answer.state : answer.code;
+const outside = (f: World, name = "river.png", folder = "art") => f.put(`users/me/work/${folder}/${name}`, `picture ${name}`);
+// Asks for a file outside and gives the question.
+async function question(f: World, path: string | object = outside(f), from = f.sable, to = f.heron) {
+  const asked = await f.ask(from, path, to);
+  assert.equal(state(asked), "asked", JSON.stringify(asked));
+  return (asked as { id: string }).id;
+}
+
+test("a folder is added in two steps, with the real place that was shown", long, async t => {
+  const f = world(t), { actions } = f.desk;
+  f.put("users/me/work/game/.git/config");
+  symlinkSync(f.game, join(f.home, "work", "short"));
+  const seen = await actions.look(join(f.home, "work", "short"));
+  assert.equal(f.desk.view().folderLook, null, "nothing is shown before the commit");
+  (seen as () => void)();
+  const look = f.desk.view().folderLook!;
+  assert.deepEqual([look.path, look.given, look.files, look.whole, look.closed, look.moreClosed], [f.game, join(f.home, "work", "short"), 1, true, [".git"], 0]);
+  assert.deepEqual(f.desk.view().approvedFolders, []);
+  // Another path than the one that was shown, and a link that leads elsewhere by now.
+  assert.equal(denied(await actions.beforeAdd(look.id, join(f.home, "work"))), "stale");
+  assert.equal(denied(actions.add(look.id, join(f.home, "work"), every, f.now)), "stale");
+  assert.equal(denied(actions.add("another", look.path, every, f.now)), "stale");
+  rmSync(join(f.home, "work", "short"));
+  symlinkSync(join(f.home, "work", "game-keys"), join(f.home, "work", "short"));
+  assert.equal(denied(await actions.beforeAdd(look.id, look.path)), "stale");
+  await f.approve(f.game, only("builder"));
+  const [entry] = f.desk.view().approvedFolders;
+  assert.deepEqual([entry!.path, entry!.users, entry!.secrets, entry!.state, entry!.version, entry!.usedAt], [f.game, only("builder"), true, "works", 1, null]);
+  // The same folder for others is another entry. The same for the same users is not.
+  await f.approve(f.game, only("reviewer"));
+  (await actions.look(f.game) as () => void)();
+  const again = f.desk.view().folderLook!;
+  assert.equal(denied(actions.add(again.id, f.game, only("builder"), f.now)), "conflict");
+  for (const agents of [["nobody"], [f.heron]]) assert.equal(denied(actions.add(again.id, f.game, { kind: "named", roles: [], agents }, f.now)), "unknown_target");
+  f.pass(10 * minute + 1);
+  assert.equal(denied(await actions.beforeAdd(again.id, f.game)), "stale");
+});
+
+test("a home, a closed place and a name that cannot be read are not added", long, async t => {
+  const f = world(t), { actions } = f.desk;
+  for (const path of [f.home, join(f.home, ".ssh"), f.at("data"), f.at("users"), "/", "work", join(f.game, "rock.txt"), join(f.game, "nothing")]) assert.equal(denied(await actions.look(path)), "unavailable", path);
+  f.put("users/me/work/ga\u202eme/x");
+  assert.equal(denied(await actions.look(join(f.home, "work", "ga\u202eme"))), "invalid");
+  assert.equal(f.desk.view().folderLook, null);
+});
+
+test("the short look counts, stays out of closed places and tells when it is not whole", long, async t => {
+  const f = computer(t, ownFolder(t));
+  for (const name of ["a/1", "a/2", ".git/x", "b/.ssh/key"]) f.put(`users/me/work/game/${name}`, "12345");
+  symlinkSync(join(f.home, ".ssh"), join(f.game, "way"));
+  const disk = f.disk(), whole = disk.survey(f.game, 5_000);
+  assert.ok(whole.ok);
+  assert.deepEqual([whole.files, whole.bytes, whole.whole, whole.closed.map(parts => parts.join("/")).sort()], [3, 16n, true, [".git", "b/.ssh"]]);
+  const some = disk.survey(f.game, 5_000, 2);
+  assert.ok(some.ok && !some.whole);
+  const none = disk.survey(f.game, -1);
+  assert.ok(none.ok && !none.whole && none.files === 0);
+  // A folder that is swapped for a link to a closed one meanwhile tells nothing of it.
+  const sub = join(f.game, "a");
+  const swapped = f.disk({ folder(path) { if (path === sub) { renameSync(sub, f.at("aside")); symlinkSync(join(f.home, ".ssh"), sub); } } }).survey(f.game, 5_000);
+  assert.ok(swapped.ok && !swapped.whole);
+  assert.equal(swapped.files, 1);
+});
+
+test("a file in an approved folder goes without a question, and only for those that may use it", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt"), id = await f.approve(f.game, only("builder"));
+  assert.equal(state(await f.ask(f.sable, rock)), "started");
+  assert.deepEqual(f.sent.map(({ from, to, files }) => [from, to.session, to.key, files.map(file => [file.real, file.within, file.secrets])]), [[f.sable, f.heron, "k1", [[rock, f.game, true]]]]);
+  assert.ok(f.desk.view().approvedFolders[0]!.usedAt);
+  // Another role, and an agent that is named.
+  assert.equal(state(await f.ask(f.iris, rock)), "asked");
+  assert.equal(f.desk.actions.setUsers(id, 1, { kind: "named", roles: [], agents: [f.iris] }, f.now), null);
+  f.desk.review();
+  assert.equal(state(await f.ask(f.moss, rock)), "asked");
+  assert.equal(state(await f.ask(f.iris, rock, f.wren)), "started");
+  // Guests, chats of another computer and ended sessions are no chat here, also with an entry for every chat.
+  await f.approve(f.game, every);
+  for (const session of [f.heron, "nobody"]) assert.equal(state(await f.ask(session, rock)), "session");
+  assert.equal(state(await f.ask(f.sable, rock, f.moss)), "receiver");
+  f.control.tier = null;
+  assert.equal(state(await f.ask(f.sable, rock)), "route");
+});
+
+test("an entry never follows a link that took the place of its folder", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt");
+  await f.approve(f.game);
+  renameSync(f.game, f.at("aside"));
+  symlinkSync(join(f.home, "work", "game-keys"), f.game);
+  assert.equal(state(await f.ask(f.sable, rock)), "leads_out");
+  assert.deepEqual(f.questions(), []);
+  assert.equal(f.desk.view().approvedFolders[0]!.state, "moved");
+  // The page knows it after a start too, without a wish of a chat.
+  rmSync(f.game);
+  f.restart();
+  assert.equal(f.desk.view().approvedFolders[0]!.state, null);
+  await f.desk.open();
+  assert.equal(f.desk.view().approvedFolders[0]!.state, "away");
+  renameSync(f.at("aside"), f.game);
+  assert.equal(state(await f.ask(f.sable, rock)), "started");
+  assert.equal(f.desk.view().approvedFolders[0]!.state, "works");
+  assert.equal(f.sent.length, 1);
+});
+
+test("the secret check is off only when each entry of this chat has it off", long, async t => {
+  const f = world(t), env = f.put("users/me/work/game/sub/.env", "x"), sub = join(f.game, "sub");
+  const outer = await f.approve(f.game, only("builder"));
+  assert.equal(state(await f.ask(f.sable, env)), "secret");
+  // Off for others lends nothing.
+  await f.approve(f.game, only("reviewer"), false);
+  assert.equal(state(await f.ask(f.sable, env)), "secret");
+  assert.equal(f.desk.actions.setSecrets(outer, 1, false, f.now), null);
+  assert.equal(state(await f.ask(f.sable, env)), "started");
+  assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [false]);
+  // An entry in it or around it with the check on counts, for the file and for the folder that holds it.
+  const inner = await f.approve(sub, only("builder"));
+  assert.equal(state(await f.ask(f.sable, env)), "secret");
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: f.game })), "secret");
+  assert.equal(f.desk.actions.setSecrets(inner, 1, false, f.now), null);
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: f.game })), "started");
+  // Outside it is always on, also after the yes, and the name is refused before the question.
+  assert.equal(state(await f.ask(f.sable, outside(f, ".env"))), "secret");
+  const id = await question(f);
+  assert.equal(await f.allow(id), "started");
+  assert.deepEqual(f.sent.at(-1)!.files.map(({ within, secrets }) => [within, secrets]), [[null, true]]);
+  // Turning it on works from a view that is out of date, turning it off does not.
+  assert.equal(denied(f.desk.actions.setSecrets(outer, 1, false, f.now)), "stale");
+  assert.equal(f.desk.actions.setSecrets(outer, 1, true, f.now), null);
+});
+
+test("a question holds the facts, and the other computer hears only how much would come", long, async t => {
+  const f = world(t), path = f.put("users/me/work/art/river.txt", `text with ${madeUpToken}`);
+  symlinkSync(join(f.home, "work", "art"), join(f.game, "way"));
+  const asked = await f.ask(f.sable, join(f.game, "way", "river.txt"), f.heron, `  Heron needs it,\n see ${madeUpToken} \u202e `);
+  assert.equal(state(asked), "asked");
+  assert.deepEqual(f.offers, [{ files: 1, bytes: statSync(path).size }]);
+  const [shown] = f.questions();
+  assert.deepEqual({ ...shown!.places[0], modifiedAt: 0 }, { path, given: join(f.game, "way", "river.txt"), outside: "place", bytes: statSync(path).size, modifiedAt: 0 });
+  assert.deepEqual([shown!.from, shown!.role, shown!.to, shown!.machine, shown!.files, shown!.outside, shown!.tierA, shown!.state], [f.sable, "builder", f.heron, "laptop", 1, 1, false, "asked"]);
+  assert.deepEqual([shown!.add, shown!.noAdd], [{ path: join(f.home, "work", "art"), files: 1 }, null]);
+  assert.ok(!shown!.reason!.includes(madeUpToken) && !shown!.reason!.includes("\u202e") && shown!.reason!.startsWith("Heron needs it, see "));
+  // Asked twice it is one question. What cannot be taken is no question.
+  assert.deepEqual(await f.ask(f.sable, path), asked);
+  assert.equal(f.questions().length, 1);
+  f.control.takes = false;
+  assert.equal(state(await f.ask(f.sable, outside(f))), "unavailable");
+  assert.equal(state(await f.ask(f.sable, path, f.heron, "x".repeat(askLimits.reason + 1))), "invalid");
+  assert.equal(f.sent.length, 0);
+});
+
+test("a yes is for one transfer, also after a restart", long, async t => {
+  const f = world(t), id = await question(f);
+  assert.equal(await f.allow(id), "started");
+  assert.deepEqual([f.sent.length, f.sent[0]!.id, f.sent[0]!.files.length], [1, id, 1]);
+  assert.deepEqual(f.told, [[f.sable, transferNotices.allowed]]);
+  for (let turn = 0; turn < 2; turn++) {
+    assert.equal(await f.desk.begin(id), "over");
+    assert.equal(denied(f.desk.actions.allow(id, 1, null, f.now)), "unknown_target");
+    f.restart();
+  }
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.questions(), []);
+  // The same again needs another yes.
+  await question(f, outside(f));
+});
+
+test("a yes waits for the other computer, and ends after ten minutes or with a pause", long, async t => {
+  const f = world(t);
+  f.control.ready = false;
+  const first = await question(f);
+  assert.equal(await f.allow(first), "waiting");
+  assert.equal(f.questions()[0]!.state, "allowed");
+  f.restart();
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(first), "started");
+  f.control.ready = false;
+  const late = await question(f, outside(f, "2.png"));
+  await f.allow(late);
+  f.pass(askLimits.holds - 1);
+  assert.equal(f.questions().length, 1);
+  f.pass(1);
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(late), "over");
+  assert.equal(f.told.at(-1)![1], transferNotices.late);
+  // A pause ends it, also when the agent goes on at once. So do an ended session and another key of the reader.
+  const ends: [string, () => void, () => void][] = [
+    ["paused", () => f.held.set(f.sable, "paused"), () => f.held.delete(f.sable)], ["reader paused", () => f.held.set(f.heron, "paused"), () => f.held.delete(f.heron)],
+    ["ended", () => f.roles.delete(f.sable), () => f.roles.set(f.sable, "builder")],
+    ["mark lost", () => f.readers.delete(f.heron), () => f.readers.set(f.heron, { role: "reviewer", key: "k1", machine: "laptop" })],
+    ["key", () => f.readers.set(f.heron, { role: "reviewer", key: "k9", machine: "laptop" }), () => f.readers.set(f.heron, { role: "reviewer", key: "k1", machine: "laptop" })]];
+  for (const [what, begin, end] of ends) {
+    f.control.ready = false;
+    const id = await question(f, outside(f, `${what}.png`));
+    await f.allow(id);
+    begin();
+    f.desk.review();
+    end();
+    f.control.ready = true;
+    assert.equal(await f.desk.begin(id), "over", what);
+  }
+  assert.equal(f.sent.length, 1);
+});
+
+test("a yes is for this file in this state, for one reader", long, async t => {
+  const f = world(t), path = outside(f), { mtime, atime } = statSync(path), id = await question(f, path);
+  // Another content of the same length, with the old time put back.
+  writeFileSync(path, "Picture river.png");
+  utimesSync(path, atime, mtime);
+  assert.equal(await f.allow(id), "over");
+  assert.equal(f.told.at(-1)![1], transferNotices.changed);
+  const second = await question(f, path);
+  assert.equal(await f.allow(second), "started");
+  assert.equal(f.sent[0]!.to.session, f.heron);
+  // Another reader is another question, and so is a role that somebody else holds later.
+  const role = await f.desk.ask(f.sable, { what: { kind: "file", path }, to: { kind: "role", role: "reviewer" }, reason: null });
+  assert.equal(state(role), "asked");
+  f.primary.set("reviewer", f.wren);
+  assert.equal(f.questions()[0]!.to, f.heron);
+  assert.equal(state(await f.ask(f.sable, path, f.wren)), "asked");
+  assert.equal(f.questions().length, 2);
+});
+
+test("with the yes only the real folder of the file can be approved, for the role that asked", long, async t => {
+  const f = world(t), path = outside(f), art = join(f.home, "work", "art");
+  symlinkSync(art, join(f.game, "way"));
+  const asked = await f.ask(f.sable, join(f.game, "way", "river.png")), { id } = asked as { id: string };
+  for (const wrong of [join(f.game, "way"), join(f.home, "work"), join(f.game)]) assert.equal(denied(await f.allow(id, wrong)), "stale", wrong);
+  assert.equal(denied(f.desk.actions.allow(id, 1, join(f.home, "work"), f.now)), "stale");
+  assert.deepEqual(f.desk.view().approvedFolders, []);
+  assert.equal(await f.allow(id, art), "started");
+  const [entry] = f.desk.view().approvedFolders;
+  assert.deepEqual([entry!.path, entry!.users, entry!.secrets], [art, only("builder"), true]);
+  assert.equal(state(await f.ask(f.moss, path)), "started");
+  assert.equal(state(await f.ask(f.iris, path)), "asked");
+});
+
+test("the folder is not offered where it would bring more than was asked for", long, async t => {
+  const f = world(t);
+  f.put("users/me/work/repo/.git/config");
+  const bars: [string | object, string][] = [
+    [f.put("users/me/Documents/letter.txt"), "wide"], [f.put("users/me/loose.txt"), "wide"], [f.put("users/me/Dropbox/x.txt"), "wide"],
+    [outside(f, "x.txt", "repo"), "closed"], [{ kind: "files", paths: [outside(f, "a", "one"), outside(f, "b", "two")] }, "several"],
+    [f.put("users/me/work/a\u202eb/x.txt"), "name"]];
+  for (const [what, bar] of bars) {
+    const asked = await f.ask(f.sable, what);
+    assert.equal(state(asked), "asked", bar);
+    const { id } = asked as { id: string }, shown = f.questions().find(row => row.id === id)!;
+    assert.deepEqual([shown.add, shown.noAdd], [null, bar]);
+    if (typeof what === "string") assert.equal(denied(await f.allow(id, join(what, ".."))), "stale");
+    assert.equal(await f.allow(id), "started");
+  }
+  // One that got a closed place after the question.
+  const id = await question(f, outside(f)), art = join(f.home, "work", "art");
+  f.put("users/me/work/art/.git/config");
+  assert.equal(denied(await f.allow(id, art)), "conflict");
+  assert.equal(await f.allow(id), "started");
+  assert.deepEqual(f.desk.view().approvedFolders, []);
+});
+
+test("what was refused is not asked again by another way in, and a chat can be told to stop", long, async t => {
+  const f = world(t), path = outside(f), art = join(f.home, "work", "art"), id = await question(f, path);
+  assert.deepEqual(f.refuse(id), { from: f.sable });
+  assert.equal(f.told.length, 0);
+  f.desk.review();
+  assert.deepEqual(f.told, [[f.sable, transferNotices.refused]]);
+  for (let turn = 0; turn < 2; turn++) {
+    for (const what of [path, { kind: "folder", path: art }, { kind: "folder", path: join(f.home, "work") }, { kind: "files", paths: [outside(f, "a", "one"), path] }])
+      assert.equal(state(await f.ask(f.sable, what)), "refused_before", JSON.stringify(what));
+    assert.equal(state(await f.ask(f.sable, path, f.wren)), "refused_before");
+    f.restart();
+  }
+  // Beside it, and for another chat, it is a new question.
+  const beside = await question(f, outside(f, "b.png")), other = await question(f, path, f.moss);
+  await question(f, outside(f, "c.png"));
+  f.control.ready = false;
+  await f.allow(f.questions().at(-1)!.id);
+  assert.deepEqual(f.refuse(beside, true), { from: f.sable });
+  assert.deepEqual(f.questions().map(row => [row.from, row.state]), [[f.moss, "asked"], [f.sable, "allowed"]]);
+  f.pass(askLimits.holds);
+  assert.deepEqual(f.questions().map(row => row.id), [other]);
+  f.restart();
+  assert.equal(state(await f.ask(f.sable, outside(f, "d.png"))), "silenced");
+  // A yes that nothing started on can be taken back.
+  await f.allow(other);
+  assert.deepEqual(f.refuse(other), { from: f.moss });
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(other), "over");
+  assert.equal(f.sent.length, 0);
+});
+
+test("the limits against flooding are stored", long, async t => {
+  const f = world(t);
+  assert.deepEqual([askLimits.open, askLimits.openInAll, askLimits.hourly, askLimits.cleared], [3, 10, 10, 10]);
+  for (let at = 0; at < 3; at++) await question(f, outside(f, `${at}`));
+  f.restart();
+  assert.equal(state(await f.ask(f.sable, outside(f, "more"))), "too_many_open");
+  await question(f, outside(f, "more"), f.moss);
+  // A yes that has not started counts as open.
+  f.control.ready = false;
+  await f.allow(f.questions()[0]!.id);
+  assert.equal(state(await f.ask(f.sable, outside(f, "more"))), "too_many_open");
+  f.control.ready = true;
+  await f.desk.begin(f.questions()[0]!.id);
+  for (let at = 3; at < 10; at++) {
+    const id = await question(f, outside(f, `${at}`));
+    f.pass(30_000);
+    assert.equal(await f.allow(id), "started");
+  }
+  f.restart();
+  assert.equal(state(await f.ask(f.sable, outside(f, "late"))), "too_many_asked");
+  f.pass(60 * minute);
+  assert.equal(state(await f.ask(f.sable, outside(f, "late"))), "asked");
+  // Ten of the whole computer, of chats that have fewer than three each.
+  const row = f.db.prepare("SELECT * FROM dash_transfer_requests WHERE state='open' LIMIT 1").get()!;
+  const open = () => Number(f.db.prepare("SELECT count(*) AS n FROM dash_transfer_requests WHERE state='open'").get()!.n);
+  for (let at = 0; open() < 10; at++) f.db.prepare(`INSERT INTO dash_transfer_requests (id,session,state,version,under,made,asked,ends,facts) VALUES (?,?,'open',1,'B',?,?,?,?)`)
+    .run(`made-${at}`, f.moss, f.now, 1, f.now + minute, String(row.facts));
+  assert.equal(state(await f.ask(f.iris, outside(f, "eleven"))), "too_many_open");
+});
+
+test("what needs no answer has a limit too while it waits", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  f.control.ready = false;
+  for (let at = 0; at < askLimits.cleared; at++) {
+    assert.equal(state(await f.ask(f.sable, f.put(`users/me/work/game/${at}`))), "waiting");
+    f.pass(30_000);
+  }
+  assert.deepEqual(f.questions(), []);
+  assert.equal(state(await f.ask(f.sable, f.put("users/me/work/game/more"))), "too_many_open");
+});
+
+test("tiers: the strictest since the question counts, and a change answers nothing", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt"), folder = await f.approve(f.game);
+  // Asked at tier A, then raised.
+  f.control.tier = "A";
+  const first = await question(f, rock);
+  assert.deepEqual([f.questions()[0]!.tierA, f.questions()[0]!.outside, f.questions()[0]!.noAdd], [true, 0, "tier"]);
+  f.control.tier = "B";
+  f.desk.review();
+  assert.equal(await f.desk.begin(first), "waiting");
+  assert.deepEqual([f.questions()[0]!.state, f.questions()[0]!.tierA, f.sent.length], ["asked", true, 0]);
+  // Not started at tier B, then lowered: it asks. Raised again it still does.
+  f.control.ready = false;
+  const second = await f.ask(f.sable, f.put("users/me/work/game/2"));
+  assert.equal(state(second), "waiting");
+  assert.equal(f.questions().length, 1);
+  f.control.tier = "A";
+  f.desk.review();
+  f.control.tier = "B";
+  f.control.ready = true;
+  assert.equal(await f.desk.begin((second as { id: string }).id), "waiting");
+  assert.deepEqual([f.questions().length, f.sent.length], [2, 0]);
+  // Allowed, then lowered: the yes holds.
+  f.control.ready = false;
+  assert.equal(await f.allow(first), "waiting");
+  f.control.tier = "A";
+  f.desk.review();
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(first), "started");
+  assert.equal(f.sent[0]!.under, "A");
+  // The role communication limit or the folder is gone.
+  const third = await question(f, outside(f));
+  f.control.tier = null;
+  f.desk.review();
+  assert.deepEqual(f.questions(), []);
+  assert.equal(await f.desk.begin(third), "over");
+  f.control.tier = "A";
+  const inside = await question(f, rock);
+  assert.equal(f.desk.actions.setUsers(folder, 1, only("reviewer"), f.now), null);
+  f.desk.review();
+  assert.equal(f.questions().length, 0);
+  assert.equal(await f.desk.begin(inside), "over");
+  assert.equal(f.told.at(-1)![1], transferNotices.rules);
+});
+
+test("a transfer that waits ends when its folder is taken off the list or leads elsewhere", long, async t => {
+  const f = world(t), folder = await f.approve(f.game);
+  f.control.ready = false;
+  const first = await f.ask(f.sable, join(f.game, "rock.txt")) as { id: string };
+  assert.equal(f.desk.actions.remove(folder), null);
+  assert.equal(denied(f.desk.actions.remove(folder)), "unknown_target");
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(first.id), "over");
+  // The folder changes its place between the wish and the start, and comes back as a link to itself.
+  await f.approve(f.game);
+  f.control.ready = false;
+  const second = await f.ask(f.sable, join(f.game, "rock.txt")) as { id: string };
+  renameSync(f.game, f.at("aside"));
+  symlinkSync(f.at("aside"), f.game);
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(second.id), "over");
+  assert.equal(f.sent.length, 0);
+});
+
+test("while everything is frozen a yes is refused and a no works", long, async t => {
+  const f = world(t), first = await question(f), second = await question(f, outside(f, "2"));
+  for (const session of [f.sable, f.heron]) f.held.set(session, "frozen");
+  assert.equal(denied(await f.allow(first)), "frozen");
+  assert.deepEqual(f.refuse(first), { from: f.sable });
+  assert.equal(state(await f.ask(f.sable, outside(f, "3"))), "held");
+  f.held.clear();
+  // A freeze after the yes holds the start back and does not end the yes.
+  f.control.ready = false;
+  await f.allow(second);
+  f.control.ready = true;
+  f.held.set(f.heron, "frozen");
+  assert.equal(await f.desk.begin(second), "waiting");
+  f.held.clear();
+  assert.equal(await f.desk.begin(second), "started");
+});
+
+test("names and paths are shown so that nothing in them is hidden", long, async t => {
+  const f = world(t);
+  await question(f, outside(f, "river.png", "art\u202egnp"));
+  assert.ok(f.questions()[0]!.places[0]!.path.endsWith("/art\\u{202e}gnp/river.png"));
+  // A refusal names nothing to the chat, only which of its own paths it is.
+  const no = await f.ask(f.sable, outside(f, "river\u202egnp.exe", "odd"));
+  assert.deepEqual(no, { ok: false, code: "name", words: transferRefusals.name });
+  f.put("users/me/work/art/customer/.env");
+  const folder = await f.ask(f.sable, { kind: "folder", path: join(f.home, "work", "art") }), files = await f.ask(f.sable, { kind: "files", paths: [outside(f), outside(f, ".env")] });
+  assert.deepEqual([folder, files], [{ ok: false, code: "secret", words: transferRefusals.secret }, { ok: false, code: "secret", words: transferRefusals.secret, at: 1 }]);
+  assert.equal(shownPath("a\u0000b\u200bc\u00a0d e\u0301 界"), "a\\u{0}b\\u{200b}c\\u{a0}d e\u0301 界");
+  assert.equal(shortPath("/work/short", 20), "/work/short");
+  const cut = shortPath(`/start/${"x".repeat(200)}/end.txt`, 40);
+  assert.ok([...cut].length === 40 && cut.startsWith("/start/") && cut.endsWith("/end.txt") && cut.includes("…"));
+  for (const words of [...Object.values(askRefusals), ...Object.values(transferNotices)]) assert.match(words, /^[A-Z].*\.$/);
+});
+
+test("a question shows every file with those outside first, and too much is no question", long, async t => {
+  const f = world(t), deep = Array(3).fill("d".repeat(200)).join("/");
+  await f.approve(f.game);
+  const inside = Array.from({ length: 48 }, (_, at) => f.put(`users/me/work/game/in-${at}`)), out = [outside(f, "x"), outside(f, "y")];
+  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [...inside, ...out] })), "asked");
+  const [shown] = f.questions();
+  assert.deepEqual([shown!.places.length, shown!.more, shown!.outside, shown!.files], [50, 0, 2, 50]);
+  assert.deepEqual(shown!.places.map(place => place.outside).slice(0, 3), ["place", "place", null]);
+  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [...inside, f.put("users/me/work/game/one-more"), ...out] })), "too_large");
+  const large = (from: string) => f.ask(from, { kind: "files", paths: Array.from({ length: 50 }, (_, at) => f.put(`users/me/work/art/${deep}/${from.slice(0, 8)}-${at}`)) });
+  assert.equal(state(await large(f.sable)), "too_large");
+  assert.equal(state(await large(f.moss)), "too_large");
+  assert.equal(f.questions().length, 1);
+});
+
+// The fix round after the review.
+test("more than 50 files are sent without a question or not at all", long, async t => {
+  const f = world(t), many = Array.from({ length: 51 }, (_, at) => f.put(`users/me/work/game/in-${at}`));
+  await f.approve(f.game);
+  const wish = { kind: "files", paths: many };
+  assert.equal(state(await f.ask(f.sable, wish)), "started");
+  // One that waits is no question either when a tier asks for one now.
+  f.control.ready = false;
+  assert.equal(state(await f.ask(f.sable, wish)), "waiting");
+  f.control.tier = "A";
+  f.desk.review();
+  assert.deepEqual([f.questions(), f.told.at(-1)], [[], [f.sable, transferNotices.rules]]);
+  assert.equal(state(await f.ask(f.sable, wish)), "too_large");
+  // A link in the approved folder that leads outside is seen only at the disk.
+  f.control.tier = "B";
+  symlinkSync(outside(f), join(f.game, "way.png"));
+  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [...many.slice(1), join(f.game, "way.png")] })), "leads_out");
+  // One plain file outside among 51 is too much for a question.
+  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [...many.slice(1), outside(f)] })), "too_large");
+  assert.deepEqual([f.questions().length, f.sent.length], [0, 1]);
+});
+
+test("a refused place stays refused when the tier is raised or the folder is approved", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt"), path = outside(f);
+  await f.approve(f.game);
+  f.control.tier = "A";
+  f.refuse(await question(f, rock));
+  f.control.tier = "B";
+  f.desk.review();
+  assert.equal(state(await f.ask(f.sable, rock)), "refused_before");
+  // By a link that is no part of the text, and the folder around it.
+  symlinkSync(rock, join(f.game, "way.txt"));
+  assert.equal(state(await f.ask(f.sable, join(f.game, "way.txt"))), "refused_before");
+  rmSync(join(f.game, "way.txt"));
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: f.game })), "refused_before");
+  f.refuse(await question(f, path));
+  await f.approve(join(f.home, "work", "art"));
+  for (let turn = 0; turn < 2; turn++) {
+    assert.equal(state(await f.ask(f.sable, path)), "refused_before");
+    f.restart();
+  }
+  // What is beside it goes, and another chat was refused nothing.
+  assert.equal(state(await f.ask(f.sable, outside(f, "hill.png"))), "started");
+  assert.equal(state(await f.ask(f.moss, path)), "started");
+  // One that waited beside the question about the same place does not go out either.
+  const hill = outside(f, "lake.png");
+  f.control.ready = false;
+  const waits = await f.ask(f.sable, hill, f.wren) as { id: string };
+  f.control.tier = "A";
+  const asked = await f.ask(f.sable, hill) as { id: string };
+  // As if tier A came from the other reader alone: this one was never under it.
+  f.db.prepare("UPDATE dash_transfer_requests SET state='clear', asked=NULL, under='B' WHERE id=?").run(waits.id);
+  f.control.tier = "B";
+  f.refuse(asked.id);
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(waits.id), "over");
+  assert.equal(f.sent.length, 2);
+});
+
+test("a chat that may not ask gets the same answer whatever lies there, and no look at the disk", long, async t => {
+  const f = world(t), there = outside(f), missing = join(f.home, "work", "art", "none");
+  f.put("users/me/work/keys/id_rsa", "closed");
+  const rows: (string | object)[] = [there, missing, { kind: "folder", path: join(f.home, "work", "keys") }, { kind: "files", paths: [there, missing] }];
+  const same = async (code: string, from = f.sable) => {
+    const before = f.looks, answers = [];
+    for (const what of rows) answers.push(await f.ask(from, what));
+    assert.deepEqual(answers, rows.map(() => ({ ok: false, code, words: askRefusals[code as keyof typeof askRefusals] })));
+    assert.equal(f.looks, before);
+  };
+  // Three open.
+  const open = [];
+  for (const name of ["1", "2", "3"]) open.push(await question(f, outside(f, name, `open-${name}`)));
+  await same("too_many_open");
+  // The same wish again is the same question, also when its file is gone.
+  const looks = f.looks;
+  rmSync(join(f.home, "work", "open-1", "1"));
+  assert.deepEqual(await f.ask(f.sable, join(f.home, "work", "open-1", "1")), { ok: true, id: open[0], state: "asked" });
+  assert.equal(f.looks, looks);
+  // Told to ask no more. In an approved folder nothing changes for it, but tier A asks there too.
+  f.refuse(open[0]!, true);
+  await same("silenced");
+  await f.approve(f.game);
+  const rock = join(f.game, "rock.txt"), gone = join(f.game, "gone");
+  assert.deepEqual([state(await f.ask(f.sable, rock)), state(await f.ask(f.sable, gone))], ["started", "missing"]);
+  f.control.tier = "A";
+  assert.deepEqual([state(await f.ask(f.sable, rock)), state(await f.ask(f.sable, gone))], ["silenced", "silenced"]);
+  // A refused place, by the text that the chat wrote.
+  f.control.tier = "B";
+  const link = join(f.home, "work", "way");
+  symlinkSync(join(f.home, "work", "keys"), link);
+  f.put("users/me/work/keys/map.png");
+  f.refuse(await question(f, join(link, "map.png"), f.moss));
+  rmSync(link);
+  const before = f.looks;
+  assert.equal(state(await f.ask(f.moss, join(link, "map.png"))), "refused_before");
+  assert.equal(f.looks, before);
+});
+
+test("looks at places outside that end in a refusal have a limit for each hour", long, async t => {
+  const f = world(t);
+  assert.equal(askLimits.failedLooks, 10);
+  await f.approve(f.game);
+  for (let at = 0; at < 15; at++) assert.equal(state(await f.ask(f.sable, join(f.game, `none-${at}`))), "missing");
+  f.pass(minute);
+  for (let at = 0; at < 10; at++) assert.equal(state(await f.ask(f.sable, join(f.home, "work", `none-${at}`))), "missing");
+  f.restart();
+  const looks = f.looks;
+  for (const path of [join(f.home, "work", "none"), outside(f)]) assert.equal(state(await f.ask(f.sable, path)), "too_many_asked");
+  assert.equal(f.looks, looks);
+  // Another chat, and an approved folder, are not touched by it.
+  assert.equal(state(await f.ask(f.moss, join(f.home, "work", "none"))), "missing");
+  assert.equal(state(await f.ask(f.sable, join(f.game, "rock.txt"))), "started");
+  f.pass(60 * minute);
+  assert.equal(state(await f.ask(f.sable, join(f.home, "work", "none"))), "missing");
+  assert.equal(Number(f.db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks").get()!.n), 1);
+});
+
+test("a yes that adds a folder never says that a check is on that is off", long, async t => {
+  const f = world(t), path = outside(f), art = join(f.home, "work", "art"), aside = f.at("aside");
+  await f.approve(art, only("builder"), false);
+  // The entry leads nowhere while the chat asks, so the file is outside.
+  renameSync(art, aside);
+  symlinkSync(aside, art);
+  rmSync(art);
+  f.put("users/me/work/art/river.png", "picture");
+  const entry = f.desk.view().approvedFolders[0]!;
+  f.db.prepare("UPDATE dash_approved_folders SET path=? WHERE id=?").run(join(f.home, "work", "gone"), entry.id);
+  const id = await question(f, path);
+  f.db.prepare("UPDATE dash_approved_folders SET path=? WHERE id=?").run(art, entry.id);
+  const answer = await f.allow(id, art);
+  assert.equal(denied(answer), "conflict");
+  assert.match((answer as { words: string }).words, /check off.*Allow only this transfer/);
+  assert.deepEqual([f.sent.length, f.questions().map(row => [row.id, row.state]), f.desk.view().approvedFolders.map(row => row.secrets)], [0, [[id, "asked"]], [false]]);
+  // With the check on it is what he was told, and the entry is there once.
+  assert.equal(f.desk.actions.setSecrets(entry.id, entry.version, true, f.now), null);
+  assert.equal(await f.allow(id, art), "started");
+  assert.deepEqual([f.sent[0]!.files.map(file => file.secrets), f.desk.view().approvedFolders.length], [[true], 1]);
+});
+
+test("an entry with the check on counts in every spelling of its name", long, async t => {
+  const f = world(t), sub = join(f.game, "Sub"), small = join(f.game, "sub");
+  f.put("users/me/work/game/Sub/.env", "x");
+  await f.approve(f.game, only("builder"), false);
+  await f.approve(sub, only("builder"));
+  assert.equal(state(await f.ask(f.sable, join(sub, ".env"))), "secret");
+  renameSync(sub, f.at("aside"));
+  renameSync(f.at("aside"), small);
+  assert.equal(state(await f.ask(f.sable, join(small, ".env"))), "secret");
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: small })), "secret");
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: f.game })), "secret");
+  assert.equal(f.sent.length, 0);
+});
+
+test("a folder that took the place of the one that was shown is not added", long, async t => {
+  const f = world(t), { actions } = f.desk;
+  (await actions.look(f.game) as () => void)();
+  const look = f.desk.view().folderLook!;
+  assert.ok(!("mark" in look) && !("typed" in look));
+  renameSync(f.game, f.at("aside"));
+  f.put("users/me/work/game/other.txt");
+  assert.equal(denied(await actions.beforeAdd(look.id, look.path)), "stale");
+  rmSync(f.game, { recursive: true });
+  renameSync(f.at("aside"), f.game);
+  assert.equal(await actions.beforeAdd(look.id, look.path), null);
+});
+
+test("each chat has its own room for questions, and three full ones fit beside each other", long, async t => {
+  const f = world(t), { chatBytes, questionBytes } = askLimits;
+  assert.ok(3 * chatBytes <= questionBytes);
+  const deep = Array(2).fill("d".repeat(200)).join("/"), room = () => Buffer.byteLength(JSON.stringify(f.questions()));
+  await f.approve(f.game);
+  f.control.ready = false;
+  const waits = await f.ask(f.moss, join(f.game, "rock.txt")) as { id: string };
+  // Large questions until one is refused at the third of this chat. Gives the answer to each.
+  const fill = async (from: string, name: string) => {
+    const before = room(), answers = [];
+    for (const size of [24, 12, 6, 24]) {
+      const paths = Array.from({ length: size }, (_, at) => f.put(`users/me/work/art/${deep}/${name}-${answers.length}-${at}`));
+      answers.push(state(await f.ask(from, { kind: "files", paths })));
+    }
+    assert.ok(room() - before <= chatBytes && room() - before > chatBytes / 2, `${room() - before}`);
+    return answers;
+  };
+  const full = await fill(f.sable, "sable");
+  assert.deepEqual([full[0], full.at(-1)], ["asked", "too_large"]);
+  // A second and a third chat ask as much.
+  assert.deepEqual(await fill(f.iris, "iris"), full);
+  // The transfer that waited becomes a question and does not end.
+  f.control.tier = "A";
+  f.desk.review();
+  assert.deepEqual(f.questions().filter(row => row.from === f.moss).map(row => [row.id, row.state]), [[waits.id, "asked"]]);
+  assert.deepEqual(f.told, []);
+  f.control.tier = "B";
+  assert.equal((await fill(f.moss, "moss"))[0], "asked");
+  assert.ok(room() <= questionBytes);
+});
+
+test("a yes covers exactly the 50 files that were shown, and a folder says how many files it has", long, async t => {
+  const f = world(t), paths = Array.from({ length: 50 }, (_, at) => outside(f, `f-${at}`));
+  const id = await question(f, { kind: "files", paths }), [shown] = f.questions();
+  assert.deepEqual([shown!.places.map(place => place.path), shown!.more, shown!.files], [paths, 0, 50]);
+  assert.equal(await f.allow(id), "started");
+  assert.deepEqual(f.sent[0]!.files.map(file => file.real), paths);
+  for (let at = 0; at < 10; at++) outside(f, `g-${at}`);
+  await question(f, { kind: "folder", path: join(f.home, "work", "art") });
+  const [folder] = f.questions();
+  // One place, the number and the size. No name of a file in it stands there as if it were all.
+  assert.deepEqual([folder!.kind, folder!.places.map(place => place.path), folder!.more, folder!.files, folder!.bytes],
+    ["folder", [join(f.home, "work", "art")], 0, 60, Array.from({ length: 50 }, (_, at) => `picture f-${at}`).join("").length + 10 * "picture g-0".length]);
+  assert.doesNotMatch(JSON.stringify(folder), /\/[fg]-\d/);
+});
+
+test("a file on another drive than the sent folder is refused, and a drive in a looked at folder is told", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  f.swapped.list = answer => answer.ok ? { ...answer, rows: answer.rows.map(row => row.kind === "file" ? { ...row, print: { ...row.print, device: row.print.device + 1n } } : row) } : answer;
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: f.game })), "other_device");
+  f.swapped.list = null;
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: f.game })), "started");
+  // As the system would show a drive that is mounted there.
+  f.put("users/me/work/game/drive/x");
+  const drive = join(f.game, "drive"), seen = f.disk({ stat(stats, path) { if (path === drive) stats.dev += 1n; return stats; } }).survey(f.game, 5_000);
+  assert.ok(seen.ok && !seen.whole);
+  assert.equal(seen.files, 1);
+});
+
+test("empty characters and other slashes are shown as numbers, and a long reason is cut after that", long, async t => {
+  assert.equal(shownPath("/a\u2800b\u2215c\u2044d\uff0fe\u29f8f"), "/a\\u{2800}b\\u{2215}c\\u{2044}d\\u{ff0f}e\\u{29f8}f");
+  const f = world(t);
+  f.put("users/me/work/ga\u2215me/x");
+  assert.equal(denied(await f.desk.actions.look(join(f.home, "work", "ga\u2215me"))), "invalid");
+  for (const [reason, at] of [["\u202e".repeat(askLimits.reason), "1"], [`${"x".repeat(askLimits.reason - 4)}\u202e\u202e`, "2"], ["y".repeat(askLimits.reason), "3"]] as const) {
+    assert.equal(state(await f.ask(f.sable, outside(f, at), f.heron, reason)), "asked");
+    const shown = f.questions().at(-1)!.reason!;
+    assert.ok(shown.length <= askLimits.reason, `${shown.length}`);
+    // Never a part of a number.
+    assert.doesNotMatch(shown.replace(/\\u\{[0-9a-f]+\}/g, ""), /[\\{}]/);
+  }
+  assert.equal(f.questions().at(-1)!.reason, "y".repeat(askLimits.reason));
+});
+
+test("a refusal is kept as long as the working session, and other old rows are not", long, async t => {
+  const f = world(t), path = outside(f), rows = () => f.db.prepare("SELECT state FROM dash_transfer_requests ORDER BY rowid").all().map(row => row.state);
+  f.refuse(await question(f, path));
+  assert.equal(await f.allow(await question(f, outside(f, "2"))), "started");
+  assert.deepEqual(rows(), ["refused", "used"]);
+  f.pass(2 * askLimits.waits);
+  assert.deepEqual(rows(), ["refused"]);
+  assert.equal(state(await f.ask(f.sable, path)), "refused_before");
+  f.db.prepare("DELETE FROM task_grants WHERE session=?").run(f.sable);
+  f.pass(2 * 60 * minute);
+  assert.deepEqual(rows(), []);
+});
+
+test("what changes in the list during the last look counts at the start", long, async t => {
+  const f = world(t), sub = join(f.game, "sub");
+  f.put("users/me/work/game/sub/.env", "x");
+  await f.approve(f.game, only("builder"), false);
+  // He adds an entry with the check on while the files are listed for the start, after the switch was looked at.
+  f.control.ready = false;
+  const { id } = await f.ask(f.sable, { kind: "folder", path: sub }) as { id: string };
+  f.control.ready = true;
+  let added = false;
+  f.swapped.list = answer => {
+    if (!added) {
+      added = true;
+      f.db.prepare("INSERT INTO dash_approved_folders VALUES ('in',?,?,1,1,?,?,NULL)").run(sub, JSON.stringify(only("builder")), f.now, f.now);
+    }
+    return answer;
+  };
+  assert.equal(await f.desk.begin(id), "over");
+  f.swapped.list = null;
+  assert.equal(added, true);
+  assert.equal(f.sent.length, 0);
+  // An entry that stopped working: the file is outside now, and he said yes to none outside.
+  const rock = await f.ask(f.sable, join(f.game, "rock.txt"));
+  assert.equal(state(rock), "started");
+  f.control.ready = false;
+  const waits = await f.ask(f.sable, join(f.game, "rock.txt"), f.wren) as { id: string };
+  f.control.ready = true;
+  // The folder itself is not at its place any more, and the file still is, as when a drive comes in between.
+  f.swapped.look = async (answer, what) => what.kind === "folder" ? { ok: false, code: "missing", words: transferRefusals.missing } : answer;
+  assert.equal(await f.desk.begin(waits.id), "over");
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.told.at(-1)![1], transferNotices.rules);
+});
+
+test("a chat is told once, also when nobody could tell it at first", long, async t => {
+  const f = world(t), id = await question(f);
+  f.control.tells = false;
+  f.refuse(id);
+  f.desk.review();
+  f.restart();
+  assert.deepEqual(f.told, []);
+  f.control.tells = true;
+  f.desk.review();
+  f.desk.review();
+  assert.deepEqual(f.told, [[f.sable, transferNotices.refused]]);
+});
+
+test("a question ends when nobody answers it in a day", long, async t => {
+  const f = world(t);
+  await question(f);
+  f.pass(askLimits.waits - 1);
+  assert.equal(f.questions().length, 1);
+  f.pass(1);
+  assert.equal(f.questions().length, 0);
+});
+
+test("a chat cannot make the service start processes without end", long, async t => {
+  let now = 0;
+  const gate = createGate(() => now), one = (chat: string) => gate(chat, async step => { step(); });
+  for (let at = 0; at < gateLimits.perMinute; at++) await one("a");
+  await assert.rejects(one("a"), error => error === tooFast);
+  await one("b");
+  now = 60_000;
+  await one("a");
+  const f = world(t), both = await Promise.all([f.ask(f.sable, outside(f)), f.ask(f.sable, outside(f, "2"))]);
+  assert.deepEqual(both.map(state).sort(), ["asked", "busy"]);
+  const before = f.looks;
+  for (let at = 0; at < 40; at++) await f.ask(f.sable, join(f.home, "work", `none-${at}`));
+  assert.ok(f.looks - before <= gateLimits.perMinute, `${f.looks - before} looks`);
+});
+
+test("places touch in every spelling, and folders that hold everything are known by name", () => {
+  assert.ok(touches("/work/art", "/Work/ART/a.png", "darwin") && touches("/work/art/a.png", "/work/art", "darwin") && touches("/a", "/a", "darwin"));
+  assert.ok(!touches("/work/art", "/work/art-2/a.png", "darwin"));
+  const places = { system: "darwin" as const, home: "/Users/me", homes: ["/Users"], closed: [] };
+  for (const path of ["/Users/me", "/Users", "/", "/Users/me/Documents", "/Users/me/DOWNLOADS", "/Users/me/OneDrive - Studio", "/Volumes/disk/Google Drive", "/Users/me/Desktop"]) assert.ok(broad(path, places, false), path);
+  assert.ok(broad("/Volumes/disk", places, true));
+  for (const path of ["/Users/me/work", "/Users/me/Documents/game", "/Users/me/boxes"]) assert.ok(!broad(path, places, false), path);
+});
+
+test("a real path outside still becomes a question with its place and reason", long, async t => {
+  const f = world(t), path = join(f.home, "work", "game-keys", "rock.txt");
+  await f.approve(f.game);
+  await question(f, path);
+  assert.deepEqual(f.questions()[0]!.places.map(place => [place.path, place.outside]), [[path, "place"]]);
+});
+
+test("a link that leads out of an approved folder gives one answer whatever is there", long, async t => {
+  const f = world(t), art = join(f.home, "work", "art"), locked = join(art, "locked"), way = join(f.game, "way");
+  outside(f, "x", "art/folder");
+  outside(f, "file");
+  mkdirSync(locked);
+  await f.approve(f.game);
+  const targets = [...["file", "folder", "nothing", "locked", "locked/x", "folder/x"].map(name => join(art, name)), join("..", "art", "file"), join("..", "art", "nothing"),
+    join(f.home, ".ssh", "id_made_up"), join(f.home, ".ssh", "nothing"), art, join(f.home, "work"), "/", ".."];
+  // As the last part and on the way, for one file, several and a folder.
+  const sweep = async (code: string, words: string, from = f.sable) => {
+    for (const target of targets) {
+      symlinkSync(target, way);
+      for (const what of [way, join(way, "x"), { kind: "files", paths: [way] }, { kind: "folder", path: way }, { kind: "folder", path: join(way, "x") }]) {
+        f.pass(20_000);
+        const { at: _, ...answer } = await f.ask(from, what) as { at?: number };
+        assert.deepEqual(answer, { ok: false, code, words }, `${target} ${JSON.stringify(what)}`);
+      }
+      rmSync(way);
+    }
+  };
+  chmodSync(locked, 0);
+  // The folder of the test could not be removed otherwise.
+  try {
+    await sweep("leads_out", transferRefusals.leads_out);
+    assert.equal(f.desk.view().approvedFolders[0]!.state, "works");
+    // It is no failed look at a place outside, and no question.
+    assert.deepEqual([f.questions(), Number(f.db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks").get()!.n)], [[], 0]);
+    // A chat with three open questions, and one that was told to stop.
+    const open = [];
+    for (const name of ["1", "2", "3"]) open.push(await question(f, outside(f, name, `open-${name}`)));
+    await sweep("too_many_open", askRefusals.too_many_open);
+    f.refuse(open[0]!, true);
+    await sweep("silenced", askRefusals.silenced);
+    // In the approved folder nothing changes for it.
+    symlinkSync("rock.txt", way);
+    assert.equal(state(await f.ask(f.sable, way)), "started");
+  } finally { chmodSync(locked, 0o700); }
+});
+
+test("a link may lead to another approved folder of the chat and to nothing in one", long, async t => {
+  const f = world(t), river = outside(f), way = join(f.game, "way");
+  await f.approve(f.game);
+  const art = await f.approve(join(f.home, "work", "art"), only("builder"));
+  const ask = async (target: string, from = f.sable) => {
+    symlinkSync(target, way);
+    try { return state(await f.ask(from, way, from === f.iris ? f.wren : f.heron)); } finally { rmSync(way); }
+  };
+  assert.deepEqual([await ask(river), await ask(join("..", "art", "river.png")), await ask("nothing"), await ask(join(f.home, "work", "art", "nothing"))], ["started", "started", "missing", "missing"]);
+  assert.equal(f.sent.at(-1)!.files[0]!.real, river);
+  // An entry for others lends nothing, and neither does one that is gone.
+  assert.equal(await ask(river, f.iris), "leads_out");
+  assert.equal(f.desk.actions.remove(art), null);
+  assert.equal(await ask(river), "leads_out");
+});
+
+test("a file that was outside at the yes keeps its secret check", long, async t => {
+  for (const [content, end] of [[`key ${madeUpToken}`, "secret"], ["a plain text", "ok"]] as const) {
+    const f = world(t), path = f.put("users/me/work/art/notes.txt", content), art = join(f.home, "work", "art");
+    const entry = await f.approve(art, every, false), place = f.db.prepare("UPDATE dash_approved_folders SET path=? WHERE id=?");
+    // The entry does not work when the chat asks, and works again before the start.
+    place.run(join(f.home, "work", "elsewhere"), entry);
+    f.control.ready = false;
+    const id = await question(f, path);
+    assert.equal(await f.allow(id), "waiting");
+    place.run(art, entry);
+    f.control.ready = true;
+    assert.equal(await f.desk.begin(id), "started");
+    const [made] = f.sent, pieces: string[] = [];
+    assert.deepEqual(made!.files.map(file => [file.within, file.secrets]), [[art, true]]);
+    const read = await f.read(made!.files, piece => { pieces.push(String(piece)); });
+    assert.equal(read.ok ? "ok" : read.code, end);
+    assert.deepEqual(pieces, end === "ok" ? [content] : []);
+    // The yes is used up.
+    assert.equal(await f.desk.begin(id), "over");
+    assert.deepEqual([f.questions(), f.sent.length], [[], 1]);
+    // A new wish is covered by the entry, and there its switch counts.
+    assert.equal(state(await f.ask(f.sable, path)), "started");
+    assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [false]);
+  }
+});

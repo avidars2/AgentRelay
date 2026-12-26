@@ -113,6 +113,15 @@ test("only a few children run at once, some jobs wait and more are refused", slo
   assert.deepEqual((await Promise.all(Array.from({ length: 20 }, () => reader.look(look)))).map(code), Array(20).fill("ok"));
 });
 
+test("each job gives its place back, also when nobody waits for it", slow, async t => {
+  const { reader, disk, game } = setup(t), rock = join(game, "rock.txt"), file = decided(disk(), rock, game);
+  for (let at = 0; at < childLimits.atOnce + 2; at++) {
+    const over = () => new Promise<{ ok: false; code: string }>(done => setTimeout(() => done({ ok: false, code: "no place" }), 5_000).unref());
+    assert.equal(code(await Promise.race([reader.look({ kind: "file", path: rock }), over()])), "ok");
+    assert.equal(code(await Promise.race([reader.read([file], () => {}), over()])), "ok");
+  }
+});
+
 test("long transfers do not keep a look waiting", slow, async t => {
   const { reader, disk, game } = setup(t), rock = join(game, "rock.txt"), stop = new AbortController();
   let taken = 0;
@@ -256,8 +265,39 @@ test("the closed places of this computer hold the data of AgentRelay and the che
   assert.ok(isClosed(join(places.home, ".anything"), places));
 });
 
-test("nothing of the running program uses the transfer yet", () => {
+// Each new file that uses the transfer has to be named here on purpose.
+test("only the assembly and the actions of the page reach the transfer, and nothing that a chat or another computer speaks to", () => {
   const all = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts") && !file.startsWith("dashboard/transfer/"));
   assert.ok(all.length > 50);
-  for (const file of all) assert.ok(!/transfer\/|shared\/transfer/.test(source(join("src", file))), file);
+  // Any mention of the path counts, so no form of an import gets by.
+  const users = all.filter(file => /transfer\/|shared\/transfer/.test(source(join("src", file)).replace(/\/\/.*/g, "")));
+  assert.deepEqual(users.sort(), ["dashboard/actions/transfers.ts", "dashboard/assembly.ts"]);
+  // What chats, other computers and the page's own server run, with all that it loads.
+  const from = ["connector", "dashboard/text", "dashboard/devices", "dashboard/host", "dashboard/messages", "dashboard/wake", "dashboard/state", "dashboard/sessions"]
+    .flatMap(folder => readdirSync(join("dist/src", folder), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".js")).map(file => join("dist/src", folder, file)));
+  from.push("dist/src/mcp.js", "dist/src/task-socket.js", "dist/src/task-service.js");
+  const seen = new Set<string>();
+  const follow = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [, , name] of source(file).matchAll(/(?:\bfrom|\bimport\s*\(?)\s*(["'`])(\.[^"'`]+)\1/g)) follow(resolve(file, "..", name!));
+  };
+  for (const file of from) follow(resolve(file));
+  assert.ok(from.length > 40 && seen.size >= from.length);
+  const reached = () => [...seen].filter(file => /dashboard\/transfer\/|shared\/transfer\.js|actions\/transfers\.js/.test(file));
+  assert.deepEqual(reached(), []);
+  // The assembly does, so this would be seen.
+  follow(resolve("dist/src/dashboard/assembly.js"));
+  assert.ok(reached().length > 10);
+});
+
+test("no part of the program asks for a transfer yet, so only a test can raise a question", () => {
+  const all = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts"));
+  // The function is in desk.ts. The assembly hands the desk out, and nobody takes it.
+  assert.match(source(join(folder, "desk.ts")), /async function ask\(session/);
+  for (const file of all) {
+    const text = source(join("src", file)).replace(/\/\/.*/g, "");
+    assert.ok(!/(?:desk|files)\??\.ask\b/.test(text), file);
+    if (file !== "dashboard/assembly.ts") assert.ok(!/\b(?:app|service|assembly)\??\.files\b/.test(text), file);
+  }
 });

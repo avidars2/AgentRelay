@@ -30,6 +30,13 @@ const address = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("group"), ids: z.array(key).min(1).max(16) })
 ]);
 
+// Nobody is named by leaving this out: every chat is a choice of its own (M25).
+const users = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("every") }),
+  z.strictObject({ kind: z.literal("named"), roles: z.array(role).max(roles.length).refine(distinct),
+    agents: z.array(key).max(16).refine(distinct) }).refine(({ roles: named, agents }) => named.length + agents.length > 0)
+]);
+
 // No actor field exists. A strict object refuses one that is sent anyway.
 function intent<K extends string, S extends z.ZodRawShape>(kind: K, shape: S) {
   return z.strictObject({
@@ -86,6 +93,13 @@ const schema = z.discriminatedUnion("kind", [
   intent("role_prompt", { role, promptVersion: version, prompt: z.string().max(rolePromptBounds.prompt + 4_000).nullable(), ...policy }),
   intent("role_reminder", { role, promptVersion: version, reminder: z.string().max(6_000).nullable(),
     every: z.int().min(1).max(rolePromptBounds.mostEvery).nullable(), ...policy }),
+  intent("folder_look", { path: z.string().min(1).max(4_096) }),
+  intent("folder_add", { lookId: z.uuidv4(), path: z.string().min(1).max(4_096), users, ...policy }),
+  intent("folder_users", { folderId: z.uuidv4(), folderVersion: version, users, ...policy }),
+  intent("folder_secrets", { folderId: z.uuidv4(), folderVersion: version, enabled: z.boolean(), ...policy }),
+  intent("folder_remove", { folderId: z.uuidv4() }),
+  intent("transfer_allow", { questionId: z.uuidv4(), questionVersion: version, add: z.string().min(1).max(4_096).nullable(), ...policy }),
+  intent("transfer_refuse", { questionId: z.uuidv4(), silence: z.boolean() }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
     currentSettings: z.string().regex(/^[0-9a-f]{64}$/).optional(),

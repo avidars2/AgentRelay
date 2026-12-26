@@ -3,6 +3,7 @@ import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
 import * as chats from "./chats";
+import * as files from "./files";
 import { expireWaiting, moveMessage, send } from "./messages";
 import { setRestarts } from "./own";
 import * as people from "./people";
@@ -95,7 +96,7 @@ const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", inter
 // These only take authority away, so old rules never stop them.
 const protective = (body: IntentBody) => body.kind === "revoke" ||
   (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused) ||
-  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled);
+  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled) || (body.kind === "folder_secrets" && body.enabled);
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
@@ -151,6 +152,13 @@ function perform(state: State, body: IntentBody): string {
     case "text_wait": return chats.setTextWait(state, body);
     case "role_prompt": return setRolePrompt(state, body);
     case "role_reminder": return setRoleReminder(state, body);
+    case "folder_look": return files.lookAtFolder(state, body);
+    case "folder_add": return files.addFolder(state, body);
+    case "folder_users": return files.setFolderUsers(state, body);
+    case "folder_secrets": return files.setFolderSecrets(state, body);
+    case "folder_remove": return files.removeFolder(state, body);
+    case "transfer_allow": return files.allowTransfer(state, body);
+    case "transfer_refuse": return files.refuseTransfer(state, body);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

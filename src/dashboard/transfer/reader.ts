@@ -7,7 +7,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TransferAsk, TransferRefusal, TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
 import type { Answer, Ask } from "./child.js";
-import { refusal, type DecidedFile, type Listed, type Seen, type SentFile } from "./contract.js";
+import { refusal, type DecidedFile, type Listed, type Seen, type SentFile, type Survey } from "./contract.js";
 import type { Piece } from "./disk.js";
 import { badPath, isClosed, type Places } from "./places.js";
 
@@ -116,7 +116,8 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     // Whether anything can be sent from here. For the start of the service.
     available: (signal?: AbortSignal) => job<{ ok: true }>(signal, async () => ({ ok: true })),
     // Where the named places really are. It opens no file and lists no folder.
-    async look(ask: TransferAsk, signal?: AbortSignal): Promise<{ ok: true; seen: Seen[] } | TransferRefusal> {
+    // approved: the folders that a link in one of them may not lead out of.
+    async look(ask: TransferAsk, signal?: AbortSignal, approved: readonly string[] = []): Promise<{ ok: true; seen: Seen[] } | TransferRefusal> {
       if (off) return off;
       const paths = ask.kind === "files" ? ask.paths : [ask.path], wanted = ask.kind === "folder" ? "folder" : "file";
       const more = (at: number) => ask.kind === "files" ? { at } : {};
@@ -127,7 +128,7 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
       return job(signal, async step => {
         const seen: Seen[] = [];
         for (const [at, path] of paths.entries()) {
-          const found = await step<Seen>({ do: "see", path }, most.look, "slow");
+          const found = await step<Seen>({ do: "see", path, approved }, most.look, "slow");
           if (!found.ok) return { ...found, ...more(at) };
           if (found.kind !== wanted) return refusal("kind", more(at));
           seen.push(found);
@@ -138,6 +139,9 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     // folder: the real path that look() gave.
     list: async (folder: string, secrets: boolean, signal?: AbortSignal): Promise<Listed | TransferRefusal> =>
       off ?? early(folder) ?? job(signal, step => step<Listed>({ do: "list", folder, secrets }, most.list, "slow")),
+    // How much a folder holds and what in it stays closed, as far as it was counted in time milliseconds.
+    survey: async (folder: string, time = 2_000, signal?: AbortSignal): Promise<Survey | TransferRefusal> =>
+      off ?? early(folder) ?? job(signal, step => step<Survey>({ do: "survey", folder, time }, most.list, "slow")),
     // Reads decided files one after another and hands on each piece once it was checked.
     // Pieces that went out before a refusal have to be thrown away by whoever took them.
     async read(files: readonly DecidedFile[], take: (piece: Buffer, at: number) => void | Promise<void>, signal?: AbortSignal): Promise<Sent | TransferRefusal> {

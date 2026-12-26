@@ -195,6 +195,17 @@ test("a folder that the environment names is closed however it is written", () =
   assert.ok(!closed("win32", "C:\\Users\\me", "codex", "C:\\codex\\auth.json"));
 });
 
+test("a copy of a home on another drive keeps its closed places, and is not sent as a whole", () => {
+  const places = closedPlaces({ system: "darwin", home: "/Users/me", env: {}, own: [] });
+  for (const path of ["/Volumes/disk/Users/me/.config/x", "/Volumes/disk/users/old/Library/Mail", "/Volumes/disk/Users/me/LIBRARY"]) assert.ok(isClosed(path, places), path);
+  for (const path of ["/Volumes/disk/Users/me/work/x", "/Volumes/disk/work/Library/x", "/Volumes/disk/Users/me/work/.config"]) assert.ok(!isClosed(path, places), path);
+  for (const path of ["/Volumes/disk/Users", "/Volumes/disk/Users/me"]) assert.ok(tooWide(path, places, false), path);
+  assert.ok(!tooWide("/Volumes/disk/Users/me/work", places, false));
+  // The own home can lie on such a drive.
+  const there = closedPlaces({ system: "darwin", home: "/Volumes/disk/Users/me", env: {}, own: [] });
+  assert.ok(isClosed("/Volumes/disk/Users/me/.ssh", there) && !isClosed("/Volumes/disk/Users/me/work", there));
+});
+
 test("more places of Windows are closed, and a home in a folder of the system stays open", () => {
   const windows = closedPlaces({ system: "win32", home: "C:\\Users\\me", env: {}, own: [] });
   for (const path of ["C:\\Windows.old\\x", "D:\\boot\\x", "C:\\Users\\me\\NTUSER.DAT", "C:\\Users\\me\\ntuser.dat.LOG1", "D:\\Users\\other\\notes.txt"]) assert.ok(isClosed(path, windows), path);

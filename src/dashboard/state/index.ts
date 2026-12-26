@@ -55,6 +55,8 @@ export type StateOptions = {
     client(fingerprint: string, joined: string | undefined, remote: boolean): Pick<Client, "keptBefore" | "pausedBefore">; view(): NonNullable<WorkspaceView["own"]> };
   // How each agent is woken. report() is asked once for each rebuild.
   wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
+  // Approved folders and transfer questions. See transfer/desk.ts.
+  files?(): Required<Pick<WorkspaceView, "approvedFolders" | "folderLook" | "transferQuestions">>;
   // The role prompts of now, and their bounds.
   rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
@@ -134,6 +136,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
+      ...options.files?.(),
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);

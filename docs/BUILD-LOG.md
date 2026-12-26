@@ -1018,3 +1018,27 @@ what remains are in [the checks](ar7/checks.md).
   script has passed on one. No cloud folder, no network drive, and no question of macOS about
   Documents or Downloads was tried.
 - **Next.** The list of approved folders with the question to the operator, and the received folder.
+
+## 2026-12-26 · AR7, second piece: approved folders and the question
+
+On the branch `epic/ar7`, after the checks. [The rules](ar7/approved-folders.md) are on a page of their own.
+
+- **Built.** The stored list of approved folders, the question to the operator with its answers, the
+  limits against flooding, and seven actions of their own. The other computer and the transfer are
+  behind an interface, and the program has only a stand-in that takes nothing. No chat has a tool
+  that asks, so a question can only come from a test.
+- **On the page** there are only fields, names for the actions, and the simulated workspace. The part that shows
+  them comes later.
+- **Found while testing.** A chat was told twice that its transfer was allowed. Refusing all further
+  questions of a chat also took back a yes that the operator had just given to another transfer.
+  An entry whose folder had become a link still looked fine on the page until the next start.
+- **Strict choices that the owner still has to confirm.** A refusal cannot be taken back while the
+  working session lasts. A folder with characters that cannot be seen is not added. When the short look at a folder does not
+  get through all of it, the folder is not offered with the yes.
+- **After the review.** A question shows every named file, and more than 50 are no question. A refusal holds
+  also after a higher tier or an approval of the folder. The limits are asked before the disk. Removing an
+  entry is only for the machine, because it can take a secret check away.
+- **Two gaps closed after that.** A link that leads out of an approved folder gives one answer whatever is there, and
+  AgentRelay does not look. A file that was shown as outside keeps its secret check after the yes.
+- **Not run.** A real transfer, Windows, and a browser.
+- **Next.** The received folder.

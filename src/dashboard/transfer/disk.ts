@@ -12,9 +12,9 @@
 //   7. reading from this open file only, and looking at it again at the end
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
-import { basename, dirname, join, parse } from "node:path";
+import { basename, join, parse } from "node:path";
 import { transferLimits, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
-import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile } from "./contract.js";
+import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile, type Survey } from "./contract.js";
 import { badName, leftOut, sameName } from "./names.js";
 import { badPath, hidden, holds, isClosed, isIn, partsOf, tooWide, type Places } from "./places.js";
 import { inName, secretCheck } from "./secrets.js";
@@ -88,19 +88,23 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const lookHere = (name: string, full: string) => { const stats = lstatSync("./" + name, { bigint: true }); return hooks.stat?.(stats, full) ?? stats; };
   const standing = () => { process.chdir("."); return process.cwd(); };
   const changed = () => Object.assign(new Error("A folder changed"), { code: "ESTALE" });
-  // mark: the number that the folder had when it was looked at. It was there then. So one that is
-  // gone now was changed, and "missing" would tell what a link in its place leads to.
+  // It was looked at a moment ago. So whatever stops the step counts as a change. The real reason would
+  // tell what a link in its place leads to. A folder that is really locked says "changed" too.
+  const goTo = (path: string) => { try { process.chdir(path); } catch { throw changed(); } };
+  // mark: the number that the folder had when it was looked at.
   function enter(name: string, full: string, mark: string) {
-    try { process.chdir("./" + name); } catch (error) {
-      throw codeOf(error) === "missing" || (error as NodeJS.ErrnoException).code === "ELOOP" ? changed() : error;
-    }
+    goTo("./" + name);
     if (number(lookHere("", full)) !== mark) throw changed();
   }
 
+  const within = (folders: readonly string[], path: string) => folders.some(folder => folder === path || holds(folder, path, system));
   // Where a path leads, one step at a time. It stops at the first closed place, by its text
   // before the disk is asked, so the answer is the same whether something is there. On
   // Windows it also stops before a link to a network path is followed.
-  function trail(given: string): { real: string; mark: string } | TransferRefusalCode {
+  // approved: with them, no link leads out of these folders. That is decided by the text of the way that is left,
+  // before anything there is looked at, so the answer is the same whether something is there.
+  function trail(given: string, approved: readonly string[] | null): { real: string; mark: string } | TransferRefusalCode {
+    const leadsOut = (path: string) => approved !== null && links > 0 && !within(approved, path);
     const parts = (path: string) => path.split(windows ? /[\\/]/ : "/").filter(Boolean);
     const todo = parts(given.slice(parse(given).root.length));
     // here: the number of the folder it stands in. last: what it looked at there and did not enter.
@@ -123,31 +127,36 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       if (last && !last.folder) return "missing";
       if (last) { enter(last.name, at, last.mark); here = last.mark; last = null; }
       if (name === "..") {
-        at = dirname(at);
-        process.chdir("..");
+        goTo("..");
+        // From the system, because the folder can have been moved to another place meanwhile.
+        at = standing();
         here = number(lookHere("", at));
         continue;
       }
       const next = join(at, name), back = todo.indexOf("..");
-      if (closedText(join(next, ...back < 0 ? todo : todo.slice(0, back)))) return "closed";
+      const way = join(next, ...back < 0 ? todo : todo.slice(0, back));
+      if (leadsOut(way)) return "leads_out";
+      if (closedText(way)) return "closed";
       if (badPath(next, system)) return "path";
       const stats = lookHere(name, next), mark = number(stats);
       if (closedNumber(here, name, mark)) return "closed";
       if (!stats.isSymbolicLink()) { at = next; last = { name, mark, folder: stats.isDirectory() }; continue; }
       if (++links > 40) return "unreadable";
-      const target = readlinkSync("./" + name), { root } = parse(target);
+      const target = readlinkSync("./" + name), { root } = parse(target), rest = parts(target.slice(root.length)), up = rest.indexOf("..");
+      // Before a drive is asked for, because that tells whether it is there.
+      if (root && leadsOut(join(root, ...up < 0 ? [...rest, ...todo] : rest.slice(0, up)))) return "leads_out";
       if (windows && root && !/^[a-z]:[\\/]$/i.test(root)) return "not_local";
-      todo.unshift(...parts(target.slice(root.length)));
+      todo.unshift(...rest);
       const no = root ? begin(root) : null;
       if (no) return no;
     }
     hooks.resolved?.();
     const folder = standing();
-    if (!last) return { real: folder, mark: here };
+    if (!last) return leadsOut(folder) ? "leads_out" : { real: folder, mark: here };
     // As the disk writes it. Its folder has to be the one that this process stands in.
     const { name, mark } = last, path = attempt(() => real("./" + name));
     if (path === undefined || path !== join(folder, basename(path))) throw changed();
-    return { real: path, mark };
+    return leadsOut(path) ? "leads_out" : { real: path, mark };
   }
   // Each folder of a real path and the path itself. Each has to be where the path says, so a
   // link on the way shows. It ends in the folder that holds the last one.
@@ -181,12 +190,13 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   }
 
   // The facts about one path. It opens nothing, because the operator may not have said yes yet.
-  function see(given: string): Seen | TransferRefusal {
+  // approved: a path in one of these folders may not lead out of them by a link.
+  function see(given: string, approved: readonly string[] = []): Seen | TransferRefusal {
     if (!guard) return refusal("no_guard");
     if (badPath(given, system)) return refusal("path");
     if (closedText(given)) return refusal("closed");
     try {
-      const end = trail(given);
+      const end = trail(given, within(approved, given) ? approved : null);
       if (typeof end === "string") return refusal(end);
       let seen: ReturnType<typeof found>;
       // It was there a moment ago. An answer that tells more would tell about another place.
@@ -205,7 +215,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   // that the folder had when it was found. Null: it is not that one, or it changed meanwhile.
   function standIn<T>(path: string, mark: string, each: (name: string, stats: () => BigIntStats) => T | undefined): T | null | undefined {
     hooks.folder?.(path);
-    process.chdir(path);
+    goTo(path);
     const before = lookHere("", path);
     if (process.cwd() !== path || number(before) !== mark) return null;
     const open = opendirSync(".");
@@ -273,6 +283,49 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     return twice ? refusal("same_name", { names: twice }) : { ok: true, real: folder, rows, bytes, leftOut: left };
   }
 
+  // A short look at a folder that may be approved. It opens no file, follows no link, goes into
+  // no closed place and not onto another drive. It ends early instead of refusing.
+  function survey(given: string, time: number, most: number = transferLimits.entries): Survey | TransferRefusal {
+    const top = see(given), end = Date.now() + time;
+    if (!top.ok) return top;
+    if (top.kind !== "folder") return refusal("kind");
+    if (all.some(one => tooWide(top.real, one, top.volume))) return refusal("closed");
+    const found: Survey = { ok: true, real: top.real, mark: `${top.print.device}:${top.print.file}`, volume: top.volume, files: 0, bytes: 0n, whole: true, closed: [], moreClosed: 0 };
+    const todo: { path: string; parts: NameParts; mark: string }[] = [{ path: top.real, parts: [], mark: `${top.print.device}:${top.print.file}` }];
+    let count = 0;
+    for (let here = todo.pop(); here; here = todo.pop()) {
+      const folder = here, sizes: bigint[] = [], closed: NameParts[] = [], folders: typeof todo = [];
+      let over: true | null | undefined, drive = false;
+      try {
+        over = standIn(folder.path, folder.mark, (name, stand) => {
+          if (++count > most || Date.now() > end) return true;
+          const path = join(folder.path, name), parts = [...folder.parts, name], stats = closedText(path) ? null : stand(), mark = stats && number(stats);
+          if (!stats || closedNumber(folder.mark, name, mark!) || homeNumbers.has(mark!) || homesNumbers.has(mark!)) closed.push(parts);
+          // Another drive in it is not looked at, so this was not all of the folder.
+          else if (stats.isDirectory() && stats.dev !== top.print.device) drive = true;
+          else if (stats.isDirectory()) folders.push({ path, parts, mark: mark! });
+          else if (stats.isFile()) sizes.push(stats.size);
+          return undefined;
+        });
+      } catch { over = null; }
+      // Nothing is told from a folder that changed or cannot be read. When it is the folder itself, nothing is left to tell.
+      if (over === null) {
+        if (!folder.parts.length) return refusal("unreadable");
+        found.whole = false;
+        continue;
+      }
+      if (drive) found.whole = false;
+      found.files += sizes.length;
+      found.bytes += sizes.reduce((sum, size) => sum + size, 0n);
+      const room = 20 - found.closed.length;
+      found.closed.push(...closed.slice(0, room));
+      found.moreClosed += Math.max(0, closed.length - room);
+      if (over) return { ...found, whole: false };
+      todo.push(...folders);
+    }
+    return found;
+  }
+
   let file: { handle: number; decided: DecidedFile; read: number; got: number; hash: ReturnType<typeof createHash>; check: ReturnType<typeof secretCheck> | null } | null = null;
   // One place in memory for all pieces. A piece holds until the next one is read.
   let space: Buffer | null = null;
@@ -302,7 +355,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     if (closedText(path)) return refusal("closed");
     try {
       if (real(path) !== path) return refusal("changed");
-      const seen = found(path);
+      const seen = attempt(() => found(path)) ?? "changed";
       if (typeof seen === "string") return refusal(seen);
       let device = null;
       if (within !== null) {
@@ -372,5 +425,5 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const andBack = <A extends unknown[], R>(work: (...given: A) => R) => (...given: A): R => {
     try { return work(...given); } finally { process.chdir(start); }
   };
-  return { guard, see: andBack(see), list: andBack(list), open: andBack(open), fetch: andBack(fetch), hand, next: andBack(next), close };
+  return { guard, see: andBack(see), list: andBack(list), survey: andBack(survey), open: andBack(open), fetch: andBack(fetch), hand, next: andBack(next), close };
 }

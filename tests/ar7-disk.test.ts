@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { transferLimits } from "../dashboard/src/shared/transfer.js";
@@ -349,6 +349,62 @@ test("what changes after the way was followed is told as a change, whatever is t
   assert.equal(code(disk().see(join(rock, "x"))), "missing");
 });
 
+test("a locked folder in a closed place gives the same answer as none", t => {
+  const { home, at, put, disk, game } = computer(t), sub = join(game, "sub"), path = put("users/me/work/game/sub/in/x"), aside = at("aside");
+  const file = decided(disk(), path, game), locked = join(home, ".ssh", "locked");
+  mkdirSync(join(home, ".ssh", "free", "in"), { recursive: true });
+  mkdirSync(locked);
+  chmodSync(locked, 0);
+  // The folder of the test could not be removed otherwise.
+  try {
+    for (const name of ["locked", "free", "nothing"]) for (const [what, work] of [
+      ["see", (from: ReturnType<typeof disk>) => from.see(path)], ["open", (from: ReturnType<typeof disk>) => from.open(file)], ["list", (from: ReturnType<typeof disk>) => from.list(game, false)]] as const) {
+      let done = false;
+      const swap = () => { done = true; renameSync(sub, aside); symlinkSync(join(home, ".ssh", name), sub); };
+      const answer = work(disk({ stat(stats, seenPath) { if (seenPath === sub && !done) swap(); return stats; } }));
+      rmSync(sub);
+      renameSync(aside, sub);
+      assert.deepEqual(answer, refusal("changed"), `${what} ${name}`);
+    }
+  } finally { chmodSync(locked, 0o700); }
+});
+
+test("a folder that moves while a link in it is followed is judged where it is", t => {
+  const { home, put, disk, game } = computer(t), sub = join(game, "sub"), link = join(sub, "l"), there = join(home, "sub");
+  put("users/me/work/game/sub/x");
+  put("users/me/.there/x");
+  for (const name of [".there", ".nothing"]) {
+    symlinkSync(join("..", name, "x"), link);
+    let done = false;
+    const answer = disk({ stat(stats, path) { if (path === link && !done) { done = true; renameSync(sub, there); } return stats; } }).see(link);
+    renameSync(there, sub);
+    rmSync(link);
+    assert.deepEqual(answer, refusal("closed"), name);
+  }
+  // A way that ends with .. ends in the folder above, with the number of that one.
+  symlinkSync("..", link);
+  assert.equal(seen(disk(), link).real, game);
+});
+
+test("a link is read in the folder that the child stands in", t => {
+  const { home, at, put, disk, game } = computer(t), sub = join(game, "sub"), link = join(sub, "l");
+  put("users/me/work/game/sub/x");
+  symlinkSync("x", link);
+  mkdirSync(at("outside"));
+  symlinkSync(join(home, ".ssh", "id_made_up"), at("outside", "l"));
+  let done = false;
+  const answer = disk({ stat(stats, path) { if (path === link && !done) { done = true; renameSync(sub, at("aside")); symlinkSync(at("outside"), sub); } return stats; } }).see(link);
+  // It moved, and it is told where it is now. The other link of that name has no say.
+  assert.equal(answer.ok && answer.real, at("aside", "x"));
+});
+
+test("the top of a drive that is closed by its number closes what is on it", t => {
+  const { home, disk, game } = computer(t);
+  assert.equal(code(disk().see(join(game, "nothing"))), "missing");
+  symlinkSync("/", join(home, ".all"));
+  for (const name of ["nothing", "rock.txt"]) assert.deepEqual(disk().see(join(game, name)), refusal("closed"));
+});
+
 test("each folder of a found path has to be the one that was looked at", t => {
   const { at, put, disk, game } = computer(t), sub = join(game, "sub"), path = put("users/me/work/game/sub/in/x");
   put("outside/in/x");
@@ -488,4 +544,21 @@ test("small pieces are put together before they are checked", () => {
   assert.deepEqual(far(Buffer.from(madeUpToken.slice(0, 12))), []);
   assert.deepEqual(far(Buffer.alloc(overlap, " ")), []);
   assert.deepEqual(far(Buffer.from(madeUpToken.slice(12))), []);
+});
+
+test("what a link out of the approved folders leads to is not looked at", t => {
+  const { home, put, disk, game } = computer(t), art = join(home, "work", "art"), way = join(game, "way"), looked: string[] = [];
+  put("users/me/work/art/in/x");
+  const from = disk({ stat(stats, path) { if (path) looked.push(path); return stats; } });
+  for (const target of [join(art, "in", "x"), join(art, "nothing"), join("..", "art", "in"), join("..", "art", "nothing")]) {
+    symlinkSync(target, way);
+    looked.length = 0;
+    for (const path of [way, join(way, "x")]) assert.deepEqual(from.see(path, [game]), refusal("leads_out"), target);
+    assert.ok(looked.includes(way));
+    assert.deepEqual(looked.filter(path => path.startsWith(art)), []);
+    rmSync(way);
+  }
+  // Without a link nothing changes, and a path in no approved folder is looked at as before.
+  assert.ok(from.see(join(game, "rock.txt"), [game]).ok);
+  assert.equal(code(from.see(join(art, "nothing"), [game])), "missing");
 });
