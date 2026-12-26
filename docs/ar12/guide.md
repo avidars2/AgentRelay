@@ -182,7 +182,8 @@ with a real client.*
 3. **Revoke the access of the old agent**, under Machines in the list of working
    sessions. Work that it was doing gets an unknown
    outcome, and messages that waited for it fail. For Codex this step is needed before
-   the new agent is woken, because both name the same chat.
+   the new agent is woken, because both name the same chat. An old agent that still has open
+   tasks stays on the list after that. [Remove it](#an-old-chat-stays-on-the-list) if you do not need them.
 4. Start a working session for the new one. Send messages again that still matter.
 
 `key_unavailable` is something else: the store is there and could not be used, for
@@ -195,6 +196,28 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
 The list keeps a chat only while something holds it: its working session still runs, it is connected, it has
 the place of a primary, or it owns or directs an open task. Machines and Agents name what it is. When nothing
 holds the chat any more, it leaves the list by itself. Its messages and closed tasks stay, with its name.
+
+"Remove from the list", in Machines and Agents, takes an old chat off at once. It appears when the working
+session is over. The dialog names every open task of the chat, and all of them close as replaced. To keep
+one, hand it over or replace the agent first. The history, the messages and the closed tasks stay.
+
+The button is grey while something still uses the chat, and the page says what to do:
+
+| What the page says | What helps |
+| --- | --- |
+| It holds the place of a primary | Revoke its working session, or make another chat the primary |
+| It is connected now | Close the chat, or revoke its working session |
+| A task runs, waits for a check or has an unknown outcome | Settle the task under Tasks |
+| Another chat with a running working session takes part in a task | Hand over or close that task under Tasks, or replace the old agent |
+| It has more than 50 open tasks | Close or move some under Tasks |
+
+A removed chat that connects again is a new client. It gets no role, task or approval back, and you start a
+new working session for it.
+
+A chat of your other computer or of a guest is removed from the list of this computer only. The other
+computer still lists it and is not told, so remove it there as well to take it off both lists. A chat of a
+computer that you marked as yours stays out with the working session that it has there now, as long as the
+pairing lasts. After a new one there it comes back here.
 
 ### A chat is not woken
 

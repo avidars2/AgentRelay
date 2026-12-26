@@ -1034,3 +1034,32 @@ The security review found no fault in the rule. Its four points about words are 
 another model led to one more round about words, two warnings on the page and some tests.
 
 Next permitted step: the owner reads the role prompts and decides about the merge.
+
+## 2026-12-26 · Remove an old chat from the list
+
+Scope: an action for the operator that takes a chat off the list of agents, and a page that says what keeps a chat there. The owner
+asked for it, because his old chats stay with "Working session expired".
+
+- **What keeps a chat on the list.** The rule is the old one: a running working session, a connection, the place of a primary, or an open
+  task that the chat owns or directs. The page counted only tasks that a chat owns. Machines and Agents now name every reason.
+- **What the action does.** In one transaction it closes every open task of the chat as replaced, ends the leftover working session and
+  so lets the rule drop the chat. There is no new table and no migration. The history, the messages and the closed tasks stay, and what
+  the chat left behind keeps its name, marked "no longer listed".
+- **What refuses.** A running or paused working session, the place of a primary, a connected chat, a task that runs or has an unknown
+  outcome, a task shared with a chat whose working session runs, more than 50 open tasks, and anything that changed since the dialog
+  opened. The service checks each of them again. The page shows the reason as text beside the grey button.
+- **A chat that connects again** is a new client. It gets no role, task or approval back.
+- **A chat of another computer** is removed from this list only. The other computer is not told. A chat of a
+  computer marked as his own comes back here with a new working session there. With the same one it stays out while the pairing
+  lasts, as after "Revoke".
+- **The preview** follows the listing rule of the service from now on. Seven expectations that an agent without work stays listed were
+  changed for that, with the agreement of the orchestrator.
+
+Not built: a block on the return of a chat, and removal from another computer or by an agent.
+
+Known limits: an old builder whose orchestrator still works cannot be removed before its shared task is closed, handed over or the
+builder is replaced. A task that starts to require a closing one after the dialog opened is not named, and the service does not check it.
+
+Not run: a try with real chats or with two real computers. No person looked at the page in a browser.
+
+Next permitted step: the security review, then the word of the owner about the merge.

@@ -8,6 +8,7 @@ import { ago, clockOn, tierText } from "../../shared/format";
 import { extendThere, onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
+import { RemoveChat } from "./remove";
 import { directedTasksOf, openTasksOf, presetLabel, sessionClock, sessionState, whyListed } from "./status";
 
 const count = (items: unknown[], one: string, many = one + "s") =>
@@ -149,14 +150,15 @@ function SessionRow({ agent }: { agent: Agent }) {
     <p className="session-note">{agent.keptHere && "You keep this chat on this computer only. "}{place !== null && `This chat joined on ${onOwn(view, agent) ? "your other" : "another"} computer. ${agent.unlisted
       ? `${unlistedText(place)} You can revoke its working session here.` : aboutTasks(view, agent)} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length
       ? `It keeps ${count(open, "open task")}.` : directed.length ? "It owns no open task." : "It has no open task."}{why ? ` ${why}` : directed.length > 0 && ` It directs ${count(directed, "open task")}.`}</p>
-    <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
+    <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} />
+      {(state === "expired" || state === "none") && <RemoveChat agent={agent} />}</div>
   </li>;
 }
 
 export function SessionList({ agents }: { agents: Agent[] }) {
   if (!agents.length) return <Empty>No agent has a working session here.</Empty>;
   return <>
-    <Reasons kinds={["session", "revoke"]} />
+    <Reasons kinds={["session", "revoke", "remove"]} />
     <ul className="session-list">{agents.map(agent => <SessionRow key={agent.id} agent={agent} />)}</ul>
   </>;
 }

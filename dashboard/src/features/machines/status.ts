@@ -2,6 +2,7 @@
 // authorized. None of them implies another, so each has its own wording.
 import type { Agent, Machine, WorkSession, WorkspaceView } from "../../contracts";
 import { ago, isOpen, left, type Tone } from "../../shared/format";
+import { isConnected } from "../../shared/removal";
 
 export type Status = { label: string; tone: Tone; detail: string };
 
@@ -115,8 +116,6 @@ export function whyListed(view: WorkspaceView, agent: Agent): string | null {
   ];
   return parts.length ? `It is on the list because ${joined(parts)}.` : null;
 }
-// Only of an agent that still has a grant. A revoked one has no connection of its own.
-export const isConnected = (agent: Agent) => agent.session !== null && agent.state !== "offline" && agent.state !== "unknown";
 
 // Authorized means a working session exists for an agent on this machine.
 export function authorization(view: WorkspaceView, machine: Machine): Status {
