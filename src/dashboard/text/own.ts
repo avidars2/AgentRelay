@@ -45,13 +45,15 @@ const driftMs = 30_000;
 // What sessions/index.ts does for a session that another computer keeps.
 export type MirroredSessions = {
   start(tx: OperatorConsole, request: { fingerprint: string; machine: string; name: string | null; role: Role; tier: Tier; ttlMs: number }): string;
-  setEnd(session: string, expires: number): void;
+  // null: no end, which is only for a store where takesNoEnd() is true.
+  setEnd(session: string, expires: End): void;
+  takesNoEnd(): boolean;
   setName(session: string, name: string | null): void;
   // For one that has just started.
   pause(session: string): void;
 };
 type Content = Pick<OwnState, "mark" | "yours" | "routes" | "work"> &
-  { grants: (Omit<Grant, "left"> & { expires: End })[] | null };
+  { grants: (Omit<Grant, "left" | "noEnd"> & { expires: End })[] | null };
 type Grant = NonNullable<OwnState["grants"]>[number];
 type Link = {
   // The approved key at the time when the link came up.
@@ -327,7 +329,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const { grants, ...rest } = JSON.parse(content) as Content;
     const now = clock();
     devices.send(machine, { op: "own_state", v: 1, rev, seen: link.applied ? link.heard!.rev : null, ask, ...rest,
-      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.min(longest, Math.max(0, timerEnd(expires) - now)) })) } satisfies OwnState);
+      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.min(longest, Math.max(0, timerEnd(expires) - now)), ...expires === null && { noEnd: true as const } })) } satisfies OwnState);
   }
   function later(machine: string, link: Link, ms: number, run: () => void) {
     if (link.sent.timer !== undefined) timers.clear(link.sent.timer);
@@ -446,6 +448,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const from = nameOf(machine);
     const { changes, sooner } = limitsOf(machine);
     let complete = true;
+    // An old store here takes no such session. Then it has the longest time instead.
+    const takesNoEnd = sessions.takesNoEnd();
     const may = () => {
       const free = changes();
       complete &&= free;
@@ -471,7 +475,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         dropRow.run(key);
       }
       for (const [key, grant] of wanted) {
-        const { chat, role, left } = grant;
+        const { chat, role, left } = grant, noEnd = grant.noEnd === true && takesNoEnd;
         const refusedName = grant.name !== null && readsAsOperator(grant.name);
         const name = refusedName ? null : grant.name;
         const row = known.get(key);
@@ -485,6 +489,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
           const aside = facts().aside.get(key);
           const tier = lower(grant.tier, aside?.lowered ? "A" : "B");
           const session = sessions.start(tx, { fingerprint: key, machine, name, role, tier, ttlMs: left });
+          if (noEnd) sessions.setEnd(session, null);
           if (aside?.held) sessions.pause(session);
           if (aside) dropAside.run(key);
           save({ key, machine, chat, session, tier, choice: aside?.lowered ? "A" : null, home: grant.tier, paused: Number(grant.paused), refused: 0 });
@@ -495,16 +500,21 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         const here = rules.grantOf(session)!;
         const next: Row = { ...row, home: grant.tier, paused: Number(grant.paused) };
         const ended = !runs(here.expires, tx.now);
+        // Its end was taken away just now.
+        let endGone = false;
         if (!left && !ended) {
           changes();
           sessions.setEnd(session, tx.now);
         }
-        else if (left && (ended || Math.abs(timerEnd(here.expires) - tx.now - left) > driftMs)) {
+        else if (left && (ended || noEnd !== (here.expires === null) || (!noEnd && Math.abs(timerEnd(here.expires) - tx.now - left) > driftMs))) {
           // An earlier end can move again and again, so also that has a limit: 16 in a
           // minute for all chats of that computer together, on top of the changes.
-          const free = changes() || (!ended && timerEnd(here.expires) > tx.now + left && sooner());
+          const free = changes() || (!ended && !noEnd && timerEnd(here.expires) > tx.now + left && sooner());
           complete &&= free;
-          if (free) sessions.setEnd(session, tx.now + left);
+          if (free) {
+            sessions.setEnd(session, noEnd ? null : tx.now + left);
+            endGone = noEnd;
+          }
         }
         // What the operator here chose since the last look.
         if (here.tier !== row.tier) next.choice = here.tier;
@@ -516,6 +526,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         }
         // Tier C counts here only while home gives it. After that it is asked for again.
         if (next.choice === "C" && grant.tier !== "C") next.choice = null;
+        // He confirmed tier C for a session with an end. Without one he confirms both here.
+        if (next.choice === "C" && endGone) {
+          next.choice = null;
+          note(name, `it has no end on ${from} now, so tier C has to be confirmed here again.`);
+        }
         const tier = lower(next.choice ?? "B", grant.tier);
         const now = rules.grantOf(session)!.tier;
         if (tier !== now && (changes() || tier < now)) {

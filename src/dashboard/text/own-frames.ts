@@ -23,7 +23,9 @@ const key = z.string().regex(/^[a-f0-9]{32}$/);
 const role = z.enum(roles);
 const tier = z.enum(["A", "B", "C"]);
 // How long a session goes on. The clocks of two computers differ, so no time of
-// day crosses. 0: it has ended there and can be extended there.
+// day crosses. 0: it has ended there and can be extended there. One without an end says
+// noEnd and the longest time. So a computer that does not know the word follows it for
+// that long, and longer with each state that arrives.
 const left = z.int().min(0).max(Math.max(...sessionPresets));
 const text = z.string().max(callLimits.text).refine(body => body.trim().length > 0 && !/\p{Cs}/u.test(body));
 
@@ -37,7 +39,7 @@ export const ownFrame = z.discriminatedUnion("op", [
     mark: key.nullable(), yours: key.nullable(),
     // Every chat of the sender that the receiver should know, by its name on the link.
     grants: z.array(z.object({ chat: key, name: z.string().regex(/^[^\p{C}]+$/u).max(nameLength).nullable(), role, tier, left,
-      paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).nullable(),
+      noEnd: z.literal(true).optional(), paused: z.boolean() }).refine(({ left, noEnd }) => !noEnd || left > 0)).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).nullable(),
     routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2)
       .refine(items => new Set(items.map(({ from, to }) => `${from} ${to}`)).size === items.length),
     // Chats of the receiver that own tasks of the sender, are its primary builder or

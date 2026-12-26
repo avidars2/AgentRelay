@@ -319,6 +319,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   const mirrored: MirroredSessions = {
     start: (tx, { fingerprint, machine, name, role, tier, ttlMs }) => String(grant(tx,
       { fingerprint, role, tier, ttlMs, supporting: true }, name, { fingerprint, machine, remoteChat: true }).session),
+    takesNoEnd: () => authority.takesNoEnd,
     setEnd(session, expires) {
       endsMoved();
       authority.extend(session, expires);

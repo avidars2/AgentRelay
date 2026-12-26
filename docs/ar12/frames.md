@@ -211,7 +211,7 @@ Answer:
 | Field | Type |
 | --- | --- |
 | `fingerprint` | As in the join |
-| `agent` | `null` while the key has no running working session. Otherwise `{"id","name","role","tier","expires"}`. `name` may be `null`. `role` is `orchestrator`, `builder` or `reviewer`. `tier` is `A`, `B` or `C` |
+| `agent` | `null` while the key has no running working session. Otherwise `{"id","name","role","tier","expires"}`. `name` may be `null`. `role` is `orchestrator`, `builder` or `reviewer`. `tier` is `A`, `B` or `C`. `expires` is a time in milliseconds, or `null` for a working session without an end |
 | `held` | `"frozen"` while everything is frozen, `"held"` while the agent is paused, has used up its usage or is on a machine without trust, otherwise `null` |
 | `waiting` | How many messages the agent could get now. 0 while `held` says something, and without a running working session |
 | `limits` | `{"text":1600,"waitMs":45000,"texts":10}`: characters of one message, longest `wait`, most messages in one answer |
@@ -1166,7 +1166,10 @@ own builders. Directing tasks, and one orchestrator for both computers, do not c
   most 16 chats with a working session, the oldest first: `chat`, `name`, `role`, `tier`,
   `left`, `paused`. An empty list means that no chat has one. `left` is how long the
   working session goes on, in milliseconds, because two clocks differ. A difference of up to
-  30 seconds changes nothing.
+  30 seconds changes nothing. One without an end says `noEnd` `true` beside the longest `left`, 7 days.
+  A computer that does not know `noEnd` then follows it for 7 days from each state that arrives.
+  A state that says `noEnd` with a `left` of 0 is refused as a whole. When home takes the end away, a tier C
+  that was confirmed here goes back to B, until the operator confirms here that it has no end.
 - `routes` are the sender's role communication limits. A state with two limits from one role to
   the same other one is refused as a whole.
 - `work` lists chats of the receiver that own open tasks of the sender, are its primary
@@ -1196,7 +1199,7 @@ any paired machine hold, and the page says that it has not answered.
 | `own_answer` | At once, one for each command that is read | 120 |
 
 In one minute the states of a computer can make at most 20 changes here: a working session that
-starts, ends or gets another end, another role, another tier. The rest follows in the
+starts, ends, gets another end or loses it, another role, another tier. The rest follows in the
 next minute. This holds for any 60 seconds, like the numbers in the table. What takes something away uses up one of the 20 as well, but counts at
 once also when none is free. That adds at most this: for each chat that has a working session
 here one lower tier, or two for one with a confirmed tier C, its end, and the removal
@@ -1209,7 +1212,7 @@ The marks say that one person controls both computers. When somebody else takes 
 over, he can do this on the other, on top of [the list above](#what-a-machine-that-lies-can-do):
 
 - **Add agents**, up to 16, supporting and with tier B at most, with a name and role
-  of his choice. They write to agents here where a role communication limit of either
+  of his choice, and without an end if he says so. Removing the mark ends them. They write to agents here where a role communication limit of either
   computer lets them, so he can add one between his chats and the chats here himself.
 - **Write as the operator** to each chat that this computer names to it. The chat
   sees from which computer the message came. It may still act on it.
