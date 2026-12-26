@@ -230,10 +230,10 @@ test("what can be refused without a proof is refused before the operator touches
     ["kind", action({ kind: "freeze", enabled: true, ...policy })], ["kind", action({ kind: "pause", agentId: "builder", paused: true, ...policy })],
     ["kind", action({ kind: "decide", approvalId: "a1", approved: false, note: "No", taskId: "t", taskVersion: 1, ...policy })],
     ["kind", action({ kind: "revoke", agentId: "builder", ...policy })], ["kind", action({ kind: "tier", agentId: "builder", tier: "C", confirmed: true, ...policy }), "It decides how much agents may do without asking you."],
-    ["kind", action({ kind: "chain_resume", ...policy }), "These limits hold agents back while you are away."],
+    ["kind", action({ kind: "inbox_hold", minutes: 5, ...policy }), "These limits hold agents back while you are away."],
     ["kind", action({ kind: "session", agentId: "nobody", confirmed: true, durationMs: 7_200_000, ...policy }), "This agent has no working session here. A new one starts only there."],
-    // Not later than the end that it has.
-    ["kind", extend(1_800_000), "From here you can only set a later end. To stop this agent now, pause it or revoke its access."],
+    // Not later than the end that it has, so it is free.
+    ["kind", extend(1_800_000)],
     ["kind", thaw().replace("relay:", "local:")], ["kind", thaw().replace("relay:", "")]
   ];
   for (const [why, body, reason] of cases) refused(begin(tab(), body), why, reason && `Only at the machine. ${reason} This attempt did nothing.`);

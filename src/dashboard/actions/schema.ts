@@ -78,7 +78,8 @@ const schema = z.discriminatedUnion("kind", [
   intent("forget_folder", { folder: z.string().min(1).max(4_096), ...policy }),
   intent("inbox_hold", { minutes: z.int().min(1).max(1_000), ...policy }),
   intent("chain", { limit: amount, ...policy }),
-  intent("chain_resume", policy),
+  // Ten may wait for one agent, so this is enough for a hundred agents.
+  intent("chain_resume", { waiting: z.int().min(0).max(1_000).optional(), ...policy }),
   intent("own_restarts", { perHour: z.int().min(1).max(1_000).nullable(), ...policy }),
   intent("unattended", { hours: amount.nullable(), ...policy }),
   intent("write_limit", { limit: amount, ...policy }),
