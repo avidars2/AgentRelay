@@ -1,13 +1,14 @@
-// #49, step 7d, the first half: what of the whole path works before the pages for it are in. Each
-// step that a page will do later is marked STAND-IN here and in support/path-kit.ts. See path.config.ts for how
+// #49, step 7d. The whole path of remote access in Chromium, by clicks: at the machine and on the phone. The
+// one STAND-IN that stays is breakLink, for a computer whose cryptography fails. See path.config.ts for how
 // to run it.
+import type { Page } from "@playwright/test";
+import { qrOf } from "../src/shared/qr";
 import { notAddedTitle } from "../src/shell/remote-words";
-import { connection, expect, passkeyOf, test, type Programs } from "./support/path-kit";
+import { button, connection, expect, goTo, passkeyOf, pinchOut, test, through, type Kit, type Programs } from "./support/path-kit";
 
 const link = (programs: Programs) => expect.poll(() => programs.tell("link"), { timeout: 30_000 });
 
 test("the phone gets the page from the real relay under its policy and hears that it was not added", async ({ programs, machine, phone }) => {
-  // STAND-IN (5b): set up and turned on by requests.
   await machine.setUpAndTurnOn();
   const now = await machine.read();
   expect([now.mode, now.open, now.link, now.browsers]).toEqual(["on", true, "connected", []]);
@@ -26,54 +27,60 @@ test("the phone gets the page from the real relay under its policy and hears tha
 
 test("Off and On end and make the link, and the page of the relay stays", async ({ programs, machine, phone }) => {
   await machine.setUpAndTurnOn();
-  // STAND-IN (5b): the switch.
-  expect(await machine.ask({ do: "off" })).toEqual({ ok: true, saved: true });
-  expect((await machine.read()).link).toBe("none");
+  await machine.turnOff();
+  await machine.says("none");
   await expect((await phone.open()).getByRole("heading", { name: notAddedTitle.none })).toBeVisible();
   // Longer than the last words and the first wait for another try.
   await machine.page.waitForTimeout(4_000);
   expect(await programs.tell("link")).toBe("none");
-  expect(await machine.ask({ do: "on" })).toEqual({ ok: true });
+  await machine.turnOn();
+  await machine.says("connected");
   await link(programs).toBe("connected");
 });
 
 test("Off holds against a relay that is switched off, and nothing connects when it is back", async ({ programs, machine }) => {
   await machine.setUpAndTurnOn();
   await programs.tell("relayOff");
-  await link(programs).toBe("waiting");
-  // STAND-IN (5b): the switch.
-  expect(await machine.ask({ do: "off" })).toEqual({ ok: true, saved: true });
-  expect((await machine.read()).link).toBe("none");
+  await machine.says("waiting");
+  await machine.turnOff();
+  await machine.says("none");
   await programs.tell("relayOn");
   await machine.page.waitForTimeout(4_000);
   expect([await programs.tell("link"), (await machine.read()).mode]).toEqual(["none", "off"]);
   // The relay was there all the same.
-  expect(await machine.ask({ do: "on" })).toEqual({ ok: true });
+  await machine.turnOn();
+  await machine.says("connected");
   await link(programs).toBe("connected");
 });
 
-test("On without a relay keeps trying, says so at the machine, and connects once there is one", async ({ programs, machine }) => {
+test("On without a relay keeps trying, says so at the machine, offers no link, and connects once there is one", async ({ programs, machine }) => {
   await machine.setUpAndTurnOn();
-  await machine.ask({ do: "off" });
+  await expect(button(machine.page, "Add a browser")).toBeVisible();
+  await machine.turnOff();
+  await expect(button(machine.page, "Add a browser")).toHaveCount(0);
   await programs.tell("relayOff");
-  expect(await machine.ask({ do: "on" })).toEqual({ ok: true });
-  await expect.poll(async () => (await machine.read()).link).toBe("waiting");
-  // STAND-IN (5d): the dialog offers no link while this is not "connected". Here only what it reads is looked at.
+  await machine.turnOn();
+  await machine.says("waiting");
+  await expect(button(machine.page, "Add a browser")).toHaveCount(0);
   expect((await machine.read()).open).toBe(true);
   await programs.tell("relayOn");
-  await link(programs).toBe("connected");
+  await machine.says("connected");
+  await expect(button(machine.page, "Add a browser")).toBeVisible();
 });
 
 test("a link that cannot be made is told as broken at the machine, and only a restart leads out", async ({ programs, machine }) => {
   await machine.setUpAndTurnOn();
-  await machine.ask({ do: "off" });
+  await machine.turnOff();
   await programs.tell("breakLink");
-  // STAND-IN (5b): the switch, and the line that will say it.
-  expect(await machine.ask({ do: "on" })).toEqual({ ok: true });
-  await expect.poll(async () => (await machine.read()).link).toBe("broken");
-  await machine.ask({ do: "off" });
-  await machine.ask({ do: "on" });
-  expect((await machine.read()).link).toBe("broken");
+  await machine.turnOn();
+  await machine.says("broken");
+  // Above every page too.
+  await expect(machine.page.locator(".remote-line")).toContainText("The connection has stopped because of a fault. Start AgentRelay again.");
+  await machine.turnOff();
+  await machine.turnOn();
+  await machine.says("broken");
+  await expect(button(machine.page, "Add a browser")).toHaveCount(0);
+  // A page that asks all the same.
   expect(await machine.ask({ do: "enrol", replaces: null })).toEqual({ ok: false, why: "stopped" });
   expect((await programs.tell("told")).log.filter(event => event === "broken")).toEqual(["broken"]);
   await programs.restart();
@@ -96,28 +103,191 @@ test("after a restart of the service remote access is back by itself, and after 
   const after = await machine.read();
   expect([after.mode, after.open, after.link, after.workspace, after.epoch]).toEqual(["on", true, "connected", before.workspace, before.epoch]);
   // Off stays off.
-  await machine.ask({ do: "off" });
+  await machine.settings();
+  await machine.turnOff();
   await programs.restart();
   await machine.page.waitForTimeout(2_000);
   expect(await programs.tell("link")).toBe("none");
 });
 
-test("the virtual passkey answers at the address of the practice relay, under its policy", async ({ machine, phone }) => {
-  await machine.setUpAndTurnOn();
-  const page = await phone.open();
-  await expect(page.getByRole("heading", { name: notAddedTitle.none })).toBeVisible();
+// From the link in the dialog to the browser that is in. Every step is a click or typed.
+async function addPhone({ programs, machine, phone }: Pick<Kit, "programs" | "machine" | "phone">, name = "The phone") {
+  const link = await machine.newLink(), dialog = machine.page.getByRole("dialog");
+  const page = await phone.open(new URL(link).hash);
   const passkey = await passkeyOf(page);
-  // STAND-IN (6c): the page itself will ask for these two. The service sees nothing of them here.
-  const use = () => page.evaluate(async () => {
-    const random = () => crypto.getRandomValues(new Uint8Array(32));
-    const made = await navigator.credentials.create({ publicKey: { challenge: random(), rp: { name: "AgentRelay" }, user: { id: random(), name: "x", displayName: "x" },
-      pubKeyCredParams: [{ type: "public-key", alg: -7 }], authenticatorSelection: { userVerification: "required", residentKey: "required" }, timeout: 5_000 } }) as PublicKeyCredential;
-    const used = await navigator.credentials.get({ publicKey: { challenge: random(), userVerification: "required", allowCredentials: [{ type: "public-key", id: made.rawId }], timeout: 5_000 } }) as PublicKeyCredential;
-    const { origin } = JSON.parse(new TextDecoder().decode(used.response.clientDataJSON)) as { origin: string };
-    return [origin === location.origin, used.id === made.id];
+  await button(page, "Add this browser").click();
+  await button(page, "Make a passkey for this browser").click();
+  await button(page, "Use it once to check").click();
+  const shown = page.getByRole("group", { name: "Five groups to compare" });
+  await expect(shown).toBeVisible();
+  const groups = (await shown.innerText()).trim().split(/\s+/);
+  expect(groups).toHaveLength(5);
+  // The machine shows three of them. The other two are only on the phone.
+  await expect(dialog.locator(".add-browser-groups")).toHaveText(groups.slice(0, 3).join(" "));
+  for (const group of groups.slice(3)) await expect(dialog).not.toContainText(group);
+  await dialog.getByLabel("The last 2 groups that the browser shows").fill(groups.slice(3).join(" "));
+  await dialog.getByLabel("Name").fill(name);
+  await button(dialog, "Add").click();
+  await expect(dialog.getByRole("alert")).toHaveText(`${name} is added.`);
+  await button(dialog, "Close").click();
+  // The passkey that was just used counts as the sign-in.
+  await expect(connection(page)).toHaveText("Connected");
+  expect(new URL(link).origin).toBe(programs.at.page);
+  return { page, passkey, link };
+}
+const signIn = (page: Page) => button(page, "Sign in with your passkey").click();
+async function signOut(page: Page) {
+  await button(page, "This browser").click();
+  await page.getByRole("menuitem", { name: /^Sign out/ }).click();
+}
+
+test("the QR code holds the link that stands beside it, and a wrong finger adds nobody", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const link = await machine.newLink(), dialog = machine.page.getByRole("dialog");
+  expect(link).toMatch(new RegExp(`^${programs.at.page}/#enrol=[A-Za-z0-9_-]+$`));
+  // The drawing as it stands in the page, one point in the middle of each module, with its light border.
+  const seen = await dialog.getByRole("img", { name: "QR code with the link" }).evaluate(svg => {
+    const { width } = (svg as SVGSVGElement).viewBox.baseVal, dark = svg.querySelector("path")!;
+    return Array.from({ length: width }, (_, down) => Array.from({ length: width }, (_, right) => dark.isPointInFill(new DOMPoint(right + 0.5, down + 0.5))));
   });
-  expect(await use()).toEqual([true, true]);
-  expect((await passkey.list()).map(({ rpId }) => rpId)).toEqual(["localhost"]);
+  expect(seen.slice(4, -4).map(row => row.slice(4, -4))).toEqual(qrOf(link));
+  expect(seen.flatMap((row, down) => row.filter((_, right) => Math.min(down, right, row.length - 1 - down, row.length - 1 - right) < 4))).not.toContain(true);
+
+  // Pasted into the page this time.
+  const page = await phone.open();
+  await page.getByLabel("The link from the machine").fill(link);
+  await button(page, "Use this link").click();
+  const passkey = await passkeyOf(page);
+  await button(page, "Add this browser").click();
   await passkey.finger(false);
-  await expect(use()).rejects.toThrow(/NotAllowedError/);
+  await button(page, "Make a passkey for this browser").click();
+  await expect(page.getByRole("alert")).toHaveText("No passkey was made. You can try again.");
+  await passkey.finger(true);
+  await button(page, "Make a passkey for this browser").click();
+  await passkey.finger(false);
+  await button(page, "Use it once to check").click();
+  await expect(page.getByRole("alert")).toHaveText("The passkey was not used. You can try again.");
+  expect((await passkey.list()).map(({ rpId }) => rpId)).toEqual(["localhost"]);
+  await expect(dialog.getByLabel("Name")).toHaveCount(0);
+  await button(page, "Cancel").click();
+  await button(dialog, "Cancel").click();
+  await expect((await machine.settings()).getByText("None is added.")).toBeVisible();
 });
+
+test("the whole path by clicks: added, approved with a proof, the relay away and back, revoked, let back in", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const { page, passkey } = await addPhone({ programs, machine, phone });
+  await expect(page.getByText("Practice workspace · live through your relay")).toBeVisible();
+  await expect((await machine.settings()).getByRole("list", { name: "Remote browsers" }).getByRole("listitem")).toContainText("The phone");
+
+  await test.step("a sign-out by hand, and a sign-in with the passkey", async () => {
+    await signOut(page);
+    await expect(page.getByRole("heading", { name: "You are signed out" })).toBeVisible();
+    await passkey.finger(false);
+    await signIn(page);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(connection(page)).toHaveCount(0);
+    await passkey.finger(true);
+    await signIn(page);
+    await expect(connection(page)).toHaveText("Connected");
+  });
+
+  const approve = "Start push work for “Publish the harbour map”", tasks = async () => (await programs.tell("view")).approvals.map(({ action }) => action);
+  await test.step("an approval costs a proof", async () => {
+    await goTo(page, "Approvals");
+    await page.getByRole("button", { name: new RegExp(approve) }).click();
+    await button(page, "Approve").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("This needs your passkey.")).toBeVisible();
+    await dialog.getByLabel("What you checked").fill("I looked at the map.");
+    await pinchOut(page);
+    await passkey.finger(false);
+    await button(dialog, "Approve").click();
+    await expect(dialog.locator(".callout").last()).toBeVisible();
+    expect(await tasks()).toContain(approve);
+    await passkey.finger(true);
+    await button(dialog, "Approve").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("Confirmed by the service.")).toBeVisible();
+    expect(await tasks()).not.toContain(approve);
+  });
+
+  const reason = "Only at the machine. It decides how much agents may do without asking you.", tier = page.getByRole("group", { name: "Tier of Lamp keeper" });
+  await test.step("what only the machine may do is off, with its reason", async () => {
+    await expect(button(tier, "Tier C")).toBeDisabled();
+    await expect(tier).toContainText(reason);
+    await expect(button(tier, "Tier A")).toBeEnabled();
+  });
+
+  await test.step("the relay goes and comes back", async () => {
+    await programs.tell("relayOff");
+    await expect(connection(page)).toHaveText("Reconnecting: The connection to the computer was lost. Connecting again.");
+    await expect(page.getByText("Old data.")).toBeVisible();
+    // It stays readable, and nothing can be sent.
+    await expect(page.getByText("Start merge work for “Open the old gate”").first()).toBeVisible();
+    for (const name of ["Tier A", "Tier B", "Tier C"]) await expect(button(tier, name)).toBeDisabled();
+    await expect(tier).toContainText("Not connected to the workspace service. Nothing can be confirmed.");
+    await expect(button(page, "Freeze all").first()).toBeDisabled();
+    await machine.says("waiting");
+    await programs.tell("relayOn");
+    await expect(connection(page)).toHaveText("Connected", { timeout: 60_000 });
+    await expect(button(tier, "Tier A")).toBeEnabled();
+    await machine.says("connected");
+  });
+
+  await test.step("Revoke all at the machine", async () => {
+    await through(machine.page, "Revoke all", "Revoke all", dialog => expect(dialog.getByRole("listitem")).toHaveText("The phone"));
+    // At once: long before any wait of the page or of the relay.
+    await expect(page.getByRole("heading", { name: "Remote access is revoked" })).toBeVisible({ timeout: 1_000 });
+    await expect(page.getByText("Practice workspace")).toHaveCount(0);
+    expect((await machine.read()).browsers.map(({ state }) => state)).toEqual(["suspended"]);
+  });
+
+  await test.step("Let back in, and Try again on the phone", async () => {
+    await through(machine.page, "Let back in", "Let back in", dialog => dialog.getByRole("checkbox", { name: /^The phone/ }).check());
+    await machine.says("connected");
+    // Nothing comes back by itself on the phone.
+    await expect(page.getByRole("heading", { name: "Remote access is revoked" })).toBeVisible();
+    await button(page, "Try again").click();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 30_000 });
+    await signIn(page);
+    await expect(connection(page)).toHaveText("Connected");
+  });
+});
+
+// The relay can hold back what comes from the service. The page asked to be signed out, and the service has done
+// it, so the browser must not stay in, whatever of the answer gets lost. The double stands between the page and the
+// real relay. It drops only in the connection in which the sign-out was asked for.
+for (const [lost, seconds] of [["the last word", 15], ["both words", 15], ["both words and the end of the connection", 90]] as const) {
+  test(`a sign-out counts although the relay drops ${lost}`, async ({ programs, machine, phone }) => {
+    test.setTimeout(180_000);
+    const relay = { sockets: 0, from: 0, words: 0, held: null as string | Buffer | null };
+    await phone.context.routeWebSocket(url => url.host === new URL(programs.at.relayAddress).host, socket => {
+      const mine = ++relay.sockets, real = socket.connectToServer();
+      real.onMessage(word => {
+        if (mine !== relay.from) return socket.send(word);
+        relay.words++;
+        if (lost !== "the last word") return;
+        // Each one goes on when the next one is there, so the last one never does.
+        if (relay.held !== null) socket.send(relay.held);
+        relay.held = word;
+      });
+      real.onClose((code, reason) => {
+        if (mine !== relay.from || seconds < 60) void socket.close({ code: code ?? 1000, reason: reason ?? "" });
+      });
+    });
+    await machine.setUpAndTurnOn();
+    const { page } = await addPhone({ programs, machine, phone });
+    relay.from = relay.sockets;
+    await signOut(page);
+    await expect(button(page, "Sign in with your passkey")).toBeVisible({ timeout: seconds * 1_000 });
+    await expect(page.getByText("Practice workspace")).toHaveCount(0);
+    // The answer, and the goodbye.
+    expect(relay.words).toBe(2);
+    // It is no matter of this page alone.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await signIn(page);
+    await expect(connection(page)).toHaveText("Connected");
+  });
+}
