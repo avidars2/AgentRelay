@@ -8,10 +8,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
-import { createServer, Server } from "node:net";
+import { connect, createServer, Server, type AddressInfo } from "node:net";
 import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { test as plain, type TestContext } from "node:test";
 import type { RemoteAccess, RemoteAnswer, RemoteAsk, RemoteDo } from "../dashboard/src/live/contracts/remote.js";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { applicationData } from "../src/paths.js";
@@ -22,6 +23,21 @@ import { call, json, signIn, within } from "./ar4-host-support.js";
 import { pageFolder } from "./ar11-relay-app-kit.js";
 import { cleanupChild, disposable, installedPackages, noStore } from "./helpers.js";
 
+// Node cleans up in the order in which it was asked to, so a folder would go before the programs that use it.
+// Here the last thing that was made goes first, and one that fails does not keep the others.
+function test(name: string, ...rest: [(t: TestContext) => unknown] | [{ skip: string | false }, (t: TestContext) => unknown]) {
+  const [options, run] = rest.length === 2 ? rest : [{}, rest[0]];
+  plain(name, options, async t => {
+    const made: (() => unknown)[] = [];
+    t.after(async () => {
+      const problems: unknown[] = [];
+      for (let undo; (undo = made.pop());) try { await undo(); } catch (error) { problems.push(error); }
+      if (problems.length) throw problems[0];
+    });
+    t.after = undo => { made.push(undo as () => unknown); };
+    await run(t);
+  });
+}
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 async function until(check: () => unknown, what: string, ms = 15_000) {
   for (const end = Date.now() + ms; !await check();) {
@@ -449,18 +465,22 @@ test("both programs listen on this computer alone, the relay gets no variable, a
   assert.deepEqual([await answers(port), await isFree(port)], [false, true]);
 });
 
+// In place of the relay: it never answers and does not hear that it should stop. Should even the cleanup
+// not be reached, it ends by itself, long after every test.
+function silent(t: TestContext) {
+  const file = join(disposable(t), "pid");
+  let known = 0;
+  const pid = () => known ||= existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+  t.after(() => { if (pid() && alive(pid())) process.kill(pid(), "SIGKILL"); });
+  const text = `import { writeFileSync } from "node:fs";
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
+    process.on("message", () => {});
+    setTimeout(() => process.exit(), 90_000);
+    writeFileSync(${JSON.stringify(file)}, String(process.pid));`;
+  return { pid, text, change: (root: string) => writeFileSync(join(root, "dist", "try", "relay.js"), text) };
+}
+
 test("a relay that never answers ends the start after a time, and Ctrl+C ends it at once", async t => {
-  // It also does not hear that it should stop.
-  const silent = (t: TestContext) => {
-    const file = join(disposable(t), "pid"), pid = () => existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
-    t.after(() => { if (pid() && alive(pid())) process.kill(pid(), "SIGKILL"); });
-    const change = (root: string) => writeFileSync(join(root, "dist", "try", "relay.js"), `import { writeFileSync } from "node:fs";
-      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
-      process.on("message", () => {});
-      setInterval(() => {}, 1_000);
-      writeFileSync(${JSON.stringify(file)}, String(process.pid));`);
-    return { pid, change };
-  };
   const one = silent(t), two = silent(t), usual = [...noStore(), "--import", terminal];
   const waits = command(t, ["--folder", (await earlier(t)).folder], usual, one.change), stopped = command(t, ["--folder", (await earlier(t)).folder], usual, two.change);
   await until(() => one.pid() && two.pid(), "both relays");
@@ -491,6 +511,62 @@ test("the store is asked under the name of the practice, and a second command on
   const again = command(t, ["--folder", folder]);
   assert.equal(await within(again.ended, "the end of the second command", 15_000), 1);
   assert.equal(again.out(), "This try is already running in another terminal. Use it there, or stop it there first.\n");
+});
+
+test("the relay ends within a time, also with connections that are open, however it is told", async t => {
+  const place = disposable(t), pages = pageFolder(t), script = join(place, "parent.mjs"), boundMs = 5_000;
+  const relays = { real: fileURLToPath(new URL("../try/relay.js", import.meta.url)), deaf: join(place, "deaf.mjs") }, deaf = silent(t);
+  writeFileSync(relays.deaf, deaf.text);
+  // What starts the relay. It ends when its input does.
+  writeFileSync(script, `import { fork } from "node:child_process";
+    const [relay, folder, port] = process.argv.slice(2);
+    const child = fork(relay, [], { env: {}, execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"] });
+    child.once("message", said => console.log(JSON.stringify(said)));
+    child.send({ name: "localhost:" + port, room: ${JSON.stringify(room)}, folder, port: Number(port) });
+    console.log(child.pid);
+    process.stdin.resume().once("end", () => process.exit(0));`);
+  async function start(relay: string) {
+    const server = createServer();
+    await new Promise<void>(done => { server.listen(0, "127.0.0.1", done); });
+    const { port } = server.address() as AddressInfo;
+    await new Promise(done => { server.close(done); });
+    const parent = spawn(process.execPath, [script, relay, pages, String(port)], { env: {}, stdio: ["pipe", "pipe", "inherit"] });
+    let out = "", pid = 0;
+    t.after(() => { if (pid && alive(pid)) process.kill(pid, "SIGKILL"); });
+    cleanupChild(t, parent);
+    parent.stdout.on("data", chunk => { out += chunk; pid ||= Number(/^(\d+)\n/.exec(out)?.[1] ?? 0); });
+    await until(() => pid, "the relay process");
+    return { port, parent, pid, out: () => out };
+  }
+  async function endsIn(pid: number) {
+    const begun = Date.now();
+    while (alive(pid) && Date.now() - begun < boundMs) await new Promise(done => setTimeout(done, 25));
+    return !alive(pid);
+  }
+  for (const how of ["SIGTERM", "the parent ends", "the parent is killed"]) {
+    const { port, parent, pid, out } = await start(relays.real);
+    await until(() => out().includes("listening"), `the relay, ${how}`);
+    for (const host of second6 ? ["127.0.0.1", "::1"] : ["127.0.0.1"]) {
+      // Silent, half of a request, and an answer that nobody reads.
+      for (const text of ["", "GET / HT", `GET / HTTP/1.1\r\nHost: localhost:${port}\r\n\r\n`]) {
+        const socket = connect(port, host).on("error", () => {});
+        t.after(() => { socket.destroy(); });
+        await within(once(socket, "connect"), "a connection");
+        socket.pause();
+        if (text) socket.write(text);
+      }
+    }
+    await new Promise(done => setTimeout(done, 200));
+    if (how === "SIGTERM") process.kill(pid, "SIGTERM");
+    else if (how === "the parent ends") parent.stdin.end();
+    else parent.kill("SIGKILL");
+    assert.equal(await endsIn(pid), true, how);
+  }
+  // One that does not hear it is found out by the same measure.
+  const { pid } = await start(relays.deaf);
+  await until(() => deaf.pid(), "the deaf one");
+  process.kill(pid, "SIGTERM");
+  assert.equal(await endsIn(pid), false);
 });
 
 test("the relay ends also when the command is killed", async t => {
