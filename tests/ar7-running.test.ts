@@ -1082,3 +1082,18 @@ test("a part that came whole and has no transfer here stays at the next start, a
   assert.equal(await b.folderDesk.actions.remove(taken.id), true);
   await empty(b);
 });
+
+test("a file with a second name goes like any other, and what he refused by the one name does not go in a folder by the other", long, async t => {
+  const { a, b } = await sites(t), { path, ask } = await folderOf(a, 2), other = a.made.put("users/me/work/elsewhere/lake.txt", "a lake");
+  linkSync(other, join(path, "lake.txt"));
+  const { id } = await ask();
+  await done(a, id);
+  await done(b, id);
+  over(a, b, id, "arrived");
+  assert.equal(readFileSync(join(arrivedAt(b, id), "lake.txt"), "utf8"), "a lake");
+  const { id: question, state } = await a.ask(other), read = a.read.length;
+  assert.equal(state, "asked");
+  a.refuse(question);
+  const said = await a.desk.ask(a.sable, { what: { kind: "folder", path }, to: { kind: "agent", id: a.peer.chat }, reason: null });
+  assert.deepEqual([codeOf(said), a.read.length], ["refused_before", read]);
+});
