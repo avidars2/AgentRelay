@@ -9,7 +9,7 @@ import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
 import type { SendRemote } from "../../shared/remote-access";
 import { App } from "../../shell/app";
-import { eventText, removedText } from "./remote-words";
+import { eventText, removedText, saidOf } from "./remote-words";
 
 let source: PreviewSource;
 beforeEach(() => { location.hash = "#/A/settings"; });
@@ -195,6 +195,26 @@ test("Revoke all goes out while something else waits, and an unsaved one can be 
   }
 });
 
+test("Revoke all ends what is still opening access", async () => {
+  for (const [situation, wanted, open, press] of [["Set up and off", "on", "Turn on", "Turn on"], ["Revoked", "let_back_in", "Let back in", "Turn on without a browser"]] as const) {
+    let release = () => {};
+    const { user, sent } = await show(situation, (request, double) => request?.do === wanted
+      ? new Promise(done => { release = () => { void says({ ok: false, why: "changed" })(request, double).then(done); }; }) : null);
+    await user.click(button(open));
+    await user.click(button(press, dialog()));
+    await user.keyboard("{Escape}");
+    expect(isOff(button("Revoke all")), situation).toBe(false);
+    await user.click(button("Revoke all"));
+    await user.click(button("Revoke all", dialog()));
+    expect(sent.map(item => item.do)).toEqual([wanted, "revoke"]);
+    await act(async () => release());
+    expect(fact("Access")).toHaveTextContent("Ended, by a revoke");
+    cleanup();
+    source.close();
+  }
+  await show();
+});
+
 test("a revoke that is not saved says so, and one without an answer is unknown", async () => {
   let answer: ReturnType<typeof says> = says({ ok: true, saved: false } as RemoteAnswer);
   const { user } = await show(undefined, (wanted, double) => wanted ? answer(wanted, double) : null);
@@ -240,7 +260,34 @@ test("opening it again starts without a tick, and it says when it lets nobody in
   expect(sent).toEqual([{ do: "let_back_in", epoch: 3, browsers: [] }]);
   await situation("Revoked, and no browser is left");
   await user.click(button("Let back in"));
-  expect(dialog()).toHaveTextContent("No browser is suspended.");
+  expect(dialog()).toHaveTextContent("No browser is suspended, so there is nobody to let back in. That is so after other addresses");
+  expect(dialog()).toHaveTextContent("also so after a “Start over” that was not finished");
+});
+
+test("after a Start over that was not finished the return says that it was not", async () => {
+  const { user } = await show("Revoked, and no browser is left", (wanted, double) => wanted ? says({ ok: false, why: "not_set_up" })(wanted, double) : null);
+  await user.click(button("Let back in"));
+  await user.click(button("Turn on without a browser", dialog()));
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("“Start over” was not finished, so there are no keys yet. Nobody was let in. Start over again.");
+});
+
+test("an end without a number is never named to the service", async () => {
+  // As JSON has a number that is none.
+  for (const damaged of ["numbers", null] as const) {
+    const { user, sent } = await show("Revoked", (wanted, double) => wanted ? null
+      : double().then(answer => ({ status: 200, body: { ...answer!.body as RemoteAccess, damaged, epoch: null } })));
+    expect(names().includes("Let back in"), String(damaged)).toBe(damaged === null);
+    if (damaged === null) {
+      await user.click(button("Let back in"));
+      await user.click(ticks()[0]!);
+      await user.click(button("Let back in", dialog()));
+      expect(within(dialog()).getByRole("alert")).toHaveTextContent("Something stored is damaged, so nothing was sent.");
+    }
+    expect(sent).toEqual([]);
+    cleanup();
+    source.close();
+  }
+  await show();
 });
 
 test("another end while the dialog is open takes the ticks away", async () => {
@@ -321,6 +368,13 @@ test("one browser that stayed suspended comes back alone while access is on", as
   expect(entry("Hall screen")).not.toHaveTextContent("Suspended");
   await situation("Revoked");
   expect(names().filter(name => /back in/.test(name!))).toEqual(["Let back in"]);
+});
+
+test("every reason of the service has a sentence of its own", () => {
+  const reasons = ["full", "known", "busy", "fingerprint", "not_connected", "refused", "name", "name_taken", "no_pin", "altered", "stopped", "not_now", "changed"] as const;
+  const texts = reasons.map(why => saidOf("enrol_confirm", { kind: "answer", answer: { ok: false, why } })!.text);
+  expect(new Set(texts).size).toBe(reasons.length);
+  expect(texts).not.toContain("This was refused.");
 });
 
 test("the last events stand newest first, with the name of the browser", async () => {

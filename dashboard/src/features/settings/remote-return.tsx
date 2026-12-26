@@ -6,7 +6,7 @@ import type { Capability } from "../../contracts";
 import type { ManagedBrowser } from "../../live/contracts/remote";
 import type { Known, Told } from "../../shared/remote-access";
 import { RemoteDialog, type Remote } from "./remote-forms";
-import { saidOf, synchronised, when } from "./remote-words";
+import { saidOf, synchronised, when, type Said } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 type Row = Readonly<ManagedBrowser>;
@@ -35,6 +35,8 @@ const Warning = () => <>
 // Why it cannot be chosen, or null.
 const flawOf = (now: Known, row: Row, mark: Marks[string] | undefined) => mark ? markText[mark]
   : row.method === "password" && !now.password.set ? "It uses the password, and none is set. Set one first." : null;
+// The page always names the end that it showed. Damaged numbers have none, and then nothing is sent.
+const noEnd: Said = { tone: "danger", text: "Something stored is damaged, so nothing was sent." };
 // A tick is for what stood beside it. With another name or date it is none.
 const signOf = (row: Row) => JSON.stringify([row.id, row.name, row.method, row.enrolledAt]);
 
@@ -51,6 +53,7 @@ export function LetBackIn({ remote, now, gate, marks, hear }: { remote: Remote; 
   return <RemoteDialog trigger="Let back in" title="Let browsers back in" confirm={chosen.length ? "Let back in" : "Turn on without a browser"} gate={gate}
     onOpen={() => { setTicked([]); setShown({ epoch: now.epoch, again: false }); }}
     send={async () => {
+      if (shown.epoch === null) return noEnd;
       const told = await remote.ask({ do: "let_back_in", epoch: shown.epoch, browsers: chosen.map(row => row.id) });
       hear(told);
       return saidOf("let_back_in", told, now);
@@ -63,7 +66,9 @@ export function LetBackIn({ remote, now, gate, marks, hear }: { remote: Remote; 
         <input type="checkbox" checked={isOn} disabled={flaw !== null} title={flaw ?? undefined}
           onChange={() => setTicked(isOn ? ticked.filter(item => item !== sign) : [...ticked, sign])} />
         <span><bdi>{row.name}</bdi><Sealed row={row} />{flaw && <small>{flaw}</small>}</span></label>;
-    })}</fieldset> : <p>No browser is suspended. You can turn access on and add one.</p>}
+    })}</fieldset> : <><p>No browser is suspended, so there is nobody to let back in. That is so after other addresses, because every browser was removed.
+      You can turn access on now and add them again.</p>
+      <p>It is also so after a “Start over” that was not finished. Then this does nothing and says so, and you start over again.</p></>}
     {rows.length > 0 && <Warning />}
   </RemoteDialog>;
 }
@@ -75,6 +80,7 @@ export function LetBackOne({ remote, now, row, mark, gate, hear }: {
   return <RemoteDialog trigger="Let back in" label={`Let ${row.name} back in`} title="Let this browser back in" confirm="Let back in" gate={flaw ? no(flaw) : gate}
     onOpen={() => setEpoch(now.epoch)}
     send={async () => {
+      if (epoch === null) return noEnd;
       const told = await remote.ask({ do: "let_back_one", epoch, browser: row.id });
       hear(told);
       return saidOf("let_back_one", told, now);

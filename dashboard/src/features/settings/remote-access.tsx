@@ -64,8 +64,9 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
         send={async () => saidOf("off", await remote.ask({ do: "off" }))}>
         <p>The browser with the damaged entry has to be added again. The others stay. If access was on, it is off afterwards.</p></RemoteDialog>}
       {(now.addresses || now.damaged || isUnfinished) && <StartOverDialog remote={remote} now={now} gate={open} onUnfinished={setUnfinished} />}
-      {/* After a revoke there is nothing to end, unless that is not sure to last. */}
-      {(now.addresses || now.damaged) && (now.mode !== "revoked" || now.damaged || now.unsaved) && <RevokeAll remote={remote} now={now} gate={ending} />}
+      {/* After a revoke there is nothing to end, unless that is not sure to last or somebody is being let back in.
+          With the mode "off" something may be under way that opens access, and this ends it. */}
+      {(now.addresses || now.damaged) && (now.mode !== "revoked" || now.damaged || now.unsaved || remote.busy === "let_back_in") && <RevokeAll remote={remote} now={now} gate={ending} />}
     </div>
     {isOver && !now.damaged && <><p>Only “Let back in” opens it again, for the browsers that you choose.</p>
       <LetBackIn remote={remote} now={now} gate={ready} marks={marks} hear={hear} /></>}

@@ -2776,11 +2776,15 @@ edited database could change both. They are in the second seal now.
   It names the end of access that was shown, and another end takes the ticks away.
 - A changed entry shows only when somebody tries it. After that it can only be removed.
 - Each result of a removal has its sentence, also when the browser may come back after a restart.
-- "Revoke all" waits for nothing else and does not ask about the freeze.
+- "Revoke all" waits for nothing else and does not ask about the freeze. It is there also while "Turn on" or "Let
+  back in" still waits for the credential store, and ends that.
+- Without a browser to let back in the dialog says why: after other addresses, or after a "Start over" that was not
+  finished.
 - "Add a browser" is a named place for step 5d.
 
-Checks, with step 7b merged in: both typechecks, 2,353 of 2,353 root tests, 1,407 of 1,407 unit tests of the dashboard
-and 130 of 130 browser checks of the small run. 44 planted faults in a copy were each caught, 13 of them for the seal.
+Checks, with step 7b merged in: both typechecks, 2,353 of 2,353 root tests, 1,411 of 1,411 unit tests of the dashboard
+and 130 of 130 browser checks of the small run. 50 planted faults in a copy were each caught, 13 of them for the seal.
+The root tests ran before the last changes, which touch only the page.
 
 Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
 

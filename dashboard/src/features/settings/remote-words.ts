@@ -48,7 +48,7 @@ const weak: Record<WeakPassword, string> = {
   address: "This is too close to the address of the page. Choose another one."
 };
 const noneSet = "No password is set.";
-const whys: Partial<Record<RemoteWhy, string>> = {
+const whys: Record<RemoteWhy, string> = {
   stopped: "The service is stopping, so nothing was done.",
   not_now: "That does not fit how things stand now, so nothing was done.",
   not_set_up: "Remote access is not set up.",
@@ -66,7 +66,14 @@ const whys: Partial<Record<RemoteWhy, string>> = {
   no_pin: "The key of this browser is missing from the credential store. Remove it and add it again.",
   altered: "The entry of this browser was changed. Remove it and add it again.",
   name: "This cannot be a name. Use up to 40 characters, with a letter or a digit, and none that nobody can see.",
-  name_taken: "Another browser has this name, or one that reads the same."
+  name_taken: "Another browser has this name, or one that reads the same.",
+  full: "There are as many remote browsers as there can be. Remove one first.",
+  known: "This browser or its passkey is known already, perhaps from one that was removed. Nothing was added.",
+  busy: "Another password is being checked. Wait a moment, then try again.",
+  fingerprint: "What you typed is not what the other browser shows. Nothing was added.",
+  not_connected: "The other browser is not connected, so nothing was done.",
+  refused: "The proof was not right, so nothing was done.",
+  weak: "This password is too weak. Choose another one."
 };
 const wrong = "Wrong password:";
 const unchecked = "A password that could not be checked, counted as wrong:";
@@ -94,6 +101,8 @@ export function saidOf(wanted: RemoteDo, told: Told, now?: Known): Said | null {
   if (told.kind === "nothing") return { tone: "warn", text: "The service did not take this, so nothing was done." };
   const answer: RemoteAnswer = told.answer;
   if (!answer.ok) {
+    // Only a "Start over" that was not finished leaves addresses without keys.
+    if (wanted === "let_back_in" && answer.why === "not_set_up") return { tone: "danger", text: "“Start over” was not finished, so there are no keys yet. Nobody was let in. Start over again." };
     const text = answer.why === "weak" && answer.weak ? weak[answer.weak] : whys[answer.why] ?? "This was refused.";
     const about = now?.browsers.find(row => row.id === answer.browser);
     return { tone: "danger", text: about ? `${isolated(about.name)}: ${text} Nobody was let in.` : text };

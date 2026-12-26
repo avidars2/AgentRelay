@@ -15,7 +15,9 @@ export type SendRemote = (wanted?: RemoteRequest) => Promise<{ status: number; b
 
 // What this page keeps of an answer, field by field, so nothing else of it goes any further.
 export type Known = Readonly<{
-  mode: RemoteAccess["mode"]; open: boolean; epoch: number; damaged: RemoteAccess["damaged"];
+  mode: RemoteAccess["mode"]; open: boolean; damaged: RemoteAccess["damaged"];
+  // Null: damaged numbers are none.
+  epoch: number | null;
   unsaved: boolean; folderSyncs: boolean; undeleted: readonly OldRemoteEntry[]; deleting: readonly OldRemoteEntry[];
   store: boolean; addresses: Readonly<RemoteAddresses> | null; link: RemoteLink; workspace: string | null;
   password: Readonly<{ set: boolean; works: boolean }>;
@@ -43,7 +45,7 @@ function knownOf(value: unknown): Known | null {
   if (!isAccess(value)) return null;
   const { mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, addresses, password } = value;
   return {
-    mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers,
+    mode, open, epoch: Number.isSafeInteger(epoch) ? epoch : null, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers,
     undeleted: [...value.undeleted], deleting: [...value.deleting],
     addresses: addresses && { page: addresses.page, relayAddress: addresses.relayAddress, way: addresses.way },
     password: { set: password.set, works: password.works },
