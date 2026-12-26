@@ -988,6 +988,20 @@ keeps its question and that new tasks follow the new tier.
   had lost its orchestrator before the lowering, because its working session was revoked. In both
   no request was ever shown.
 
+## 2026-12-26 · A guide to two outside tools for moving files
+
+AgentRelay's own file transfer (AR7) is not finished. Avi decided that the project covers two
+ready-made programs until then, Syncthing and Magic Wormhole.
+
+- **What there is.** [The guide](guides/file-transfer-tools.md) has the install, a careful setup, the
+  use and the removal of each, and one prompt for each to paste into a chat. The README links to it.
+- **What AgentRelay does.** It installs, downloads and bundles neither program. A chat may offer to install one when a
+  person asks, and asks before it does.
+- **What does not apply.** With either tool there are no approved folders, no question before a file leaves and
+  no record of a transfer. The guide says so at its start.
+- **Not run.** Neither program was installed or started, and no chat was given the prompts. The commands come from the
+  documentation, package pages and source code of the two projects, read on this day.
+
 ## 2026-12-26 · Every orchestrator directs
 
 Scope: [#196](https://github.com/avidars2/AgentRelay/issues/196), a small step of its own that the owner decided today. Until now
