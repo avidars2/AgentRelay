@@ -114,7 +114,11 @@ test("a directed route narrows trusted sessions until it is removed", async t =>
   const before = f.stored();
   refused(await route(null), "invalid");
   assert.equal(f.stored(), before);
+  // The question that the limit asked stays. A task sent after it was removed has none.
+  assert.throws(() => f.agent(keys.builder, "start", id), /approval_required/);
+  confirmed(await f.act("decide", id, { approvalId: approvalId(id, f.version(id)), approved: true, note: evidence, policyVersion: f.policy() }));
   assert.equal(f.agent(keys.builder, "start", id).execute, true);
+  assert.equal(f.agent(keys.builder, "start", await f.accepted()).execute, true);
 });
 
 test("a role change moves pending work to the new primary and never accepted work or tier C", async t => {

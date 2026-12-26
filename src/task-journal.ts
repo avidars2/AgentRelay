@@ -172,6 +172,16 @@ export class TaskJournal {
       .map(row => [String(row.owner), { tasks: Number(row.open), running: Number(row.running) }]));
   }
 
+  // The tasks that may ask before they are sent, accepted or started.
+  unstarted() {
+    return this.db.prepare(`
+      SELECT task_id AS id, snapshot FROM task_history WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.phase') IN ('created', 'delivered', 'accepted')
+      ORDER BY rowid`).all()
+      .map(row => [String(row.id), JSON.parse(String(row.snapshot)) as Task] as const);
+  }
+
   // What create needs to know, in one statement: whether the name is used
   // and how many tasks are not closed.
   admission(id: string) {

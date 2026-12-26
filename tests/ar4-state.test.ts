@@ -31,7 +31,7 @@ test("a live view maps every field from service state and says unknown otherwise
     instruction: "Shape the canyon", alternative: null, work: "push", phase: "accepted", hold: null,
     owner: s.builder, origin: s.origin, progress: null, repository: null, milestone: null, priority: null,
     requires: [], resources: ["mesh"], check: "review", report: null, evidence: null,
-    pending: "work_approval", overdue: false, changedAt: start
+    pending: "work_approval", overdue: false, changedAt: start, under: { assign: "B", work: "B" }
   }]);
   const unknown = { provider: null, model: null, usage: null };
   const session = { expires: start + grantMs, paused: false };
@@ -173,12 +173,12 @@ test("authority, tier, route and freeze changes raise the policy version and rea
     [["gate-job-3", "work", "A", s.builder]]);
 
   view = step(() => s.operator({ op: "tier", session: s.builder, tier: "C" }));
-  assert.deepEqual(view.approvals, []);
+  assert.deepEqual(view.approvals.map(item => [item.id, item.tier]), [["gate-job-4", "A"]]);
   view = step(() => s.operator({ op: "route", from: "orchestrator", to: "builder", tier: "A" }));
   assert.deepEqual(view.routes, [{ from: "orchestrator", to: "builder", tier: "A" }]);
   assert.deepEqual(view.approvals.map(item => item.tier), ["A"]);
   view = step(() => s.operator({ op: "route", from: "orchestrator", to: "builder", tier: null }));
-  assert.deepEqual([view.routes, view.approvals], [[], []]);
+  assert.deepEqual([view.routes, view.approvals.map(item => [item.id, item.tier])], [[], [["gate-job-4", "A"]]]);
 
   view = step(() => s.operator({ op: "freeze", enabled: true }));
   assert.equal(view.frozen, true);
@@ -204,7 +204,7 @@ test("authority, tier, route and freeze changes raise the policy version and rea
   assert.deepEqual([taskOf(view, "job").owner, taskOf(view, "job").pending], [s.builder, "inactive_grant"]);
   assert.deepEqual(view.clients.map(client => client.id), [keys.builder]);
   // Moving the task changes no rule. The session without work leaves the list.
-  view = step(() => s.act("", "handoff", "job", 3, { ...note, target: second }), 0);
+  view = step(() => s.act("", "handoff", "job", 4, { ...note, target: second }), 0);
   assert.equal(view.agents.some(item => item.id === s.builder), false);
   assert.equal(taskOf(view, "job").owner, second);
 });
