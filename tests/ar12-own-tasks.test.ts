@@ -106,6 +106,25 @@ test("a task is handed over and a builder is replaced across the two computers, 
     denied("forbidden", "A chat on another computer cannot direct tasks here."));
 });
 
+test("a tier that the other computer lowers and raises again keeps the question, and the stored tiers do not cross", slow, async t => {
+  const { host, away, hostId, heron, heronThere } = await boards(t);
+  const [there, back] = [wire(away), wire(host)];
+  await makePrimary(host, heronThere);
+  const id = await host.delivered();
+  assert.equal((await does(host, heron, hostId, "accept", id)).phase, "accepted");
+  const set = async (tier: "A" | "B") => {
+    confirmed(await away.submit({ kind: "tier", agentId: heron.id, tier, confirmed: false }));
+    await until(() => host.agent("Heron").tier === tier, `tier ${tier}`);
+  };
+  await set("A");
+  assert.equal(host.row(id).pending, "work_approval");
+  await set("B");
+  assert.deepEqual([host.row(id).pending, host.row(id).under], ["work_approval", { assign: "B", work: "A" }]);
+  assert.equal((await does(host, heron, hostId, "start", id)).error, "approval_required");
+  await asks(heron, hostId, { op: "read", id });
+  assert.equal(JSON.stringify([...there.sent, ...back.sent]).includes('"under"'), false);
+});
+
 test("without both marks no task crosses, whichever mark is missing", slow, async t => {
   const pair = await across(t);
   const { host, away, hostId, awayId } = pair;

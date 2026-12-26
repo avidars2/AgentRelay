@@ -42,7 +42,8 @@ tried. [What is left to try](#to-be-tried) is at the end.
 1. In a checkout of AgentRelay, with Node 24.19.0: `npm ci` and
    `npm run build`.
 2. Start the dashboard: `npm run dashboard`. Without it every tool answers
-   that the service is not running.
+   that the service is not running. For the command on Windows, see
+   [On Windows](guide.md#on-windows).
 3. Note two absolute paths: `<node>`, the answer of
    `node -p process.execPath`, and `<checkout>`, the folder of the checkout.
    A client that was not started from a terminal may not find `node` by name.

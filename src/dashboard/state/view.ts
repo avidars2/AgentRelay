@@ -1,7 +1,7 @@
 // Maps what the task service records to the rows of the shared view. Null
 // means the service has no such record. Nothing here decides an action.
 import { isTerminal } from "../../task-lifecycle.js";
-import type { TaskService } from "../../task-service.js";
+import { heldUnder, type TaskService } from "../../task-service.js";
 import type {
   Agent, AgentKind, Approval, Capability, Claims, Client, Role, RouteRule, TaskView, Tier, Work
 } from "../../../dashboard/src/contracts.js";
@@ -50,7 +50,8 @@ export function taskView({ id, job, evidence, pending, overdue }: TaskRow): Task
     work: job.work, phase: job.phase, hold: job.hold ?? null, owner: job.owner, origin: job.origin,
     // No client reports progress to the service.
     progress: null, requires: job.requires, resources: job.resources, check: job.check,
-    report: job.report ?? null, evidence, pending, overdue, changedAt: job.changedAt
+    report: job.report ?? null, evidence, pending, overdue, changedAt: job.changedAt,
+    under: isTerminal(job) ? null : heldUnder(job)
   };
 }
 
@@ -76,11 +77,13 @@ function lastTier(task: TaskView, kind: Approval["kind"], agents: Agent[], route
   const find = (id: string | null) => agents.find(agent => agent.id === id);
   const origin = find(task.origin);
   const owner = kind === "assignment" ? { role: "builder" as const, tier: "C" as const } : find(task.owner);
+  // What applied to the task before still counts.
+  const before = (kind === "assignment" ? task.under?.assign : task.under?.work) ?? "C";
   // Nothing is known about one of them, so nothing is trusted.
   if (!origin || !owner) return "A";
   const limits = routes.filter(({ from, to }) => (from === "orchestrator" && to === "builder") ||
     (from === origin.role && to === owner.role));
-  return [origin.tier, owner.tier, ...limits.map(route => route.tier)].sort()[0]!;
+  return [before, origin.tier, owner.tier, ...limits.map(route => route.tier)].sort()[0]!;
 }
 
 export function approval(

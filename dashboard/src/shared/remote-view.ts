@@ -42,7 +42,7 @@ const fullPaths = {
   codex: { fields: {
     programs: { each: { fields: { ...program, version: "masked", blockedBy: { each: "as it is" } } } },
     folders: { each: { fields: { folder: "as it is", here: "send", chats: { each: { fields: { id: "as it is", name: "masked" } } } } } },
-    unchecked: "send", refused: { each: { fields: { ...program, why: "masked" } } }
+    unchecked: "send", refused: { each: { fields: { ...program, why: "masked", launcher: "send" } } }
   } },
   runsFrom: { fields: { node: "as it is", checkout: "as it is" } }
 } as const;
@@ -85,7 +85,9 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
       id: "as it is", version: "send", revision: "send", activeRevision: "send", title: "masked", instruction: "masked", alternative: "masked",
       work: "send", phase: "send", hold: "send", owner: "as it is", origin: "as it is", progress: "send", repository: "masked", milestone: "masked",
       priority: "send", requires: { each: "as it is" }, resources: { each: "masked" }, check: "send", report: "masked", evidence: "masked",
-      pending: "send", overdue: "send", changedAt: "send"
+      pending: "send", overdue: "send", changedAt: "send",
+      // Without it the page could not say that a task still asks after a raise. Two tiers, no text.
+      under: { fields: { assign: "send", work: "send" } }
     } } },
     approvals: { each: { fields: {
       id: "as it is", taskId: "as it is", taskVersion: "send", revision: "send", kind: "send", action: "masked", requester: "as it is",
