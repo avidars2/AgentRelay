@@ -83,12 +83,14 @@ const hostOf = (text: string) => { try { return new URL(text).host; } catch { re
 // A browser copies the address of a page with a "/" at the end, and the service takes none.
 const offered = ({ page, relayAddress, way }: Text): Offered | null => way &&
   { page: page.trim().replace(/\/$/, ""), relayAddress: relayAddress.trim(), way };
-function flawOf(text: Text): string | null {
+// local: only in a practice try, see localAddresses in the contract.
+const atLocalhost = (address: string, scheme: string) => address.startsWith(scheme) && URL.canParse(address) && new URL(address).hostname === "localhost";
+function flawOf(text: Text, local: boolean): string | null {
   const given = offered(text);
   if (!given) return "Choose how the relay is run.";
   const shape = (address: string, scheme: string) => address.startsWith(scheme) && hostOf(address) !== null;
-  return !shape(given.page, "https://") ? "The address of the page starts with https:// and a name."
-    : !shape(given.relayAddress, "wss://") ? "The address of the relay starts with wss:// and a name." : null;
+  return !shape(given.page, "https://") && !(local && atLocalhost(given.page, "http://")) ? "The address of the page starts with https:// and a name."
+    : !shape(given.relayAddress, "wss://") && !(local && atLocalhost(given.relayAddress, "ws://")) ? "The address of the relay starts with wss:// and a name." : null;
 }
 function AddressFields({ text, setText }: { text: Text; setText(next: Text): void }) {
   const name = useId(), hosts = [text.page, text.relayAddress].map(address => hostOf(address.trim()));
@@ -111,7 +113,7 @@ export function AddressDialog({ remote, now, gate, trigger }: { remote: Remote; 
   const given = offered(text), old = now.addresses;
   const same = given && old && given.page === old.page && given.relayAddress === old.relayAddress && given.way === old.way;
   return <RemoteDialog trigger={trigger} gate={gate} title={old ? "Change the addresses" : "Set up remote access"} confirm={old ? "Change and remove" : "Set up"}
-    tone={old ? "danger" : "primary"} missing={flawOf(text) ?? (same ? "Nothing has changed." : null)} onOpen={() => setText(textOf(now.addresses))}
+    tone={old ? "danger" : "primary"} missing={flawOf(text, now.localAddresses === true) ?? (same ? "Nothing has changed." : null)} onOpen={() => setText(textOf(now.addresses))}
     send={async () => {
       let wanted: "set_up" | "change_addresses" = old ? "change_addresses" : "set_up";
       let told = await remote.ask({ do: wanted, addresses: given! });
@@ -133,7 +135,7 @@ export function StartOverDialog({ remote, now, gate, onUnfinished }: {
   const [text, setText] = useState(() => textOf(now.addresses));
   const asks = !now.addresses || (refused && !now.open);
   return <RemoteDialog trigger="Start over" title="Start over with remote access" confirm="Remove all and start over" tone="danger" gate={gate}
-    missing={asks ? flawOf(text) : null} onOpen={() => { setRefused(false); setText(textOf(now.addresses)); }}
+    missing={asks ? flawOf(text, now.localAddresses === true) : null} onOpen={() => { setRefused(false); setText(textOf(now.addresses)); }}
     send={async () => {
       const told = await remote.ask({ do: "start_over", ...asks && { addresses: offered(text)! } });
       const failed = told.kind === "answer" && !told.answer.ok ? told.answer.why : null, after = remote.latest();

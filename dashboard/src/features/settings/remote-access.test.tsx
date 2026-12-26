@@ -660,3 +660,32 @@ test("a stored address shows what turns the direction around", async () => {
   await show(undefined, wanted => wanted ? null : state({ addresses: { page: "https://a.example.com\u202emoc", relayAddress: "wss://a.example.com", way: "alone" } }).then(body => ({ status: 200, body })));
   expect(row("Addresses")).toHaveTextContent("https://a.example.com\\u202emoc");
 });
+
+test("the form takes addresses at localhost only where the service says so, and only those two", async () => {
+  const far = "The address of the page starts with https:// and a name.", relay = "The address of the relay starts with wss:// and a name.";
+  const send = () => within(dialog()).getByRole("button", { name: "Set up" });
+  for (const local of [undefined, false, "true", 1, true]) {
+    const now = { ...await state({ mode: "off", open: false, addresses: null, link: "none", browsers: [] }), ...local !== undefined && { localAddresses: local } };
+    const { user, sent } = await show(undefined, wanted => Promise.resolve({ status: 200, body: wanted ? { answer: { ok: false, why: "address" }, now } : now }));
+    await user.click(button("Set up"));
+    const takes = local === true;
+    for (const [page, at, why] of [
+      ["http://localhost:50123", "ws://localhost:50123", takes ? null : far], ["https://agents.example.com", "ws://localhost:50123", takes ? null : relay],
+      ["http://agents.example.com", "wss://agents.example.com", far], ["http://localhost.example.com", "wss://agents.example.com", far], ["http://127.0.0.1:50123", "ws://localhost:50123", far],
+      ["https://agents.example.com", "ws://agents.example.com", relay], ["https://agents.example.com", "ws://localhost@agents.example.com", relay]
+    ] as const) {
+      await addresses(user, page, at, "Alone");
+      expect(isOff(send()), `${local} ${page} ${at}`).toBe(why !== null);
+      if (why) expect(send()).toHaveAccessibleDescription(why);
+    }
+    if (takes) {
+      // The service has the last word all the same.
+      await addresses(user, "http://localhost:50123/", "ws://localhost:50123");
+      await user.click(send());
+      expect(sent).toEqual([{ do: "set_up", addresses: { page: "http://localhost:50123", relayAddress: "ws://localhost:50123", way: "alone" } }]);
+      expect(dialog()).toHaveTextContent("The address of the page cannot be used.");
+    } else expect(sent).toEqual([]);
+    cleanup();
+    source.close();
+  }
+}, 60_000);

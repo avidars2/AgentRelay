@@ -684,6 +684,12 @@ test("nothing that ships names the starter, and only the starter turns remote ac
   assert.doesNotMatch(vite, /alias|resolve|\.\.\//);
   assert.deepEqual(naming(/\blocalPage\b/), [join(remote, "join.ts"), join(remote, "state.ts"), start]);
   assert.deepEqual(naming(/\blocalPage: true\b/), [start]);
+  // The page hears of it as localAddresses, which is made from localPage in one place. The first two are the
+  // service, the others the contract, what the page keeps, its form and the test of the form.
+  const web = join("dashboard", "src"), settings = join(web, "features", "settings");
+  assert.deepEqual(naming(/\blocalAddresses\b/).sort(), [join(remote, "join.ts"), join(remote, "local.ts"), join(web, "live", "contracts", "remote.ts"), join(web, "shared", "remote-access.ts"),
+    join(settings, "remote-forms.tsx"), join(settings, "remote-access.test.tsx")].sort());
+  assert.deepEqual(read(join(remote, "join.ts")).match(/localAddresses\b.*/g), ["localAddresses: localPage }),"]);
   assert.deepEqual(listed("try").filter(file => /platformCredentialStore/.test(read(file))), [join("try", "main.ts")]);
   assert.deepEqual(read(join("try", "main.ts")).match(/platformCredentialStore\(.*?\)/g), ['platformCredentialStore({ label: "practice" })']);
   // No listener for other computers, no search for them and no program of a client.
