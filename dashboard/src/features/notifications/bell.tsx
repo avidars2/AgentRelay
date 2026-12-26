@@ -72,11 +72,11 @@ export function AlertList({ limit, onNavigate, clock = wallClock }: ListProps) {
       <ul className="alerts-finished" aria-label="Finished work">
         {completions.slice(0, finishedShown).map(done => <li key={done.key}>
           <button type="button" className="alerts-done" onClick={() => open(done.target)}>
-            <span>{done.title}</span>{" "}<span className="text-muted">{ago(view, done.at)}</span></button>
+            <span>{done.title}{done.given && <>{" "}<GivenName name={done.given} /></>}</span>{" "}<span className="text-muted">{ago(view, done.at)}</span></button>
         </li>)}
       </ul>
       {completions.length > finishedShown && <p className="text-muted">
-        {completions.length - finishedShown} more finished in Tasks.</p>}
+        {completions.length - finishedShown} more finished in {completions.slice(finishedShown).some(done => done.target.section === "Files") ? "Tasks and Files" : "Tasks"}.</p>}
     </>}
   </div>;
 }

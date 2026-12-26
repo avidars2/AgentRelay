@@ -46,6 +46,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "folder_remove": return "Remove an approved folder";
     case "transfer_allow": return intent.add === null ? "Allow a transfer once" : "Allow a transfer once and approve its folder";
     case "transfer_refuse": return intent.silence ? "Refuse a transfer and all further questions about files from this chat" : "Refuse a transfer";
+    case "transfer_cancel": return "Cancel a transfer";
     case "record_clear": return "Clear the record of transfers";
     case "receive_from": return `${intent.enabled ? "Take files from" : "Take no files from"} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
     case "received_look": return "Look at a folder that may become the received folder";

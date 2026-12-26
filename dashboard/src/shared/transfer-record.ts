@@ -1,7 +1,8 @@
 // The record of transfers as the page at the machine reads it. record.ts of the service writes and
 // reads the tables. Every path and name is cleaned with shownPath() before it leaves the service.
 // Keep it free of browser, Node and bundler imports.
-import type { LeftOut, NameParts, TransferKind, TransferNotice, TransferRefusalCode, TransferState } from "./transfer.js";
+import type { TransferEnd } from "./progress.js";
+import type { LeftOut, NameParts, TransferKind, TransferState } from "./transfer.js";
 
 // The sending service makes the id at random. Two computers can have the same one, also on
 // purpose, so it means nothing without the machine that sends.
@@ -10,7 +11,6 @@ export type TransferSide = { chat: string; machine: string };
 // folder: approved folders held all of it. once and added: the operator said yes, and with
 // added he approved the folder too.
 export type AllowedBy = "folder" | "once" | "added";
-export type EndReason = Exclude<TransferNotice, "allowed"> | TransferRefusalCode;
 // What the other computer says came of it. Kept beside the line, and it moves no state.
 export type TransferClaim = { state: TransferState; files: number; bytes: number; digest: string | null };
 
@@ -35,7 +35,7 @@ export type TransferLine = TransferKey & {
   notSent?: number; git?: true;
   // What this computer saw arrive or be sent, with the digest of the contents.
   done: { files: number; bytes: number; digest: string | null } | null;
-  reason: EndReason | null;
+  reason: TransferEnd | null;
   wordsOfChat: string | null;
   claimOfOther: (TransferClaim & { at: number }) | null;
 };

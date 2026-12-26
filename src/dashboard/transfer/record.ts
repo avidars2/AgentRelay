@@ -7,16 +7,16 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
-  endedTransfer, shownPath, type LeftOut, transferNotices, transferRefusals, transferStates, type NameParts, type TransferKind,
-  type TransferRow, type TransferState
+  endedTransfer, shownPath, transferStates, type LeftOut, type NameParts, type TransferKind, type TransferRow, type TransferState
 } from "../../../dashboard/src/shared/transfer.js";
+import { endForChat, isTransferEnd, type ChatEnd, type TransferEnd } from "../../../dashboard/src/shared/progress.js";
 import {
-  recordPage, type AllowedBy, type EndReason, type TransferClaim, type TransferFile, type TransferKey, type TransferLine, type TransferSide
+  recordPage, type AllowedBy, type TransferClaim, type TransferFile, type TransferKey, type TransferLine, type TransferSide
 } from "../../../dashboard/src/shared/transfer-record.js";
 import { redact } from "../messages/redact.js";
 
 // The words of a line are in dashboard/src/shared/transfer-record.ts, because the page reads them too.
-export type { AllowedBy, EndReason, TransferKey };
+export type { AllowedBy, TransferKey };
 export type Side = TransferSide;
 export type Line = TransferLine;
 export type LineRow = TransferFile;
@@ -40,7 +40,7 @@ const claimShape: z.ZodType<Claim> = z.strictObject({ state: z.enum(transferStat
 // For the chat itself: nothing on what allowed it, no digest in any state, because that of a short
 // file lets others guess it, and the reason only for the one that wrote it. Until the transfer was offered, the
 // chat may not know what lies at the path that it named, so it gets nothing that the disk showed.
-export type ChatLine = Pick<Line, "machine" | "id" | "state" | "times" | "since" | "to" | "reason" | "wordsOfChat"> & Partial<
+export type ChatLine = Pick<Line, "machine" | "id" | "state" | "times" | "since" | "to" | "wordsOfChat"> & { reason: ChatEnd | null } & Partial<
   Pick<Line, "factsFrom" | "from" | "kind" | "path" | "files" | "bytes" | "rows" | "listKept" | "notSent" | "git"> & {
     done: Omit<NonNullable<Line["done"]>, "digest"> | null; claimOfOther: Omit<NonNullable<Line["claimOfOther"]>, "digest"> | null }>;
 export type ChatRow = Omit<LineRow, "digest">;
@@ -63,7 +63,6 @@ const next: Record<TransferState, readonly TransferState[]> = {
 };
 const wasOffered = ({ times }: Line) => times.offered !== undefined;
 const ended = JSON.stringify(endedTransfer);
-const isReason = (code: string): code is EndReason => code !== "allowed" && (Object.hasOwn(transferNotices, code) || Object.hasOwn(transferRefusals, code));
 
 export function openRecord(db: DatabaseSync, here: () => string) {
   db.exec(`CREATE TABLE IF NOT EXISTS dash_transfer_record (
@@ -114,7 +113,7 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     times: JSON.parse(String(row.times)) as Line["times"], since: Number(row.since), counted: number(row.counted),
     path: shown(row.path), files: Number(row.files), bytes: Number(row.bytes), digest: String(row.digest), rows: Number(row.list_rows), listKept: row.list_kept !== 0,
     done: row.done_files === null ? null : { files: Number(row.done_files), bytes: Number(row.done_bytes), digest: row.done_digest as string | null },
-    reason: row.reason as EndReason | null, wordsOfChat: row.chat_words as string | null,
+    reason: row.reason as TransferEnd | null, wordsOfChat: row.chat_words as string | null,
     claimOfOther: row.other_claim === null ? null : JSON.parse(String(row.other_claim)) as Line["claimOfOther"]
   });
   const sizeOf = (limit: number, most: number) => Math.min(most, Math.max(1, Math.trunc(limit) || 1));
@@ -163,11 +162,11 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     },
     // False when there is no such line, or this state does not follow on the one it has. Only the
     // first time that it runs is counted, in this same write (B8).
-    move(key: TransferKey, state: TransferState, at: number, more: { by?: AllowedBy; reason?: EndReason; done?: NonNullable<Line["done"]>; saidBy?: Line["saidBy"] } = {}): boolean {
+    move(key: TransferKey, state: TransferState, at: number, more: { by?: AllowedBy; reason?: TransferEnd; done?: NonNullable<Line["done"]>; saidBy?: Line["saidBy"] } = {}): boolean {
       inStep();
       const row = find(key), was = row?.state as TransferState | undefined;
       if (!row || !next[was!].includes(state)) return false;
-      if ((state === "allowed") !== (more.by !== undefined) || more.reason !== undefined && !isReason(more.reason)) throw Error("No step for a line of the record");
+      if ((state === "allowed") !== (more.by !== undefined) || more.reason !== undefined && !isTransferEnd(more.reason)) throw Error("No step for a line of the record");
       const times = { [state]: at, ...JSON.parse(String(row.times)) as object }, { done } = more;
       db.prepare(`UPDATE dash_transfer_record SET state=?, times=?, since=?, allowed_by=CASE ? WHEN 'asked' THEN NULL ELSE coalesce(?,allowed_by) END,
         counted=CASE WHEN ?='running' THEN coalesce(counted,?) ELSE counted END, reason=?,
@@ -285,7 +284,7 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   // Fields are named one by one, so a new one of the record does not reach a chat by itself.
   function forChat(chat: string, all: Line): ChatLine {
     const { machine, id, state, times, since, to, reason, factsFrom, from, kind, path, files, bytes, rows, listKept, notSent, git, done, claimOfOther: claim } = all;
-    const always = { machine, id, state, times, since, to, reason, wordsOfChat: from.chat === chat && from.machine === here() ? all.wordsOfChat : null };
+    const always = { machine, id, state, times, since, to, reason: reason && endForChat(reason), wordsOfChat: from.chat === chat && from.machine === here() ? all.wordsOfChat : null };
     return wasOffered(all) ? { ...always, factsFrom, from, kind, path, files, bytes, rows, listKept, ...notSent && { notSent }, ...git && { git }, done: done && { files: done.files, bytes: done.bytes },
       claimOfOther: claim && { state: claim.state, files: claim.files, bytes: claim.bytes, at: claim.at } } : always;
   }

@@ -45,6 +45,7 @@ const kept = {
   folder_remove: ["folderId"],
   transfer_allow: ["questionId", "questionVersion", "policyVersion"],
   transfer_refuse: ["questionId", "silence"],
+  transfer_cancel: ["machine", "transferId"],
   record_clear: ["policyVersion"],
   receive_from: ["machineId", "enabled", "policyVersion"],
   received_look: [],

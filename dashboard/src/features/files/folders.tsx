@@ -15,6 +15,7 @@ const stateText = {
   away: ["this folder was missing or could not be read", ""]
 };
 const checkOn = "Files from this folder are looked at for passwords and keys. One that looks like it holds a secret stops its whole transfer.";
+const stopsAtPiece = "One that runs stops at its next piece. What the other computer already has stays there as an unfinished part, which is deleted after seven days.";
 const checkOff = "Files from this folder are sent without a look for passwords and keys. Folders for keys stay closed. The check still runs where another approved folder of the same chat covers the file and has it on.";
 
 function Found({ look }: { look: FolderLook }) {
@@ -144,15 +145,15 @@ export function ApprovedFolders() {
         const named = entry.users.kind === "named" ? entry.users.agents : [], dropped = ended.filter(id => named.includes(id));
         return <>
           <Facts rows={[["Folder", <Path>{entry.path}</Path>], ["Now for", <bdi>{usersText(entry.users, nameOf)}</bdi>]]} />
-          {what === "remove" && <><p>A transfer from it that has not started ends, unless another approved folder of that chat holds its files. One that runs goes on.</p>
+          {what === "remove" && <><p>A transfer from it ends, also one that runs, unless another approved folder of that chat holds its files. {stopsAtPiece}</p>
             <p>The folder and its files stay on the disk.</p><Unchecked entry={now ?? entry} after={null} /></>}
           {what === "secrets" && <p>{turn === "on" ? checkOn : checkOff}</p>}
           {what === "users" && <>
             {!entry.secrets && <p className="callout" data-tone="warn">The secret check of this folder is off, also for those whom you add.</p>}
             {dropped.length > 0 && <p className="callout" data-tone="warn"><bdi>{dropped.map(nameOf).join(", ")}</bdi> {dropped.length === 1 ? "has" : "have"} no working session on this computer now. Saving takes {dropped.length === 1 ? "it" : "them"} off this folder.</p>}
             <Ended ids={ended.filter(id => !named.includes(id))} />
-            {users && someoneOnly(entry.users, users, roleIn(view)) && <p>For someone whom you take off, a transfer from this folder that has not started ends, unless
-              another approved folder of that chat holds its files. One that runs goes on.</p>}
+            {users && someoneOnly(entry.users, users, roleIn(view)) && <p>For someone whom you take off, a transfer from this folder ends, also one that runs,
+              unless another approved folder of that chat holds its files. {stopsAtPiece}</p>}
             {users && someoneOnly(users, entry.users, roleIn(view)) && <p>Whoever you add can then also send files in this folder that you refused to it before.</p>}
             {users && <Unchecked entry={now ?? entry} after={users} />}</>}
           {what !== "remove" && !acted && (now?.version !== entry.version || view.policyVersion !== seen.policyVersion) && !(what === "secrets" && turn === "on") &&

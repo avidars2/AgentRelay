@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, symlinkSync, truncateSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { refusal } from "../src/dashboard/transfer/contract.js";
@@ -65,6 +65,16 @@ test("the secret check stops a file before its piece is handed on", slow, async 
   let taken = 0;
   assert.deepEqual(await reader.read([decided(disk(), file, game, true)], () => { taken++; }), refusal("secret", { names: [["note.txt"]], secrets: [tokenKind], at: 0 }));
   assert.equal(taken, 0);
+});
+
+test("the service keeps no piece of a long file", slow, async t => {
+  const { reader, game, put, disk } = setup(t), size = 512 * 2 ** 20, file = put("users/me/work/game/long.bin");
+  truncateSync(file, size);
+  let read = 0, most = 0;
+  const sent = await reader.read([decided(disk(), file, game)], piece => { read += piece.length; most = Math.max(most, process.memoryUsage().arrayBuffers); });
+  assert.deepEqual([sent.ok, read], [true, size]);
+  // Some pieces wait for the next collection. All of them would be 512 MiB.
+  assert.ok(most < size / 2, `${Math.round(most / 2 ** 20)} MiB`);
 });
 
 test("a child that hangs at an opening is ended, and the service goes on meanwhile", slow, async t => {

@@ -19,8 +19,8 @@ const get = (view: WorkspaceView, id: string) => view.approvedFolders!.find(item
 const game = "/work/example-game", source = "/work/art/source", unchecked = "without the check for passwords and keys";
 
 // A source that the test drives, so each answer and each change comes when the test says so.
-async function open(view = own()) {
-  location.hash = "#/A/files";
+async function open(view = own(), design = "A") {
+  location.hash = `#/${design}/files`;
   const views = new Set<(view: WorkspaceView) => void>();
   const sent: Intent[] = [];
   let now = view, reply: (intent: Intent) => Promise<Outcome> = async () => ({ status: "confirmed", version: now.version, summary: "Done." } as Outcome);
@@ -192,7 +192,7 @@ test("the dialog keeps its direction when the check changes elsewhere", async ()
 test("removing says that transfers stop, and warns when that takes the check from its files", async () => {
   const { user, sent } = await open();
   await press(user, `Remove: ${game}`, entry(game));
-  expect(dialog()).toHaveTextContent("A transfer from it that has not started ends, unless another approved folder of that chat holds its files. One that runs goes on.The folder and its files stay on the disk.");
+  expect(dialog()).toHaveTextContent("A transfer from it ends, also one that runs, unless another approved folder of that chat holds its files. One that runs stops at its next piece. What the other computer already has stays there as an unfinished part, which is deleted after seven days.The folder and its files stay on the disk.");
   expect(dialog()).not.toHaveTextContent(unchecked);
   await press(user, "Keep as is");
   await press(user, "Remove: /work/art/source", entry("/work/art/source"));
@@ -297,7 +297,7 @@ test("a change of who may send tells what it means for those who lose and get th
   await user.click(box("orchestrator"));
   expect(dialog()).not.toHaveTextContent("Whoever you add");
   await user.click(box("reviewer"));
-  expect(dialog()).toHaveTextContent("For someone whom you take off, a transfer from this folder that has not started ends, unless another approved folder of that chat holds its files. One that runs goes on.");
+  expect(dialog()).toHaveTextContent("For someone whom you take off, a transfer from this folder ends, also one that runs, unless another approved folder of that chat holds its files. One that runs stops at its next piece. What the other computer already has stays there as an unfinished part, which is deleted after seven days.");
   expect(dialog()).toHaveTextContent("Someone whom you take off can then send files in this folder without the check for passwords and keys. Another approved folder around it or in it has that check off:/work/art");
   await user.click(within(dialog()).getByRole("radio", { name: /^Every chat/ }));
   expect(dialog()).not.toHaveTextContent(unchecked);
@@ -450,6 +450,25 @@ test("a held key, or two presses, neither removes a folder nor changes who may s
   await user.keyboard("{Enter}");
   expect(dialog()).toBeVisible();
   expect(sent).toEqual([]);
+});
+
+test.each(["A", "B", "C", "D"])("design %s: below the approved folders stands where the guide to two outside programs is, and nothing to press", async design => {
+  const view = own(), { sent, user } = await open(view, design);
+  const pointer = screen.getByRole("region", { name: "Moving files today" });
+  expect(pointer.textContent).toBe("Moving files todayAgentRelay cannot move files between your computers yet. Until it can, a guide covers two outside programs, " +
+    "Syncthing and Magic Wormhole. It is in your checkout of AgentRelay: docs/guides/file-transfer-tools.md" +
+    "None of AgentRelay's rules apply to these programs: there are no approved folders, nobody asks you before a file leaves, and nothing is recorded.");
+  expect(pointer.querySelectorAll("a, button, input, select, textarea, summary, form, iframe, img, [role=button], [role=link], [tabindex], [onclick]")).toHaveLength(0);
+  expect(screen.getByRole("region", { name: "Approved folders" }).compareDocumentPosition(pointer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const { hash } = location;
+  for (const part of [pointer, ...pointer.querySelectorAll("*")]) await user.click(part);
+  expect(sent).toEqual([]);
+  expect(location.hash).toBe(hash);
+});
+
+test("the pointer is there also when the service sends no files", async () => {
+  await open(fixture("Normal day"));
+  expect(screen.getByRole("region", { name: "Moving files today" })).toBeVisible();
 });
 
 test("the words for who may send", () => {

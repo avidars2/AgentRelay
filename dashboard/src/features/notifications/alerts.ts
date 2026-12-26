@@ -4,6 +4,7 @@ import { identityOpen } from "../../shared/attention";
 import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
 import { fileCount, givenName, openQuestions, questionTitle, sizeText, whyAsked } from "../../shared/questions";
 import { recipientOf } from "../../shared/recipient";
+import { keyOf, stateNotes, transferTitle } from "../../shared/transfers";
 import type { Selection } from "../../shared/workspace";
 
 // Most pressing first. An alert list is always sorted in this order.
@@ -32,7 +33,7 @@ export type Alert = {
 };
 
 // Finished work. Shown quietly, never counted and never announced.
-export type Completion = { key: string; title: string; at: number; target: Alert["target"] };
+export type Completion = { key: string; title: string; given?: string; at: number; target: Alert["target"] };
 
 const urgentKinds: AlertKind[] = ["conflict", "uncertain", "failure", "interrupted"];
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
@@ -89,6 +90,7 @@ function deliveryAlert(view: WorkspaceView, message: Message): Omit<Alert, "urge
 }
 
 // Everything comes from this one view. Nothing is remembered between views.
+const nameIn = (view: WorkspaceView) => (id: string) => [...view.agents, ...view.machines].find(item => item.id === id)?.name ?? id;
 export function deriveAlerts(view: WorkspaceView): Alert[] {
   const alerts: Alert[] = [];
   const add = (alert: Omit<Alert, "urgent">) => alerts.push({ ...alert, urgent: urgentKinds.includes(alert.kind) });
@@ -173,18 +175,24 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
   }
   for (const question of openQuestions(view)) {
     add({ key: `question:${question.id}`, kind: "approval", tone: "active", label: "Transfer asks you",
-      title: questionTitle(question, id => [...view.agents, ...view.machines].find(item => item.id === id)?.name ?? id),
+      title: questionTitle(question, nameIn(view)),
       ...givenName(question) !== null && { given: givenName(question)! },
       detail: [...question.kind === "files" ? [] : [`${fileCount(question.files)}.`], `${sizeText(question.bytes)} in all.`, ...whyAsked(question)].join(" "),
       at: question.askedAt, target: { section: "Approvals", selection: { question: question.id } } });
+  }
+  // Of the transfers that are over only a failed one tells him, by his own choice.
+  for (const transfer of view.transfers ?? []) if (transfer.state === "failed") {
+    add({ key: `transfer:${keyOf(transfer)}`, kind: "failure", tone: "danger", label: "Transfer failed", title: transferTitle(view, transfer, nameIn(view)), given: transfer.name,
+      detail: stateNotes(view, transfer, nameIn(view), true).join(" "), at: transfer.movedAt, target: { section: "Files", selection: { transfer: keyOf(transfer) } } });
   }
   return alerts.sort((a, b) => alertKinds.indexOf(a.kind) - alertKinds.indexOf(b.kind) ||
     (b.at ?? 0) - (a.at ?? 0) || (a.key < b.key ? -1 : 1));
 }
 
 export function deriveCompletions(view: WorkspaceView): Completion[] {
-  return view.tasks.filter(task => task.phase === "completed")
-    .sort((a, b) => b.changedAt - a.changedAt || (a.id < b.id ? -1 : 1))
-    .map(task => ({ key: `done:${task.id}`, title: task.title, at: task.changedAt,
-      target: { section: "Tasks", selection: { task: task.id } } }));
+  const tasks = view.tasks.filter(task => task.phase === "completed").map((task): Completion => ({ key: `done:${task.id}`, title: task.title, at: task.changedAt,
+    target: { section: "Tasks", selection: { task: task.id } } }));
+  const transfers = (view.transfers ?? []).filter(transfer => transfer.state === "arrived").map((transfer): Completion => ({ key: `arrived:${keyOf(transfer)}`,
+    title: transferTitle(view, transfer, nameIn(view)), given: transfer.name, at: transfer.movedAt, target: { section: "Files", selection: { transfer: keyOf(transfer) } } }));
+  return [...tasks, ...transfers].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
 }

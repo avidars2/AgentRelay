@@ -100,6 +100,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("folder_remove", { folderId: z.uuidv4() }),
   intent("transfer_allow", { questionId: z.uuidv4(), questionVersion: version, add: z.string().min(1).max(4_096).nullable(), ...policy }),
   intent("transfer_refuse", { questionId: z.uuidv4(), silence: z.boolean() }),
+  intent("transfer_cancel", { machine: token, transferId: z.uuidv4() }),
   intent("record_clear", policy),
   intent("receive_from", { machineId: token, enabled: z.boolean(), path: z.string().min(1).max(4_096).nullable(), ...policy }),
   intent("received_look", { path: z.string().min(1).max(4_096) }),

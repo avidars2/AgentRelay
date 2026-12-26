@@ -135,6 +135,7 @@ export const words = {
   seeAgent: "See agent",
   seeMachine: "See machine",
   seeMessage: "See message",
+  seeTransfer: "See transfer",
   openNamed: (open: string, title: string) => `${open}: ${title}`,
   assigned: (total: number, names: string) => `${count(total, "open task is", "open tasks are")} assigned to ${names}.`,
   directs: (total: number) => `It directs ${count(total, "open task")}.`,

@@ -15,7 +15,7 @@ import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
 import { isAboutReceiving, noReceiving, prepareReceiving, type ReceivingControls } from "./receiving.js";
-import { checkPolicy, command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
+import { checkPolicy, command, explain, need, nothingChanged, refusalOf, refuse } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done, type Step } from "./tasks.js";
@@ -143,7 +143,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       folder_look: files, folder_add: files, folder_users: files, folder_secrets: files, folder_remove: files,
       transfer_allow: files, transfer_refuse: files, record_clear: files,
       receive_from: receives, received_look: receives, received_choose: receives, received_check: receives, received_reserve: receives,
-      received_name: receives, received_delete: receives, folder_check: files, transfer_limit: receives, device
+      received_name: receives, received_delete: receives, folder_check: files, transfer_limit: receives,
+      // Not connected in any case, until something sends files.
+      transfer_cancel: { available: false, reason: noFolders }, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -179,6 +181,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // capabilities() refused these already when nothing is injected.
     if (isAboutFiles(intent)) return aboutFiles(step, intent, folders!, () => { prepared(step); });
     if (isAboutReceiving(intent)) return prepared(step) as Committed;
+    if (intent.kind === "transfer_cancel") return refuse("unavailable", noFolders);
     switch (intent.kind) {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.

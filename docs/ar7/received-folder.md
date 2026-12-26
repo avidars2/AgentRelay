@@ -80,7 +80,8 @@ so is a transfer that has this name itself. This computer notes that a repositor
 **Such a folder can name programs that Git starts**, in its settings and hooks, the next time somebody uses Git there. A hook arrives without the right to run.
 The settings need none.
 
-What is still to come of all accepted transfers has to fit, and 20 GB stay free. The operator can
+What is still to come of all transfers that are not paused has to fit, and 20 GB stay free. A paused one
+keeps no space and is asked about it again when it goes on. The operator can
 lower that to 5 GB. The space is looked at before a transfer is accepted, before each file and
 about every 256 MB. If it cannot be read, nothing is written.
 
@@ -88,7 +89,8 @@ After a stop the complete files stay. The file that was being written starts aga
 
 Up to four transfers write at once, and more wait. Marking holds up no other transfer. Folders are made for one
 transfer at a time, so another one with folders waits for that, but never for a slow sender. Removing a large
-part pauses every five seconds to let others in.
+part pauses every five seconds to let others in. An offer that is broken off while its folders are made is
+removed before it is answered.
 
 A transfer can be dropped until it has its final name. A drop first ends the work on it. If nobody heard how the last
 step ended, the drop looks at the disk. When the final name is there, the transfer has arrived and stays. When the
@@ -97,7 +99,7 @@ disk gives no answer, the transfer stays too and the drop can be tried again.
 ## Cleaning
 
 Cleaning removes parts that no record knows, and unfinished parts where nothing moved for seven days.
-The days count from the last stop. It touches only folders whose name is `.incoming-` and one of our
+The days count from the stop of the last try that brought something. It touches only folders whose name is `.incoming-` and one of our
 ids. Anything else with `.incoming` in front stays and is reported, and so does a part that cannot be
 removed. The rest is still cleaned.
 

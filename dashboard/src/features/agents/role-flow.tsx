@@ -9,7 +9,7 @@ import { roleThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import {
-  capital, count, findAgent, moveCaution, offeredWork, position, promotion, replacements, roleImpact, transferable
+  capital, count, findAgent, moveCaution, offeredWork, position, promotion, replacements, roleImpact, stillDirects, transferable
 } from "./model";
 import { Gone, MessageLine, Outdated, TierLine, WorkList } from "./parts";
 
@@ -70,12 +70,13 @@ function RolePreview({ seen, agent, role, primary }: {
     <p><strong>{agent.name} becomes {position(role, primary)}.</strong> It
       is {position(agent.role, agent.primary)} now.</p>
     <ul>
-      {demoted && <li>{demoted.name} stops being primary {role} and becomes supporting.</li>}
+      {demoted && <li>{demoted.name} stops being primary {role} and becomes supporting. {stillDirects(seen, demoted, role)}</li>}
       {vacated && <li><strong>No agent becomes primary {vacated} in its place.</strong> Nobody is
         promoted automatically. Until you choose one, messages to the {vacated} role
         wait{vacated === "builder" && " and offered work is not accepted"}
         {vacated === "orchestrator" && " and no task can be created"}. A message that still waits
         after {waitLimit(seen)} fails and is not sent.</li>}
+      {vacated === "orchestrator" && stillDirects(seen, agent, role) && <li>{stillDirects(seen, agent, role)}</li>}
       {impact.directed.length > 0 && role !== "orchestrator" && <li>{agent.name} can no longer send or
         change the tasks it directs. To continue them, replace {agent.name} with an orchestrator.</li>}
       {impact.lowered && <li>Its tier goes from C to B. Tier C needs a new confirmation in the new role.</li>}
@@ -172,7 +173,7 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
           access ended.</strong> This view does not show that. The answer of the service will say it.</p>
       : becomesPrimary
       ? <p><strong>{next.name} becomes primary {role}.</strong>{" "}
-          {agent.name} stops being primary and becomes supporting.</p>
+          {agent.name} stops being primary and becomes supporting. {stillDirects(seen, agent, role)}</p>
       : stays
       ? <p><strong>The primary {role} does not change.</strong>{" "}
           {stays.id === next.id ? `${next.name} stays primary and` : `${stays.name} stays primary. ${next.name}`}

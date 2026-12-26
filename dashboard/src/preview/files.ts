@@ -3,11 +3,12 @@
 import type { ApprovedFolder, Capability, FolderUsers, IntentBody, WorkspaceView } from "../contracts";
 import { askLimits, transferRefusals } from "../shared/transfer";
 import { recordAuthority } from "./people";
+import { clearLines } from "./transfers";
 import { need, type State } from "./types";
 
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 const off: Capability = { available: false, reason: "Sending files is not connected to this workspace service." };
-export const noFiles = { folder_look: off, folder_add: off, folder_users: off, folder_secrets: off, folder_remove: off, transfer_allow: off, transfer_refuse: off, record_clear: off };
+export const noFiles = { folder_look: off, folder_add: off, folder_users: off, folder_secrets: off, folder_remove: off, transfer_allow: off, transfer_refuse: off, transfer_cancel: off, record_clear: off };
 // The preview has no received folder and no limit of transfers.
 const noReceiving: Capability = { available: false, reason: "Receiving files is not connected to this workspace service." };
 export const notReceiving = { receive_from: noReceiving, received_look: noReceiving, received_choose: noReceiving, received_check: noReceiving, received_reserve: noReceiving,
@@ -139,8 +140,8 @@ export function refuseTransfer(state: State, { questionId, silence }: Body<"tran
   return recordAuthority(state, "transfer_refuse", silence ? "Refused this transfer, and all questions about files from this chat in this working session."
     : "Refused this transfer.", null);
 }
-// The simulated workspace has no record yet, because no page shows it.
 export function clearRecord(state: State) {
   files(state);
-  return recordAuthority(state, "record_clear", "Cleared the record of transfers, 0 lines. What waits or runs stays in it, and no limit starts again.", null);
+  const lines = clearLines(state);
+  return recordAuthority(state, "record_clear", `Cleared the record of transfers, ${lines} ${lines === 1 ? "line" : "lines"}. What waits or runs stays in it, and no limit starts again.`, null);
 }

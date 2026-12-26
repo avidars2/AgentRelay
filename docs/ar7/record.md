@@ -1,8 +1,9 @@
 # AR7 · The record of transfers
 
 This piece of AR7 keeps what chats asked to send and what came of it. No transfer exists yet, so
-only questions and their answers fill it. The page at the machine can read it, and no chat has a tool that
-does. The code is in `src/dashboard/transfer/record.ts`.
+only questions and their answers fill it. The service gives it to the page at the machine. The page Files is built to
+show it, so far only with the invented data of the preview. No chat has a tool that
+reads it. The code is in `src/dashboard/transfer/record.ts`.
 
 ## What a line holds
 

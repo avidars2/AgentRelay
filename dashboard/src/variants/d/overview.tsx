@@ -14,7 +14,7 @@ import { Tape } from "./tape";
 import { words } from "./words";
 
 const openText: Partial<Record<Section, string>> = {
-  Tasks: words.openTask, Approvals: words.review, Agents: words.seeAgent, Machines: words.seeMachine, Messages: words.seeMessage
+  Tasks: words.openTask, Approvals: words.review, Agents: words.seeAgent, Machines: words.seeMachine, Messages: words.seeMessage, Files: words.seeTransfer
 };
 const stepsShown = 5;
 const sides = { since: words.isSince, before: words.isBefore, new: words.isNew };
