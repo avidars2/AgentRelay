@@ -2730,14 +2730,18 @@ edited the database. The page is fixed on a branch of its own.
   start looked like damage, and new addresses were then written over good ones.
 - Where the number of the key set was taken out of the database, "Start over" said ok while the browsers, their pins and
   the access secret stayed. "Let back in" or an old copy of the files could bring the browsers back. Now all of them go.
-- It deletes the keys of both stored numbers. Without a credential store it changes nothing and says so.
+- Without a credential store it changes nothing and says so.
 - After a revoke over damaged numbers and "Start over", "Try again" says that it is done.
+- It asks the store to delete the entries of every stored number, whatever mode stands in the database. Before, the old
+  access secret stayed where somebody had written "revoked" or "locked" into it, and an old copy of the files could use it.
 
-Known limits, both only in an edited database. When somebody wrote "revoked" or "locked" into it, the old access secret stays
-in the store. When also the numbers of the keys were taken out, an old copy of the files can then open access, with no browser
-in. When access was revoked before and no browser is left, old keys can stay, and they let nobody in.
+Known limit: an old access secret that is gone already is noted once more. When the store then refuses the deletion, the page
+names the old key of a revoke although there is none, until "Try again" worked.
 
-Checks: the typecheck and all 2,326 tests of the full root suite pass, none skipped. 10 planted faults, one at a time in a
+One expectation of an older test changed. While "Start over" deletes old entries, the page hears of "access" and "service"
+in place of "service" alone.
+
+Checks: the typecheck and all 2,328 tests of the full root suite pass, none skipped. 12 planted faults, one at a time in a
 copy of the built files, were each caught by a failed assertion.
 
 Not run: the unit tests of the dashboard, a joined route, a phone, a passkey, the real credential store and Windows.
