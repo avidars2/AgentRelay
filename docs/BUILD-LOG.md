@@ -3515,3 +3515,23 @@ What it costs: each browser with a password has five guesses of its own now.
 Expectations of older tests changed where they stated the old rule. The pull request names each.
 
 Next permitted step: the security review.
+
+## 2026-12-26 · AR11.4: an unsaved removal takes no later permit
+
+The review of the step above found an older fault. Where the folder of the service cannot be synced, a removed browser stays noted as
+not saved for sure. When the operator then opened access again, the repeat a minute later destroyed the new permit, and nothing said so.
+The next restart ended access for everyone.
+
+Now "On" and "Let back in" first finish such a removal: they write it again and ask the credential store again to delete the key of that
+browser. When the folder is synced or the key is gone, the removal holds, and its repeat leaves the new permit alone. When neither
+worked, they write no permit, access stays closed, and the page says why and what to do. The same goes for what an earlier run left, because
+a new run cannot know whether its removals were synced. A removal after the return closes as before.
+
+What it costs: where the folder can never be synced and the store never deletes that key, access cannot be opened again. Where only
+the folder fails, nothing is refused.
+
+One limit stays, and it is older than this step. Access was off before the removal, neither the disk nor the store took it, and then the power
+fails, or the service restarts when the database could not be written. Nothing is left that knows of the removal. That browser is in the
+list again, and the next "On" lets it in. Until then the machine says that the removal is not saved.
+
+Next permitted step: the security review.

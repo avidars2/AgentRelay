@@ -456,6 +456,23 @@ test("a right password that comes to nothing gives its try back, and only its ow
   assert.deepEqual([await ended.running, states(ended.of), tries(ended.of)], [no("changed"), ["suspended", "suspended"], [0, 4]]);
 });
 
+test("a browser that is only out after five wrong passwords keeps no return waiting, also when that is not saved", async t => {
+  for (const how of ["on", "back"] as const) {
+    const { of, release, running } = await fifth(t);
+    of.failing.add("database");
+    release();
+    assert.deepEqual(await running, no("locked"));
+    of.failing.clear();
+    of.failing.add("folder");
+    if (how === "on") of.state.turnOff(); else of.state.revoke();
+    await of.idle();
+    assert.equal(of.state.unsaved, true, how);
+    assert.deepEqual(how === "on" ? await of.state.turnOn() : await of.state.letBackIn([phone]), ok, how);
+    await of.pass();
+    assert.deepEqual([of.inside(), of.hasPermit(), of.vault.has(names.pin(laptop))], [[phone], true, true], how);
+  }
+});
+
 test("tries that cannot be saved count in memory, and nothing is hashed for them", async t => {
   const of = await kit(t);
   of.failing.add("database");
