@@ -14,7 +14,8 @@ each end to it. The browser's end and the page's connection are in `dashboard/sr
 service's end is in `src/dashboard/remote/`, where `link.ts` and `index.ts` join it to the relay and to
 the host. The relay is in `relay/` and can run [as its own app](#the-relay-as-its-own-app). No option of
 the shipped program starts the service's side, and it is not loaded without one. A page that a relay
-serves connects by itself, but only with the record of an enrolment, and nothing makes one yet.
+serves connects by itself, but only with the record of an enrolment. The code that makes one is in
+`dashboard/src/live/remote/enrol.ts`, and no page calls it yet.
 
 **P1** to **P12** mark places where the design allowed two readings or said nothing. All are
 decided. They are listed under [decided points](#decided-points).

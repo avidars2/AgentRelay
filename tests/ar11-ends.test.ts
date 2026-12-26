@@ -1130,7 +1130,7 @@ test("the two ends import nothing else of the product, and only the link of the 
   const link = ["index.ts", "link.ts"].map(name => join("src", "dashboard", "remote", name));
   const shared = ["channel.ts", "ends.ts"].map(name => join("dashboard", "src", "live", "contracts", name));
   // What joins the browser's end to a WebSocket and to the record of the browser.
-  const pageSource = ["source.ts", "keys.ts"].map(name => join("dashboard", "src", "live", "remote", name));
+  const pageSource = ["source.ts", "keys.ts", "enrol.ts"].map(name => join("dashboard", "src", "live", "remote", name));
   const files = ["src", join("dashboard", "src")].flatMap(folder => readdirSync(folder, { recursive: true, encoding: "utf8" })
     .filter(file => /\.[cm]?[jt]sx?$/.test(file)).map(file => join(folder, file)));
   assert.ok(files.length > 100);

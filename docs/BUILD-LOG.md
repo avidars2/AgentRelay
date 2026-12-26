@@ -2669,3 +2669,35 @@ The short check of the changes found nothing more. With main and the page of a r
 pass, 2,281 of 2,281 root tests and 1,328 of 1,328 unit tests of the dashboard. The browser checks were not run again.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 6b: the enrolment in the remote browser
+
+Scope: what the page of a remote browser does to be enrolled, without screens. No page calls it yet, so the shipped
+program behaves as before. The code is in `enrol.ts`, `enrol-link.ts` and `enrol-store.ts` in `dashboard/src/live/remote/`.
+
+- The one-time link leaves the address and its history entry before it is read. A damaged link, one of another version and
+  one for another workspace or another page are refused before a key is made or a connection is opened.
+- The key of the service comes from the link and from nowhere else.
+- Before the link is used, the browser writes its new key into its storage and takes it out again in one transaction. A
+  browser that cannot keep such a key therefore uses no link up.
+- The fingerprint appears after the sealed `enrol_wait` and goes when the connection ends.
+- **The record is written once, whole, after the sealed `enrol_done`.** The design wrote it as "waiting" before the
+  confirmation. Now there is never a half record. The price: when `enrol_done` is lost, the machine lists a browser that
+  cannot connect. The page then says that the list at the machine has to be looked at.
+- Every other end fails and is final. The page does not connect a second time with the same link, although the service
+  would allow it for the same key.
+- A knock that the relay refuses is tried again each second for six seconds, because a new link can take four seconds to
+  open. After that the page says that the link does not work, and does not try again by itself.
+- The record keeps the id by which the service knows this browser. `keys.ts` now hands it on. A passkey signs that id, so
+  no sign-in with a passkey could work without it.
+- An enrolment that exists is replaced only after a question, and stays until the new one is confirmed.
+
+Checks: both typechecks, 2,346 of 2,346 root tests, 1,333 of 1,333 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 56 planted faults, one at a time in a copy of the built files, were each caught by a failed
+assertion. The list of files that may import the page's end of the channel, in `tests/ar11-ends.test.ts`, has `enrol.ts`
+as a third name.
+
+Not run: Web Crypto, the storage and the passkey prompt of a real browser, Safari, a phone and a real relay. In the tests
+the storage, the passkey and the relay are doubles. The service's end of the channel and its enrolments are the real ones.
+
+Next permitted step: the security review of this step, then the merge into `epic/ar11`.
