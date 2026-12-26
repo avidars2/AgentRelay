@@ -230,7 +230,9 @@ test("a file that changes through its other name is refused", t => {
   moment();
   writeFileSync(other, Buffer.alloc(2 * piece, "y "));
   utimesSync(other, atime, mtime);
-  assert.deepEqual(readAll(disk(), old), { ...refusal("changed"), pieces: [] });
+  // Only the number of pieces: to show 8 MB as a difference takes all the memory there is.
+  const late = readAll(disk(), old);
+  assert.deepEqual([code(late), late.pieces.length], ["changed", 0]);
   for (const [what, change] of [
     ["the same size", () => writeFileSync(other, Buffer.alloc(2 * piece, "z "))], ["longer", () => writeFileSync(other, "more", { flag: "a" })], ["shorter", () => truncateSync(other, piece)]
   ] as const) {
