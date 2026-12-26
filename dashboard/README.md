@@ -127,7 +127,8 @@ npm run e2e
 in CI. `npm run e2e:full` checks every design, scenario and size. Start it by
 hand after a change to the page. [The evidence](../docs/ar4/evidence/README.md)
 says what each covers, how long the full run takes and when it last passed.
-`e2e/widths.spec.ts` holds the four designs at the widths of a phone, from 360 pixels up.
+The matrix has the four designs at the widths of a phone too, from 360 pixels up. `e2e/widths.spec.ts` checks
+what else a phone needs: dialogs, menus, long names, large letters and the touch.
 
 `npm test` in the repository root builds and tests the service. The tests of the
 built page against a running service stay outside CI for AR4. With both builds

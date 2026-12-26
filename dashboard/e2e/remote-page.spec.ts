@@ -94,14 +94,12 @@ for (const design of variations) for (const size of sizes) {
   });
 }
 
-// From here on: the workspace, with what stands there only for remote access. Design D is wider than a phone, so
-// its stops are not in sight there, and it is measured at the desk only. In B two controls that only the preview
-// has make its bar wider than 390, so the width of the page is left out there. remote.live.ts has it.
+// From here on: the workspace, with what stands there only for remote access, at the desk and on a phone.
 const phone = { width: 390, height: 844 }, desk = { width: 1280, height: 800 };
-const places = variations.flatMap(design => [desk, ...design === "D" ? [] : [phone]].map(size => ({ design, size })));
-const isReadable = async (page: Page, design: Variation) => {
+const places = variations.flatMap(design => [desk, phone].map(size => ({ design, size })));
+const isReadable = async (page: Page) => {
   expect([await cut(page), (await contrast(page)).failing]).toEqual([[], []]);
-  if (design !== "B" || page.viewportSize()!.width !== phone.width) expect(await sideways(page)).toBeLessThanOrEqual(0);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
 };
 const simulate = async (page: Page, name: RegExp) => {
   await page.getByRole("button", { name: "Simulate" }).click();
@@ -120,7 +118,7 @@ for (const { design, size } of places) {
     await expect(dialog).toContainText("This needs your passkey.");
     await dialog.getByRole("textbox").fill("Read it.");
     await expect(dialog).toContainText("After it, most actions need no touch here for up to 5 minutes.");
-    await isReadable(page, design);
+    await isReadable(page);
     await dialog.getByRole("button", { name: decide }).click();
     await expect(dialog).toHaveCount(0);
     for (const section of ["Overview", "Messages", "Settings", "Approvals"] as const) await test.step(section, async () => {
@@ -129,8 +127,7 @@ for (const { design, size } of places) {
       await page.evaluate(() => scrollTo(0, 0));
       await isFree(end);
       await isFree(page.getByRole("button", { name: "Freeze all", exact: true }).first());
-      // The page Overview of A cuts its other columns off on a phone.
-      if (section !== "Overview" || design !== "A" || size !== phone) await isReadable(page, design);
+      await isReadable(page);
     });
     await end.focus();
     await page.keyboard.press("Enter");
@@ -159,12 +156,12 @@ for (const { design, size } of places) {
       await expect(dialog).toHaveCount(0);
       await expect(box).toContainText(index ? "2 messages that you wrote in a remote browser wait." : "1 message that you wrote in a remote browser waits.");
     }
-    await isReadable(page, design);
+    await isReadable(page);
     await opener.focus();
     await page.keyboard.press("Enter");
     await expect(dialog).toContainText("2 messages that you wrote in a remote browser wait now.");
     await expect(dialog).toContainText("Letting stopped agents go on needs a touch of its own each time.");
-    await isReadable(page, design);
+    await isReadable(page);
     const confirm = dialog.getByRole("button", { name: "Let them go on" });
     await confirm.scrollIntoViewIfNeeded();
     await isFree(confirm);
@@ -187,7 +184,7 @@ for (const { design, size } of places) {
       await page.evaluate(() => scrollTo(0, 0));
       await isFree(close);
       await isFree(page.getByRole("button", { name: "Freeze all", exact: true }).first());
-      await isReadable(page, design);
+      await isReadable(page);
     }
     await line.getByRole("button", { name: "Show in Settings" }).click();
     await expect(page.getByRole("main", { name: "Settings", exact: true })).toBeVisible();

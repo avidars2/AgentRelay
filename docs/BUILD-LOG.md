@@ -3447,9 +3447,8 @@ Found, and not changed here:
 
 - When no answer to a sign-out comes and the relay lets no new connection through, the page keeps the old view on the
   screen, with buttons that are off. The service has ended the sign-in.
-- On a phone of 390 points the design "Catch-up" is 1004 wide. A high dialog then ends below the screen until one zooms
-  out. "Workspace" and "Mission Control" fit.
-- In "Command Center" the page Overview has three columns side by side. On a phone only the first is seen in full.
+- On a phone of 390 points the design "Catch-up" was 1004 wide, and "Command Center" showed only the first of three columns
+  of its Overview. Both fit since the step "the four designs at the width of a phone".
 
 After the security review:
 
@@ -3606,7 +3605,7 @@ Next permitted step: the read of this step.
 Tests, and one sentence of the page.
 
 - **The page of a remote browser in the matrix.** All designs and scenarios at 1280 pixels, one with the stricter view, and at 390 what
-  fits a phone today. The smoke set has one cell for each design, so it has 137 tests and takes as long as before.
+  fitted a phone at that time. The smoke set has one cell for each design, so it had 137 tests and took as long as before.
 - **The control check from afar** in five scenarios for each design. All 11 passed once in each design, and they would nearly double the
   full run. "Let them go on" is on from the start in only one of them, "Your own computers", so the check looks at its dialog there.
 - **In the preview:** the minutes after a proof together with "Freeze all", "Let them go on" with its number, and the line about remote
@@ -3616,12 +3615,10 @@ Tests, and one sentence of the page.
 - **The whole path:** five wrong passwords suspend only their browser, the other one keeps its connection, and "Let back in" brings it
   back. A new tab and a reload hear the same after a removal, a suspension and "Turn off".
 
-What does not fit a phone at 390 pixels, and is a step of its own: design "Catch-up" is 1031 wide, and Overview of "Command Center" cuts
-off its second and third column. Most controls of the workspace are lower than 44 pixels. No test expects this.
-
-Two more gaps at 390 pixels, both in the matrix of the preview. Overview of "Mission Control" is left out, because on its map the focus
-lies outside the window in some runs and not in others. "Workspace" is left out on every page, because two controls that
-only the preview has make its bar wider than a phone. Its built page is checked at 390 and fits.
+This step found that "Catch-up" was 1031 wide on a phone of 390 pixels, that Overview of "Command Center" cut off two of its columns, and
+that most controls were lower than 44 pixels. Since the step "the four designs at the width of a phone" every page of every design fits from
+360 pixels up, and the matrix checks it, at 360 and 390 in every scenario. Lower than 44 pixels are still a link inside a sentence, the parts of the
+map of "Mission Control", and the name of a task whose whole card or row opens it.
 
 The sentence: the service gives a browser that is out no answer, so a new tab or a reload cannot know why it gets no connection. It said
 that the browser may have been removed. Now it says "removed or suspended", and also that remote access may be switched off there. The

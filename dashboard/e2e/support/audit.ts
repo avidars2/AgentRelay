@@ -250,3 +250,47 @@ export async function isFree(control: Locator) {
     return item.contains(top) ? "free" : top?.outerHTML.slice(0, 120);
   })).toBe("free");
 }
+
+// What else has to hold on a phone.
+// A control of the bar at the top, wholly in the window.
+export const inside = async (page: Page, name: string) => {
+  const box = (await page.locator(".shell-bar").getByRole("button", { name }).boundingBox())!, size = page.viewportSize()!;
+  expect(box.x, name).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, name).toBeLessThanOrEqual(size.width);
+  expect(box.y + box.height, name).toBeLessThanOrEqual(size.height);
+};
+// How far anything that holds a page can be scrolled sideways. The frame scrolls too when the letters are large.
+export const wide = async (page: Page) => Math.max(await sideways(page), await page.evaluate(() => Math.max(...[...document.querySelectorAll(".frame, main, .dialog, .dialog-body, .menu")]
+  .map(item => item.scrollWidth - item.clientWidth))));
+// How far the bar at the top lies over what comes after it.
+export const covered = (page: Page) => page.evaluate(() => {
+  const bar = document.querySelector(".shell-bar")!;
+  return bar.getBoundingClientRect().bottom - bar.nextElementSibling!.getBoundingClientRect().top;
+});
+// Text that ends in dots, although a phone has room below it. Left out: the one line that a row shows of a
+// message, of a task or of a reason. It is in full where the row leads, and it ends in dots on a desk too.
+export const dots = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main *, .shell-bar *, .dialog *, .menu-item")]
+  .filter(item => !item.matches(".msg-row-last, .b-clip, .c-agent-line") && getComputedStyle(item).overflowX !== "visible" && getComputedStyle(item).textOverflow === "ellipsis" && item.clientWidth > 1 && item.scrollWidth - item.clientWidth > 1)
+  .map(item => `${item.className} "${item.textContent!.trim()}"`));
+// Words that are broken in the middle. That is for long names and folders only, not for a column that is too narrow.
+export const broken = (page: Page) => page.evaluate(() => {
+  const found: string[] = [], texts = document.createTreeWalker(document.querySelector(".dialog, .menu") ?? document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode, parent = node.parentElement!;
+    if (!parent.checkVisibility({ visibilityProperty: true }) || parent.closest(".sr-only, code, svg, option, script, style, .react-flow, thead")) continue;
+    for (const word of node.nodeValue!.matchAll(/[A-Za-z]{2,14}/g)) {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      if (new Set([...range.getClientRects()].map(box => Math.round(box.top))).size > 1) found.push(`${word[0]} in ${parent.tagName.toLowerCase()}.${parent.className}`);
+    }
+  }
+  return found;
+});
+// Controls that are too low for a finger. Left out: links inside a sentence, the marks of the map, which has
+// a list beside it, and the name of a task, because its whole card or row opens the task.
+export const low = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("button, input, select, textarea, summary, [role=treeitem], [role=option], [role=menuitem]")]
+  .filter(item => !item.closest("p") || item.matches(".btn") || item.closest("p")!.textContent!.trim() === item.textContent!.trim())
+  .filter(item => item.checkVisibility({ visibilityProperty: true }) && !item.matches(".task-open") && !item.closest(".react-flow"))
+  .map(item => ({ item, high: (item.closest("label") ?? item).getBoundingClientRect().height })).filter(({ high }) => high < 43.99)
+  .map(({ item, high }) => `${item.tagName.toLowerCase()}.${item.className} ${high} "${(item.getAttribute("aria-label") ?? item.textContent ?? "").trim().slice(0, 40)}"`));

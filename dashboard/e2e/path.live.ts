@@ -220,8 +220,7 @@ test("the whole path by clicks: added, approved with a proof, the relay away and
     await passkey.finger(false);
     await button(dialog, "Approve").click();
     await expect(dialog.locator(".callout").last()).toBeVisible();
-    // The longest it gets, and its buttons are still on the screen. The design "Catch-up" is wider than a phone in the
-    // workspace. That is work of its own, so this run stays in the first design.
+    // The longest it gets, and its buttons are still on the screen. This run stays in the first design.
     await expect(button(dialog, "Approve")).toBeInViewport({ ratio: 1 });
     expect(await tasks()).toContain(approve);
     await passkey.finger(true);
