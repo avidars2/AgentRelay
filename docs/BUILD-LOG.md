@@ -892,12 +892,13 @@ and passed when run alone. Avi allowed a fix that changes tests only.
   both clocks three hours while a state was still unconfirmed. Its repeats used up what the
   other computer reads in a minute, and its clock then stood still. The time now passes at
   once there, and in four tests with the same steps.
-- **Waits.** The common wait of the tests now ends only when this process also had its turns
-  in that time. Two tests let time pass after a fixed 100 or 200 ms, whether or not the
-  service had the call. They now follow the call. The test of the live page waits until the
-  page has loaded its parts. A test of the Neon guest gave it two real seconds to live, and
-  its provider could take longer to start. That test now ends the time itself. One wait for
-  a program got 20 seconds, where it had 5, and a search on the page got 10, where it had 1 or 3.
+- **Waits.** The common wait of the tests now ends only when this process also had its turns in
+  that time, and at the latest after four times that time, or after 20 seconds if that is longer.
+  Two tests let time pass after a fixed 100 or 200 ms, whether or not the service had the call.
+  They now follow the call. The test of the live page waits until the page has loaded its parts. A
+  test of the Neon guest gave it two real seconds to live, and its provider could take longer to
+  start. That test now ends the time itself. One wait for a program got 20 seconds, where it had
+  5, and a search on the page got 10, where it had 1 or 3.
 - **Two full root suites side by side, on one Mac.** Before, they took 335 seconds with 2
   failed tests each, and in a second round, with more running beside them, 896 seconds with
   19 and 22. After, three rounds in a row took 63 to 68 seconds, and every test passed in

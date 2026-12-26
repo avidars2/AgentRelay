@@ -446,13 +446,19 @@ test("a guest stops trying after its waits, comes back when told to, and ends af
   const line = await relay(t, f);
   // The time of a guest runs from before its provider starts, and that start is
   // a real program. The test ends the time by hand, after what comes before it.
+  // A timer that the guest has cleared is gone here too, so it cannot end anything.
   const lifetimeMs = hour + 1;
-  const ends: (() => void)[] = [];
-  const real = globalThis.setTimeout;
+  const ends = new Map<unknown, () => void>();
+  const { setTimeout: set, clearTimeout: clear } = globalThis;
   t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
-    if (ms === lifetimeMs) ends.push(run);
-    return real(run, ms);
+    const timer = set(run, ms);
+    if (ms === lifetimeMs) ends.set(timer, run);
+    return timer;
   }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((timer?: NodeJS.Timeout) => {
+    ends.delete(timer);
+    clear(timer);
+  }) as typeof clearTimeout);
   const neon = await guest(t, f, fakeProvider(t).binary, { directory: line.directory, retryAfter: [], lifetimeMs });
   await neon.registered();
   line.cut();
@@ -461,10 +467,11 @@ test("a guest stops trying after its waits, comes back when told to, and ends af
   neon.reconnect();
   await neon.registered(2);
   assert.equal(neon.seen("time_over").length, 0);
-  assert.equal(ends.length, 1, "a guest has one end of its time");
-  ends[0]!();
+  assert.equal(ends.size, 1, "a guest that came back still has the one end of its time");
+  for (const end of ends.values()) end();
   await within(neon.done, "the end of its time");
   assert.equal(neon.seen("time_over").length, 1);
+  assert.equal(ends.size, 0, "a guest that ended keeps no timer");
   await until(() => f.view().clients.length === 0, "the ended guest");
 });
 
