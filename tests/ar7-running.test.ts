@@ -395,7 +395,11 @@ test("a chat that he silenced is not asked about, so a lower tier ends its trans
 test("a freeze or a pause holds it at the next piece, and it goes on afterwards", long, async t => {
   for (const side of ["sender", "receiver"] as const) {
     const { a, b } = await sites(t), { ask } = await folderOf(a, 3), stop = (on: boolean) => { if (side === "sender") a.control.held = on ? "frozen" : null; else b.control.takes = on ? "held" : null; };
-    at(a, 1, () => id, () => stop(true));
+    at(a, 1, () => id, () => {
+      stop(true);
+      // The third file waits for the stop. A receiver that is slow to say it would get that one too.
+      a.control.before = async (_, now) => { if (now === 2) await until(() => a.running.talk.channels().length === 0, "the stop", 20_000); };
+    });
     let id = "";
     id = (await ask()).id;
     await stands(a, id, "paused");
