@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
-  Address, Capability, Delivery, Intent, IntentKind, Outcome, Role
+  Address, Capability, Delivery, Intent, IntentKind, Outcome, Role, Tier
 } from "../../../dashboard/src/contracts.js";
 import type {
   ActionOrigin, ActionProvider, DeviceProvider, MessageProvider, SecretProof, Transport
@@ -71,6 +71,7 @@ const waitingLimit = 32;
 const unsureLimit = 1_000;
 const lookAgain = "Check what the current view shows, then retry this same action.";
 const notFollowed = " The message service did not follow. Check Messages.";
+const frozenAlready = "Everything is frozen already. Nothing changed.";
 const reused = "This action was already used for something else. Start it again.";
 const denied = (code: Extract<Outcome, { status: "denied" }>["code"], message: string): Outcome =>
   ({ status: "denied", code, message });
@@ -120,6 +121,8 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   // A freeze or a pause also stops the reports of a chat on another computer.
   const alsoSilent = (done: Done, words: string): Done => ({ ...done, summary: `${done.summary} ${words}` });
   const isFrozen = db.prepare("SELECT frozen FROM task_policy");
+  const storedLimit = db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?");
+  const limitOf = (from: Role, to: Role) => (storedLimit.get(from, to)?.tier ?? null) as Tier | null;
   const waiting = new Map<string, { request: string; answer: Promise<Outcome>; transport?: Transport }>();
   // Who first asked for an action whose outcome is unknown. In memory, the newest ones.
   const unsure = new Map<string, ActionOrigin | undefined>();
@@ -201,7 +204,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       }
       case "replace": return replace(step, intent, taskBar, isRemoteChat);
       case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent);
-      case "route": return route(step, intent);
+      case "route": return route(step, intent, limitOf);
       // In the same transaction, so a revoke never happened without being remembered.
       case "revoke": own?.refuse(intent.agentId); return revoke(step, intent);
       // capabilities() refused these three already when nothing is injected.
@@ -289,10 +292,14 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
 
   function local(intent: Local, request: string, origin?: ActionOrigin): Outcome {
     let done: Done;
+    // A freeze from a remote browser while everything is frozen. No limit may refuse one, so each
+    // could add a row. It leaves none, and everything else that a freeze does still happens.
+    let again = false;
     try {
       done = tasks.batch(tx => {
+        again = intent.kind === "freeze" && intent.enabled && intent.operationId.startsWith("relay:") && tx.policy().frozen;
         const result = perform(tx, intent, origin);
-        ledger.record(intent, request, tx.now, result, origin);
+        if (!again) ledger.record(intent, request, tx.now, result, origin);
         return result;
       });
     } catch (error) {
@@ -302,6 +309,12 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     // without the operator start all chains.
     if (intent.kind === "freeze" || (intent.kind === "unattended" && intent.hours !== null)) forgive();
     if (intent.kind === "revoke" || (intent.kind === "pause" && intent.paused)) forgive(intent.agentId);
+    if (again) {
+      // Without a receipt a repeat does all of this once more, so nothing is owed.
+      const effect = effectOf(intent, undefined), note = !effect || tell(effect.run) ? "" : notFollowed;
+      tell(() => options.invalidate());
+      return confirmed(intent, frozenAlready + note, false);
+    }
     if (intent.kind === "freeze") lastFromAfar = intent.operationId.startsWith("relay:");
     const summary = done.summary + follow(intent.operationId, effectOf(intent, done.primary));
     tell(() => options.invalidate());

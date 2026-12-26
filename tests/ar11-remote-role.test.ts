@@ -91,7 +91,9 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   // What the page and the service know when this set is the one that is sent.
   const both = (sent: typeof stricterSent): [Facts, Facts] => [factsOfView(sent.view(seen()), clock()), roleWith(sent).facts()];
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady, ...more });
-  const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
+  // Here the allowance for free actions never runs out. See ar11-door-limit.test.ts.
+  const free = { browser: { atOnce: 1e6, everyMs: 1 }, together: { atOnce: 1e6, everyMs: 1 } };
+  const access = createAccess({ free, state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
   t.after(() => access.stop());
   const door = access.relay({ mayAct: proofs.allows, why: () => null, sent: stricterSent, history: true });
   const session = door.begin({ id: id(1), expires: f.time.clock() + 30 * 24 * hour })!;

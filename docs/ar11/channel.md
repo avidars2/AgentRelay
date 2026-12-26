@@ -966,6 +966,44 @@ nothing by it.
 The service lets in 8 browsers with 4 pages each. A fifth page takes the place of the page that has been silent
 longest, if that is more than 30,000 ms, and is told `tabs` otherwise.
 
+### Actions without a proof of their own
+
+The limits above count what runs at the same time, and most actions take a few milliseconds. So the service also
+counts them over time, before it asks whether the action is allowed and before it records anything.
+
+| Limit | Value | Beyond it |
+| --- | --- | --- |
+| One browser, all its pages and sign-ins | 10 at once, and one more for every 12 seconds | 429 |
+| All browsers together | 15 at once, and one more for every 6 seconds | 429 |
+
+The numbers are the constant `freeActions` in `src/dashboard/host/access.ts`. An action takes one from each, or from
+neither when one of the two is empty. The connection stays. The answer names which of the two it was, and that this
+attempt did nothing. An earlier attempt of the same action may have worked.
+
+- **What counts:** every action that brings no proof of its own, so also one that an earlier proof covers, one that the
+  rule refuses, one that cannot be read, a repeat, and one from before the first view. Pausing or revoking one chat counts.
+- **What never counts and is never refused for this:** "Freeze all", an action with its own proof, and `revoke_all`, which
+  does not come this way. "Freeze all" and `revoke_all` keep their places.
+- The steady clock fills both. A clock that goes back, stands still or gives no number adds nothing. A start of the
+  service fills everything.
+- The page at the machine has no such limit.
+
+**The same value again.** Each change of a tier, of a role communication limit or of the freeze raises the version of the
+access rules, and that ends the approvals given before it. A remote browser that sends the tier or the limit that is
+stored already gets its receipt, and the version stays. The page at the machine goes on saying who really set the tier.
+"Freeze all" from a remote browser while everything is frozen also keeps the version, and it leaves no row in the
+history. So "Revoke all" with a freeze leaves only the record of the revoke when everything was frozen before. At the
+machine a repeated freeze raises the version, so a "Resume" dialog that was open before it is out of date.
+
+**Every freeze ends what could lift it.** Wherever it comes from, and also when everything is frozen already, it ends
+every time after a proof and every open request for a proof of an action. These requests are only in the memory of the
+service, so no new version is needed. A resume that waits for its touch is refused after it, and the page hears that
+something changed meanwhile. A request for a sign-in stays, because a sign-in lifts nothing. The messages are told of each
+freeze again.
+
+A repeated freeze from a remote browser leaves no receipt, so the same request sent again after a resume freezes again.
+The page never resends it by itself. Only the operator does, after a lost answer.
+
 ### Limits of the relay
 
 | Limit | Value | Beyond it |

@@ -105,6 +105,10 @@ export function createSessions(options: {
     holds(session: Session): boolean {
       return held.some(item => item.session === session && leftOf(item) > 0);
     },
+    // Whether this browser is signed in, whichever of its sign-ins it is.
+    isIn(transport: Transport, id: string): boolean {
+      return on(transport).some(item => item.session.id === id && leftOf(item) > 0);
+    },
     end(session: Session) {
       drop(held.filter(item => item.session === session));
     },
