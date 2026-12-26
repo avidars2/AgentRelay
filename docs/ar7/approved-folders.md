@@ -94,6 +94,9 @@ The first four are looked at before the disk when a named path is in no approved
 folder, 1, 2 and 4 are looked at once a link turns out to lead out. So a chat that may not ask gets its usual answer
 there too, and 51 files in approved folders with such a link among them are answered with `leads_out`.
 
+A question names the message that the chat acts on, when the chat gave its number and really got that message. Otherwise the
+page says nothing about it. At [the limit of transfers](receiving.md) a wish is refused before anything looks at the disk.
+
 When a tier is lowered to A, a transfer that has not started asks. Raising a tier answers no
 question. A freeze holds a transfer back and blocks a yes, and he can still refuse.
 
@@ -112,7 +115,7 @@ afar, without the choice to refuse all further questions, because nothing takes 
 ## What remains
 
 - A folder is known as a cloud folder by common names only.
-- The state of an entry is looked at when the service starts and when a chat uses it, not all the time.
+- The state of an entry is looked at when the service starts, when a chat uses it and when the operator asks for it (`folder_check`), not all the time.
 - When another folder takes the place of an approved one later, the entry goes on working for the new one.
 - A refusal ends with the working session of the chat or by approving the folder. The operator has no action that takes back only the refusal.
 - A chat whose working session does not run when he approves the folder keeps its refusal, also when the session goes on later.

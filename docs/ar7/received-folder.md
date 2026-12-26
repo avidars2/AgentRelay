@@ -1,7 +1,8 @@
 # AR7 · The received folder
 
 Files from the other computer land in one folder of this computer. This piece chooses that folder,
-checks it, takes a transfer into it and cleans up. Nothing in the running program uses it yet. The
+checks it, takes a transfer into it and cleans up. The operator can choose and test it, see [receiving](receiving.md).
+No transfer arrives in it yet. The
 code is in `src/dashboard/transfer/`, mostly `received.ts`, `place.ts` and the last part of
 `disk.ts`. The words are in `dashboard/src/shared/received.ts`.
 

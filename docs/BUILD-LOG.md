@@ -1142,3 +1142,18 @@ It changes only the page and its preview.
 - **Known.** At 390 pixels designs A and B are wider than the window, also in older sections. The menu of design D takes
   several rows there now.
 - **Next.** The received folder and the transfers on the same page.
+
+## 2026-12-26 · AR7, fifth piece, part b: receiving, the received folder and the limit
+
+On the branch `feat/ar7-5b-state`. No transfer runs yet and no chat can ask for one. See [receiving](ar7/receiving.md).
+
+- **Switch.** Receiving is off for each computer until the operator switches it on here. It needs both marks and a
+  folder that passed its test in the same action. It holds for the key and the marks of that moment only.
+- **Folder.** The page can show, test and move the received folder, set the free space, and name or delete a transfer
+  that got no final name. Nothing looks at Downloads before the first action.
+- **Limit.** Chats can take part in 100 transfers in a row, 1 to 1,000. What starts chains of messages again starts this
+  count again too. The count is a stored number, so the times that the record kept after clearing are gone.
+- **Record.** The page at the machine reads it in pages. A line has a name and says who said its state.
+- **Cost.** A message between two chats takes 60 statements and one that ends a wait 93, as before. The new rows are kept in memory for the view.
+- **Not run.** A second real computer, the question of macOS for Downloads, a slow or an outside drive, and Windows.
+- **Next.** Part c joins these rules with the talk between the computers. Until then nothing can start.

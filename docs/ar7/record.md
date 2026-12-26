@@ -1,8 +1,8 @@
 # AR7 · The record of transfers
 
 This piece of AR7 keeps what chats asked to send and what came of it. No transfer exists yet, so
-only questions and their answers fill it. The page does not show it, and no chat has a tool that
-reads it. The code is in `src/dashboard/transfer/record.ts`.
+only questions and their answers fill it. The page at the machine can read it, and no chat has a tool that
+does. The code is in `src/dashboard/transfer/record.ts`.
 
 ## What a line holds
 
@@ -36,7 +36,13 @@ much lies in a folder that it cannot read.
 **The record is no proof.** It is a table in the store of AgentRelay on this computer. Every program that
 runs as the same user can read and change it.
 
-Nothing of the record leaves the computer, and nothing of it goes to a browser yet.
+Nothing of the record leaves the computer. The page at the machine reads it at two addresses, `/api/transfers` for the
+lines and `/api/transfers/files` for one line with its files. They need the session and the proof of
+that page, like the history. An answer holds at most 50 lines or 500 files and stays below 1 MB. The view of the page has
+only a number, `recordVersion`. It changes with the record, so the page knows when to read it again.
+
+A line also says who said its state, this computer or the other one, and it has the name of what was sent. The name is
+taken from the path or the list of the line and is kept no longer than those. A chat gets neither.
 
 ## How long it is kept
 
@@ -50,7 +56,7 @@ for each chat, and the calls in between are added with the next write. When the 
 
 Clearing removes all lines that are over, and leaves one with the time and the number. What waits or
 runs stays. No limit starts again:
-refusals, the hourly counts of now and of the hour before, and the times at which transfers were counted all stay.
+refusals, the hourly counts of now and of the hour before, and the count of transfers all stay.
 Paths of refused questions stay in the list of questions as long as the working session of the chat,
 because a refusal could not hold without them. Those of other ended questions stay there for a day.
 Clearing does not wipe the disk, so parts of old lines can remain in the file of the store or in a backup.
@@ -58,4 +64,5 @@ Clearing does not wipe the disk, so parts of old lines can remain in the file of
 ## The count for the limit
 
 A transfer is counted once, with the time, in the same database step in which it first runs. Going on
-after a break does not count again, and a refused offer never counts. The limit itself comes later.
+after a break does not count again, and a refused offer never counts. The count is one number outside the record.
+See [the limit](receiving.md).
