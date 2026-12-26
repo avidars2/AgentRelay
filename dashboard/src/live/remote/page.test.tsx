@@ -14,8 +14,7 @@ import { protocolVersion } from "../contracts/wire";
 import { createViewStore } from "../state";
 import { connectWorkspace } from "../transport";
 import { accountText, openRemotePage } from "./account";
-import type { BrowserEndOptions } from "./channel";
-import { remoteText } from "./source";
+import { remoteText, type Outside } from "./source";
 
 // Made up, for these tests only.
 const right = "seven quiet herons at noon";
@@ -34,7 +33,7 @@ afterEach(() => {
 });
 
 type Sent = { type: string; body?: string; password?: string; ref?: string; passkey?: { clientData: string } };
-type Wire = { hash: Uint8Array<ArrayBuffer>; sent: Sent[]; options: BrowserEndOptions };
+type Wire = { hash: Uint8Array<ArrayBuffer>; sent: Sent[]; options: Parameters<Outside["open"]>[0] };
 const part = (...data: number[]) => Uint8Array.from(data).buffer;
 const refusal = "This action is not allowed from here. This attempt did nothing.";
 const refused = { type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: refusal } };
@@ -240,6 +239,9 @@ test("a password is typed in the dialog, goes only with the proof, and nothing o
   expect(field()).toHaveValue("");
   expect(field()).toBeDisabled();
   expect(within(dialog()).getByRole("button", { name: /^Waiting/ }).textContent).toBe("Waiting for confirmation");
+  await k.outcome(200, { status: "confirmed", duplicate: false, version: 2, summary: "Approved." });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.documentElement.outerHTML + JSON.stringify(logs.map(log => log.mock.calls.map(call => call.map(String))))).not.toContain(right);
 });
 
 test("after a wrong password the field is there again and empty, and it is gone with a lost connection and with the dialog", async () => {
