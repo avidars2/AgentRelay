@@ -26,12 +26,13 @@ there, and so are these parts of the next three:
   channel are missing, so no browser can be enrolled yet. The step for removing a browser
   and for the revoke is in review and not merged. This item was built on the
   orchestrator's recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
-  owner confirmed A and B and that access returns only at the machine. Point 10 he decided
-  more loosely, so the proofs are to be redone for it. Parts of points 7 and 9 are still
-  assumptions.
+  owner answered points 10, A and B as assumed. He also confirmed that the password
+  brings no access back after a revoke, and he added one-time keys as a way back besides
+  the machine, which are not built. Parts of points 7 and 9 are still assumptions.
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
-  how messages and resumes from there behave. The page is not built, nor is the full
-  view that the owner chose afterwards.
+  how messages and resumes from there behave. The full view that the owner chose
+  afterwards is there too, with the switch for the stricter one. The page at the machine
+  has no control for that switch yet, and the remote page is not built.
 
 Nothing of this is joined into the shipped program, nothing is deployed, and no code of
 AR11 is in main. Items 11.6 to 11.8 are not open. They wait for the first stage of
@@ -125,8 +126,14 @@ says where the password is set that it is weaker. A passkey stays the default.
   why a password is weaker: a false page or a key logger can take it, and it
   does not tie a proof to one approval.
 - **Turned down.** The brief names no alternative.
-- **Added by the owner, 26 December 2026.** The password also counts in a browser that
-  has a passkey, see [point 10](#open).
+- **Answered by the owner, 26 December 2026.** A browser enrolled with a passkey accepts
+  only the passkey. A browser without one uses the password. Earlier that day he had let
+  the password count in both and then took it back, see [point 10](#open).
+- **Decided in principle by the owner, 26 December 2026.** A one-time key may stand in when
+  a passkey is not available or does not work, see [point 10](#open). This is not designed.
+- **Changed by the owner, 26 December 2026.** After five wrong passwords a one-time key also
+  brings a browser back, besides the unlocking at the machine, see [point 9](#open). This is
+  not built.
 
 ### 6. One button revokes all remote access
 
@@ -142,9 +149,10 @@ machine.
   for suspending browsers instead of forgetting them, or for letting the
   password bring access back.
 - **Turned down.** The brief names no alternative.
-- **Changed by the owner, 26 December 2026.** Access returns only at the machine, where
-  the operator chooses each browser that comes back. The password does not bring it back.
-  One-time keys are to become a second way, see [point 9](#open).
+- **Changed by the owner, 26 December 2026.** Access returns at the machine, where the
+  operator chooses each browser that comes back. The password does not bring it back.
+  One-time keys are to become the only other way, and they stay good after a revoke unless
+  the operator cancels them with it, see [point 9](#open). The keys are not built.
 - **Confirmed by the owner, 26 December 2026.** Three things that the step for removal and
   revoke took the strict way. That step is in review and not merged. A changed page
   address, relay address or way of deploying removes every remote browser. "Start over"
@@ -240,7 +248,7 @@ can:
 - use the browser's key for all that the remote role allows without a proof,
   such as new tasks, messages, corrections, cancelling and revoking;
 - take the password when it is typed, and with it give the proofs for approving,
-  resuming and extending;
+  resuming and extending in a browser without a passkey;
 - ask for a passkey touch as if for a sign-in and use it to approve, resume or
   extend. The proof names its action to the service, but the prompt of the device
   does not show it to the operator;
@@ -256,9 +264,10 @@ can:
 
 What holds is the remote role, because the service at home enforces it. Revoking
 at the machine holds too, because a taken password no longer brings access back, see
-[decision 6](#6-one-button-revokes-all-remote-access). The design of the one-time keys
-has to keep it so. The brief says of the
-first two ways that enrolment at the machine, the remote role and "Revoke all
+[decision 6](#6-one-button-revokes-all-remote-access). One-time keys will limit this. A
+review of their design found that a revoke at the machine holds when the keys are cancelled
+with it. Otherwise it holds until the operator types a key into the taken-over page. The
+brief says of the first two ways that enrolment at the machine, the remote role and "Revoke all
 remote access" hold as before. That was true only of the remote role, and it is
 [corrected](#corrected-in-the-brief) there.
 
@@ -341,7 +350,8 @@ revoking and forgetting a machine and a changed key to the life cycle of trust.
 
 The owner's answers are in the [later record](0004-remote-browser-moves.md). They settle
 points 1, 4, 5, 6 and 11 and nearly all of points 2 and 3. On 26 December 2026 he also
-answered points 10, A and B and parts of points 7 and 9, which stand here. Point 8 and the
+answered points 10, A and B and parts of points 7 and 9, which stand here. He also decided
+on one-time keys, see points 9 and 10. Point 8 and the
 rest of 2, 3, 7 and 9 wait for him, and point 12 is for the design of 11.3. Each says which
 issue it has to be answered before.
 
@@ -395,10 +405,10 @@ issue it has to be answered before.
 
    *Before #49*, and for the last option before #48.
 
-   *Answered in part by the owner, 26 December 2026.* Access returns only at the machine, as
-   item 11.4 assumed, so a taken password no longer undoes a revoke. One-time keys are to
-   become a second way, see point 9. **Assumed in 11.4 until he answers:** the first two of
-   the three things are accepted.
+   *Answered in part by the owner, 26 December 2026.* The password brings no access back, as
+   item 11.4 assumed, so a taken password no longer undoes a revoke. Access returns at the
+   machine and, once they are built, with one-time keys, see point 9.
+   **Assumed in 11.4 until he answers:** the first two of the three things are accepted.
 8. **The rest of #51.** Where are the lasting key for `tasks.js client` and
    `coordinate.js join` and the guest's life and turns of decision 12 built? The
    owner moved #51 to AR12, and only the connector has its key. Options, for both
@@ -415,24 +425,44 @@ issue it has to be answered before.
    - Does the password stay as it is after a revoke, or must a new one be set at the
      machine before it brings access back? The second would change decision 6.
 
-   *The first is answered by the owner, 26 December 2026.* Access returns only at the
-   machine, where the operator chooses each browser that comes back, as item 11.4 assumed.
+   *The first is answered by the owner, 26 December 2026.* At the machine the operator
+   chooses each browser that comes back, as item 11.4 assumed.
 
    The other two are still open. **Assumed in 11.4 until he answers:** no password is checked
    while access is revoked, so such tries do not count. The password stays as it is. It
    brings no access back.
 
-   *Decided in principle by the owner, 26 December 2026.* He also wants one-time keys. They
-   are made at the machine, each works once, and a key lets back in only the enrolled browser
-   it is typed into. This is a way back from afar, which item 11.4 had ruled out. Nothing of
-   it is designed. A design note and a security review come first, and the details return to
-   him. The design has to show how a revoke still holds against a
-   [taken-over page](#what-a-taken-over-page-can-do), which could take a key as it is typed.
+   **One-time keys.** *Decided by the owner, 26 December 2026.* They are a way back from
+   afar, which item 11.4 had ruled out.
+   - They are made at the machine, and each works once. A key lets back in only the enrolled
+     browser it is typed into.
+   - They stay good after "Revoke all remote access". Beside the button is a tick, "Also
+     cancel my keys", for when a phone or a key was stolen or the page seems wrong.
+   - While unused keys exist, the machine stays reachable through the relay after a revoke.
+     Only enrolled browsers reach it, and all they can do there is use a key or revoke again.
+     Without keys a revoke stays a full cut.
+   - A key also works after five wrong passwords have ended remote access. So somebody who
+     plays with the phone cannot lock the operator out until he is home. The cost is that
+     somebody with the browser and the keys can guess the password more often.
+   - Bringing access back keeps [a proof of its own](0004-remote-browser-moves.md#16-after-one-proof-most-actions-need-no-other-for-five-minutes).
+     In a browser with a passkey that is the passkey. For the case that it does not work, see
+     point 10.
+
+   Nothing of this is built. A security review of the first design said not to build it yet,
+   and the design is being revised.
 10. **The password in a browser with a passkey** (new). *Answered by the owner,
-    26 December 2026.* A password that was set counts in every enrolled browser, also in one
-    with a passkey. So whoever knows it needs no passkey there. This is looser than item
-    11.4 assumed, and the proofs are to be redone for it. Turned down: only in browsers without a
-    passkey, and a choice for each browser.
+    26 December 2026.* It does not count there. A browser enrolled with a passkey accepts
+    only the passkey, and a browser without one uses the password. Item 11.4 is built this
+    way.
+
+    Earlier the same day he had answered that the password counts in every enrolled browser.
+    He took that back, because the passkey is the user's own choice at the enrolment, and on
+    the condition that the earlier answer was not built yet. It was not.
+
+    *Decided in principle by the owner, 26 December 2026.* A one-time key may stand in when a
+    passkey is not available or does not work. Still open is its form: what one key gives, and
+    whether something else has to be given with it. A design note and a security review come
+    first.
 11. **Extending a running session of tier C** (new). *Answered by
     [decision 9](0004-remote-browser-moves.md#9-one-proof-extends-a-running-working-session-of-tier-c).*
     One proof is enough, without the extra question.
@@ -454,6 +484,12 @@ The owner answered both on 26 December 2026, as item 11.4 had assumed.
   signs out the page at the machine.
 - **B. The link from the terminal.** It does not work through the relay. A remote browser
   gets in only when it was enrolled at the machine.
+
+One ruling of the orchestrator waits for the owner to confirm it. After a changed page
+address or relay address, remote access is revoked and no longer only off. The operator then
+uses "Let back in" at the machine where he would have switched it on. A security review found
+that an older copy of the database could otherwise open access at the old address. This is
+stricter, and it is in the step for removal and revoke, which is not merged.
 
 ## Corrected in the brief
 
