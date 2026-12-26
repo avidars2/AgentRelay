@@ -2431,3 +2431,10 @@ stored numbers or of the view differs from the epic.
 Open for step 5, only at the machine: "Try again" for an access secret that the store did not delete although the
 database holds the revoke. Today only the next start tries it. And a sentence in Settings for damaged numbers without an
 address, because "Start over" needs one.
+
+Checks: both typechecks pass, all 2,164 tests of the full root suite, 889 of them `ar11`, none skipped, and all 1,244 unit
+tests of the dashboard. Two planted faults in a copy were each caught by the new test that belongs to them.
+
+Not run: a real power cut, a browser, a phone, the real credential store and Windows.
+
+Next permitted step: the merge into `epic/ar11`.
