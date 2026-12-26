@@ -83,10 +83,12 @@ export async function joinService({ directory, binary, machine, show, retryAfter
   async function open() {
     clearTimeout(retry);
     // Another user could have taken the place while the service was away.
-    try { endpoint.directory(false); } catch (error) {
+    try {
+      endpoint.directory(false);
+      endpoint.channel("client");
+    } catch (error) {
       throw (error as NodeJS.ErrnoException).code === "ENOENT" ? nobody() : error;
     }
-    endpoint.channel("client");
     return new Promise<void>((resolve, reject) => {
       const next = socket = connect(endpoint.address);
       let step = 0;

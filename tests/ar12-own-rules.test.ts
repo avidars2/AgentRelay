@@ -10,7 +10,7 @@ import { chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { scripted, until } from "./ar4-devices-kit.js";
-import { across, freeze, joins, liar, lied, meanwhile, openRoutes, token, waits, write } from "./ar12-machines-kit.js";
+import { across, freeze, joins, liar, lied, openRoutes, token, waits, write } from "./ar12-machines-kit.js";
 import { appears, mark, own, ownOf, unmark } from "./ar12-own-kit.js";
 import { grant, mallory, marked, open, type State } from "./ar12-own-liar-kit.js";
 import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
@@ -906,7 +906,8 @@ async function held(f: Service, line: Awaited<ReturnType<typeof open>>, grants: 
   return async () => {
     f.time.advance(61_000);
     line.say({ rev, grants: grants.map(item => ({ ...item, left: Math.max(0, item.left - 61_000) })) });
-    await meanwhile([f], () => line.heard()!.seen === rev, "the rest");
+    // No further, or the changes that this used are free again before the test counts on them.
+    await until(() => line.heard()!.seen === rev, "the rest");
   };
 }
 

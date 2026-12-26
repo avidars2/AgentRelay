@@ -4,6 +4,7 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
+import { moveText } from "../../shared/asks";
 import { elsewhere, filesApart, leftOut, notKnown, ownerChecks, taskBar, unsure } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
 import { asWritten } from "../../shared/plain-text";
@@ -271,7 +272,9 @@ function Impact({ action, task, seen, inputs }: {
       const next = findAgent(seen, inputs.target);
       will.push(`Moves ${title} from ${owner} to ${next?.name ?? "the builder you choose"}.`);
       will.push("The new owner must acknowledge it before work continues. Until then the task shows “Changed, awaiting owner”.");
-      will.push("Approval for the work is asked again.");
+      const asking = next && moveText(seen, task, next);
+      if (asking) will.push(asking);
+      will.push("An approval for the work that you gave earlier ends.");
       const there = next ? elsewhere(seen, next) : null;
       if (next && there !== null) will.push(`${next.name} works on ${there}. ${filesApart(there)}`);
       wont.push(`Instruction, revision ${task.revision}, prerequisites and reserved resources stay the same.`);

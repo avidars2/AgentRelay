@@ -8,7 +8,7 @@ import {
 import {
   Refusal, type ByeReason, type Clocks, type Ending, type Timers
 } from "../../../dashboard/src/live/contracts/ends.js";
-import { createResponder, newEphemeral, openFrame, publicBytesOf, sealFrame, type TransportKeys } from "./seal.js";
+import { createEnrolResponder, createResponder, newEphemeral, openFrame, publicBytesOf, sealFrame, type TransportKeys } from "./seal.js";
 
 export type ServiceEndsOptions = {
   // The lasting X25519 key of the service. privateKeyOf makes it from 32 bytes.
@@ -72,6 +72,17 @@ export type ServiceEnd = {
   readonly opened: number;
   readonly ending: Ending | null;
 };
+// One browser with the link of an enrolment, as ServiceEndOptions. It has another question in place
+// of arrived(), so that neither can stand for the other.
+export type EnrolEndOptions = Omit<ServiceEndOptions, "arrived"> & {
+  // The shared key of the link, 32 bytes. It is copied before openEnrolment() returns.
+  psk: Uint8Array;
+  // The browser has the link, and this is its key. H4 of an enrolment, which refuses a key that is
+  // in the list, is for this to check. The rest is as for arrived().
+  enrolling(browserKey: Uint8Array, handshakeHash: Uint8Array): "accept" | "refuse";
+};
+// It has no door and hears no bye. A ServiceEnd is asked for wherever there is a door.
+export type EnrolEnd = Omit<ServiceEnd, "doorStarted" | "goodbye">;
 // Only tests give these. A key is fresh for each connection, so a higher first number
 // repeats nothing.
 export type ServiceSeams = {
@@ -90,7 +101,9 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
   const { key, workspace, clocks, timers } = options;
   if (key.type !== "private" || key.asymmetricKeyType !== "x25519") throw TypeError("The key of the service is a private X25519 key");
   if (workspace.length !== 32) throw TypeError("A workspace id has 32 bytes");
-  const prologue = Buffer.concat([Buffer.from(labels.channel, "latin1"), Buffer.alloc(1), workspace]);
+  const prologueOf = (label: string) => Buffer.concat([Buffer.from(label, "latin1"), Buffer.alloc(1), workspace]);
+  const prologue = prologueOf(labels.channel);
+  const enrolPrologue = prologueOf(labels.enrol);
   const makeKey = seams.ephemeral ?? newEphemeral;
   const seal = seams.seal ?? sealFrame;
 
@@ -108,7 +121,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     stopped = true;
     for (const end of [...live]) end.stop(why);
   }
-  // Oldest first.
+  // Of both kinds of handshake together, oldest first.
   const remembered = new Set<string>();
   // Null when it came before. Only a fresh key keeps an old handshake from working again.
   function freshKey() {
@@ -123,14 +136,29 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     return made;
   }
 
-  function open(connection: ServiceEndOptions): ServiceEnd | null {
+  const open = (connection: ServiceEndOptions) => stopped ? null
+    : begin(connection, createResponder({ prologue, key }), (...of) => connection.arrived(...of), false);
+  function openEnrolment(connection: EnrolEndOptions): EnrolEnd | null {
     if (stopped) return null;
+    const end = begin(connection, createEnrolResponder({ prologue: enrolPrologue, key, psk: connection.psk }),
+      (...of) => connection.enrolling(...of), true);
+    return {
+      receive: end.receive, say: end.say, step: end.step, finish: end.finish, cut: end.cut, closed: end.closed,
+      get waiting() { return end.waiting; },
+      get queued() { return end.queued; },
+      get done() { return end.done; },
+      get opened() { return end.opened; },
+      get ending() { return end.ending; }
+    };
+  }
+  function begin(connection: Omit<ServiceEndOptions, "arrived">, handshake: ReturnType<typeof createResponder>,
+    ask: ServiceEndOptions["arrived"], enrolment: boolean): ServiceEnd {
     const { socket } = connection;
     const started = now();
     let phase: "first" | "third" | "arriving" | "open" | "over" = "first";
     let ending: Ending | null = null;
     const over = () => phase === "over";
-    let responder: ReturnType<typeof createResponder> | null = createResponder({ prologue, key });
+    let responder: typeof handshake | null = handshake;
     let keys: TransportKeys | null = null;
     let timer: unknown;
 
@@ -206,7 +234,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       keys = third.keys;
       phase = "arriving";
       let said: unknown;
-      try { said = connection.arrived(third.browserKey, third.hash); } catch { throw new Refusal("unknown", "H4"); }
+      try { said = ask(third.browserKey, third.hash); } catch { throw new Refusal("unknown", "H4"); }
       if (over()) return;
       if (said !== "accept") {
         // A promise is no answer, and one that fails must not end the program.
@@ -235,11 +263,11 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       if (store < earlyBeats.everyMs) throw new Refusal("beats", 7);
       store -= earlyBeats.everyMs;
     }
-    // Only an action may be larger than the other texts before the door.
+    // Only an action may be larger than the other texts before the door. An enrolment has none.
     function mayComeEarly(text: string, bytes: number) {
       if (++earlyCount > earlyTexts.most) return false;
       try {
-        if (bytes > earlyTexts.bodyBytes && JSON.parse(text)?.type !== "intent") return false;
+        if (bytes > earlyTexts.bodyBytes && (enrolment || JSON.parse(text)?.type !== "intent")) return false;
         return connection.early?.(text, bytes) === true;
       } catch { return false; }
     }
@@ -370,6 +398,8 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     // onEnd can run before this returns, and the end that comes back is then already over.
     // What onEnd throws is swallowed.
     open,
+    // The same for one whose knock is that of an enrolment. Throws for a shared key that cannot be one.
+    openEnrolment,
     // Ends every connection at once and gives no new ones.
     stop: () => endAll({ by: "own" })
   };

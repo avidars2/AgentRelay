@@ -183,6 +183,12 @@ export class Authority {
     return this.changed();
   }
 
+  // The role communication limit from one role to another, if there is one.
+  limit(from: Role, to: Role) {
+    const row = this.db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?").get(from, to);
+    return row ? row.tier as Tier : null;
+  }
+
   route(from: Role, to: Role, tier: Tier | null) {
     const { changes } = tier
       ? this.db.prepare("INSERT OR REPLACE INTO task_routes VALUES (?,?,?)").run(from, to, tier)

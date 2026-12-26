@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, Empty, Facts, TaskChip, Unknown } from "../../components/ui";
 import type { TaskView } from "../../contracts";
+import { askedBefore } from "../../shared/asks";
 import { ago, isOpen, span, type Tone } from "../../shared/format";
 import { elsewhere, filesApart, ownerChecks, taskBar } from "../../shared/elsewhere";
 import { useWorkspace } from "../../shared/workspace";
@@ -48,6 +49,7 @@ function Pending({ task }: { task: TaskView }) {
   const { view, go } = useWorkspace();
   if (!task.pending) return null;
   const approval = view.approvals.find(item => item.taskId === task.id);
+  const before = askedBefore(view, task);
   const stopped = [task.origin, task.owner].map(id => findAgent(view, id))
     .find(agent => agent && (!agent.session || agent.session.expires <= view.now));
   return <div className="callout" data-tone="warn">
@@ -59,7 +61,7 @@ function Pending({ task }: { task: TaskView }) {
               onClick={() => go("Agents", { agent: stopped.id })}>Open {stopped.name} in Agents</button>}</>
       : approval ? <>{approval.action}.{" "}<button type="button" className="task-link"
           onClick={() => go("Approvals", { approval: approval.id })}>Open the approval</button></>
-      : "The request is not in this view."}
+      : "The request is not in this view."}{before && ` ${before}`}
   </div>;
 }
 

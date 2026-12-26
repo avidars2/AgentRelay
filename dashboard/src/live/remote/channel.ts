@@ -5,7 +5,7 @@ import {
   ageMs, beatText, byeReasons, handshakeMs, headerBytes, kinds, labels, largeAgeMs, lastFrame, pauseMs, reportMs, sizes
 } from "../contracts/channel.js";
 import { Refusal, type ByeReason, type Clocks, type Ending, type Timers } from "../contracts/ends.js";
-import { createInitiator, join, openFrame, sealFrame, type BrowserKeys, type Bytes, type TransportKeys } from "./seal.js";
+import { createEnrolInitiator, createInitiator, join, openFrame, sealFrame, type BrowserKeys, type Bytes, type TransportKeys } from "./seal.js";
 
 export type BrowserEndOptions = {
   keys: BrowserKeys;
@@ -25,6 +25,9 @@ export type BrowserEndOptions = {
   // Called once, when everything else is over. What it throws is lost.
   onEnd(ending: Ending): void;
 };
+// The same with the link of an enrolment. psk is its shared key, 32 bytes. It is copied before
+// openEnrolEnd() returns.
+export type EnrolEndOptions = BrowserEndOptions & { psk: Bytes };
 export type Said = {
   // What this browser had opened when the message was handed over.
   readonly seen: number;
@@ -53,6 +56,8 @@ export type BrowserEnd = {
   readonly heard: number;
   readonly ending: Ending | null;
 };
+// It shows no view, so it is neither live nor updating.
+export type EnrolEnd = Omit<BrowserEnd, "page">;
 // Only tests give these. A key is fresh for each connection, so a higher first number
 // repeats nothing.
 export type BrowserSeams = {
@@ -76,10 +81,26 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const byes = new Map<string, ByeReason>(byeReasons.map(reason => [JSON.stringify({ type: "bye", reason }), reason]));
 
-export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams = {}): BrowserEnd {
-  const { clocks, timers, socket, workspace } = options;
-  const subtle = seams.subtle ?? crypto.subtle;
+// What both handshakes need. The label is that of the kind of connection.
+function shakingOf({ keys, servicePublic, workspace }: BrowserEndOptions, label: string, { subtle = crypto.subtle }: BrowserSeams) {
   if (workspace.length !== 32) throw TypeError("A workspace id has 32 bytes");
+  return { subtle, keys, servicePublic, prologue: join(encoder.encode(label), new Uint8Array(1), workspace) };
+}
+export const openBrowserEnd = (options: BrowserEndOptions, seams: BrowserSeams = {}): BrowserEnd =>
+  openEnd(options, createInitiator(shakingOf(options, labels.channel, seams)), seams);
+// Throws for a shared key that cannot be one.
+export function openEnrolEnd(options: EnrolEndOptions, seams: BrowserSeams = {}): EnrolEnd {
+  const end = openEnd(options, createEnrolInitiator({ ...shakingOf(options, labels.enrol, seams), psk: options.psk }), seams);
+  return {
+    receive: end.receive, say: end.say, look: end.look, closed: end.closed, leave: end.leave,
+    get heard() { return end.heard; },
+    get ending() { return end.ending; }
+  };
+}
+
+function openEnd(options: BrowserEndOptions, handshake: ReturnType<typeof createInitiator>, seams: BrowserSeams): BrowserEnd {
+  const { clocks, timers, socket } = options;
+  const subtle = seams.subtle ?? crypto.subtle;
 
   const now = (): Moment => [clocks.wall(), clocks.steady()];
   // The larger of what both clocks say. A clock that gives no number has gone too far.
@@ -95,8 +116,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
   const over = () => phase === "over";
   // When the socket closed, while something that had arrived still waits to be opened.
   let shut: Moment | null = null;
-  let initiator: ReturnType<typeof createInitiator> | null = createInitiator({ subtle, keys: options.keys,
-    servicePublic: options.servicePublic, prologue: join(encoder.encode(labels.channel), new Uint8Array(1), workspace) });
+  let initiator: typeof handshake | null = handshake;
   let keys: TransportKeys | null = null;
   let hash: Bytes = new Uint8Array(0);
   let timer: unknown;

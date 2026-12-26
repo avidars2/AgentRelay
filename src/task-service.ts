@@ -28,7 +28,21 @@ type Job = { -readonly [K in keyof Task]: Task[K] } & Spec & {
   assignmentApproved?: number;
   alternative?: string;
   instructionAuthority?: "operator" | "origin";
+  // The strictest tiers that applied to it so far. work is null until it is sent.
+  under?: { assign: Tier; work: Tier | null };
 };
+
+type Tier = Principal["tier"];
+const strictest = (...tiers: Tier[]) => tiers.reduce((a, b) => b < a ? b : a);
+
+// A question about a task outlives a raise. These only make a check stricter and
+// never get looser again. A task without them, or sent without them, counts as B.
+const assignUnder = (job: Job): Tier => job.under?.assign ?? "C";
+const workUnder = (job: Job): Tier => job.under?.work ?? "B";
+export const heldUnder = (job: Job) => ({ assign: assignUnder(job),
+  work: job.phase === "created" ? job.under?.work ?? null : workUnder(job) });
+// Before a builder accepts it, a task goes to a role.
+const offered = { role: "builder", tier: "C" } as const;
 
 type Actor = Principal | null; // null is reserved for the local operator console
 
@@ -126,12 +140,13 @@ export class TaskService {
     const page = this.journal.latest(bounds.open, bounds.closed);
     const involved = new Set<string>();
     const times: number[] = [];
-    // Tasks between the same two sessions share one tier.
+    // Tasks between the same two sessions share one tier, before what each was under.
     const tiers = new Map<string, Principal["tier"] | null>();
     const tierOf = (job: Job) => {
       const pair = `${job.origin} ${gateOwner(job) ?? ""}`;
       if (!tiers.has(pair)) tiers.set(pair, this.gateTier(job, now));
-      return tiers.get(pair)!;
+      const tier = tiers.get(pair)!;
+      return tier && strictest(tier, gateOwner(job) ? workUnder(job) : assignUnder(job));
     };
     const rows = page.rows.map(({ id, snapshot, evidence }) => {
       const job = snapshot as Job;
@@ -181,13 +196,13 @@ export class TaskService {
     };
   }
 
-  // The narrowest tier behind an approval request. Null after a grant ended.
+  // The narrowest tier between two sessions now. Null after a grant ended.
   private gateTier(job: Job, now: number) {
     try {
       const origin = this.auth.active(job.origin, now);
       const owner = gateOwner(job);
       return this.auth.effective(origin,
-        owner ? this.auth.active(owner, now) : { role: "builder", tier: "C" });
+        owner ? this.auth.active(owner, now) : offered);
     } catch (error) {
       if (error instanceof Denied && error.message === "unpaired") return null;
       throw error;
@@ -258,10 +273,81 @@ export class TaskService {
       (actor.role === "reviewer" && job.phase === "verification" && job.work === "security");
   }
 
-  private assignmentNeedsApproval(sender: Principal) {
-    // Delivery targets a role before a builder session accepts it.
-    const tier = this.auth.effective(sender, { role: "builder", tier: "C" });
-    return needsApproval(tier, "assign");
+  private assignmentNeedsApproval(job: Job, sender: Principal) {
+    const tier = this.auth.effective(sender, offered);
+    return needsApproval(strictest(tier, assignUnder(job)), "assign");
+  }
+
+  // Takes in the tiers that apply to a task as it is handed over. While nobody
+  // owns it, a builder without a running working session counts as B at most.
+  // Otherwise a task that is sent then would never ask a later one at C.
+  private handOver(next: Job, now: number, sending = false) {
+    const sender = this.auth.stored(next.origin);
+    const session = next.owner ?? this.auth.holder("builder");
+    const known = session ? this.auth.stored(session) : null;
+    const builder = known && (next.owner || known.expires > now) ? known
+      : { role: known?.role ?? "builder" as const, tier: strictest(known?.tier ?? "B", "B") };
+    const before = sending && next.under ? next.under.work ?? "C" : workUnder(next);
+    next.under = {
+      assign: strictest(assignUnder(next), sender ? this.auth.effective(sender, offered) : "C"),
+      work: strictest(before, sender ? this.auth.effective(sender, builder) : "B")
+    };
+  }
+
+  // Takes in the tiers between the two that a task has now, before one of them
+  // changes. A session that was revoked had its questions kept at that moment.
+  private keepPair(next: Job, task: Job) {
+    const sender = this.auth.stored(task.origin);
+    if (!sender) return;
+    const builder = task.owner ? this.auth.stored(task.owner) : null;
+    next.under = {
+      assign: strictest(assignUnder(next), this.auth.effective(sender, offered)),
+      work: builder ? strictest(workUnder(next), this.auth.effective(sender, builder)) : next.under?.work ?? null
+    };
+  }
+
+  // The tier between the two of a task by what is stored now, also after a
+  // working session ended. Null without one of them.
+  private storedTiers() {
+    const sessions = new Map<string, Principal | null>();
+    const stored = (id: string) => {
+      if (!sessions.has(id)) sessions.set(id, this.auth.stored(id));
+      return sessions.get(id)!;
+    };
+    const tiers = new Map<string, Tier>();
+    return (job: Job) => {
+      const owner = gateOwner(job);
+      const sender = stored(job.origin), builder = owner ? stored(owner) : offered;
+      if (!sender || !builder) return null;
+      const pair = `${sender.role} ${sender.tier} ${builder.role} ${builder.tier}`;
+      if (!tiers.has(pair)) tiers.set(pair, this.auth.effective(sender, builder));
+      return tiers.get(pair)!;
+    };
+  }
+
+  // Runs a change of tiers. A task that asked before it, and has a looser tier
+  // or none after it, takes in the tier that asked. A hold, a used approval or
+  // an ended session only hides the question, so none of them counts here.
+  private keepQuestions<T>(change: () => T, now: number) {
+    const before = this.storedTiers();
+    const asking = this.journal.unstarted().flatMap(([id, snapshot]) => {
+      const job = snapshot as Job, owner = gateOwner(job), tier = before(job);
+      const floor = owner ? workUnder(job) : assignUnder(job);
+      if (!tier || tier >= floor || (owner && ["spend", "upload"].includes(job.work))) return [];
+      return needsApproval(tier, owner ? job.work : "assign") ? [{ id, job, owner, tier }] : [];
+    });
+    const result = change();
+    const after = this.storedTiers();
+    for (const { id, job, owner, tier } of asking) {
+      const left = after(job);
+      if (left && left <= tier) continue;
+      this.journal.record(id, "keep", {
+        ...job, version: job.version + 1, changedAt: now,
+        under: owner ? { assign: assignUnder(job), work: tier } : { assign: tier, work: job.under?.work ?? null },
+        actor: "operator", action: "keep", policy: this.auth.policy().version, evidence: undefined
+      } as Job);
+    }
+    return result;
   }
 
   private pending(job: Job, now: number, policyVersion: number) {
@@ -270,7 +356,7 @@ export class TaskService {
     try {
       if (job.phase === "created" || job.phase === "delivered") {
         const issuer = this.auth.active(job.origin, now);
-        if (this.assignmentNeedsApproval(issuer) && job.assignmentApproved !== policyVersion) {
+        if (this.assignmentNeedsApproval(job, issuer) && job.assignmentApproved !== policyVersion) {
           return "assignment_approval";
         }
       }
@@ -279,7 +365,7 @@ export class TaskService {
           this.auth.active(job.origin, now), this.auth.active(job.owner, now)
         );
         if (["spend", "upload"].includes(job.work)) return "profile_required";
-        if (needsApproval(tier, job.work) && job.approval !== policyVersion) {
+        if (needsApproval(strictest(tier, workUnder(job)), job.work) && job.approval !== policyVersion) {
           return "work_approval";
         }
       }
@@ -297,16 +383,24 @@ export class TaskService {
           ? { ...actor, primary: this.auth.isPrimary(actor), ...this.auth.policy() }
           : { sessions: this.auth.sessions(now), ...this.auth.policy() };
       case "primary": return this.auth.primary(command.session, now);
-      case "role": return this.auth.assign(command.session, command.role, command.primary, now);
+      case "role": return this.keepQuestions(() => this.auth.assign(command.session, command.role, command.primary, now), now);
       case "freeze": return this.auth.freeze(command.enabled);
-      case "grant": return this.auth.grant(command, now);
+      case "grant": return this.keepQuestions(() => this.auth.grant(command, now), now);
       case "revoke": {
-        const policy = this.auth.update(command.session);
+        const policy = this.keepQuestions(() => this.auth.update(command.session), now);
         // A deleted grant never returns, so its owner can never report.
         return { ...policy, interrupted: this.interruptRunning(command.session, "operator", now) };
       }
-      case "tier": return this.auth.update(command.session, command.tier);
-      case "route": return this.auth.route(command.from, command.to, command.tier);
+      case "tier": {
+        const before = this.auth.stored(command.session)?.tier;
+        const policy = this.keepQuestions(() => this.auth.update(command.session, command.tier), now);
+        return { ...policy, raised: !!before && command.tier > before };
+      }
+      case "route": {
+        const before = this.auth.limit(command.from, command.to);
+        const policy = this.keepQuestions(() => this.auth.route(command.from, command.to, command.tier), now);
+        return { ...policy, raised: !!before && (command.tier ?? "C") > before };
+      }
       case "list": {
         const rows = this.journal.page(command.after ?? 0, 8);
         const policy = this.auth.policy();
@@ -378,6 +472,7 @@ export class TaskService {
     return {
       ...createTask(now), work, resources, requires, timeoutMs, instruction,
       title, repository, milestone, priority,
+      under: { assign: this.auth.effective(issuer, offered), work: null },
       origin: issuer.session, check: requiredCheck(work), action: "create", actor: issuer.session, policy: 0,
       ...(actor ? {} : { instructionAuthority: "operator" as const })
     };
@@ -417,20 +512,22 @@ export class TaskService {
         requireRule(origin);
         const issuer = this.auth.active(task.origin, now);
         requireRule(issuer.role === "orchestrator", "not_orchestrator");
-        if (this.assignmentNeedsApproval(issuer)) {
+        if (this.assignmentNeedsApproval(task, issuer)) {
           requireRule(task.assignmentApproved === policy.version, "approval_required");
         }
         move({ kind: "deliver" });
+        this.handOver(next, now, true);
         break;
       }
       case "accept": {
         requireRule(actor?.role === "builder" && this.auth.isPrimary(actor));
         requireRule(this.auth.distinct(task.origin, actor.session));
         const sender = this.auth.active(task.origin, now);
-        if (this.assignmentNeedsApproval(sender)) {
+        if (this.assignmentNeedsApproval(task, sender)) {
           requireRule(task.assignmentApproved === policy.version, "approval_required");
         }
         move({ kind: "accept", session: actor.session });
+        this.handOver(next, now);
         break;
       }
       case "start": {
@@ -439,7 +536,7 @@ export class TaskService {
         const tier = this.auth.effective(issuer, actor);
         // There is no spending profile or destination registry in AR3.
         requireRule(!["spend", "upload"].includes(task.work), "profile_required");
-        if (needsApproval(tier, task.work)) {
+        if (needsApproval(strictest(tier, workUnder(task)), task.work)) {
           requireRule(task.approval === policy.version, "approval_required");
         }
         for (const dependency of task.requires) {
@@ -454,6 +551,8 @@ export class TaskService {
       }
       case "approve":
         requireRule(!actor);
+        // The task asked, so it asks again for another start.
+        this.keepPair(next, task);
         if (task.phase === "created" || task.phase === "delivered") next.assignmentApproved = policy.version;
         else {
           requireRule(task.phase === "accepted", "invalid_transition");
@@ -486,6 +585,7 @@ export class TaskService {
         delete next.report;
         delete next.approval;
         delete next.assignmentApproved;
+        if (task.phase !== "created") this.handOver(next, now);
         break;
       case "block":
       case "conflict":
@@ -509,7 +609,9 @@ export class TaskService {
         const successor = this.auth.active(command.target, now);
         requireRule(successor.role === "orchestrator");
         if (task.owner) requireRule(this.auth.distinct(successor.session, task.owner));
+        this.keepPair(next, task);
         next.origin = successor.session;
+        if (task.phase !== "created") this.handOver(next, now);
         delete next.assignmentApproved;
         delete next.approval;
         break;
@@ -519,7 +621,9 @@ export class TaskService {
         const target = this.auth.active(command.target, now);
         requireRule(target.role === "builder" && target.session !== task.owner);
         requireRule(this.auth.distinct(task.origin, target.session));
+        this.keepPair(next, task);
         next.owner = target.session;
+        this.handOver(next, now);
         next.phase = "correction";
         delete next.approval;
         break;

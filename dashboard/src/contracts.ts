@@ -102,8 +102,9 @@ export type CodexSearch = {
   folders?: { folder: string; here: boolean; chats: { id: string; name: string | null }[] }[];
   // On Windows nobody can tell here who may change a program.
   unchecked?: true;
-  // Found and never started, with the reason.
-  refused: (Pick<CodexProgram, "program" | "from"> & { why: string })[];
+  // Found and never started, with the reason. launcher: the .cmd of npm on Windows, so
+  // Codex is installed.
+  refused: (Pick<CodexProgram, "program" | "from"> & { why: string; launcher?: true })[];
 };
 export type WakeCount = {
   // Day of the service's own calendar, as 2026-12-24.
@@ -313,6 +314,9 @@ export type TaskView = {
     "profile_required" | "inactive_grant" | null;
   overdue: boolean;
   changedAt: number;
+  // The strictest tiers that applied to an open task so far. It asks as these
+  // say, also after a tier or limit was raised. work is null until it is sent.
+  under: { assign: Tier; work: Tier | null } | null;
 };
 
 export type Approval = {

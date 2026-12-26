@@ -2,6 +2,7 @@ import { useState } from "react";
 import { roles, type Agent, type Role, type TaskView, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field, TaskChip } from "../../components/ui";
+import { moveText } from "../../shared/asks";
 import { aboutTasks, elsewhere, filesApart, primaryBar, roleTexts } from "../../shared/elsewhere";
 import { waitLimit } from "../../shared/format";
 import { roleThere } from "../../shared/own";
@@ -195,6 +196,7 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
               <span>{task.title} <TaskChip task={task} />
                 {!moving.includes(task.id) && lapsed.includes(task.id) && <small>This task changed since you
                   chose it. Choose it again if it should still move.</small>}
+                {moving.includes(task.id) && <small>{moveText(seen, task, next)}</small>}
                 {caution && <small>{caution}</small>}</span>
             </label>;
           })}

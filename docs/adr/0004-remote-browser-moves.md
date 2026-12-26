@@ -204,6 +204,8 @@ before, as it does today.
 
 - **Reason.** The code that ends them lies outside the work on the remote role and
   gets a review of its own.
+- **Since [#165](https://github.com/avidars2/AgentRelay/issues/165).** An approval counts for
+  one start. A task that asked because of a stricter tier asks again before another start.
 - **Turned down.** The question named no alternative.
 
 ### 11. "Freeze all" is offered before the page has loaded the workspace
@@ -252,6 +254,9 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
 - **Reason.** A builder of tier C needs an approval only before it deploys or does
   destructive work. With a free task, somebody with the unlocked phone could have it push
   and merge without any proof.
+- **Since [#165](https://github.com/avidars2/AgentRelay/issues/165).** A task keeps the
+  strictest tiers that applied to it. A push or merge that was sent while its builder had
+  tier A or B asks before each start, also after that builder is raised to tier C.
 - **Turned down.** Keeping it free. A proof for every task.
 - **Confirmed later the same day.** A new instruction for a task that an agent of tier C
   has costs one proof too. So does one for a task whose owner has no access any more or is
@@ -262,8 +267,9 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
   builder's own tier counts, and a task costs a proof while nobody is the primary builder.
 - **What stays free.** A message to a builder of tier C, and one to the orchestrator, who
   can make and send a task himself. Both may act on it. A handoff from one builder of
-  tier C to another is free too, and the new one reads the note that comes with it. So the
-  proof makes misuse harder and does not rule it out.
+  tier C to another is free too, and the new one reads the note that comes with it. A task
+  that asked before the handoff still asks after it. So the proof makes misuse harder and
+  does not rule it out.
 - **What it does not reach.** A task that was sent for free while its builder had tier B
   stays there when the machine raises the builder to tier C later. Then the builder can
   push and merge without asking. Somebody with the unlocked phone can prepare that:
@@ -273,6 +279,10 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
   browser. Before remote access can be turned on, the button for it has to say how many of
   the builder's open tasks were sent or changed from a remote browser. So does the button
   that makes a builder of tier C the primary one. Neither is built.
+- **Note to this condition, since #165.** A push or merge among those tasks now asks before it
+  starts, also after the raise. The condition stays until the owner says otherwise. It is about
+  all open tasks that were sent or changed from a remote browser, so also about work that a
+  builder of tier B or C does without asking, such as an edit.
 
 ### 16. After one proof most actions need no other for five minutes
 
@@ -373,7 +383,9 @@ These are no decisions of the owner. He can change each of them.
 - **A task costs a proof while nobody is the primary builder.** Whoever takes the role next
   gets it, and that can be a builder of tier C.
 - **The builder's own tier counts** for decision 15. What the role communication limits or
-  the tier of the orchestrator make of it can be more tomorrow.
+  the tier of the orchestrator make of it can be more tomorrow. The tiers that a task keeps
+  since #165 make no move free: sending one to a builder of tier C costs a proof, also when
+  the task will ask anyway.
 - **A confirmed secret stays at the machine** when it would go to another computer or to a
   role that nobody holds, and when the browser did not get the name of a reader whole.
 - **What one proof covers**, see [below](#what-one-proof-covers), but for the entries that

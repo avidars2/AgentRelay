@@ -6,16 +6,7 @@ export const tierNames: Record<Tier, string> = { A: "Supervised", B: "Delegated"
 // Every role starts here until the operator changes it.
 export const defaultTier: Tier = "B";
 
-// The first tier that does this work without asking. Null: every tier asks.
-// Only explains the tiers. The service decides, and the tests compare both.
-const freeFrom: Record<Work, Tier | null> = {
-  research: "B", documentation: "B", edit: "B", security: "B", build: "B", commit: "B", assign: "B",
-  push: "C", merge: "C", upload: "C", spend: "C", deploy: null, destructive: null
-};
-export function asks(tier: Tier, work: Work) {
-  const from = freeFrom[work];
-  return from === null || tier < from;
-}
+export { asks } from "../../shared/asks";
 // Rows of the permission defaults in docs/design-interview.md. noProfile: a task of this kind starts
 // at no tier, and a chat is told to ask before it, so no tier shows it as allowed.
 export const matrix: { label: string; work: Work[]; noProfile?: true }[] = [

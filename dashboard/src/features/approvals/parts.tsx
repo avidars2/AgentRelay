@@ -5,7 +5,9 @@ import { useWorkspace } from "../../shared/workspace";
 import { tiers } from "./model";
 
 // Every change of tiers, limits or freeze ends approvals given under the old rules.
-export const approvalsEnd = "Approvals you gave for work that has not started end. Those requests come back to you.";
+export const approvalsEnd = "Approvals you gave for work that has not started end. If the work still needs one, the request comes back to you.";
+// A raise answers no question that is open or that an earlier tier asked.
+export const stillAsks = "A task that waits for your approval now, or needed it when it was sent, still asks.";
 
 // For inside a dialog, which keeps the view it was opened with.
 export function Outdated({ seen, taskId }: { seen: WorkspaceView; taskId?: string }) {
