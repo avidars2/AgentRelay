@@ -374,6 +374,9 @@ how many actions were covered so far. It never holds the value. Every page of th
 `account` when the time begins or ends and after each covered action. When a clock was set or the
 minutes were changed, it can come up to one beat later.
 
+When the action of the proof itself gets status 401 or 403, the time that `window` began is over again,
+and an `account` says so.
+
 `end_window` ends the time for all pages of that browser. It needs no value. An `account` answers
 it, also when there was nothing to end.
 

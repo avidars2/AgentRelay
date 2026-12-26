@@ -2493,3 +2493,25 @@ assertion, four of them only after tests or the planted fault itself were correc
 Not run: a browser, a phone, a real passkey, the real credential store, Windows, and anything in the assembled program.
 
 Next permitted step: the security review of this step, then the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step A: fixes after the security review
+
+Scope: the findings of the review of step A and of a second reader. It is still not joined to the program.
+
+- The minutes and the listener for a freeze are now one option, `covering`. The windows register the listener themselves
+  before the door is taken. Without the option there are no windows, and a registration that throws leaves no door. This
+  replaces the note in the entry of step A that the joining step has to connect the freeze.
+- 120 minutes are the most in `window.ts` too. Any other value than a whole number from 0 to 120 counts as 0.
+- When the door refuses the proven action itself with 401 or 403, the time that this proof began ends. When only the action
+  layer denies the action, the time stays.
+- The shown end never says more than the steady clock leaves. Before, a clock that was set back made it too late.
+- At a reload the page loses the value, and the service keeps the time until its end. The page slice has to send
+  `end_window` after a reload, so that a reload ends the minutes as decision 16 says.
+
+Checks: both typechecks pass, all 2,199 tests of the full root suite, 924 of them `ar11`, none skipped, and all 1,271
+unit tests of the dashboard. 18 planted faults, one at a time in a copy of the built files, were each caught by a failed
+assertion.
+
+Not run: a browser, a phone, a real passkey, the real credential store, Windows, and anything in the assembled program.
+
+Next permitted step: the check of these fixes, then the merge into `epic/ar11`.
