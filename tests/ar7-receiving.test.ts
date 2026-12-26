@@ -339,7 +339,7 @@ test("the page sees what became of the folder, and what lies in it", slow, async
   assert.deepEqual([f.view().holds, f.view().strange, f.view().testedAt], [null, [], f.time.now]);
   const id = await f.part();
   assert.equal(await f.actions.name(id), true);
-  await f.quiet();
+  await until(() => f.view().holds, "the weight of what lies there");
   assert.deepEqual(f.view().holds, { transfers: 1, bytes: 9, oldest: f.time.now, whole: true });
   // The folder goes away and comes back.
   renameSync(f.place, f.at("aside"));
@@ -407,6 +407,7 @@ test("a transfer without a final name gets it or is deleted, and only such a one
   assert.equal(await f.actions.remove(two), true);
   await f.quiet();
   assert.deepEqual([f.view().unnamed, readdirSync(f.place).filter(name => !name.includes(three)).length], [[], 1]);
+  await until(() => f.view().holds, "the weight of what lies there");
   assert.equal(f.view().holds!.transfers, 1);
 });
 
