@@ -1105,6 +1105,10 @@ No chat can ask yet, so a question appears only in the preview scenario "Your ow
 - **Taking back a yes.** A yes that nothing has started on can be taken back until it ends. The service treats
   that as a refusal of the place, and the dialog says so.
 - **Preview.** Refusing all questions of a chat no longer drops a yes for another of its transfers, as in the service.
+- **After review.** A dialog with a box now starts on the button that leaves things as they are, and Enter in the box
+  or a held Enter sends nothing. This holds for every dialog of the dashboard. A long dialog can be scrolled with the
+  keyboard. The name of a file stands on a line of its own, apart from our words, because a chat can choose it. The
+  folder to add stands first. A yes taken back too late says that the transfer may have started.
 - **Not run.** A question from a real chat, and Windows.
 - **Known.** At 390 pixels the status bar of design A is wider than the window. This piece did not cause it.
 - **Next.** The page "Files", with the approved folders first.

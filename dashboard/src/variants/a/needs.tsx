@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Chip, Empty, TaskChip } from "../../components/ui";
+import { Chip, Empty, GivenName, TaskChip } from "../../components/ui";
 import { AgentChats } from "../../features/agents";
 import { useMachineChoice } from "../../features/machines";
 import type { Alert } from "../../features/notifications/alerts";
@@ -27,6 +27,7 @@ function Item({ alert }: { alert: Alert }) {
     <span className="cc-need-top"><Chip tone={alert.tone}>{alert.label}</Chip>
       {alert.at !== null && <span className="cc-time">{ago(view, alert.at)}</span>}</span>
     <strong>{alert.title}</strong>
+    {alert.given && <GivenName name={alert.given} />}
     {alert.detail && <span className="cc-need-detail">{alert.detail}</span>}
   </button></li>;
 }

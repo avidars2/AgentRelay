@@ -102,6 +102,8 @@ export type Strip = {
   tone: Alert["tone"];
   label: string;
   title: string;
+  // See Alert: never part of a sentence.
+  given?: string;
   detail: string | null;
   at: number | null;
   // What `at` is: a time of the item, or only a time that belongs to it.
@@ -188,7 +190,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
   const taskOf = (id: string | null | undefined) => open.find(task => task.id === id);
 
   const drafts = alerts.map((alert): Draft => ({
-    key: alert.key, label: alert.label, title: alert.title, detail: alert.detail, target: alert.target,
+    key: alert.key, label: alert.label, title: alert.title, ...alert.given && { given: alert.given }, detail: alert.detail, target: alert.target,
     at: alert.at ?? view.messages.find(item => item.id === alert.target.selection.message)?.at ?? null,
     // A stop that nobody confirmed is an outcome that nobody knows.
     tone: taskOf(alert.target.selection.task)?.phase === "cancelling" ? "unknown" : alert.tone,
