@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { bytesOf, checkRecord, readMs, readRecord, recordPlace, type StoredRecord } from "./keys";
-import { knock, madeRecord, text43, twoClocks, workspace } from "../../../e2e/support/remote-tab";
+import { browserId, knock, madeRecord, text43, twoClocks, workspace } from "../../../e2e/support/remote-tab";
 
 type Request = { result?: unknown; transaction?: { abort(): void }; onupgradeneeded?(): void; onsuccess?(): void; onerror?(): void };
 // As much of IndexedDB as reading needs. It writes down what was asked of it.
@@ -44,7 +44,7 @@ test("the record is read as #49 stores it, only read, and the database is closed
   const stored = await madeRecord();
   const { factory, log } = storage({ ...stored, name: "Phone", epoch: 3 });
   const found = await readRecord(factory, real);
-  expect(found).toEqual({ keys: { privateKey: stored.privateKey, publicKey: stored.publicKey }, servicePublic: stored.servicePublic, workspace, knock });
+  expect(found).toEqual({ keys: { privateKey: stored.privateKey, publicKey: stored.publicKey }, servicePublic: stored.servicePublic, workspace, knock, browser: browserId });
   expect(log).toEqual(["open agentrelay-remote", "readonly browser", "get this", "close"]);
 });
 
