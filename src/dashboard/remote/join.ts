@@ -240,6 +240,8 @@ export function join(options: JoinOptions, seams: JoinSeams, makeLink: (options:
     // For the page at the machine alone: who has a time after a proof now, and "End now".
     windows: { list: () => browsers?.windows.list() ?? [], end: (browser: string) => browsers?.windows.end(browser) ?? false },
     link: linkNow,
+    // The public name of this service at the relay, while there is a link. For whoever sets up the relay.
+    workspace: () => link?.remote.workspace ?? null,
     // Once the door is taken. When access was on, it comes back here. Never rejects.
     start,
     // For good. Repeated calls share one stop.

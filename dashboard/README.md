@@ -134,6 +134,10 @@ done, run them from `dashboard/` with
 `npx playwright test -c e2e/integration.config.ts`. They use port 4194, or the one
 in `AGENTRELAY_E2E_PORT`. More is in [verification](../docs/ar4/verification.md).
 
+`npx playwright test -c e2e/path.config.ts` runs the path of remote access in the same way: the page
+at the machine, the service, the real relay and a second browser with a virtual passkey. It uses the
+practice workspace of `try/`, which is for a try by hand on one computer and no part of the program.
+
 ## For contributors
 
 - `src/variants/a` to `d` hold the designs, `src/features` the shared sections

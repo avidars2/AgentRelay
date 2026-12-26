@@ -2953,6 +2953,50 @@ and one makes no difference because a second guard holds.
 Next permitted step: the merge of this step, then 7d. The pages need words for `bad_address` and `broken` before step
 5b can be merged on top.
 
+## 2026-12-26 · AR11.4, step 7d, first half: a practice try, and remote access in Chromium
+
+Scope: the starter for the first try on one computer, and the browser run of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) as far as it goes without the pages that are not in yet.
+
+- **The starter** is in `try/`, outside the program. `node dist/try/main.js` starts the service on a practice
+  workspace with made-up agents and tasks, and the real relay as a process beside it, on loopback only. It takes only
+  a folder that is new, empty or its own. Ctrl+C ends all of it, and the relay ends also when the command is killed.
+- **The gate.** Nothing that ships names that folder, and the shipped program runs from a copy without it. The
+  starter is the one place outside the tests that gives `remoteAccess` and `localPage`.
+- **The browser run** `dashboard/e2e/path.config.ts` has two browsers: the machine, and the phone behind the relay with
+  a virtual passkey. It shows the page of the relay, Off and On, Off without a relay, a link that breaks, and
+  the return after a restart of either program. What a page will do later is marked `STAND-IN`.
+- The assembly returns the public name of the service at the relay, for whoever sets up a relay.
+
+Checks: both typechecks, the 7 tests of the new browser run, all 2,423 tests of the full root suite, 1,080 of them `ar11`,
+none skipped, and all 1,460 unit tests of the dashboard. 19 planted faults: 15 were caught at once. 4 only made a test
+hang, so the tests got limits and clean up after themselves, and now all 4 fail.
+
+After the review of this half:
+
+- The folder check compares folders by device and file number, because a Mac knows one folder under several
+  names. It also refuses links in the state of a practice.
+- The practice has its own name in the credential store. A test shows that the entries of a real workspace and of
+  linked computers stay the same, whatever the practice does.
+- The practice relay holds both addresses of `localhost`. A relay that never answers ends the start after ten seconds,
+  and Ctrl+C ends the command at any time.
+
+Checks after that: both typechecks, the 7 tests of the browser run, all 2,430 tests of the full root suite, 1,087 of them
+`ar11`, none skipped, and all 1,460 unit tests of the dashboard. 21 more planted faults: 19 were caught, one only
+made a test hang and is caught since the test was fixed, and one makes no difference because a second guard holds.
+
+**With steps 5b, 5c and 6c merged in.** The page has its own `remoteAccess`, a request to the route of remote access. So
+the test of the gate keeps its exact list for the service, and shows that no file and no configuration of the page
+leads outside the dashboard. The browser run looks for the new words of the phone. Checks: both typechecks, 7 of 7 of
+the browser run and 2,467 of 2,467 root tests. Three planted faults were each caught.
+
+The form in Settings takes no address at `http://localhost`, so the first try cannot be done by clicks yet. The second half
+changes that, for the starter alone.
+
+Not run: the real credential store, a real passkey, Safari, Firefox, Windows. No browser was enrolled in this run.
+
+Next permitted step: the review of this half. The second half needs the pages in Settings and on the phone.
+
 ## 2026-12-26 · AR11.5: what the view did not say yet
 
 Slice 4 of the page for a remote browser. Three facts are new in the view:
