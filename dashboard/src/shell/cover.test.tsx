@@ -99,6 +99,33 @@ test("a covered action names the versions of the view that he read, and not thos
   expect(calls).toEqual([[view.version - 1, view.policyVersion - 1]]);
 });
 
+test("a browser with a password has no field while the time runs, and sends without one", async () => {
+  const page = await at("Approvals pending", "Approvals");
+  await proving(page);
+  // The double knows only passkeys, so from here on it says that this browser has a password.
+  const { proof } = page.source, prepare = proof.prepare.bind(proof), field = () => within(dialog()).queryByLabelText("Your password");
+  proof.method = () => "password";
+  proof.prepare = async intent => {
+    const request = await prepare(intent);
+    return "refused" in request ? request : { ...request, method: "password" };
+  };
+  await ask(build);
+  expect(dialog()).toHaveTextContent(inTime);
+  expect(field()).toBeNull();
+  await send();
+  await gone();
+  expect([page.covered.length, page.asked.length]).toEqual([1, 1]);
+  // What is never covered has the field, and so has a dialog in which the time ends.
+  await ask(deploy);
+  expect(field()).not.toBeNull();
+  await user.keyboard("{Escape}");
+  await ask(/Start research work/);
+  expect(field()).toBeNull();
+  await act(async () => { await page.source.cover.end(); });
+  expect(field()).not.toBeNull();
+  expect(isOff(button(yes, dialog()))).toBe(true);
+});
+
 test("End now ends it for the next action", async () => {
   await proving(await at("Approvals pending", "Approvals"));
   await user.click(button("End now", strip()!));
