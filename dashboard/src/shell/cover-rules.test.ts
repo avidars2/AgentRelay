@@ -1,8 +1,8 @@
 // The page's side of the minutes after a proof. The service decides, and the page only follows it.
 import { expect, test } from "vitest";
 import type { Intent, Outcome } from "../contracts";
-import { chooseLeaving, createCover, endsOnLeaving, wasReloaded, type CoverTime, type Told } from "./cover";
-import { changedMeanwhile, remoteProofNeeded } from "./remote-role";
+import { chooseLeaving, createCover, endsOnLeaving, wasReloaded, type CoverTime, type Told } from "../shared/cover";
+import { changedMeanwhile, remoteProofNeeded } from "../shared/remote-role";
 
 const first = "a".repeat(43), second = "b".repeat(43);
 const time: CoverTime = { until: 900_000, count: 0 };
