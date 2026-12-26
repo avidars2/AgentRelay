@@ -57,13 +57,14 @@ export function initiator(key: KeyObject, workspace = Buffer.from(room.workspace
   const first = Buffer.concat([publicOf(own), seal(none)]);
   return {
     first,
-    third(second: Uint8Array) {
+    // shown is the public key it claims to have. Without the private one it proves nothing.
+    third(second: Uint8Array, shown = publicOf(key)) {
       const theirs = second.subarray(0, 32);
       mix(theirs);
       mixKey(own, theirs);
       createDecipheriv("aes-256-gcm", k, iv()).setAAD(h).setAuthTag(second.subarray(32)).final();
       mix(second.subarray(32));
-      const name = seal(publicOf(key));
+      const name = seal(shown);
       mixKey(key, theirs);
       const message = Buffer.concat([name, seal(none)]);
       const t = mac(ck, none), toService = mac(t, Uint8Array.of(1));
@@ -78,8 +79,10 @@ export function createCarrier(tell: Dialled) {
   const lefts: (() => void)[] = [];
   let waiting = 0;
   const at = { held: false, finished: false, isCut: false };
+  // A relay that stands between two real ends hears each message here.
+  const hears: { item: ((item: FromService) => void) | null } = { item: null };
   return {
-    sent, at, lefts,
+    sent, at, lefts, hears,
     // What the service has to count for the messages that are held.
     get waiting() { return waiting; },
     carrier: {
@@ -94,6 +97,7 @@ export function createCarrier(tell: Dialled) {
           lefts.push(() => { waiting -= cost; left(); });
         }
         else left();
+        hears.item?.(item);
       },
       finish() { at.finished = true; },
       cut() { at.isCut = true; }

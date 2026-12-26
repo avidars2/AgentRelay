@@ -1,9 +1,10 @@
 import { Guard, type RemoteParts, type Ticket } from "./guard.js";
 import { entryOf, matches, newSalt, passwordBytes, slowHash, usable, weakness, type SlowHash, type Weak } from "./password.js";
 import { Permit, type Files } from "./permit.js";
-import { keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Stored, wholeTime } from "./records.js";
-import { entryNames, knockOf, newSecret, pinSealHolds, sealHolds, sealOf, Secrets, type EntryNames, type Read } from "./secrets.js";
-import { checkProof, partyOf, type Asserted } from "./webauthn.js";
+import { keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Passkey, type Stored, wholeTime } from "./records.js";
+import { entryNames, knockOf, newSecret, pinSealHolds, pinSealOf, sealHolds, sealOf, Secrets, type EntryNames, type Read } from "./secrets.js";
+import { alike, nameOf } from "./enrol-link.js";
+import { checkProof, partyOf, type Asserted, type Party } from "./webauthn.js";
 
 export type StateOptions = Omit<RemoteParts, "freezeAll"> & {
   clock?: () => number;
@@ -18,6 +19,9 @@ export type StateOptions = Omit<RemoteParts, "freezeAll"> & {
   // once for each one and after the write. Whoever holds sessions ends that of
   // this browser here. When it throws, the log says "session_not_ended". stop() does not call it.
   onLost?: (browser: string) => void;
+  // Called in the turn in which a good proof of a browser was stored, also the first one at its
+  // enrolment. What it throws is swallowed, because the proof is stored by then.
+  onProven?: (browser: string) => void;
 };
 
 export type Why =
@@ -40,7 +44,10 @@ export type Why =
   | "refused"
   | "no_password"
   // Another password of this browser is being looked at, or too many of all.
-  | "busy";
+  | "busy"
+  // For an enrolment: all places are taken, the key or the passkey is known already, or the
+  // name is none or belongs to another browser.
+  | "full" | "known" | "name" | "name_taken";
 export type Result = { ok: true } | { ok: false; why: Why; browser?: string };
 // at: when it was proven, as it is stored.
 export type Proven = { ok: true; at: number } | { ok: false; why: Why };
@@ -62,11 +69,27 @@ const holds = (end: End) => end.held || end.database || end.gone || (end.destroy
 // pass belongs to the password. Null: there is none, or its entry cannot be used.
 type Keys = { key: string; room: string; access: string; pass: string | null };
 export type PasswordSet = { ok: true } | Failed | { ok: false; why: "weak"; weak: Weak };
+// A browser that is not enrolled yet. The knock is that of its pin, which stays in the state.
+export type NewBrowser = { readonly id: string; readonly knock: string };
+export type Wanted = {
+  name: string;
+  // 64 hex characters, the form that an arrival is compared with.
+  key: string;
+  // Null: it uses the password.
+  passkey: Passkey | null;
+  // When the passkey was used for the first time. 0 for a password.
+  provenAt: number;
+  // The browser whose place it takes.
+  replaces: string | null;
+};
 type Loaded = { keys: Keys; pins: Map<string, string>; unusable: string[] };
 type Failed = Extract<Result, { ok: false }>;
 
 // Of all browsers together.
 export const mostTries = 5;
+// Also those that are suspended, because each of them can be let back in. The host has as many
+// places for sessions, and a session stays when the last page closes.
+export const mostBrowsers = 8;
 const repeatMs = 60_000;
 // The times of the last connection and the last use are written at most this often.
 const useMs = 60_000;
@@ -94,6 +117,10 @@ export class RemoteState {
   readonly #slowHash: SlowHash;
   readonly #localPage: boolean;
   readonly #onLost: NonNullable<StateOptions["onLost"]>;
+  readonly #onProven: NonNullable<StateOptions["onProven"]>;
+  // The pins of browsers that nobody has confirmed. They are in no store, and each is gone
+  // with the object that newBrowser() gave.
+  readonly #unconfirmed = new WeakMap<NewBrowser, string>();
   // One hash at a time, because each takes 128 MiB. machine: those of a new password.
   readonly #line = { machine: [] as (() => Promise<void>)[], remote: [] as (() => Promise<void>)[] };
   #hashing = false;
@@ -129,6 +156,7 @@ export class RemoteState {
     this.#slowHash = options.slowHash ?? slowHash;
     this.#localPage = options.localPage === true;
     this.#onLost = options.onLost ?? (() => {});
+    this.#onProven = options.onProven ?? (() => {});
     this.#names = entryNames(self);
     this.#records = new RemoteRecords(db);
     this.#secrets = new Secrets(credentials, this.#names.ours);
@@ -140,7 +168,7 @@ export class RemoteState {
     this.#unsound = !sound;
     this.#foreign = !whole;
     this.#stored.self.leftovers = this.#stored.self.leftovers.filter(this.#names.ours);
-    this.guard = new Guard(() => ({ mode: this.mode, epoch: this.epoch, state: id => this.#find(id)?.state }));
+    this.guard = new Guard(() => ({ mode: this.mode, epoch: this.epoch, state: id => this.#find(id)?.state }), () => this.#report("watcher_failed"));
   }
 
   get mode() { return this.#stored.self.mode; }
@@ -157,6 +185,16 @@ export class RemoteState {
   browser(id: string): Browser | null { return structuredClone(this.#find(id) ?? null); }
   // Without one every browser with a password is suspended.
   get hasPassword() { return this.#stored.self.password !== null; }
+  // Whether a password could be right now: access is open, one is set, and its entry is there.
+  get passwordWorks() {
+    const { password } = this.#stored.self;
+    return Boolean(this.#keys?.pass) && password !== null && usable(password);
+  }
+  // Where the page is served from. Null while that is no address that a passkey can belong to.
+  get party(): Party | null {
+    const { addresses } = this.#stored.self;
+    return addresses && partyOf(addresses.page, this.#localPage);
+  }
   log() { return this.#records.log(); }
   // Null while access is closed.
   serviceKeys() { return this.#keys && { key: this.#keys.key, room: this.#keys.room }; }
@@ -275,6 +313,8 @@ export class RemoteState {
     const destroyed = this.#destroyPermit();
     if (end) end.destroyed ||= destroyed;
     if (this.#stopped || this.#unsound) return { permit: false, database: false, store };
+    // The operator has answered a damaged row. The mode stays, so this opens nothing.
+    if (this.#foreign) this.#save(this.#stored);
     return { permit: end !== null && end.destroyed && end.counts, database: !end || end.held || end.database, store };
   }
 
@@ -550,10 +590,14 @@ export class RemoteState {
     browser.seal = sealOf(pin, access, self.addresses!.page, browser, self.password?.number ?? null);
   }
 
-  // At the machine only. It takes effect in this turn. The answer waits for the store.
-  async remove(id: string): Promise<Removed | null> {
+  // At the machine only. It takes effect in this turn. The answer waits for the store. Null:
+  // there is no such browser. While the database is damaged nobody gets in, and a write would
+  // open it again, so the operator has to revoke, switch off or start over first. Numbers that
+  // are none are never written over, so there a removal goes on and takes the pin.
+  async remove(id: string): Promise<Removed | Failed | null> {
     const row = this.#find(id);
     if (this.#stopped || !row || row.state === "removed") return null;
+    if (this.#foreign && !this.#unsound) return no("damaged");
     const pin = this.#names.pin(id), { mode } = this.#records.saved;
     this.guard.changed(id);
     this.#pins.delete(id);
@@ -721,9 +765,8 @@ export class RemoteState {
 
   // The place 7. It waits for nothing, and looks all the same.
   provePasskey(id: string, answer: Asserted, challenge: Uint8Array, still: () => boolean): Proven {
-    const row = this.#find(id), { addresses } = this.#stored.self;
+    const row = this.#find(id), { party } = this;
     if (!this.open || row?.state !== "active" || still() !== true) return no("changed");
-    const party = partyOf(addresses!.page, this.#localPage);
     if (row.method !== "passkey" || !row.passkey || !party) return no("refused");
     const checked = checkProof(answer, row.passkey, { ...party, challenge });
     if (checked.ok) {
@@ -750,7 +793,126 @@ export class RemoteState {
     // it and would ask for one proof after another.
     browser.provenAt = browser.usedAt = at;
     this.#seal(next, browser, pin, this.#keys!.access);
-    return this.#save(next) ? { ok: true, at } : no("database");
+    if (!this.#save(next)) return no("database");
+    this.#proven(id);
+    return { ok: true, at };
+  }
+  #proven(id: string) {
+    try { this.#onProven(id); } catch { /* the proof counts by the wall clock all the same */ }
+  }
+
+  // Whether one more browser can be enrolled, or one in the place of another.
+  enrolable(replaces: string | null = null): Result {
+    if (this.#stopped) return no("stopped");
+    if (!this.open) return no("not_now");
+    const here = this.#stored.browsers.filter(item => item.state !== "removed" && item.id !== replaces);
+    if (replaces !== null) {
+      const old = this.#find(replaces);
+      if (!old || old.state === "removed") return no("not_now", replaces);
+    }
+    return here.length < mostBrowsers ? done : no("full");
+  }
+
+  // Nothing is stored for it. The browser gets the knock before the operator confirms, and it
+  // opens nothing until then.
+  newBrowser(): NewBrowser {
+    const pin = newSecret(), made = Object.freeze({ id: newSecret().slice(0, 32), knock: knockOf(pin) });
+    this.#unconfirmed.set(made, pin);
+    return made;
+  }
+
+  // The names of the others, for a new browser or for one that gets another name.
+  names(except: string | null = null) {
+    return this.#stored.browsers.filter(item => item.state !== "removed" && item.id !== except).map(({ name }) => name);
+  }
+  #nameFlaw(name: string, except: string | null) {
+    if (nameOf(name) !== name) return no("name");
+    return this.names(except).some(other => alike(other, name)) ? no("name_taken") : null;
+  }
+
+  // Asked before the pin is written and once more in the turn of the write.
+  #flawOf({ name, key, passkey, replaces }: Wanted): Failed | null {
+    const room = this.enrolable(replaces);
+    if (!room.ok) return room;
+    // In any state. The rows of the last 50 removed browsers are kept, so a removed key or
+    // passkey is refused until 50 more were removed after it. Then it is as new as any other,
+    // and the operator would have to confirm it.
+    if (!/^[a-f0-9]{64}$/.test(key) || this.knows(key) ||
+      (passkey && this.#stored.browsers.some(item => item.passkey?.id === passkey.id))) return no("known");
+    if (!passkey && !this.passwordWorks) return no("no_password");
+    return this.#nameFlaw(name, replaces);
+  }
+  knows(key: string) { return this.#stored.browsers.some(item => item.key === key); }
+
+  // The places 10 and 11, and the only way to a new row. At the machine only, after the
+  // operator has compared the fingerprint. still says whether the enrolment is as it was. A
+  // browser that is replaced ends in the same transaction, and its pin is deleted after it.
+  // added() is called in the turn of the write, or never.
+  async enrol(browser: NewBrowser, wanted: Wanted, still: () => boolean, added: () => void = () => {}): Promise<Result> {
+    if (this.#stopped) return no("stopped");
+    const { key, passkey, replaces } = wanted, { id } = browser, pin = this.#unconfirmed.get(browser);
+    if (pin === undefined) return no("not_now");
+    const flaw = this.#flawOf(wanted);
+    if (flaw) return flaw;
+    const ticket = this.guard.ticket(replaces === null ? [] : [replaces], still), name = this.#names.pin(id);
+    if (!ticket.holds()) return no("changed");
+    // Before anything is written. The clock is looked at again after the wait.
+    if (!wholeTime(this.#clock()) || (passkey && !wholeTime(wanted.provenAt))) return no("not_now");
+    // Good for one try, whatever comes of it.
+    this.#unconfirmed.delete(browser);
+    return this.#withEntries(structuredClone(this.#stored), [name], async () => {
+      const written = await this.#secrets.write(name, pin);
+      if (!ticket.holds()) return no("changed");
+      if (!written) return no("store_locked");
+      const late = this.#flawOf(wanted), at = this.#clock();
+      if (late) return late;
+      if (!wholeTime(at)) return no("not_now");
+      const made = structuredClone(this.#stored);
+      // A clock that was set back since the first use must not put that use into the future.
+      const provenAt = passkey ? Math.min(wanted.provenAt, at) : 0;
+      const row: Browser = { id, name: wanted.name, key, method: passkey ? "passkey" : "password", passkey: passkey && { ...passkey },
+        enrolledAt: at, connectedAt: null, usedAt: provenAt || null, provenAt, tries: 0, epoch: made.self.epoch, seal: "", pinSeal: "",
+        state: "active", removedAt: null };
+      this.#seal(made, row, pin, this.#keys!.access);
+      row.pinSeal = pinSealOf(pin, made.self.addresses!.page, made.self.keySet, row);
+      made.browsers.push(row);
+      this.#drop(made, [name]);
+      if (replaces !== null) this.#strike(made, made.browsers.find(item => item.id === replaces)!);
+      if (!this.#save(made, [this.#entry("enrolled", id), ...replaces === null ? [] : [this.#entry("removed", replaces)]])) return no("database");
+      this.#pins.set(id, pin);
+      if (provenAt) this.#proven(id);
+      if (replaces !== null) {
+        this.guard.changed(replaces);
+        this.#pins.delete(replaces);
+      }
+      try { added(); } catch { /* it is enrolled all the same */ }
+      if (replaces !== null) {
+        this.#lost([replaces]);
+        void this.#discard(this.#names.pin(replaces));
+      }
+      return done;
+    });
+  }
+
+  // At the machine only. The name is not sealed, because it proves nothing. Every write says
+  // that the rows are whole again, so there is none for a name while they are not.
+  rename(id: string, name: string): Result {
+    if (this.#stopped) return no("stopped");
+    if (this.#unsound || this.#foreign) return no("damaged");
+    const row = this.#find(id);
+    if (!row || row.state === "removed") return no("not_now", id);
+    const flaw = this.#nameFlaw(name, id);
+    if (flaw) return flaw;
+    const next = structuredClone(this.#stored);
+    next.browsers.find(item => item.id === id)!.name = name;
+    return this.#save(next) ? done : no("database");
+  }
+
+  // Two browsers had the secret of one link. No browser is named, because neither is enrolled.
+  linkUsedTwice() {
+    if (this.#unsound || this.#foreign) return;
+    this.#report("link_used_twice");
+    this.#save(this.#stored);
   }
 
   // At the machine only. The database is the only switch: before its write the old password
@@ -762,7 +924,7 @@ export class RemoteState {
     if (this.#stopped) return no("stopped");
     if (this.#unsound || this.#foreign) return no("damaged");
     if (!this.#ready) return no("not_set_up");
-    const weak = weakness(password, partyOf(this.#stored.self.addresses!.page, this.#localPage)?.id ?? "");
+    const weak = weakness(password, this.party?.id ?? "");
     if (weak) return { ok: false, why: "weak", weak };
     if (!this.#secrets.available()) return no("no_store");
     const ticket = this.guard.ticket(), salt = newSalt(), secret = newSecret();
@@ -837,6 +999,8 @@ export class RemoteState {
     this.#cancel?.();
     this.#cancel = null;
     const last = this.#repeat();
+    // What the log still has to say. Not over damaged rows, because that would open them again.
+    if (this.#events.length && !this.#foreign) this.#save(this.#stored);
     this.#stopped = true;
     let cancel = () => {};
     await Promise.race([last, new Promise<void>(late => { cancel = this.#schedule(late, stopMs); })]);

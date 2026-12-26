@@ -277,6 +277,9 @@ export function createBrowsers(options: BrowsersOptions) {
     // For the onLost of the state. In its turn the session, the pages and with them the open
     // requests of this browser end.
     lost(browser: string) { endAll(browser, reasonOf(browser)); },
+    // For the onProven of the state. The steady end of a sign-in counts from the first look at
+    // its proof, so that look is in the turn in which the proof is stored.
+    proven(browser: string) { look(browser); },
 
     // A handshake is done. Null refuses, and nothing is told and nothing was taken. A page that
     // may not stay is let in and gets a goodbye with the reason.
