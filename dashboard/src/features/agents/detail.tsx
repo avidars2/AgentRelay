@@ -6,6 +6,7 @@ import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from 
 import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { RevokeSession } from "../machines/sessions";
+import { whyListed } from "../machines/status";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
 import { ClaimFacts, Elsewhere, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
@@ -155,6 +156,7 @@ function Detail({ agent }: { agent: Agent }) {
       <Button tone="quiet" onClick={() => go("Machines", { agent: agent.id })}>
         {agent.home ? "Revoke in Machines" : "Extend or revoke in Machines"}</Button>
     </span>],
+    ["Why it is listed", whyListed(view, agent) ?? <Unknown>Not known from this view</Unknown>],
     ["Messages", !agent.messaging.available ? agent.messaging.reason
       : agent.session ? mine ? "Can receive messages. You can write to it from this page, and it sees from which computer you wrote." : "Can receive messages" : "Cannot receive messages without a working session"],
     // Said only where text can reach the agent at all.

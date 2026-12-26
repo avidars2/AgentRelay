@@ -116,6 +116,12 @@ export function writeHash(variation: Variation, section: Section, scenario: Scen
 // A session from before the rule for names can still have one that reads like him.
 const agentName = (name: string | undefined) => name !== undefined && readsAsOperator(name) ? `Agent “${name}”` : name;
 
+// One that left the list. It says so, because another chat can have the same name now.
+function pastName(view: WorkspaceView, id: string | null) {
+  const name = agentName(view.past?.find(item => item.id === id)?.name);
+  return name === undefined ? undefined : `${name} (no longer listed)`;
+}
+
 export function WorkspaceProvider({ source, view, connection, children }: {
   source: WorkspaceSource; view: WorkspaceView; connection: Connection; children: ReactNode;
 }) {
@@ -252,14 +258,14 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     ownerOf: id => {
       const agent = view.agents.find(item => item.id === id);
       const place = agent ? elsewhere(view, agent) : null;
-      return plainText((agentName(agent?.name) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`));
+      return plainText((agentName(agent?.name) ?? pastName(view, id) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`));
     },
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
       // Himself, at another computer of his.
       : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
       : agentName(view.agents.find(item => item.id === id)?.name)
-        ?? view.machines.find(item => item.id === id)?.name ?? id)
+        ?? view.machines.find(item => item.id === id)?.name ?? pastName(view, id) ?? id)
   }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss, tell]);
   return <Context value={value}>{children}</Context>;
 }

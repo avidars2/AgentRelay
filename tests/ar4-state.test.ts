@@ -662,3 +662,28 @@ test("a request that comes back after its approval ended is a new request", t =>
   rules();
   assert.deepEqual(asked(), [["work", allowed]]);
 });
+
+test("a chat that left the list keeps its name on what it wrote and did, and only there", t => {
+  const names = new Map<string, { name: string | null; paused: boolean | null }>();
+  const s = studio(t, { sessionFacts: ids => new Map(ids.flatMap(id => names.has(id) ? [[id, names.get(id)!]] : [])) });
+  names.set(s.builder, { name: "Moss", paused: null }).set(s.reviewer, { name: "Iris", paused: null });
+  s.accepted("job");
+  s.messages.rows.push({ ...message("said", start), sender: s.builder });
+  s.messages.changed();
+  const tab = s.tab();
+  // Listed, so its name is with the agent.
+  assert.deepEqual(tab.view.past, []);
+  s.operator({ op: "revoke", session: s.builder });
+  s.operator({ op: "revoke", session: s.reviewer });
+  s.state.invalidate();
+  assert.deepEqual(tab.view.past, []);
+  s.operator({ op: "supersede", id: "job", version: find(tab.view.tasks, "job").version, opId: "gone", evidence: "Not needed." });
+  s.state.invalidate();
+  // It arrives in the update that drops the agent. The reviewer is named by nothing.
+  assert.equal(tab.view.agents.some(agent => agent.id === s.builder), false);
+  assert.deepEqual(tab.view.past, [{ id: s.builder, name: "Moss" }]);
+  assert.deepEqual(s.state.snapshot().past, tab.view.past);
+  assert.equal(tab.resyncs, 0);
+  s.restart();
+  assert.deepEqual(s.state.snapshot().past, [{ id: s.builder, name: "Moss" }]);
+});

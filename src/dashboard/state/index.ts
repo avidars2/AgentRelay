@@ -7,7 +7,7 @@ import type {
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { Report, Waking } from "../wake/index.js";
 import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
-import { fit, viewBytes } from "./fit.js";
+import { fit, named, viewBytes } from "./fit.js";
 import { createHistory, type EntrySource } from "./history.js";
 import { approval, people, taskView, type Connected, type SessionFacts } from "./view.js";
 
@@ -119,6 +119,10 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
+    // What a chat wrote and did keeps its name after it left the list.
+    const known = new Set(agents.map(agent => agent.id));
+    const gone = options.sessionFacts ? [...named({ tasks: rows, messages: shown })].filter(id => !known.has(id)) : [];
+    const past = gone.length ? [...sessionFacts(gone)].flatMap(([id, { name }]) => name === null ? [] : [{ id, name }]) : [];
     const hadWake = options.wakes?.hadWake?.();
     const chains = messages.chains?.();
     const textWait = messages.textWait?.();
@@ -131,6 +135,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown).map(message => message.writtenOn !== undefined && message.deliveries.some(({ agent, state }) =>
         state === "queued" && hadWake?.(agent, message.id)) ? { ...message, hadWake: true as const } : message),
+      ...options.sessionFacts && { past },
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },

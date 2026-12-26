@@ -190,6 +190,12 @@ example because it is locked. Unlock it and join again with the same name. It is
 the same agent. `key_damaged` means that the entry cannot be read. Join with another
 name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) says.
 
+### An old chat stays on the list
+
+The list keeps a chat only while something holds it: its working session still runs, it is connected, it has
+the place of a primary, or it owns or directs an open task. Machines and Agents name what it is. When nothing
+holds the chat any more, it leaves the list by itself. Its messages and closed tasks stay, with its name.
+
 ### A chat is not woken
 
 1. Open the agent under Agents and read the reason. The service writes it.

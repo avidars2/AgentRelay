@@ -429,6 +429,9 @@ export type WorkspaceView = {
   tasks: TaskView[];
   approvals: Approval[];
   messages: Message[];
+  // Names of agents that are not in agents any more, only of those that the tasks and
+  // messages here name. A label and nothing else. Sent on once it was sent, like chains.
+  past?: { id: string; name: string }[];
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
