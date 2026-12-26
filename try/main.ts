@@ -4,14 +4,16 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { platformCredentialStore } from "../src/dashboard/devices/index.js";
-import { practiceFolder } from "./practice.js";
+import { practiceFolder, removePractice } from "./practice.js";
 import { startTry, type Try } from "./start.js";
 
-const usage = `Usage: node dist/try/main.js [--folder PATH]
+const usage = `Usage: node dist/try/main.js [remove] [--folder PATH]
 
 Starts a practice workspace with made-up agents and tasks, and the relay beside
 it, on this computer only. Your own AgentRelay workspace is not used.
 
+  remove         Removes the practice folder and its entries in the credential
+                 store of this computer. It lists them and asks first.
   --folder PATH  The practice folder. It must be new, empty or from an earlier
                  try. Without this it is
                  ${practiceFolder()}`;
@@ -22,7 +24,10 @@ function refuse(message: string): never {
   process.exit(1);
 }
 function readOptions() {
-  try { return parseArgs({ options: { folder: { type: "string" }, help: { type: "boolean", default: false } } }).values; } catch { return null; }
+  try {
+    const { values, positionals } = parseArgs({ allowPositionals: true, options: { folder: { type: "string" }, help: { type: "boolean", default: false } } });
+    return positionals.length > 1 || positionals.some(word => word !== "remove") ? null : { ...values, remove: positionals.length === 1 };
+  } catch { return null; }
 }
 process.umask(0o077);
 const options = readOptions();
@@ -34,11 +39,25 @@ if (options.help) {
 // The sign-in link must reach the operator's terminal, never a pipe or a file.
 if (!process.stdout.isTTY) refuse("Run this in a terminal. The sign-in link is shown only there.");
 
+// Under a name of its own, so nothing of a try lies among the entries of the real one, and what is
+// left of it can be told apart.
+const folder = options.folder ?? practiceFolder(), credentials = platformCredentialStore({ label: "practice" });
+if (options.remove) {
+  const answers = createInterface({ input: process.stdin });
+  const sure = async () => {
+    console.log("Type yes to remove it. Anything else keeps it.");
+    // Without a word the terminal is gone.
+    for await (const text of answers) return text.trim().toLowerCase() === "yes";
+    return false;
+  };
+  const done = await removePractice(folder, { credentials, sure, say: text => console.log(text) }).catch(error => refuse(error instanceof Error ? error.message : "It could not be removed."));
+  if (done) console.log("A passkey for “localhost” is not touched. Remove it where you saved it.");
+  process.exit(done ? 0 : 1);
+}
+
 const ending = new AbortController();
 const starting = startTry({
-  // Under a name of its own, so nothing of a try lies among the entries of the real one, and what is
-  // left of it can be told apart.
-  folder: options.folder ?? practiceFolder(), assets, credentials: platformCredentialStore({ label: "practice" }), ending: ending.signal, say: text => console.log(text),
+  folder, assets, credentials, ending: ending.signal, say: text => console.log(text),
   // Only the name. The page says the rest.
   log: ({ event }) => { if (["broken", "repeatedKey", "badAddress", "notStarted", "roomRefused"].includes(event)) console.log(`Remote access: ${event}`); }
 });
@@ -74,6 +93,7 @@ async function obey(it: Try, word: string) {
     if (how !== "failed") console.log(how === "on" ? "The practice relay is on." : "The practice relay is not running. It starts once remote access was turned on.");
   }
   else if (word === "link") console.log(`Open this link once:\n  ${it.launch()}`);
+  else if (word === "remove") console.log("Stop this with Ctrl+C first. Then start the same command with the word remove.");
   else console.log("I know: relay off, relay on, link. Stop with Ctrl+C.");
 }
 const it = await starting.catch(error => {

@@ -1,11 +1,15 @@
 // The practice workspace of a try: a folder of its own, and made-up agents and tasks in it. Nothing in here
 // is a real chat, and no model runs.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Assembly } from "../src/dashboard/assembly.js";
+import type { CredentialStore } from "../src/dashboard/devices/index.js";
+import { acquireLock } from "../src/dashboard/host/lock.js";
+import { entryNames } from "../src/dashboard/remote/secrets.js";
 import { applicationData, checkDirectory } from "../src/paths.js";
 import type { Result } from "../src/protocol.js";
 import { Identity, receive, send } from "../src/wire.js";
@@ -13,6 +17,9 @@ import { Identity, receive, send } from "../src/wire.js";
 // Written once, when the folder is made. A folder without it is never used, so no real workspace is.
 export const markName = "practice.json";
 const draftName = `${markName}.new`;
+export const entriesName = "entries.json";
+// The mark is the last one to go.
+const files = [`${entriesName}.new`, entriesName, draftName, markName];
 const port = z.int().min(1024).max(65_535);
 // port: of the relay. It is part of the address that browsers were added for, so it stays. room: the public
 // name of this workspace at the relay, once there is one.
@@ -53,12 +60,15 @@ const hasLinks = (folder: string) => readdirSync(folder, { recursive: true, with
   return found?.isSymbolicLink() || (found?.isFile() && found.nlink > 1);
 });
 // Complete or not at all, so a crash leaves no folder that is refused later.
-function keep(folder: string, mark: Mark) {
-  const draft = join(folder, draftName);
+function keep(folder: string, what: Mark | string[], name = markName) {
+  const draft = join(folder, `${name}.new`);
   rmSync(draft, { force: true });
-  writeFileSync(draft, JSON.stringify(mark), { flag: "wx", mode: 0o600 });
-  renameSync(draft, join(folder, markName));
+  writeFileSync(draft, JSON.stringify(what), { flag: "wx", mode: 0o600 });
+  renameSync(draft, join(folder, name));
 }
+// What this practice has in the credential store, by name. Nothing else tells it, because the store is never searched.
+const entriesOf = (folder: string) => existsSync(join(folder, entriesName))
+  ? z.array(z.string().max(80)).max(10_000).parse(JSON.parse(readFileSync(join(folder, entriesName), "utf8"))) : [];
 
 // On both addresses that "localhost" can mean, so nothing else answers a browser there.
 const free = (wanted: number) => (["127.0.0.1", "::1"] as const).reduce(async (before, host) => {
@@ -86,22 +96,31 @@ function lookAt(path: string, real: string) {
   return folder;
 }
 
-// Throws for every folder that is not new, empty or from an earlier try. Nothing is changed then.
-export async function openPractice(path: string, real = applicationData()) {
+// What an earlier try left there, or null for a folder that is new or empty. Throws for every other one, and
+// changes nothing.
+function find(path: string, real: string) {
   if (!process.getuid) throw Error("This try runs on macOS and Linux only.");
   const folder = lookAt(path, real), way = above(folder).join();
   // Time has passed since the first look, and a folder on the way can be another one by now.
   const still = (same: () => boolean) => { if (lookAt(path, real) !== folder || !same()) throw Error("The practice folder was changed meanwhile. Nothing was written."); };
-  const file = join(folder, markName);
-  const refuse = () => Error("This folder holds something that is no practice workspace. Nothing was changed. Choose another folder.");
-  let now: Mark;
+  let now: Mark | null = null;
   if (existsSync(folder) && readdirSync(folder).some(name => name !== draftName)) {
     checkDirectory(folder);
     try {
-      if (!lstatSync(file).isFile()) throw refuse();
-      now = mark.parse(JSON.parse(readFileSync(file, "utf8")));
-    } catch { throw refuse(); }
+      if (!lstatSync(join(folder, markName)).isFile()) throw Error();
+      now = mark.parse(JSON.parse(readFileSync(join(folder, markName), "utf8")));
+    } catch { throw Error("This folder holds something that is no practice workspace. Nothing was changed. Choose another folder."); }
     if (hasLinks(folder)) throw Error("This practice folder has a link in it. Nothing was opened. A file with a second name counts as a link. Choose another folder.");
+  }
+  return { folder, way, still, now };
+}
+
+// Throws for every folder that is not new, empty or from an earlier try. Nothing is changed then.
+export async function openPractice(path: string, real = applicationData()) {
+  const { folder, way, still, now: found } = find(path, real);
+  let now: Mark;
+  if (found) {
+    now = found;
     if (await free(now.port) === null) throw Error(`Another program uses port ${now.port}. It can be this try in another terminal. The practice relay needs the port, because browsers were added for that address. Stop that program first.`);
   } else {
     let found: number | null = null;
@@ -123,8 +142,83 @@ export async function openPractice(path: string, real = applicationData()) {
       still(() => above(folder)[0] === own);
       keep(folder, next);
       now = next;
+    },
+    // The store for this practice. A name is noted before its entry can exist, and goes only after the entry has
+    // gone. So a crash leaves no entry that nobody knows. A name that cannot be noted gets no entry.
+    noting(store: CredentialStore): CredentialStore {
+      const note = (change: (names: string[]) => string[]) => {
+        still(() => above(folder)[0] === own);
+        keep(folder, change(entriesOf(folder)), entriesName);
+      };
+      return {
+        capability: () => store.capability(), get: name => store.get(name),
+        async set(name, secret) { note(names => [...new Set([...names, name])]); await store.set(name, secret); },
+        async delete(name) { await store.delete(name); note(names => names.filter(item => item !== name)); }
+      };
     }
   };
+}
+
+// Whether a service has the folder of the workspace now. Its socket is there first.
+const answers = (stateDirectory: string) => new Promise<boolean>(done => {
+  const socket = connect(join(stateDirectory, "tasks.sock"));
+  socket.once("connect", () => { socket.destroy(); done(true); });
+  socket.once("error", () => done(false));
+});
+// The computer's own id in the database of this practice. Each of its entries has it in its name.
+function selfOf(stateDirectory: string) {
+  try {
+    const db = new DatabaseSync(join(stateDirectory, "tasks.sqlite"), { readOnly: true });
+    try { return String(db.prepare("SELECT machine FROM dash_device_self").get()!.machine); } finally { db.close(); }
+  } catch { throw Error("The database of this practice cannot be read, so its entries cannot be shown to be its own. Nothing was removed."); }
+}
+const inUse = "This practice is running. Stop it there with Ctrl+C first. Nothing was removed.";
+
+// Removes the folder of a practice and its entries in the credential store, after sure() has said yes. Nothing is
+// looked for in the store: an entry goes only when this folder has its name and the name has the id of this
+// practice. The entries go first and the mark last, so whatever stops this, the next time goes on.
+export async function removePractice(path: string, { credentials, sure, say, real = applicationData() }: {
+  credentials: CredentialStore; say(text: string): void; sure(): Promise<boolean>; real?: string }): Promise<boolean> {
+  const { folder, still, now } = find(path, real);
+  if (!now) {
+    say(`There is no practice in ${folder}. Nothing is left to remove.`);
+    return true;
+  }
+  const state = join(folder, "state"), hasState = existsSync(state), [own] = above(folder), names = entriesOf(folder);
+  let release = () => {};
+  if (hasState) {
+    if (await answers(state)) throw Error(inUse);
+    // A start in another terminal ends at it until this is over.
+    try { release = acquireLock(state); } catch { throw Error(inUse); }
+  }
+  try {
+    const { ours } = names.length ? entryNames(selfOf(state)) : { ours: () => false };
+    if (!names.every(ours)) throw Error(`${entriesName} in this folder names something that is not of this practice. Nothing was removed.`);
+    const others = readdirSync(folder).filter(name => !["state", ...files].includes(name));
+    say([`This removes the practice in\n  ${folder}`,
+      names.length ? `and what it keeps in the credential store of this computer:\n${names.map(name => `  ${name}`).join("\n")}` : "It keeps nothing in the credential store of this computer.",
+      ...others.length ? [`These are not of the practice, so they stay, and the folder with them:\n${others.map(name => `  ${JSON.stringify(name)}`).join("\n")}`] : []].join("\n"));
+    if (!await sure()) {
+      say("Nothing was removed.");
+      return false;
+    }
+    let left = names;
+    for (const name of names) {
+      still(() => above(folder)[0] === own);
+      try { await credentials.delete(name); } catch {
+        say(`The credential store did not delete ${name}. The folder stays, because it has the names. Try it again.`);
+        return false;
+      }
+      left = left.filter(item => item !== name);
+      keep(folder, left, entriesName);
+    }
+    still(() => above(folder)[0] === own && !hasLinks(folder));
+    rmSync(state, { recursive: true, force: true });
+    for (const name of files) rmSync(join(folder, name), { force: true });
+    if (!others.length) rmdirSync(folder);
+    say("The practice is removed.");
+    return true;
+  } finally { release(); }
 }
 
 // How long made-up work takes.

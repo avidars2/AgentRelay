@@ -17,7 +17,7 @@ import { test as plain, type TestContext } from "node:test";
 import type { RemoteAccess, RemoteAnswer, RemoteAsk, RemoteDo } from "../dashboard/src/live/contracts/remote.js";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { applicationData } from "../src/paths.js";
-import { markName, openPractice, practiceFolder } from "../try/practice.js";
+import { entriesName, markName, openPractice, practiceFolder, removePractice } from "../try/practice.js";
 import { startTry, type Try } from "../try/start.js";
 import { memoryCredentials } from "./ar4-devices-kit.js";
 import { call, json, signIn, within } from "./ar4-host-support.js";
@@ -428,6 +428,141 @@ test("even in one store without a label, the entries of a real workspace and of 
   assert.ok(asked.size > 5 && mine.some(([name]) => !vault.kept.has(name)), done.join());
 });
 
+// A practice that had remote access on with a password, and is stopped. foreign: what else lies in the same store.
+async function practised(t: TestContext, vault: ReturnType<typeof memoryCredentials>, name = "practice") {
+  const home = disposable(t), real = join(home, "AgentRelay"), folder = join(home, name);
+  mkdirSync(real, { mode: 0o700 });
+  writeFileSync(join(real, "tasks.sqlite"), "the real one");
+  const it = await startTry({ folder, assets: pageFolder(t), credentials: vault.store, say() {} });
+  t.after(() => it.stop());
+  const page = await machine(it);
+  const madeUpWords = "seven lanterns over the quiet harbour";
+  for (const body of [{ do: "set_up", addresses: { page: it.page, relayAddress: it.relayAddress, way: "alone" } }, { do: "on" }, { do: "set_password", password: madeUpWords }] as RemoteAsk<RemoteDo>[]) {
+    assert.ok((await page.ask(body)).ok, body.do);
+  }
+  return { home, real, folder, it };
+}
+function removing(vault: ReturnType<typeof memoryCredentials>, real: string, answer: () => boolean = () => true) {
+  const said: string[] = [], seen = { asked: 0 };
+  return { said, seen, options: { credentials: vault.store, real, say: (text: string) => { said.push(text); }, sure: async () => { seen.asked++; return answer(); } } };
+}
+const noted = (folder: string) => (JSON.parse(readFileSync(join(folder, entriesName), "utf8")) as string[]).sort();
+
+test("the removal takes the practice and exactly its entries, asks once, and not while the practice runs", async t => {
+  const id = "d".repeat(32), foreign: Record<string, string> = Object.fromEntries([`peer.${id}.${"a".repeat(32)}`, `remote.key.${id}.1`, `remote.access.${id}.1`, `browser.${id}.${"b".repeat(32)}`, "identity"].map((name, n) => [name, `${n}`.repeat(64)]));
+  const vault = memoryCredentials(foreign), other = await practised(t, vault, "another practice");
+  const kept = Object.fromEntries(vault.kept), { real, folder, it } = await practised(t, vault);
+  const mine = [...vault.kept.keys()].filter(name => !(name in kept)).sort(), everythingNow = () => [everything(folder), [...vault.kept], everything(real)];
+  assert.ok(mine.length >= 4, mine.join());
+  assert.deepEqual(noted(folder), mine);
+
+  const early = removing(vault, real);
+  await assert.rejects(removePractice(folder, early.options), /This practice is running/);
+  assert.equal(early.seen.asked, 0);
+  await it.stop();
+  const before = everythingNow(), no = removing(vault, real, () => false);
+  assert.equal(await removePractice(folder, no.options), false);
+  assert.deepEqual([everythingNow(), no.said.at(-1)], [before, "Nothing was removed."]);
+
+  // While the question stands, no start gets the folder.
+  const yes = removing(vault, real);
+  let refused: unknown;
+  const { sure } = yes.options;
+  yes.options.sure = async () => {
+    refused = await startTry({ folder, assets: pageFolder(t), credentials: vault.store, say() {} }).then(early => early.stop(), error => error);
+    return sure();
+  };
+  assert.equal(await removePractice(folder, yes.options), true);
+  assert.match(String(refused), /already running in another terminal/);
+  assert.equal(yes.seen.asked, 1);
+  assert.ok(yes.said[0]!.includes(folder) && mine.every(name => yes.said[0]!.includes(`  ${name}\n`) || yes.said[0]!.endsWith(name)), yes.said[0]);
+  assert.deepEqual(Object.fromEntries(vault.kept), kept);
+  assert.equal(existsSync(folder), false);
+  assert.equal(readFileSync(join(real, "tasks.sqlite"), "utf8"), "the real one");
+  assert.ok(existsSync(join(other.folder, markName)));
+
+  const again = removing(vault, real);
+  assert.equal(await removePractice(folder, again.options), true);
+  assert.deepEqual([again.said, again.seen.asked], [[`There is no practice in ${folder}. Nothing is left to remove.`], 0]);
+  assert.deepEqual(Object.fromEntries(vault.kept), kept);
+});
+
+test("the removal refuses what it cannot show as its own, and goes on where it was stopped", async t => {
+  const own = `remote.key.${"d".repeat(32)}.1`, vault = memoryCredentials({ [own]: "1".repeat(64) });
+  const { home, real, folder, it } = await practised(t, vault);
+  await it.stop();
+  const before = [...vault.kept], names = readFileSync(join(folder, entriesName), "utf8"), whole = everything(folder);
+  const refuses = async (path: string, why: RegExp, answer?: () => boolean) => {
+    const { options, seen } = removing(vault, real, answer);
+    await assert.rejects(removePractice(path, options), why);
+    assert.deepEqual([...vault.kept], before);
+    assert.equal(readFileSync(join(real, "tasks.sqlite"), "utf8"), "the real one");
+    assert.equal(seen.asked, answer ? 1 : 0);
+  };
+  // The real folder, also as a link to it, one without the mark, and one with a link in it.
+  await refuses(real, /belongs to your real AgentRelay/);
+  await refuses(home, /belongs to your real AgentRelay/);
+  symlinkSync(folder, join(home, "link"));
+  await refuses(join(home, "link"), /must not be a link/);
+  renameSync(join(folder, markName), join(home, "mark"));
+  await refuses(folder, /no practice workspace/);
+  renameSync(join(home, "mark"), join(folder, markName));
+  symlinkSync(real, join(folder, "state", "more"));
+  await refuses(folder, /has a link in it/);
+  rmSync(join(folder, "state", "more"));
+  // A name of something else in the list.
+  writeFileSync(join(folder, entriesName), JSON.stringify([...JSON.parse(names) as string[], own]));
+  await refuses(folder, /not of this practice\. Nothing was removed/);
+  writeFileSync(join(folder, entriesName), names);
+  // Without its database nobody can say whose the names are.
+  const database = join(folder, "state", "tasks.sqlite");
+  renameSync(database, join(home, "database"));
+  await refuses(folder, /database of this practice cannot be read/);
+  renameSync(join(home, "database"), database);
+  // Another folder at its place while the question stands: a link, and one that looks the same.
+  const away = join(home, "away");
+  await refuses(folder, /must not be a link/, () => { renameSync(folder, away); symlinkSync(real, folder); return true; });
+  rmSync(folder);
+  renameSync(away, folder);
+  // The lock of that attempt is still in there. After the end of its process it does not count.
+  const lock = join(folder, "state", "dashboard-host.lock");
+  rmSync(lock);
+  await refuses(folder, /changed meanwhile/, () => { renameSync(folder, away); cpSync(away, folder, { recursive: true }); return true; });
+  rmSync(folder, { recursive: true });
+  renameSync(away, folder);
+  rmSync(lock);
+  assert.deepEqual(everything(folder), whole);
+
+  // The store refuses after the first one. The folder keeps the names of the rest.
+  let first = true;
+  const store = { ...vault.store, delete: async (name: string) => { if (!first) throw Error("locked"); first = false; await vault.store.delete(name); } };
+  const stuck = removing(vault, real);
+  assert.equal(await removePractice(folder, { ...stuck.options, credentials: store }), false);
+  assert.match(stuck.said.at(-1)!, /did not delete .* Try it again\./);
+  assert.equal(noted(folder).length, before.length - 2);
+  writeFileSync(join(folder, "my notes.txt"), "mine");
+  const last = removing(vault, real);
+  assert.equal(await removePractice(folder, last.options), true);
+  assert.match(last.said[0]!, /not of the practice, so they stay.*\n {2}"my notes\.txt"/);
+  assert.deepEqual([everything(folder), [...vault.kept.keys()]], [["my notes.txt"], [own]]);
+});
+
+test("an entry gets its name into the folder before it exists, and without that it is not made", async t => {
+  const home = disposable(t), folder = join(home, "practice"), place = await openPractice(folder, join(home, "real")), vault = memoryCredentials();
+  const store = place.noting({ ...vault.store, set: async (name, secret) => { assert.deepEqual(noted(folder), [name]); await vault.store.set(name, secret); } });
+  await store.set("remote.key.a.1", "1".repeat(64));
+  vault.state.broken = true;
+  await assert.rejects(store.delete("remote.key.a.1"));
+  assert.deepEqual(noted(folder), ["remote.key.a.1"]);
+  vault.state.broken = false;
+  await store.delete("remote.key.a.1");
+  assert.deepEqual([noted(folder), vault.kept.size], [[], 0]);
+  chmodSync(folder, 0o500);
+  t.after(() => chmodSync(folder, 0o700));
+  await assert.rejects(store.set("remote.key.a.2", "1".repeat(64)));
+  assert.equal(vault.kept.size, 0);
+});
+
 // The command as somebody types it. It thinks that it has a terminal, and the stand-in for the store
 // ends it with 9 as soon as the program of the store is asked for.
 const terminal = `data:text/javascript,${encodeURIComponent('Object.defineProperty(process.stdout, "isTTY", { value: true })')}`;
@@ -555,6 +690,33 @@ test("the store is asked under the name of the practice, and a second command on
   const again = command(t, ["--folder", folder]);
   assert.equal(await within(again.ended, "the end of the second command", 15_000), 1);
   assert.equal(again.out(), "This try is already running in another terminal. Use it there, or stop it there first.\n");
+});
+
+test("the command with the word remove asks once, takes only yes, and names each entry to the store of the practice", { skip: process.platform !== "darwin" && "Only a Mac has a store that this command can use" }, async t => {
+  const { folder, it } = await practised(t, memoryCredentials()), file = join(disposable(t), "calls"), args = ["remove", "--folder", folder];
+  await it.stop();
+  const names = noted(folder), before = everything(folder);
+  const answer = async (text: string) => {
+    const run = command(t, args, [...noStore(`?log=${encodeURIComponent(file)}`), "--import", terminal]);
+    await until(() => run.out().includes("Type yes to remove it."), "the question");
+    if (text) run.child.stdin.write(text); else run.child.stdin.end();
+    return [await within(run.ended, "the end of the command", 15_000), run.out()] as const;
+  };
+  for (const text of ["\n", "y\n", "no\n", ""]) {
+    const [code, out] = await answer(text);
+    assert.equal(code, 1);
+    assert.match(out, /Nothing was removed\.\n$/);
+  }
+  assert.deepEqual([everything(folder), existsSync(file)], [before, false]);
+  const [code, out] = await answer("yes\n");
+  assert.equal(code, 0, out);
+  assert.match(out, /The practice is removed\.\nA passkey for “localhost” is not touched\. Remove it where you saved it\.\n$/);
+  assert.equal(existsSync(folder), false);
+  const calls = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]);
+  assert.deepEqual(calls.sort(), names.map(name => ["/usr/bin/security", "delete-generic-password", "-a", name, "-s", "agentrelay.devices.check-practice"]));
+  const again = command(t, args);
+  assert.equal(await within(again.ended, "the end of the command", 15_000), 0);
+  assert.match(again.out(), /^There is no practice in .*\. Nothing is left to remove\.\n/);
 });
 
 test("the relay ends within a time, also with connections that are open, however it is told", async t => {
