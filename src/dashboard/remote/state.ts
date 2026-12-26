@@ -653,21 +653,26 @@ export class RemoteState {
   // and has to be added again. When the database fails, nothing has happened but a revoke. When
   // the store fails, every browser is removed already and there are no keys. Access is closed then
   // and stays so, and only another "Start over" or "Set up" goes on from there.
-  async startOver(): Promise<Result> {
+  // given: only for a database whose addresses are missing or would not be taken today. With
+  // good ones it does nothing, because another address has changeAddresses(). Both are looked at
+  // before anything is written.
+  async startOver(given?: Addresses): Promise<Result> {
     if (this.#stopped) return no("stopped");
     const { addresses, keySet } = this.#stored.self;
-    if (!addresses) return no(this.#unsound ? "damaged" : "not_set_up");
     // Somebody can have edited them since they were stored.
-    const wanted = addressesOf(addresses, this.#localPage);
+    const kept = addresses && addressesOf(addresses, this.#localPage);
+    if (given && kept && typeof kept !== "string") return no("not_now");
+    const wanted = given ? addressesOf(given, this.#localPage) : kept;
+    if (!wanted) return no(this.#unsound ? "damaged" : "not_set_up");
     if (typeof wanted === "string") return no(wanted);
     if (this.#unsound) {
       const failed = this.#renumber();
       if (failed) return failed;
-    } else if (keySet) {
+    } else if (keySet || given) {
+      // Without a key set there can still be browsers in an edited database, and none may stay.
       if (!this.revoke().database) return no("database");
       const next = structuredClone(this.#stored), gone = this.#strikeAll(next);
-      this.#note(next, this.#names.key(keySet));
-      this.#note(next, this.#names.room(keySet));
+      if (keySet) for (const name of [this.#names.key(keySet), this.#names.room(keySet)]) this.#note(next, name);
       next.self.keySet = 0;
       if (!this.#save(next, gone.map(id => this.#entry("removed", id))) || !this.#removalLasts(gone)) return no("database");
     } else if (!this.#settled()) return no("database");

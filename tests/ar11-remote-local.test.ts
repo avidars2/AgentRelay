@@ -675,6 +675,76 @@ test("start over takes no stored address that would be refused, and does not ask
   assert.deepEqual([of.state.undeleted, of.entries("remote.access").length], [[], 1]);
 });
 
+test("start over takes other addresses only where the stored ones are of no use, and every browser goes with it", async t => {
+  const broken = { nothing: "", numbers: ", epoch='x'" };
+  for (const [stored, sql] of [["none", "page=NULL"], ["refused", "relayAddress='file:///etc'"]] as const) for (const [damage, more] of Object.entries(broken)) {
+    const label = `${stored}, ${damage}`, of = await ready(t, 2, true, { password: right }), at = await bare(t, of), { epoch } = of.state;
+    of.db.exec(`UPDATE dash_remote_self SET ${sql}${more}`);
+    await of.restart();
+    const before = of.dump(), seen = [of.state.damaged, of.state.open, of.rows(), [...of.vault]];
+    // One that would be refused at the set-up is refused here, and changes nothing at all.
+    for (const [bad, why] of [[{ ...moved, relayAddress: "ws://new.example.com" }, "relay"], [{ ...moved, page: "http://new.example.com" }, "address"]] as const) {
+      assert.deepEqual(await at.answer({ do: "start_over", addresses: bad }), no(why), label);
+    }
+    assert.equal((await at.post({ do: "start_over", addresses: { ...moved, way: "attached" } })).status, 400);
+    assert.deepEqual([of.dump() === before, of.state.damaged, of.state.open, of.rows(), [...of.vault]], [true, ...seen], label);
+    // The page at the machine can do it, and nobody else.
+    assert.equal((await at.post({ do: "start_over", addresses: moved }, { ...at.session.write, origin: "https://agents.example.com" })).status, 403);
+    assert.equal(of.dump(), before);
+    const over = await at.ask({ do: "start_over", addresses: { ...moved, relayAddress: "wss://new.example.com:443/" } });
+    assert.deepEqual([over.answer, over.now.addresses, over.now.damaged, over.now.mode, over.now.open], [ok, moved, null, "off", false], label);
+    assert.deepEqual([of.rows(), of.inside(), over.now.epoch > epoch], [{ [id(1)]: "removed", [id(2)]: "removed" }, [], true], label);
+    await of.idle();
+    assert.deepEqual([of.entries("browser"), of.entries("remote.access").length, of.entries("remote.key").length], [[], 1, 1], label);
+    assert.deepEqual([await at.answer({ do: "on" }), of.inside()], [ok, []], label);
+  }
+});
+
+test("start over with addresses does nothing where the stored ones are good, also over damage", async t => {
+  for (const sql of ["", "UPDATE dash_remote_self SET epoch='x'", `UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`]) {
+    const of = await ready(t), at = await bare(t, of);
+    if (sql) { of.db.exec(sql); await of.restart(); }
+    const before = [of.dump(), of.state.damaged, of.state.open, of.inside(), of.hasPermit(), [...of.vault]];
+    of.calls.length = 0;
+    // Also for the same ones, and for bad ones. What is stored is looked at first.
+    for (const given of [moved, { ...addresses, way: "alone" as const }, { ...moved, relayAddress: "file:///etc" }]) {
+      assert.deepEqual(await at.answer({ do: "start_over", addresses: given }), no("not_now"), sql);
+    }
+    assert.deepEqual([of.dump(), of.state.damaged, of.state.open, of.inside(), of.hasPermit(), [...of.vault]], before, sql);
+    assert.deepEqual(of.calls, [], sql);
+  }
+});
+
+test("start over with addresses leaves no browser in, also when a place fails or no keys were left", async t => {
+  // The store fails in the middle: the browsers are out, no address is stored, and it can be done again.
+  const of = await ready(t), at = await bare(t, of);
+  of.db.exec("UPDATE dash_remote_self SET page=NULL, epoch='x'");
+  await of.restart();
+  of.failing.add("store");
+  const failed = await at.ask({ do: "start_over", addresses: moved });
+  assert.deepEqual([failed.answer, failed.now.addresses, failed.now.mode, failed.now.open], [no("store_locked"), null, "revoked", false]);
+  assert.deepEqual(of.rows(), { [id(1)]: "removed", [id(2)]: "removed" });
+  assert.ok(failed.now.undeleted.includes("access"));
+  of.failing.clear();
+  assert.deepEqual(await at.answer({ do: "start_over", addresses: moved }), ok);
+  assert.deepEqual([await at.answer({ do: "delete_old" }), of.state.undeleted], [ok, []]);
+
+  // The database fails: nothing new is stored.
+  const second = await ready(t), there = await bare(t, second);
+  second.db.exec("UPDATE dash_remote_self SET page=NULL");
+  await second.restart();
+  second.failing.add("database");
+  const lost = await there.ask({ do: "start_over", addresses: moved });
+  assert.deepEqual([lost.answer, lost.now.addresses, lost.now.open], [no("database"), null, false]);
+
+  // Somebody took the number of the keys out, and the rows of the browsers stayed.
+  const third = await ready(t);
+  third.db.exec("UPDATE dash_remote_self SET page=NULL, keySet=0");
+  await third.restart();
+  assert.deepEqual([await third.state.startOver(moved), third.state.addresses], [ok, moved]);
+  assert.deepEqual(third.rows(), { [id(1)]: "removed", [id(2)]: "removed" });
+});
+
 test("set-up writes nothing over a damaged row, and off is the way out", async t => {
   const of = await ready(t);
   of.db.exec(`UPDATE dash_remote_self SET keySet=0; UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`);

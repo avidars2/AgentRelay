@@ -50,8 +50,8 @@ export type RemoteAccess = {
   open: boolean;
   // Rises at each revoke, lock, return and change of the addresses. "Let back in" has to name the one that was shown.
   epoch: number;
-  // "numbers": only "Start over" helps, and it needs stored addresses that would be taken today.
-  // Without them nothing in the program helps.
+  // "numbers": only "Start over" helps. Without stored addresses that would be taken today it
+  // needs new ones.
   // "rows": "Off", a revoke or "Start over" comes first.
   damaged: "numbers" | "rows" | null;
   // Something is not sure to outlive a restart. No cause is known here.
@@ -93,7 +93,10 @@ export type ShownEnrolment = { id: string; replaces: string | null } & (
 export type RemoteRequest =
   // Both take the addresses as one. Another one of them removes every browser and ends access.
   | { do: "set_up" | "change_addresses"; addresses: RemoteAddresses & { way: "alone" | "apart" } }
-  | { do: "on" | "off" | "revoke" | "start_over" | "remove_password" }
+  | { do: "on" | "off" | "revoke" | "remove_password" }
+  // Every browser is removed and the keys are new. addresses: only when none are stored or the
+  // stored ones would not be taken today. When they are good, it is "not_now" and does nothing.
+  | { do: "start_over"; addresses?: (RemoteAddresses & { way: "alone" | "apart" }) | undefined }
   // "Try again" when the mode is "on" and the store did not answer at the start. "not_now" in
   // any other mode. ok only when access is open.
   | { do: "start" }
