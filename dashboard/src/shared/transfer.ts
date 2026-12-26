@@ -97,7 +97,7 @@ export const addBars = {
   several: "The files outside lie in more than one folder.",
   name: "The path of the folder has characters that cannot be seen or is too long.",
   wide: "This folder usually holds more than one project. Add a folder in the list of approved folders instead.",
-  closed: "This folder holds a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.",
+  closed: "This folder holds a .git folder or a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.",
   received: "It is the received folder, or lies in it or around it. What arrives there could then be sent on without you.",
   unknown: "AgentRelay could not look at all of this folder."
 } as const;

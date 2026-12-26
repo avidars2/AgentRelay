@@ -5,17 +5,17 @@ import type { WorkspaceView } from "../../contracts";
 import { Button, Facts, GivenName, Path, Unknown } from "../../components/ui";
 import { moment } from "../../shared/format";
 import { fileCount, sizeText } from "../../shared/questions";
-import { shownPath, transferStates, type NameParts, type TransferState } from "../../shared/transfer";
-import type { TransferDetail, TransferLeft, TransferLine } from "../../shared/transfer-shown";
-import { isOver, machineName, stateWords, type AnyTransfer } from "../../shared/transfers";
+import { shownPath, transferStates, type LeftOut, type NameParts, type TransferState } from "../../shared/transfer";
+import type { AllowedBy, TransferFile } from "../../shared/transfer-record";
+import { isOver, machineName, shownLine, stateWords, type AnyTransfer, type ShownLine } from "../../shared/transfers";
 import { useWorkspace } from "../../shared/workspace";
 import { KeepFocus } from "../history/keep-focus";
 import { useDetail } from "./use-record";
 
-export const byWords: Record<NonNullable<TransferLine["by"]>, string> = {
+export const byWords: Record<AllowedBy, string> = {
   folder: "An approved folder held all of it", once: "You allowed it once", added: "You allowed it and approved its folder"
 };
-export const leftWords: Record<TransferLeft["reason"], string> = {
+export const leftWords: Record<LeftOut["reason"], string> = {
   link: "A link. What it leads to was not sent.",
   git_pointer: "A file that only says where a repository lies on the computer that sent."
 };
@@ -23,20 +23,22 @@ export const leftWords: Record<TransferLeft["reason"], string> = {
 export const timeWords: Record<TransferState, string> = { asked: "Asked", allowed: "Allowed", offered: "Offered", running: "Started", paused: "First paused", checking: "Check started",
   arrived: "Arrived", refused: "Refused", cancelled: "Cancelled", failed: "Failed", outcome_unknown: "Outcome unknown since" };
 const programs = "Its settings can name programs that Git starts. Look at them before you use Git in this folder.";
+// The mark comes also for a repository in a folder that is not named .git, see holdsGit() of the service.
+const gitPlace = "in a .git folder or in a folder with another name";
 // Of one that ended in another way than arrived, nothing here says that the folder went or came.
-export function gitText({ direction, state }: Pick<TransferLine, "direction" | "state">) {
-  const [now, arrived, other] = direction === "in" ? [`A .git folder comes with it. ${programs}`, `A .git folder came with it. ${programs}`, "It holds a .git folder."]
-    : ["A .git folder goes with it, with the whole history of the repository. A secret that was in an older version of a file goes too.",
-      "A .git folder went with it, with the whole history of the repository. A secret that was in an older version of a file went too.",
-      "It holds a .git folder, with the whole history of the repository. A secret can be in an older version of a file."];
+export function gitText({ direction, state }: Pick<ShownLine, "direction" | "state">) {
+  const [now, arrived, other] = direction === "in" ? [`A Git repository comes with it, ${gitPlace}. ${programs}`, `A Git repository came with it, ${gitPlace}. ${programs}`, `It holds a Git repository, ${gitPlace}.`]
+    : [`A Git repository goes with it, ${gitPlace}. Its whole history goes too, with any secret that was in an older version of a file.`,
+      `A Git repository went with it, ${gitPlace}. Its whole history went too, with any secret that was in an older version of a file.`,
+      `It holds a Git repository, ${gitPlace}, with its whole history. A secret can be in an older version of a file.`];
   return state === "arrived" ? arrived : isOver({ state }) ? other : now;
 }
 const inFolder = (name: NameParts) => name.map(shownPath).join("/");
 const Digest = ({ children }: { children: string }) => <code className="fi-digest">{children}</code>;
 
 type Row = [string, ReactNode];
-function rows(view: WorkspaceView, { line, files }: { line: TransferLine; files: TransferDetail["files"] }, nameOf: (id: string) => string): Row[] {
-  const { path, by, words, times, done, claim, digest, direction, kind } = line, other = machineName(view, line, nameOf), over = isOver(line);
+function rows(view: WorkspaceView, { line, files }: { line: ShownLine; files: TransferFile[] }, nameOf: (id: string) => string): Row[] {
+  const { path, by, wordsOfChat: words, times, done, claimOfOther: claim, digest, direction, kind } = line, other = machineName(view, line, nameOf), over = isOver(line);
   return [
     [direction === "in" && path !== null ? "AgentRelay put it at" : "On this computer", path !== null ? <Path>{path}</Path> : kind === "files" && files.some(file => file.path !== null) ? "Each file has its own path, see below" : <Unknown>No path is recorded</Unknown>],
     ["Allowed by", by ? byWords[by] : direction === "in" ? `${other} offered it` : "Nothing yet"],
@@ -44,7 +46,7 @@ function rows(view: WorkspaceView, { line, files }: { line: TransferLine; files:
     ["Times", <ul className="fi-closed">{transferStates.filter(item => times[item] !== undefined).sort((a, b) => times[a]! - times[b]!)
       .map(item => <li key={item}>{timeWords[item]}: {moment(times[item]!)}</li>)}</ul>],
     // While it runs, its line above says how far it is.
-    ...over ? [[direction === "out" ? "Sent from here" : "Arrived here", done ? `${fileCount(done.files)}, ${sizeText(done.bytes)}${done.carried === null ? "" : `. ${sizeText(done.carried)} went over the connection`}`
+    ...over ? [[direction === "out" ? "Sent from here" : "Arrived here", done ? `${fileCount(done.files)}, ${sizeText(done.bytes)}`
       : <Unknown>Nothing is recorded</Unknown>] as Row] : [],
     ...over || claim ? [[`${other} says`, claim ? <>{stateWords[claim.state][0]}, {fileCount(claim.files)}, {sizeText(claim.bytes)}, on {moment(claim.at)}
       {claim.digest !== null && done && done.digest !== null && (claim.digest === done.digest ? ". Its digest of the contents is the same as the one here" : ". Its digest of the contents is another one than the one here")}</>
@@ -54,9 +56,11 @@ function rows(view: WorkspaceView, { line, files }: { line: TransferLine; files:
   ];
 }
 
-function FileList({ line, detail }: { line: TransferLine; detail: TransferDetail }) {
-  return !line.listKept ? <p className="text-muted">The list of files was removed. Only the last 200 are kept.</p>
-    : <ul className="fi-files" tabIndex={0} aria-label="Files of this transfer">{detail.files.map(({ n, kind, name, path, bytes }) => <li key={n}>
+// The service writes the list of a folder only when the transfer starts. A list that was removed leaves its number of rows.
+const neverListed = ({ rows, listKept }: ShownLine) => rows === 0 && !listKept;
+function FileList({ line, files }: { line: ShownLine; files: TransferFile[] }) {
+  return !line.listKept ? <p className="text-muted">{neverListed(line) ? "The list of files is written only when a transfer starts." : "The list of files was removed. Only the last 200 are kept."}</p>
+    : <ul className="fi-files" tabIndex={0} aria-label="Files of this transfer">{files.map(({ n, kind, name, path, bytes }) => <li key={n}>
       <Path>{line.kind === "files" && path !== null ? path : inFolder(name)}</Path>{" "}
       <span className="text-muted">{kind === "folder" ? "Folder" : sizeText(bytes)}</span></li>)}</ul>;
 }
@@ -64,21 +68,22 @@ function FileList({ line, detail }: { line: TransferLine; detail: TransferDetail
 export function Details({ transfer }: { transfer: AnyTransfer }) {
   const { view, nameOf } = useWorkspace(), title = useId();
   const { got, busy, failed, problem, more, again } = useDetail(transfer.machine, transfer.id, transfer.state);
-  const line = got?.line;
+  const line = got?.line && shownLine(got.line), left = got?.left ?? [];
   return <KeepFocus label="Details of this transfer" className="fi-details">
     {got && !line && <p role="status">This transfer is not in the record any more.</p>}
     {!got && busy && <p role="status" className="text-muted">Loading the details</p>}
     {got && line && <>
       {line.git && <p className="callout" data-tone="warn">{gitText(line)}</p>}
-      <Facts rows={rows(view, { line, files: got.files }, nameOf)} />
+      <Facts rows={rows(view, { line, files: got.rows }, nameOf)} />
       {line.notSent !== undefined && <div>
         <h4 className="fi-small" id={title}>{line.notSent.toLocaleString("en-GB")} {line.notSent === 1 ? "thing" : "things"} left out</h4>
-        {got.left.length > 0 ? <ul className="fi-files" aria-labelledby={title}>{got.left.map(({ name, reason }, at) => <li key={at}>
-          <GivenName name={inFolder(name)} />{" "}<span className="text-muted">{leftWords[reason]}</span></li>)}</ul>
-          : <p className="text-muted">Their names went with the list of files.</p>}</div>}
-      <FileList line={line} detail={got} />
-      {line.listKept && <p className="text-muted" aria-live="polite">{got.next === null ? `All ${line.rows.toLocaleString("en-GB")} entries of the list are shown.`
-        : `The first ${got.files.length.toLocaleString("en-GB")} of ${line.rows.toLocaleString("en-GB")} entries are shown.`}</p>}
+        {left.length > 0 ? <ul className="fi-files" aria-labelledby={title}>{left.map(({ parts, reason }, at) => <li key={at}>
+          <GivenName name={inFolder(parts)} />{" "}<span className="text-muted">{leftWords[reason]}</span></li>)}</ul>
+          : <p className="text-muted">{neverListed(line) ? "Their names are written together with the list of files." : "Their names went with the list of files."}</p>}
+        {left.length > 0 && left.length < line.notSent && <p className="text-muted">Only the first {left.length.toLocaleString("en-GB")} are named here.</p>}</div>}
+      <FileList line={line} files={got.rows} />
+      {line.listKept && <p className="text-muted" aria-live="polite">{got.next === null ? line.rows === 1 ? "The only entry of the list is shown." : `All ${line.rows.toLocaleString("en-GB")} entries of the list are shown.`
+        : `The first ${got.rows.length.toLocaleString("en-GB")} of ${line.rows.toLocaleString("en-GB")} entries are shown.`}</p>}
       {got.next !== null && !problem && <div><Button onClick={more}>{busy === "more" ? "Loading more files" : "Show more files"}</Button></div>}
     </>}
     {got && busy === "all" && <p className="text-muted">Loading the newest details</p>}

@@ -49,6 +49,10 @@ AgentRelay writes, reads and removes a small test file at each check and before 
 
 The other computer never learns the path or the reason.
 
+The page Files shows the state with the words of the reason. For `denied` on a Mac it also names the place in System Settings.
+The bell rings for every state but `ready` and `off`, and only while a computer may send here. It also rings for a transfer
+that came whole and has no final name. The switch for each computer is on the page Machines.
+
 ## How a transfer arrives
 
 1. The list is checked again here, whatever the other computer said. A name such as `.ssh` is refused,

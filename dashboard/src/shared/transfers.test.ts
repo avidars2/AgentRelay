@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
-import { endWords, isTransferEnd, toldStates, wireEnds, type TransferProgress } from "./progress";
+import { endWords, isTransferEnd, toldStates, wireEnds, type TransferEnd, type TransferProgress } from "./progress";
 import { receivedRefusals } from "./received";
 import { endedTransfer, transferNotices, transferRefusals, transferStates } from "./transfer";
 import { isOver, keyOf, onlyEnds, partGoes, percent, sizeLine, soFar, stateLabel, stateNotes, stateWords, transferTitle, type AnyTransfer } from "./transfers";
@@ -24,8 +24,10 @@ test("each state has a word, and the two directions say who offered it", () => {
 
 test("each reason has a sentence in every state that can have one", () => {
   expect(ends.length).toBeGreaterThan(60);
+  // These two are the words for a chat, and he reads the page.
+  const own: Partial<Record<TransferEnd, string>> = { refused: "You refused this transfer.", silenced: "You refused this transfer and want no more questions about files from this chat in its working session." };
   for (const reason of ends) for (const transfer of [out, into]) {
-    for (const state of ["failed", "refused", "cancelled"] as const) expect(notes({ ...transfer, state, reason }), `${state} ${reason}`).toContain(endWords(reason));
+    for (const state of ["failed", "refused", "cancelled"] as const) expect(notes({ ...transfer, state, reason }), `${state} ${reason}`).toContain(own[reason] ?? endWords(reason));
     const paused = notes({ ...transfer, state: "paused", reason });
     expect(paused.endsWith(partGoes), reason).toBe(true);
     // What only stands still has not ended.
@@ -71,7 +73,7 @@ test("the other sentences below a state", () => {
   expect(notes({ ...out, state: "allowed", reason: null })).toBe("It starts when Build laptop is ready.");
   expect(notes({ ...out, state: "cancelled", reason: "stopped", saidBy: "this_computer" })).toBe("It was cancelled on this computer.");
   expect(notes({ ...out, state: "cancelled", reason: "stopped", saidBy: "other_computer" })).toBe("It was cancelled on Build laptop.");
-  expect(notes({ ...out, state: "cancelled", reason: "over", saidBy: "this_computer" })).toBe(`It was cancelled on this computer. ${transferNotices.over}`);
+  expect(notes({ ...out, state: "cancelled", reason: "over", saidBy: "this_computer" })).toBe(transferNotices.over);
   expect(notes({ ...out, state: "outcome_unknown", reason: null })).toBe("Nobody can tell whether it arrived. Look into the received folder on Build laptop before you send it again.");
   expect(notes({ ...into, state: "outcome_unknown", reason: null })).toBe("Nobody can tell whether it arrived. Look into the received folder before it is sent again.");
   for (const state of ["offered", "running", "checking"] as const) expect(notes({ ...out, state, reason: null })).toBe("");

@@ -139,7 +139,8 @@ export function AlertBell({ clock = wallClock }: { clock?: Clock }) {
           if (!moved || !content) return;
           // The bell is far from where the operator went. Continue there.
           event.preventDefault();
-          content.focus();
+          // The page may have taken the keyboard user to a part of it already.
+          if (document.activeElement === content || !content.contains(document.activeElement)) content.focus();
         }}>
         <h2 id={title} className="alerts-title">Alerts</h2>
         <AlertList clock={clock} onNavigate={leave} />

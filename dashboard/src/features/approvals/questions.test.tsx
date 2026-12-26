@@ -34,7 +34,9 @@ async function open(view = own(), { design = "A", section = "approvals" } = {}) 
   };
   sources.push(source);
   render(<App source={source} />);
-  await screen.findByRole("main");
+  // While the workspace opens there is a main too, and on the overview a heading.
+  if (section === "approvals") await screen.findByRole("heading", { level: 1, name: "Approvals" });
+  await waitFor(() => expect(screen.queryByText("Opening the workspace")).toBeNull());
   return { sent, user: userEvent.setup(), answer: (next: typeof reply) => { reply = next; },
     push: (change: (view: WorkspaceView) => void) => act(async () => {
       now = structuredClone(now); now.version++; change(now);
@@ -106,6 +108,23 @@ test("the question shows every file with its real path, and who, where, how much
   expect(text.split(outsideReasons.place)).toHaveLength(2);
   await user.click(row(/river/));
   expect(detail()).toHaveTextContent("Heron needs the river picture for the map.");
+});
+
+test("a file with another name on the disk says so on the page and in the dialog, and no other one does", async () => {
+  const view = own(), words = /^This file has another name elsewhere on the disk, .+ It is sent as an ordinary file\.$/;
+  delete get(view, river).places[0]!.otherName;
+  get(view, notes).places[1]!.otherName = true;
+  const { user, push } = await open(view);
+  await user.click(row(/river/));
+  expect(within(detail()).queryByText(words)).toBeNull();
+  await push(next => { get(next, river).places[0]!.otherName = true; });
+  expect(within(detail()).getByText(words)).toBeVisible();
+  await press(user, "Allow once");
+  expect(within(dialog()).getByText(words)).toBeVisible();
+  await user.keyboard("{Escape}");
+  // Of several files only that one says it.
+  await user.click(row(/3 files/));
+  expect(within(detail()).getByText(words).closest("li")).toHaveTextContent("canyon.map");
 });
 
 test("all 50 files of the largest question are on the page and in the dialog", async () => {
@@ -311,6 +330,25 @@ test("frozen, nothing can be allowed and everything can be refused, also in an o
   expect(sent.map(item => item.kind)).toEqual(["transfer_refuse"]);
 });
 
+test("at the limit of transfers nothing can be allowed and everything can be refused, and the way out is named", async () => {
+  const { user, sent, push } = await open();
+  await user.click(row(/river/));
+  await press(user, "Allow once");
+  await push(view => { view.transferLimit!.count = view.transferLimit!.limit; });
+  await press(user, "Allow once", dialog());
+  expect(sent).toEqual([]);
+  expect(dialog()).toHaveTextContent("The limit of transfers in a row is reached. Let them go on first. The button for it is under Agents.");
+  await press(user, "Keep as is", dialog());
+  // In the open, not only at the button.
+  const line = within(detail()).getByText(/Until then you can only refuse/);
+  expect(line).toHaveTextContent("The limit of transfers in a row is reached. Let them go on first.");
+  await press(user, "Refuse");
+  await press(user, "Refuse", dialog());
+  expect(sent.map(item => item.kind)).toEqual(["transfer_refuse"]);
+  await user.click(within(line).getByRole("button", { name: "Open Agents" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Agents" })).toBeVisible();
+});
+
 test("a question that changed under an open dialog says so and keeps the version that was read", async () => {
   const { user, sent, push, answer } = await open();
   answer(async () => ({ status: "denied", code: "stale", message: "This question changed after you opened it. Look at it and decide again." }));
@@ -400,4 +438,41 @@ test.each(["A", "B", "C", "D"])("design %s leads from its overview to the questi
   await user.click(way!);
   expect(await screen.findByRole("article", { name: /river\.png/ })).toBeVisible();
   expect(screen.getByRole("button", { name: "Allow once" })).toBeVisible();
+});
+
+test("a folder with a .git folder or with links says so, in the details and in the dialog", async () => {
+  const view = own(), { user, push } = await open(view);
+  const git = "A Git repository with its history, in a .git folder or in a folder with another name. The check for passwords and keys does not see into all of its files.";
+  await user.click(row(/a folder/));
+  for (const text of [git, "2 links or .git files. The other computer is told their names."]) expect(detail()).toHaveTextContent(text);
+  await press(user, "Allow once");
+  for (const text of [git, "2 links or .git files."]) expect(dialog()).toHaveTextContent(text);
+  await user.keyboard("{Escape}");
+  await push(next => { const question = get(next, maps); question.notSent = 1; delete question.git; });
+  expect(detail()).toHaveTextContent("1 link or .git file. The other computer is told its name.");
+  expect(detail()).not.toHaveTextContent("Goes along");
+  await push(next => { delete get(next, maps).notSent; });
+  expect(detail()).not.toHaveTextContent(".git file");
+});
+
+test("a folder with a .git folder is never added with the answer", async () => {
+  const view = own(), text = "You cannot add its folder with this answer. It holds a Git repository. Add it in the list of approved folders if you still want it.";
+  Object.assign(get(view, maps), { tierA: false, outside: 1, add: null, noAdd: "closed" });
+  const { user, push } = await open(view);
+  await user.click(row(/a folder/));
+  expect(detail()).toHaveTextContent(text);
+  // Also when a service offered it.
+  await push(next => { Object.assign(get(next, maps), { add: { path: "/work/example-game/maps", files: 26 }, noAdd: null }); });
+  expect(within(detail()).queryByRole("button", { name: "Allow and add the folder" })).toBeNull();
+  expect(detail()).toHaveTextContent(text);
+  await push(next => { delete get(next, maps).git; });
+  expect(within(detail()).getByRole("button", { name: "Allow and add the folder" })).toBeVisible();
+});
+
+test("a single file beside a .git folder is not told that its folder holds only a closed place", async () => {
+  const view = own();
+  Object.assign(get(view, river), { add: null, noAdd: "closed" });
+  const { user } = await open(view);
+  await user.click(row(/a file/));
+  expect(detail()).toHaveTextContent("This folder holds a .git folder or a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.");
 });

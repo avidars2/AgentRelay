@@ -4,10 +4,11 @@ import { shownPath } from "../../shared/transfer";
 // As the service: after this a look is too old for the second step.
 export const lookHolds = 600_000;
 // A look counts only for the path that stands in the field, so an old one never reads as the answer.
-export const lookFor = (view: WorkspaceView, typed: string): FolderLook | null => {
-  const look = view.folderLook;
-  return look && typed && look.given === shownPath(typed) && view.now - look.at <= lookHolds ? look : null;
-};
+export const freshLook = <T extends { given: string; at: number }>(look: T | null | undefined, typed: string, now: number): T | null =>
+  look && typed && look.given === shownPath(typed) && now - look.at <= lookHolds ? look : null;
+export const lookFor = (view: WorkspaceView, typed: string): FolderLook | null => freshLook(view.folderLook, typed, view.now);
+// Such a folder goes along when a folder around it is sent, so it does not stay closed. As isGit() of the service.
+export const isGit = (path: string) => loose(path.split(/[\\/]/).at(-1)!) === ".git";
 
 // Those that the service takes by name: chats that joined on this computer, with a running session.
 export const canBeNamed = (view: WorkspaceView, agent: Agent) => agent.kind === "client" && !!agent.session && agent.session.expires > view.now;

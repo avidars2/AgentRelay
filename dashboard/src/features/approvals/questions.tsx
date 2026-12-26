@@ -7,10 +7,15 @@ import { Button, Chip, Facts, GivenName, Path, Unknown } from "../../components/
 import { ago, clockOn, moment } from "../../shared/format";
 import { fileCount, givenName, openQuestions, questionTitle, sizeText, waitingCount, whyAsked } from "../../shared/questions";
 import { addBars, outsideReasons } from "../../shared/transfer";
+import { limitReached, noYes } from "../../shared/transfer-limit";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { count, selectionOf, waitingItems } from "./model";
 import { Outdated } from "./parts";
 
+// A folder with a .git folder is not approved with one answer. He adds it in the list, where he sees what is in it.
+const canAdd = ({ add, git }: TransferQuestion) => git ? null : add;
+const gitBar = "It holds a Git repository. Add it in the list of approved folders if you still want it.";
+const barOf = ({ add, noAdd, git }: TransferQuestion) => git && (add || noAdd === "closed") ? gitBar : noAdd && addBars[noAdd];
 const find = (view: WorkspaceView, id: string) => view.transferQuestions?.find(item => item.id === id);
 
 // What is asked, in our words, with the name of the file or folder under it.
@@ -45,20 +50,23 @@ export function Allowed({ link }: { link: boolean }) {
 // Every place, because he may only say yes to what he saw.
 function Places({ question }: { question: TransferQuestion }) {
   const { places, more, kind } = question;
-  return <><ul className="ap-places">{places.map(({ path, given, outside, bytes, modifiedAt }) => <li key={path}>
+  return <><ul className="ap-places">{places.map(({ path, given, outside, bytes, modifiedAt, otherName }) => <li key={path}>
     <Path>{path}</Path>
     {given !== null && <span className="text-muted">The chat named it as <Path>{given}</Path></span>}
     {kind !== "folder" && <span className="text-muted">{sizeText(bytes)}, changed {moment(modifiedAt)}{kind === "files" && outside && `. ${outsideReasons[outside]}`}</span>}
+    {otherName && <span className="text-muted">This file has another name elsewhere on the disk, and AgentRelay cannot see where. It is sent as an ordinary file.</span>}
   </li>)}</ul>{more > 0 && <p className="callout" data-tone="warn">{fileCount(more)} more {more === 1 ? "is" : "are"} not shown.</p>}</>;
 }
 
 function rows(view: WorkspaceView, question: TransferQuestion, nameOf: (id: string) => string): [string, ReactNode][] {
-  const { kind, files, bytes, modifiedAt, leftOut, from, role, to, machine, reason, askedAt } = question;
+  const { kind, files, bytes, modifiedAt, leftOut, notSent = 0, git, from, role, to, machine, reason, askedAt } = question;
   return [
     ["Asks because", whyAsked(question).join(" ")],
     [kind === "folder" ? "Folder" : kind === "files" ? "Files" : "File", <Places question={question} />],
     ["In all", <>{fileCount(files)}, {sizeText(bytes)}{kind !== "file" && modifiedAt !== null && `, last changed ${moment(modifiedAt)}`}
       {leftOut > 0 && `. ${fileCount(leftOut)} that the system made for itself ${leftOut === 1 ? "is" : "are"} left out`}</>],
+    ...git ? [["Goes along", "A Git repository with its history, in a .git folder or in a folder with another name. The check for passwords and keys does not see into all of its files."] as [string, ReactNode]] : [],
+    ...notSent > 0 ? [["Left out", `${notSent.toLocaleString("en-GB")} ${notSent === 1 ? "link or .git file. The other computer is told its name" : "links or .git files. The other computer is told their names"}.`] as [string, ReactNode]] : [],
     ["From", <><bdi>{nameOf(from)}</bdi>, {role}</>],
     ["To", <><bdi>{nameOf(to)}</bdi> on <bdi>{nameOf(machine)}</bdi></>],
     ["The chat says", reason === null ? <Unknown>It gave no reason</Unknown> : <span className="given"><bdi>{reason}</bdi></span>],
@@ -79,7 +87,7 @@ function Impact({ seen, id, choice }: { seen: WorkspaceView; id: string; choice:
   const { nameOf, view } = useWorkspace();
   const question = find(seen, id);
   if (!question) return <p className="callout" data-tone="warn">This question is not waiting any more.</p>;
-  const { add, role, from } = question;
+  const { role, from } = question, add = canAdd(question);
   if (choice === "back") return <>{find(view, id) ? <p>The transfer does not start.</p>
     : <p className="callout" data-tone="warn">{wasAllowed}</p>}<Places question={question} /><p>{noMore}</p></>;
   const others = openQuestions(seen).filter(item => item.from === from && item.id !== id).length;
@@ -99,7 +107,7 @@ function Impact({ seen, id, choice }: { seen: WorkspaceView; id: string; choice:
 }
 
 export function QuestionDetail({ id }: { id: string }) {
-  const { view, selection, select, notices, can, nameOf } = useWorkspace();
+  const { view, selection, select, go, notices, can, nameOf } = useWorkspace();
   const [result, setResult] = useDraft<Result | null>("approvals.question", null);
   // The dialog stays about its question, also when that one leaves the list while the answer is on its way.
   const [deciding, setDeciding] = useState<{ id: string; choice: Choice } | null>(null);
@@ -114,7 +122,8 @@ export function QuestionDetail({ id }: { id: string }) {
   const lost = notices.some(({ intent }) => (intent?.kind === "transfer_allow" || intent?.kind === "transfer_refuse") && intent.questionId === id);
   const next = waitingItems(view).find(item => item.question?.id !== id);
   const allow = can("transfer_allow"), bar = view.frozen ? "Everything is frozen. Resume before you allow a transfer."
-    : question && question.more > 0 ? notAll : null;
+    : limitReached(view.transferLimit) ? `${noYes} The button for it is under Agents.` : question && question.more > 0 ? notAll : null;
+  const full = !view.frozen && limitReached(view.transferLimit);
   const gate = allow.available && bar ? { available: false as const, reason: bar } : allow;
   const refuse = can("transfer_refuse");
   const start = (choice: Choice) => { setSilence(false); setDeciding({ id, choice }); };
@@ -144,11 +153,13 @@ export function QuestionDetail({ id }: { id: string }) {
       <Facts rows={rows(view, question, nameOf)} />
       {question.state === "allowed" ? <div className="ap-actions">
         <Button tone="danger" gate={refuse} aria-haspopup="dialog" onClick={() => start("back")}>{labels.back}</Button></div> : <>
-        {question.noAdd && <p className="text-muted">You cannot add its folder with this answer. {addBars[question.noAdd]}</p>}
+        {barOf(question) && <p className="text-muted">You cannot add its folder with this answer. {barOf(question)}</p>}
+        {full && <p className="callout" data-tone="warn">{noYes} Until then you can only refuse.{" "}
+          <button type="button" className="ap-link" onClick={() => go("Agents")}>Open Agents</button></p>}
         <p className="text-muted">Without an answer the question ends at {clockOn(view, question.ends)}.</p>
         <div className="ap-actions">
           <Button tone="primary" gate={gate} aria-haspopup="dialog" onClick={() => start("once")}>{labels.once}</Button>
-          {question.add && <Button gate={gate} aria-haspopup="dialog" onClick={() => start("folder")}>{labels.folder}</Button>}
+          {canAdd(question) && <Button gate={gate} aria-haspopup="dialog" onClick={() => start("folder")}>{labels.folder}</Button>}
           <Button tone="danger" gate={refuse} aria-haspopup="dialog" onClick={() => start("refuse")}>{labels.refuse}</Button>
         </div></>}
     </article>}
@@ -160,7 +171,7 @@ export function QuestionDetail({ id }: { id: string }) {
         const now = deciding && find(seen, deciding.id);
         if (!now) return null;
         if (!isYes) return { kind: "transfer_refuse", questionId: now.id, silence: choice === "refuse" && silence };
-        if (choice === "folder" && !now.add) return null;
+        if (choice === "folder" && !canAdd(now)) return null;
         return { kind: "transfer_allow", questionId: now.id, questionVersion: now.version, add: choice === "folder" ? now.add!.path : null, policyVersion: seen.policyVersion };
       }}
       onDone={outcome => { if (deciding) setResult(outcome.status === "unknown" ? undefined : { id: deciding.id, label: labels[choice], outcome }); }}>

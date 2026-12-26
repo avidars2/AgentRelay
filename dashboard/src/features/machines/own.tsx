@@ -4,6 +4,7 @@ import { ownStatus } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { Fingerprints } from "./device";
 import { GatedAction } from "./gated";
+import { EndsReceiving } from "./receiving";
 import { EndedWork } from "./sessions";
 
 const names = (items: { name: string }[]) => items.map(item => item.name).join(", ");
@@ -76,6 +77,7 @@ function Unmark({ machine, offered }: { machine: Machine; offered: boolean }) {
         <li>{chats.length ? `The working sessions of its chats here end now: ${names(chats)}. Messages that wait for them or from them fail.`
           : "None of its chats has a working session here."}</li>
         {chats.length > 0 && <EndedWork seen={seen} agents={chats} />}
+        <EndsReceiving seen={seen} machine={machine} />
         <li>{now.connected ? `${name} ends its side as soon as it hears of this.`
           : `${name} is not connected. It ends its side when it is connected again. Until then nothing passes between the two.`}</li>
         <li>The pairing stays. The rules for any paired computer hold again, so you start a working session for a chat of {name} yourself.</li>
