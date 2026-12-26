@@ -529,8 +529,8 @@ test("the rule asks the service for its stored limits, and another view sends ev
   await it.on();
   const phone = await it.enrol("Phone"), first = await it.visit(phone), second = await it.visit(await it.enrol("Tablet"));
   let n = 0;
-  // A browser may send ten without a proof at once, so the other one sends the rest.
-  async function ask(body: object, page = n < 10 ? first : second) {
+  // A browser may send twenty without a proof at once, so the other one sends the rest.
+  async function ask(body: object, page = n < 20 ? first : second) {
     const id = ++n;
     page.say({ type: "intent", id, body: action({ policyVersion: it.app.state.snapshot().policyVersion, ...body }) });
     for (let i = 0; i < 50 && !page.frames().some(frame => frame.type === "reply" && frame.id === id); i++) await turn();
@@ -542,9 +542,11 @@ test("the rule asks the service for its stored limits, and another view sends ev
     ["write_limit", { limit: chains!.perAgent! - 1 }, { limit: chains!.perAgent! + 1 }], ["remote_places", { limit: remotePlaces!.places - 1 }, { limit: remotePlaces!.places + 1 }],
     ["remote_minutes", { minutes: remoteMinutes!.minutes - 1 }, { minutes: remoteMinutes!.minutes + 1 }], ["own_restarts", { perHour: 1 }, { perHour: 1_000 }]
   ] as const) {
-    if (n === 10) assert.equal(await ask({ kind: "chain", limit: 1 }, first), 429);
     assert.deepEqual([name, await ask({ kind: name, ...more }), await ask({ kind: name, ...less })], [name, 403, 200]);
   }
+  // What the rule refuses counts too. The one after the last is not even asked about.
+  while (n < 20) assert.equal(await ask({ kind: "chain", limit: chains!.limit + 1 }), 403);
+  assert.equal(await ask({ kind: "chain", limit: 1 }, first), 429);
   // How often one chat may be woken.
   const client = await chat(it as unknown as Service, undefined, { client: "codex", version: "1.2", folder: "/work/iris" });
   assert.equal((await it.local({ kind: "grant", clientId: client.fingerprint, name: "Iris", role: "reviewer", tier: "B", confirmed: false, durationMs: 7_200_000 })).status, "confirmed");
