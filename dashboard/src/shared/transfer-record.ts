@@ -32,7 +32,7 @@ export type TransferLine = {
   // What the other computer says came of it. It moves no state here.
   claim: { state: TransferState; files: number; bytes: number; digest: string | null; at: number } | null;
   words: string | null;
-  // How many entries were left out, and whether a .git folder goes along. Absent: none.
+  // How many entries were left out, and whether a repository goes along. Absent: none.
   notSent?: number; git?: true;
 };
 export type TransferFile = { n: number; kind: "file" | "folder"; name: NameParts; bytes: number; path: string | null; digest: string | null };
