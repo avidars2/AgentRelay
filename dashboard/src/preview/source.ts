@@ -1,9 +1,11 @@
 import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, Scenario, WorkspaceView } from "../contracts";
 import { seed } from "../fixtures";
 import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOperator } from "./chats";
+import { previewCover } from "./cover";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { isOvertaken, mayFromAfar } from "../shared/from-afar";
+import type { CoveringSource } from "../shared/cover";
 import type { Prepared, Prover, ProvingSource, Touched } from "../shared/proof";
 import { changedMeanwhile, remoteProofNeeded } from "../shared/remote-role";
 import { plainSent, stricterSent } from "../shared/remote-view";
@@ -19,7 +21,7 @@ const proofMs = 120_000;
 const offline: Connection = { state: "offline", reason: "The workspace service is stopped. This view may be old." };
 const noAnswer = "Check what the current view shows, then retry this same action.";
 
-export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null = null): PreviewSource & ProvingSource {
+export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null = null): PreviewSource & ProvingSource & CoveringSource {
   let scenario = first;
   let state = seed(first);
   let online = true;
@@ -50,7 +52,12 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
   }
   function commit(next: State) {
     if (next === state) return;
+    // The service ends the time of a proof at every freeze and at each choice of the minutes.
+    const ends = (next.view.frozen && !state.view.frozen) || next.view.remoteMinutes !== state.view.remoteMinutes &&
+      JSON.stringify(next.view.remoteMinutes) !== JSON.stringify(state.view.remoteMinutes);
     state = next;
+    if (ends) covering.end();
+    covering.look();
     // Schedule first. A listener may reset, and that must win.
     schedule();
     show();
@@ -69,6 +76,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
     timer = undefined;
     scenario = next;
     state = seed(next);
+    covering.end();
     failure = null;
     double.reset();
     const wasOffline = !online;
@@ -85,6 +93,21 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
     const message = !rule.available ? `${rule.reason} This attempt did nothing.` : rule.proof && !proven ? remoteProofNeeded : null;
     return message === null ? null : { status: "denied", code: "forbidden", message };
   }
+  const covers = (intent: Intent) => {
+    const view = copyOf(state.view), rule = mayFromAfar({ available: true }, intent, view, view.now);
+    return rule.available && !!rule.covered;
+  };
+  const minutesFor = (intent: Intent) => covers(intent) ? state.view.remoteMinutes?.minutes ?? 0 : 0;
+  const covering = previewCover({
+    online: () => online, now: () => state.view.now, lost: () => lostService(),
+    send(intent, policyVersion) {
+      const denied = (message: string) => ({ covered: false, outcome: { status: "denied", code: "forbidden", message } as Outcome });
+      const refused = refusal(intent, true);
+      if (refused) return { covered: false, outcome: refused };
+      if (policyVersion !== state.view.policyVersion || isOvertaken(intent, state.view, state.view)) return denied(changedMeanwhile);
+      return covers(intent) ? { covered: true, outcome: act(intent, true) } : denied(remoteProofNeeded);
+    }
+  });
   function act(intent: Intent, afar: boolean): Outcome {
     // A conflict needs an action whose version is still to be checked.
     const waits = failure === "version_conflict" &&
@@ -111,7 +134,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
       const stands = () => request === mine && online && performance.now() < until;
       let ended = false;
       return {
-        method: "passkey", forMs: proofMs, stands,
+        method: "passkey", minutes: minutesFor(intent), forMs: proofMs, stands,
         async touch(): Promise<Touched> {
           if (!stands()) return { status: "untouched", message: "The connection was lost. Please touch once more." };
           request = null;
@@ -119,7 +142,10 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
           if (ended) return { status: "untouched", message: "The prompt was closed." };
           if (!online) return lostService();
           if (isOvertaken(asked, seen, copyOf(state.view))) return { status: "denied", code: "forbidden", message: changedMeanwhile };
-          return refusal(asked, true) ?? act(asked, true);
+          const refused = refusal(asked, true), minutes = minutesFor(asked);
+          if (refused) return refused;
+          if (minutes > 0) covering.begin(minutes);
+          return act(asked, true);
         },
         drop() {
           ended = true;
@@ -131,6 +157,9 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
 
   return {
     proof,
+    cover: covering.cover,
+    endProofTime: covering.end,
+    loadAgain: covering.reload,
     get scenario() { return scenario; },
     load,
     reset: () => load(scenario),
@@ -145,7 +174,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
     failNext(next) { failure = next; },
     get remote() { return remote; },
-    setRemote(next) { remote = next; show(); },
+    setRemote(next) { remote = next; covering.end(); show(); },
     get failure() { return failure; },
     remoteAccess: double.send,
     remoteSituations: double.situations,
@@ -157,6 +186,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
       connection(online ? { state: "online" } : offline);
       schedule();
       show();
+      if (online) covering.connected();
     },
     snapshot: async () => structuredClone(shown),
     subscribe(call) {
@@ -181,6 +211,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
     },
     close() {
       clearTimeout(timer);
+      covering.close();
       views.clear();
       connections.clear();
     }

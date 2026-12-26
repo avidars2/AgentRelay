@@ -1114,6 +1114,159 @@ test("the line of a listener takes only the kinds of #49, never throws, and forg
   expect([page.now.state, page.wires.length, page.wire.texts.filter(text => text.type === "prove").length]).toEqual(["online", 1, 1]);
 });
 
+// --- The time after a proof ---
+
+const windowFrame = { type: "window", value: "w".repeat(43), until: 900_000 };
+
+test("the frame of the time after a proof reaches the listener, in exactly its form", async () => {
+  const got: AccountFrame[] = [];
+  const page = await online({ listener: { frame: frame => { got.push(frame); }, goodbye: () => "again" } });
+  page.wire.say(windowFrame);
+  await page.idle();
+  expect(got).toEqual([windowFrame]);
+  expect([page.now.state, page.wire.closed]).toEqual(["online", false]);
+});
+
+test.each<[string, object]>([
+  ["one field more", { ...windowFrame, count: 0 }],
+  ["no value", { type: "window", until: 900_000 }],
+  ["no end", { type: "window", value: windowFrame.value }],
+  ["another name for a field", { type: "window", value: windowFrame.value, end: 900_000 }],
+  ["a value that is too short", { ...windowFrame, value: "w".repeat(42) }],
+  ["a value that is too long", { ...windowFrame, value: "w".repeat(44) }],
+  ["a value with another character", { ...windowFrame, value: `${"w".repeat(42)}=` }],
+  ["a value that is a list", { ...windowFrame, value: [windowFrame.value] }],
+  ["an end that is a text", { ...windowFrame, until: "900000" }],
+  ["an end that is no whole number", { ...windowFrame, until: 1.5 }],
+  ["an end that is not after zero", { ...windowFrame, until: 0 }],
+  ["another kind", { ...windowFrame, type: "windows" }],
+  ["the kind of the way out", { type: "end_window" }],
+  ["a covered action", { type: "covered", ref: "a", value: windowFrame.value, policyVersion: 1, body: "{}" }]
+])("a frame about it with %s ends the connection and reaches nobody", async (_, frame) => {
+  const got: AccountFrame[] = [];
+  const page = await online({ listener: { frame: next => { got.push(next); }, goodbye: () => "again" } });
+  page.wire.say(frame);
+  await page.idle();
+  expect(got).toEqual([]);
+  expect([page.wire.closed, page.now.reason]).toEqual([true, remoteText.mismatch]);
+});
+
+test("the end of the time goes out after the first view, alone in its frame, and nothing else new does", async () => {
+  let line: AccountLine | null = null;
+  const page = await open({ listener: { frame: (_, given) => { line = given; }, goodbye: () => "again" } });
+  await page.open();
+  page.wire.say({ type: "account" });
+  await page.idle();
+  // The service would end the connection.
+  expect(line!.say('{"type":"end_window"}')).toBeNull();
+  page.wire.say(snapshot());
+  page.wire.service!.doorStarted();
+  await page.idle();
+  for (const text of ['{"type":"end_window","value":"x"}', '{"type":"end_window","__proto__":1}', '{"type":"end_windows"}', '["end_window"]', '{"type":["end_window"]}',
+    JSON.stringify(windowFrame), JSON.stringify({ type: "covered", ref: "a", value: windowFrame.value, policyVersion: 1, body: "{}" })]) expect(line!.say(text), text).toBeNull();
+  expect(line!.say('{"type":"end_window"}')).not.toBeNull();
+  await page.idle();
+  expect(page.wire.texts.filter(text => text.type !== "beat").map(text => text.type)).toEqual(["end_window"]);
+  expect(page.now.state).toBe("online");
+});
+
+const withAccount = async () => {
+  const got: AccountFrame[] = [];
+  const page = await online({ listener: { frame: frame => { got.push(frame); }, goodbye: () => "again" } });
+  const covered = () => page.wire.texts.filter(text => text.type === "covered") as { [field: string]: unknown }[];
+  const outcome = async (status: unknown, body: unknown, ref = covered().at(-1)!.ref) => { page.wire.say({ type: "outcome", ref, status, body }); await page.idle(); };
+  return { ...page, page, got, covered, outcome };
+};
+const value = windowFrame.value;
+
+test("a covered action goes out with its value and its own name, and its outcome does not reach the account", async () => {
+  const { page, got, covered, outcome } = await withAccount();
+  const [one, two] = [page.source.covered(freeze, value, 7), page.source.covered(cancel, value, 7)];
+  await page.idle();
+  const [first, second] = covered();
+  expect(first).toEqual({ type: "covered", ref: expect.stringMatching(/^[\w-]{1,64}$/), value, policyVersion: 7, body: expect.any(String) });
+  expect(JSON.parse(first!.body as string)).toEqual({ ...freeze, operationId: "relay:op-1" });
+  expect(second!.ref).not.toBe(first!.ref);
+  await outcome(200, { ...done, summary: "two" }, second!.ref);
+  await outcome(200, done, first!.ref);
+  expect([await one, await two]).toEqual([{ outcome: done, refused: null }, { outcome: { ...done, summary: "two" }, refused: null }]);
+  expect(got).toEqual([]);
+  // One that belongs to a proof is still for the account.
+  await outcome(200, done, "p-1");
+  // So is a second one with the same name. The account ends the connection then.
+  await outcome(200, done, first!.ref);
+  expect(got.map(frame => frame.ref)).toEqual(["p-1", first!.ref]);
+  expect(page.now.state).toBe("online");
+});
+
+test("a reply never answers a covered action, and an outcome without a right status ends the connection", async () => {
+  const { page } = await withAccount();
+  void page.source.covered(freeze, value, 7);
+  await page.idle();
+  await page.answer(200, done, 1);
+  expect(page.now.reason).toBe(remoteText.mismatch);
+  const other = await withAccount();
+  void other.page.source.covered(freeze, value, 7);
+  await other.page.idle();
+  await other.outcome("200", done);
+  expect([other.got, other.page.now.reason]).toEqual([[], remoteText.mismatch]);
+});
+
+test("a covered action is not sent before the first view, too large, or in a form that the service would not name", async () => {
+  const page = await open({ listener: { frame() {}, goodbye: () => "again" } });
+  const nothing = (message: string, code = "unavailable") => ({ outcome: { status: "denied", code, message }, refused: null });
+  expect(await page.source.covered(cancel, value, 7)).toEqual(nothing(remoteText.notConnected));
+  await page.open();
+  expect(await page.source.covered(cancel, value, 7)).toEqual(nothing(remoteText.notConnected));
+  page.wire.say(snapshot());
+  page.wire.service!.doorStarted();
+  await page.idle();
+  for (const [bad, version] of [["", 7], [value.slice(1), 7], [`${value}w`, 7], [value, 1.5], [value, -1], [value, NaN]] as const) {
+    expect(await page.source.covered(cancel, bad, version)).toEqual(nothing(remoteText.notCovered, "invalid"));
+  }
+  expect(await page.source.covered({ ...cancel, evidence: "x".repeat(limits.intentBytes) } as never, value, 7)).toEqual(nothing(remoteText.tooLarge, "invalid"));
+  expect(page.wire.texts.filter(text => text.type === "covered")).toEqual([]);
+  expect(page.now.state).toBe("online");
+  // The largest one still fits into its frame, with every letter of it escaped.
+  const size = (evidence: string) => new TextEncoder().encode(JSON.stringify({ ...cancel, operationId: "relay:op-2", evidence })).length;
+  void page.source.covered({ ...cancel, evidence: '"'.repeat(Math.floor((limits.intentBytes - size("")) / 2)) } as never, value, 7);
+  await page.idle();
+  expect(page.wire.texts.filter(text => text.type === "covered")).toHaveLength(1);
+});
+
+test("a covered action has one doubt with submit(), and what the service said of the attempt is told beside it", async () => {
+  const { page, got, covered, outcome } = await withAccount();
+  const first = page.source.covered(cancel, value, 7);
+  await page.idle();
+  await page.live(20_000);
+  expect(await first).toEqual({ outcome: { status: "unknown", message: expect.stringContaining(remoteText.noAnswer) }, refused: null });
+  const inDoubt = { status: "unknown", message: remoteText.uncertain };
+  const again = page.source.covered(cancel, value, 7);
+  await page.idle();
+  await outcome(403, forbidden);
+  expect(await again).toEqual({ outcome: inDoubt, refused: forbidden.message });
+  const plain = page.source.submit(cancel);
+  await page.idle();
+  await page.answer(403, forbidden);
+  expect(await plain).toEqual(inDoubt);
+  // The late answer to the first one is taken out too. It tells nothing any more.
+  await outcome(200, done, covered()[0]!.ref);
+  expect([got, page.now.state]).toEqual([[], "online"]);
+  const settled = page.source.covered(cancel, value, 7);
+  await page.idle();
+  await outcome(200, { ...done, duplicate: true });
+  expect((await settled).outcome).toEqual({ ...done, duplicate: true });
+  const later = page.source.covered(cancel, value, 7);
+  await page.idle();
+  await outcome(429, { status: "denied", code: "failed", message: "Too many." });
+  expect(await later).toEqual({ outcome: { status: "denied", code: "failed", message: "Too many." }, refused: null });
+  // Its connection ends after it left.
+  const cut = page.source.covered(cancel, value, 7);
+  await page.idle();
+  await page.cut();
+  expect((await cut).outcome.status).toBe("unknown");
+});
+
 test("a listener can keep the page from connecting after a sealed goodbye, and only then", async () => {
   const reasons: string[] = [];
   const page = await online({ listener: { frame() {}, goodbye: reason => { reasons.push(reason); return reason === "idle" ? "stay" : "again"; } } });

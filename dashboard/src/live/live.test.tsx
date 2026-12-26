@@ -403,3 +403,17 @@ test("the view keeps its own time between frames, and each frame corrects it", (
     vi.useRealTimers();
   }
 });
+
+test("a service that does not report remote access is asked nothing about it", async () => {
+  // As the shipped program does it. The source has the way to ask.
+  const { remoteView: _, remoteMinutes: __, ...shipped } = seeded();
+  host = fakeHost(shipped);
+  const { source, user } = await signedIn("settings");
+  expect(source.remoteAccess).toBeTypeOf("function");
+  expect(screen.getByRole("region", { name: "Remote access" })).toHaveTextContent("Not part of this version yet.");
+  await user.click(screen.getAllByRole("button", { name: /^Overview/ })[0]!);
+  expect(host.requests.filter(sent => sent.path === paths.remote)).toEqual([]);
+  // With the report it asks, so the line above does hold something.
+  await act(async () => host.change({ remoteView: { stricter: false } }));
+  await waitFor(() => expect(host.requests.some(sent => sent.path === paths.remote)).toBe(true), slowly);
+});

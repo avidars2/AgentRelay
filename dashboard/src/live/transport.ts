@@ -478,5 +478,5 @@ export function connectWorkspace(): LiveSource | Promise<LiveSource> {
   const store = ticking(createViewStore());
   const whole = (source: LiveSource): LiveSource => ({ ...source, close() { source.close(); store.stop(); } });
   return document.querySelector("meta[name=agentrelay-relay]")
-    ? import("./remote/source").then(({ openRemote }) => whole(openRemote(store))) : whole(openTransport(store));
+    ? import("./remote/account").then(({ openRemotePage }) => whole(openRemotePage(store))) : whole(openTransport(store));
 }

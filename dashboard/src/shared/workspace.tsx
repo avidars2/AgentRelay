@@ -7,6 +7,7 @@ import {
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
 import { createActions, type Actions, type Notice, type Settled } from "./actions";
+import { coverOf } from "./cover";
 import { elsewhere } from "./elsewhere";
 import { inOwnWords, mayFromAfar, type May } from "./from-afar";
 import { operatorAt } from "./own";
@@ -66,6 +67,9 @@ export type Workspace = {
   // is pressed. One that has it already keeps it: only the retry of a lost answer. version: of the
   // view that the operator reads. Never throws.
   prepare(action: IntentBody | Intent, version: number): Promise<Ready | Unready>;
+  // The same action without a touch, while the last proof counts for it, see shared/cover.ts. policyVersion:
+  // of the view that the operator reads. Never throws.
+  sendCovered(action: IntentBody | Intent, seen: Pick<WorkspaceView, "version" | "policyVersion">): Promise<Touched>;
   // How this browser proves who is there, or null when that is not known now.
   proofMethod(): Method | null;
   // The newest view, also inside something that waited. For actions that follow each other.
@@ -103,6 +107,9 @@ export function useDraft<T>(key: string, initial: T) {
   return [value, (next: T | undefined) => setDraft(key, next)] as const;
 }
 
+// One that has its identity keeps it.
+const identified = (action: IntentBody | Intent, version: number): Intent => "operationId" in action ? action
+  : { ...action, operationId: crypto.randomUUID(), expectedVersion: version };
 const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
 export function readHash(hash: string) {
   const [variation, section, scenario] = hash.replace(/^#\/?/, "").split("/");
@@ -187,18 +194,23 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   const prepare = useCallback(async (action: IntentBody | Intent, version: number): Promise<Ready | Unready> => {
     const prover = proverOf(source);
     if (!prover) return { refused: "This page cannot ask for a proof. Do this at the machine." };
-    const intent: Intent = "operationId" in action ? action : { ...action, operationId: crypto.randomUUID(), expectedVersion: version };
+    const intent = identified(action, version);
     try {
       const answer = await prover.prepare(intent);
       if ("refused" in answer) return { refused: plainText(answer.refused) };
       return {
-        intent, method: answer.method, forMs: answer.forMs, stands: () => answer.stands(), drop: () => answer.drop(),
+        intent, method: answer.method, ...answer.minutes !== undefined && { minutes: answer.minutes }, forMs: answer.forMs, stands: () => answer.stands(), drop: () => answer.drop(),
         touch: password => actions.prove(() => answer.touch(password), intent, () => latest.current.now,
           () => updateDrafts(all => settleDrafts(all, intent)))
       };
     } catch {
       return { refused: "The service did not answer. Nothing was sent." };
     }
+  }, [source, actions]);
+  const sendCovered = useCallback((action: IntentBody | Intent, seen: Pick<WorkspaceView, "version" | "policyVersion">): Promise<Touched> => {
+    const cover = coverOf(source), intent = identified(action, seen.version);
+    return actions.prove(async () => cover ? cover.send(intent, seen.policyVersion) : { status: "untouched", message: "This action needs a touch of its own now." },
+      intent, () => latest.current.now, () => updateDrafts(all => settleDrafts(all, intent)));
   }, [source, actions]);
   const can = useCallback((kind: IntentKind, always?: boolean): Capability => connection.state === "online"
     ? always ? { available: true } : capability(shown, kind)
@@ -226,7 +238,7 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
     }),
-    prepare, proofMethod: () => proverOf(source)?.method() ?? null,
+    prepare, sendCovered, proofMethod: () => proverOf(source)?.method() ?? null,
     latest: () => latest.current,
     retry: notice => notice.intent ? send(notice.intent)
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
@@ -241,6 +253,6 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
       : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
       : agentName(view.agents.find(item => item.id === id)?.name)
         ?? view.machines.find(item => item.id === id)?.name ?? id)
-  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, prepare, restart, actions, can]);
+  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, prepare, sendCovered, restart, actions, can]);
   return <Context value={value}>{children}</Context>;
 }

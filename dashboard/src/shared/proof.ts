@@ -9,6 +9,8 @@ export type Touched = Outcome | { status: "untouched"; message: string };
 // One request of the service, for exactly the action that prepare() got.
 export type Prepared = {
   readonly method: Method;
+  // For up to how many minutes this proof also covers other actions, as the service says. 0 or missing: only this one.
+  readonly minutes?: number;
   // How long it counts from now on.
   readonly forMs: number;
   // Whether it still counts, as far as the page knows.

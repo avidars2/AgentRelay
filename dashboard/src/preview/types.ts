@@ -32,6 +32,9 @@ export interface PreviewSource extends WorkspaceSource {
   setRemote(next: RemoteShow | null): void;
   readonly remoteAccess: SendRemote;
   readonly remoteSituations: RemoteSituations;
+  // The time of a proof runs out, and the page of the remote browser is loaded again.
+  endProofTime(): void;
+  loadAgain(): void;
 }
 export type RemoteShow = "full" | "stricter";
 

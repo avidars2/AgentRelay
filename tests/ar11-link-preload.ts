@@ -4,18 +4,20 @@
 // throws and is written to the file named by ?log=. The credential store and the search in the
 // network are other modules, so the real ones are never asked. What is loaded, where the
 // process listens and which doors of the host are taken is written down too.
+// ?secrets= names a file with the entries that the stand-in store has. Each question to it is written down.
 // ?deliberate= makes it do one forbidden thing, to show that the test would see it.
 import child from "node:child_process";
 import dgram from "node:dgram";
 import dns from "node:dns";
 import promises from "node:dns/promises";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import workers from "node:worker_threads";
 
 const { searchParams } = new URL(import.meta.url);
-const log = searchParams.get("log")!;
+const log = searchParams.get("log")!, secrets = searchParams.get("secrets");
+const entries = secrets ? readFileSync(secrets, "utf8") : "[]";
 const note = (what: string, detail: string) => appendFileSync(log, `${JSON.stringify([what, detail])}\n`);
 function refuse(what: string, detail: unknown): never {
   note("refused", `${what} ${typeof detail === "string" ? detail : typeof detail}`);
@@ -62,10 +64,12 @@ Object.defineProperty(process.stdout, "isTTY", { value: true });
 const standIns: Record<string, (real: string) => string> = {
   "/dist/src/dashboard/devices/credentials.js": real => `
     export * from ${JSON.stringify(real)};
-    const kept = new Map();
+    import { appendFileSync } from "node:fs";
+    const kept = new Map(${entries});
+    const note = what => appendFileSync(${JSON.stringify(log)}, JSON.stringify(["store", what]) + "\\n");
     export const platformCredentialStore = () => ({
-      capability: () => ({ available: true }), get: async name => kept.get(name) ?? null,
-      set: async (name, value) => { kept.set(name, value); }, delete: async name => { kept.delete(name); }
+      capability: () => ({ available: true }), get: async name => { note("get"); return kept.get(name) ?? null; },
+      set: async (name, value) => { note("set"); kept.set(name, value); }, delete: async name => { note("delete"); kept.delete(name); }
     });`,
   "/dist/src/lan-discovery.js": () => "export const discover = () => () => {};",
   "/dist/src/dashboard/host/access.js": real => `

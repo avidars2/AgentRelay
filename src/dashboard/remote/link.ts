@@ -289,7 +289,7 @@ export type LinkOptions = {
   random(): number;
   // The list as it is now.
   knocks(): KnockEntry[];
-  // Whether a digest, in hex, is in that list and belongs to a browser.
+  // Whether a digest, in hex, is in that list.
   knows(id: string): boolean;
   // A browser within the bounds. Null refuses it.
   opened(wire: Wire, id: string): Receiver | null;
@@ -438,6 +438,16 @@ export function createLink(options: LinkOptions) {
       try { carrier.send(bytes, left); } catch { lose("closed"); }
     }
 
+    // The relay takes a list as a whole. One that it has already is not sent again.
+    let listed: string | null = null;
+    function list() {
+      const entries = options.knocks();
+      const now = entries.map(({ digest, purpose }) => `${purpose} ${Buffer.from(digest).toString("hex")}`).sort().join();
+      if (now === listed) return;
+      listed = now;
+      push({ kind: "knocks", entries });
+    }
+
     function look() {
       if (since(heard) >= relayLimits.silenceMs) return lose("silent");
       if (stalled && since(stalled) >= linkBounds.stalledMs) return lose("stalled");
@@ -502,10 +512,10 @@ export function createLink(options: LinkOptions) {
     return {
       lose,
       begin() {
-        push({ kind: "knocks", entries: options.knocks() });
+        list();
         if (!over) arm();
       },
-      announce() { push({ kind: "knocks", entries: options.knocks() }); },
+      announce: list,
       finish() { carrier.finish(); },
       get data() { return data; },
       get waiting() { return data + control; },

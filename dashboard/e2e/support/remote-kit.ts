@@ -16,7 +16,7 @@ import { fixture } from "../../src/fixtures";
 import { subprotocols } from "../../src/live/contracts/channel";
 import { protocolVersion } from "../../src/live/contracts/wire";
 import { recordPlace } from "../../src/live/remote/keys";
-import { mayComeEarly } from "./remote-tab";
+import { browserId, mayComeEarly } from "./remote-tab";
 
 export const dist = fileURLToPath(new URL("../../dist", import.meta.url));
 export const workspace = Buffer.alloc(32, 1).toString("base64url");
@@ -110,7 +110,7 @@ export async function serve(options: Options = {}) {
     async enrol(context: BrowserContext) {
       const page = await context.newPage();
       await page.goto(`http://${name}/blank`);
-      const shown = await page.evaluate(async ({ place, servicePublic, workspace, knock }) => {
+      const shown = await page.evaluate(async ({ place, servicePublic, workspace, knock, browser }) => {
         const pair = await crypto.subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]) as CryptoKeyPair;
         const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
         await new Promise<void>((done, failed) => {
@@ -119,12 +119,12 @@ export async function serve(options: Options = {}) {
           opening.onerror = () => failed(opening.error);
           opening.onsuccess = () => {
             const writing = opening.result.transaction(place.store, "readwrite");
-            writing.objectStore(place.store).put({ privateKey: pair.privateKey, publicKey, servicePublic: new Uint8Array(servicePublic), workspace, knock }, place.key);
+            writing.objectStore(place.store).put({ privateKey: pair.privateKey, publicKey, servicePublic: new Uint8Array(servicePublic), workspace, knock, browser }, place.key);
             writing.oncomplete = () => { opening.result.close(); done(); };
           };
         });
         return [...publicKey];
-      }, { place: recordPlace, servicePublic, workspace, knock });
+      }, { place: recordPlace, servicePublic, workspace, knock, browser: browserId });
       await page.close();
       return Buffer.from(shown).toString("hex");
     },

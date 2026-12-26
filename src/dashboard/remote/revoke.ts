@@ -38,6 +38,7 @@ export function createRevoke({ state, freezeAll, timers, closeLink }: {
 }) {
   // Those that still wait for the store or for the freeze.
   const waiting = new Set<() => void>();
+  const answers = new Set<Promise<void>>();
   let closing: unknown = null, stopped = false;
 
   function close() {
@@ -73,21 +74,25 @@ export function createRevoke({ state, freezeAll, timers, closeLink }: {
       .then(answer => answer.frozen === true).catch(() => false)]) : null;
     // One of the three places is enough. The store is only waited for when it is the last one.
     const saved = ended.permit || ended.database || Promise.race([late, ended.store.catch(() => false)]);
-    void Promise.all([saved, frozen]).then(([saved, frozen]) => {
+    const answer = Promise.all([saved, frozen]).then(([saved, frozen]) => {
       over();
       line.say({ type: "revoke_result", request, saved, frozen } satisfies RevokeAnswer);
       line.goodbye("revoked");
       close();
+      answers.delete(answer);
     });
+    answers.add(answer);
   };
 
   return {
     revokeAll,
-    // Before the pages stop. Whoever waits is told what is known now.
-    stop() {
+    // Before the pages stop. Whoever waits is told what is known now. It resolves when all of them were
+    // told, and only then the link may go.
+    async stop() {
       stopped = true;
       timers.clear(closing);
       for (const giveUp of [...waiting]) giveUp();
+      await Promise.all(answers);
     }
   };
 }

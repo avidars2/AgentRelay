@@ -119,7 +119,8 @@ export function createEnrolments(options: EnrolmentsOptions) {
   let current: Enrolment | null = null;
   // The last one that ended, for the page that still asks about it.
   let last: Extract<Shown, { step: "ended" }> | null = null;
-  // Digests of ended enrolments whose last message is still on its way.
+  // The digest of an ended enrolment whose last message is still on its way. Never more than one,
+  // because the next link opens when that message is out.
   const leaving = new Map<Tab, Buffer>();
   let timer: unknown;
   let stopped = false;
@@ -370,17 +371,18 @@ export function createEnrolments(options: EnrolmentsOptions) {
 
     get usedTwice() { return usedTwice; },
 
-    // For the network. The digests of the knocks that lead to an enrolment: that of the open
-    // link, and those of ended ones whose last message is on its way.
+    // For the network. The digest of the knock that leads to an enrolment, one at most. While the
+    // last message of an ended enrolment is on its way it is still that one, for two seconds at
+    // most, and then changed() tells of the new link.
     digests(): Uint8Array[] {
-      const of = standing();
-      return [...of ? [of.digest] : [], ...leaving.values()].map(digest => Uint8Array.from(digest));
+      const of = standing(), [old] = leaving.values(), digest = old ?? of?.digest;
+      return digest ? [Uint8Array.from(digest)] : [];
     },
     // The link that a new connection belongs to, by the digest that the relay named. Nothing
-    // else that is sent decides that. Null: there is none, and nothing has to be computed.
+    // else that is sent decides that. Null: there is none that is open, and nothing has to be computed.
     meet(digest: Uint8Array): Meeting | null {
       const of = standing();
-      if (!of || !same(digest, of.digest)) return null;
+      if (!of || leaving.size || !same(digest, of.digest)) return null;
       return { psk: Uint8Array.from(of.psk), enrolling: (line, from) => enrolling(of, line, from) };
     },
 
