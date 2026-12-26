@@ -118,21 +118,19 @@ test("H4: a right key with the knock of another browser gets no place and is not
   assert.deepEqual(rig.log.filter(item => item.event === "refused"), [{ event: "refused", counts: { key: 2 } }]);
 });
 
-test("without arrived() nobody comes in, and an enrolment never does, whatever is given", () => {
+test("without arrived() nobody comes in, and without enrolments no browser with a link", () => {
   const closed = createRig({ options: { arrived: undefined } });
   closed.link.news();
   assert.equal(closed.enter().over, true);
   assert.deepEqual(closed.link.news(), ["data 1", "close 1"]);
 
-  let asked = 0;
   const enrol = person("enrol");
-  const rig = createRig({ knocks: [person("phone").entry, { purpose: "enrol", digest: enrol.digest }],
-    options: { enrolling: () => { asked++; return { early: () => true, onText() {}, closed() {} }; } } });
+  const rig = createRig({ knocks: [person("phone").entry, { purpose: "enrol", digest: enrol.digest }] });
   assert.deepEqual(rig.link.sent[0], { kind: "knocks", entries: [
     { digest: Uint8Array.from(person("phone").digest), purpose: "browser" }, { digest: Uint8Array.from(enrol.digest), purpose: "enrol" }] });
   rig.link.news();
   const page = rig.open(enrol);
-  assert.deepEqual([page.over, rig.link.news(), asked, rig.owners.length], [true, ["close 1"], 0, 0]);
+  assert.deepEqual([page.over, rig.link.news(), rig.owners.length], [true, ["close 1"], 0]);
 });
 
 test("everything but a page refuses, and gives back the session and the place that were taken", async () => {

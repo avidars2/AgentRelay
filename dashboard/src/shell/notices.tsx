@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { returnFocus } from "../components/focus";
+import { RetryButton } from "../components/retry";
 import { Button } from "../components/ui";
 import { noAnswer, type Actions } from "../shared/actions";
 import { describeIntent } from "../shared/describe";
@@ -28,7 +29,7 @@ const below = (box: HTMLElement) => cards(box).filter(item => item.offsetTop >= 
 // Signed out, only an action without a known outcome may stay readable. Its
 // retry is here. The others can name parts of the workspace.
 export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }) {
-  const { view, notices, dismiss, retry, connection } = useWorkspace();
+  const { view, notices, dismiss, connection } = useWorkspace();
   useEffect(() => {
     const quiet = notices.filter(item => item.tone === "ok");
     if (!quiet.length) return;
@@ -167,10 +168,9 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
         {notice.intent && <p>{notice.again ? "Retrying cannot run it twice."
           : "Check the current state first. Retrying repeats the same request, so it cannot run twice."}</p>}</div>
       <div className="notice-actions">
-        {notice.intent && <Button onClick={() => void retry(notice)}
+        {notice.intent && <RetryButton notice={notice} intent={notice.intent}
           gate={connection.state === "online" ? undefined
-            : { available: false, reason: "Reconnect to the workspace service first." }}>
-          Retry same request</Button>}
+            : { available: false, reason: "Reconnect to the workspace service first." }} />}
         <Button tone="quiet" onClick={() => dismiss(notice.id)}
           aria-label={`Dismiss: ${notice.title}`}>Dismiss</Button>
       </div>

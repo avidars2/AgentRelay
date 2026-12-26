@@ -74,8 +74,10 @@ test("a hidden text and one that was cut give different reasons", () => {
 });
 
 test("the words for a proof and for the highest number", () => {
-  expect(proofText("freeze_off")).toBe("This needs your passkey or password.");
-  expect(proofText("handoff_stopped")).toMatch(/^This needs your passkey or password\. .*starts work that waits\.$/);
+  expect(proofText("freeze_off", "passkey")).toBe("This needs your passkey.");
+  expect(proofText("freeze_off", "password")).toBe("This needs your password.");
+  expect(proofText("freeze_off", null)).toBe("This needs your passkey or password.");
+  expect(proofText("handoff_stopped", null)).toMatch(/^This needs your passkey or password\. .*starts work that waits\.$/);
   const view = fixture("Normal day");
   expect(highest(view, 5, "Up to 120.")).toBe("Up to 120.");
   expect(highest(plainSent.view(view), 5, "Up to 120.")).toBe("Up to 5, the number that holds now. A higher one can be set only at the machine.");

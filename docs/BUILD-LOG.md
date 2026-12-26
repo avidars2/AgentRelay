@@ -2670,6 +2670,100 @@ pass, 2,281 of 2,281 root tests and 1,328 of 1,328 unit tests of the dashboard. 
 
 Next permitted step: the merge into `epic/ar11`.
 
+## 2026-12-26 · AR11.5: from the button to the proof
+
+Scope: the slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50) in which today's dialog
+asks for the passkey. The page side is built against `shared/proof.ts`. The sign-in part of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) fills it in, and until then the preview has a double whose
+touch always holds.
+
+- A browser opens the prompt of the device only directly in the tap. So the dialog asks for the request when it opens, and
+  the button only touches. The action has its id before it is pressed.
+- The request is for exactly what the dialog shows. With another text or another view it is given back, and the button
+  waits for the new one. One that runs out is renewed. Only the retry of a lost answer keeps the id.
+- When the rules or the task changed, the dialog says so before a touch. The operator looks at the latest state and presses
+  again. Nothing repeats the touch by itself.
+- A prompt that was closed, or a connection that was lost before, sends nothing and leaves no notice.
+- While the prompt is open the fields are locked, and after a lost answer they stay so. The dialog keeps showing what was
+  proved. Closing the dialog closes the prompt, and nothing is sent.
+- A retry that needs a proof asks in a dialog that shows what was sent and the message, the request or the task that it is
+  about.
+- The page names the passkey or the password, whichever this browser has. Both are named only while it does not know.
+
+## 2026-12-26 · AR11.4, step 7b: enrolments on the link to the relay
+
+Scope: the step of [issue #49](https://github.com/avidars2/AgentRelay/issues/49) that lets a browser with a one-time
+link reach the enrolments through the relay. Nothing in the shipped program makes a link or turns remote access on.
+Joining the parts is step 7c.
+
+- **A way of its own.** `src/dashboard/remote/index.ts` asks the enrolments for the shared key by the digest that the
+  relay named, before anything is computed. Such a connection never reaches the sign-in, a first view or the door, and
+  the service never sends it a `bye`. The copy of the shared key is overwritten before the first message is read, also
+  when no end was made.
+- **One place.** Only a finished handshake that the enrolments accept takes it. The older connection is closed first.
+  Unfinished ones have the limits of every digest and hold up nobody.
+- **One knock at any time.** `enrol.ts` listed two digests for up to two seconds when a new link was made while the last
+  message of the old one was leaving, and the network part took one. Now the new link opens when the old message is out,
+  after two seconds at most.
+- **The list of knocks** goes to the relay only when it differs from the last one of that link.
+- **A repeated ephemeral key** ends the enrolment too, with its shared key, and no new link can be made.
+- **The browser's handshake code** refuses a call that comes while another is at work. Before, such a call could finish
+  first and give a result.
+- `docs/ar11/channel.md` says what holds now, and has the four sentences that the review of 7a asked for.
+
+Checks: both typechecks, all 2,275 tests of the full root suite, 932 of them `ar11`, none skipped, and all 1,328 unit
+tests of the dashboard. 40 faults were planted one at a time in a copy. The tests caught 35, and 3 more after they
+were completed. Of the other two one makes no difference, and one showed a needless `catch`, which is gone.
+
+Not run: a browser, Safari and Firefox, Windows, and the enrolments of the product through the real relay. Through the
+real relay the enrolments were a stand-in, and the page's end was the product's.
+
+After the security review, which found no fault in the program: a test now holds that `enrol.ts` overwrites its own
+copy of the shared key in each of 17 ways to end an enrolment. Without the overwrite it fails. Two sentences in
+`docs/ar11/channel.md` are more exact.
+
+Next permitted step: the merge of this step, then 7c.
+
+## 2026-12-26 · AR11.4 step 6a: the account of the remote page, without screens
+
+Scope: the page's side of the sign-in and of the proof for one action, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49).
+`account.ts` is the listener that `source.ts` has a place for, and `proof.ts` beside it computes what a passkey signs.
+Nothing in the built page makes an account yet. Steps 6c and 6d join it to the screens and to the dialog.
+
+- The state says whether this connection is locked or signed in, or which goodbye ended it. Before the service has told
+  the account of this very connection, nothing counts as signed in or covered.
+- A dialog asks for the request when it opens. The challenge is computed then, so the prompt of the device opens inside
+  the tap. A request belongs to one text. As soon as another text is asked for, the old one opens no prompt.
+- A prompt closes when its dialog closes, its text changes or its connection ends. A touch that comes later is not sent.
+- One request is open at a time, because a refusal names none. One that has left keeps its place until its answer or the
+  end of the connection.
+- A proof that has left without an answer may have done its action. A refused retry does not change that.
+- The name of an action gets its `relay:` in one function, for a proof, a plain action and each retry.
+- After "removed", "revoked", "locked", "off" and "idle" the page connects again only when the operator asks for it.
+- [channel.md](ar11/channel.md) said that the challenge is asked for at the first press. It is asked for when the dialog
+  opens, and the three minutes count from there.
+
+Open for the joining: `source.ts` does not know the frame `window` and lets no `end_window` out. As it is, the page would
+end the connection at the first proof that covers other actions, before it hears what came of the action. The record of
+the enrolment does not give out the id of the browser, and without it no passkey can be used.
+
+Checks: both typechecks pass, 2,317 of 2,317 root tests, 1,358 of 1,358 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 38 planted faults were each caught by a test. The first full run failed on two rules about who may
+import what. The new files broke both, so they were changed and the rules stayed. One new test did not wait for a
+computation and failed once under load. It waits now, and 24 runs under load passed.
+
+Not run: a prompt of a real browser, Safari, a phone, a real passkey, and anything in the assembled program.
+
+The review found nothing that must change. Two smaller points are fixed: a prompt that is answered after two minutes sends
+nothing and says so, and three protections have a test now. Four more planted faults were each caught. With the dialog's way
+to the proof merged in, the account fits `shared/proof.ts`. Both typechecks pass, 2,317 of 2,317 root tests, 1,389 of 1,389
+unit tests of the dashboard and 130 of 130 browser checks of the small run.
+
+Step 6d must give `source.ts` and the account one shared memory of the actions that may have happened. Today a plain attempt
+without an answer, followed by a refused proof of the same action, is told as "denied".
+
+Next permitted step: the merge into `epic/ar11`, then 6b, 6c and 6d.
+
 ## 2026-12-26 · AR11.4 step 6b: the enrolment in the remote browser
 
 Scope: what the page of a remote browser does to be enrolled, without screens. No page calls it yet, so the shipped
