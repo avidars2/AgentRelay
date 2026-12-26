@@ -1048,10 +1048,14 @@ a computer that stands next to him he wants one that goes on until he ends it.
   tier C. It is asked at the start, at an extension and at a raise to tier C. The terminal can neither create such a
   working session nor raise one to tier C.
 - **What ends it.** Revoke, a length that is chosen later, and for a chat of an own computer the end of the mark, of the trust or
-  of the pairing. The service checks this again at each start. "Freeze all" stops it from sending, as before.
+  of the pairing on this computer. The service checks this again at each start. "Freeze all" stops it from sending, as before.
 - **Removing the mark** ends the working sessions of that computer at once, and its dialog says how many end and how many of them have no end.
 - **Between own computers** the message about a chat says `noEnd` beside a `left` of 7 days. A computer with an older AgentRelay
   reads the 7 days, counted again from each message. Tier C falls back to B on the other computer until it is confirmed there.
+- **When home goes silent.** Home alone ends a copy, and after the trust was removed there it cannot say so. So a copy without an end
+  ends here when home was not heard for 7 days, the longest time that every copy had before. It comes back by itself when home is
+  heard again and still keeps it. A new table, `dash_own_heard`, holds the time. The security review found this, and the
+  orchestrator chose the strict way.
 - **The store.** `task_grants.expires` may now be empty. The table is rebuilt once at the start, in one transaction. If that
   fails the old table stays, and the page says why "No end" is not offered.
 - **Words.** The entry "Working session" in [CONTEXT.md](../CONTEXT.md) names the bounded length as the default and this as the
@@ -1062,4 +1066,6 @@ another starts at 8 hours.
 
 Not run: a try with real chats or with two real computers.
 
-Next permitted step: a security review and a second read, then the owner decides about the merge.
+The security review found no fault that had to be fixed and four that should be. They are fixed, with a test each.
+
+Next permitted step: a short check of the fixes, then the owner decides about the merge.

@@ -1168,7 +1168,10 @@ own builders. Directing tasks, and one orchestrator for both computers, do not c
   working session goes on, in milliseconds, because two clocks differ. A difference of up to
   30 seconds changes nothing. One without an end says `noEnd` `true` beside the longest `left`, 7 days.
   A computer that does not know `noEnd` then follows it for 7 days from each state that arrives.
-  A state that says `noEnd` with a `left` of 0 is refused as a whole. When home takes the end away, a tier C
+  A state that says `noEnd` beside any other `left` is refused as a whole.
+  A copy without an end lasts for 7 days after home was last heard: a link on which both marks count and `grants`
+  arrived. Home may be unable to say that it is over, because the trust was removed there. The time is stored once an hour, so
+  after a crash it can be up to an hour less. The copy comes back with the next state that still says `noEnd`. When home takes the end away, a tier C
   that was confirmed here goes back to B, until the operator confirms here that it has no end.
 - `routes` are the sender's role communication limits. A state with two limits from one role to
   the same other one is refused as a whole.
@@ -1212,7 +1215,7 @@ The marks say that one person controls both computers. When somebody else takes 
 over, he can do this on the other, on top of [the list above](#what-a-machine-that-lies-can-do):
 
 - **Add agents**, up to 16, supporting and with tier B at most, with a name and role
-  of his choice, and without an end if he says so. Removing the mark ends them. They write to agents here where a role communication limit of either
+  of his choice, and without an end if he says so. Removing the mark or the trust here ends them. They write to agents here where a role communication limit of either
   computer lets them, so he can add one between his chats and the chats here himself.
 - **Write as the operator** to each chat that this computer names to it. The chat
   sees from which computer the message came. It may still act on it.

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { defaultSession, sessionPresets, variations, type WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
 import { previewSource } from "../preview/source";
-import { lengthOf, lengthValue, onlyOwn } from "../shared/no-end";
+import { lengthOf, lengthValue, noEndText, onlyOwn } from "../shared/no-end";
 import { sectionComponent } from "../shared/registry";
 import { App } from "../shell/app";
 import { Machines } from "./machines";
@@ -158,6 +158,78 @@ test("an extension sets no end and takes it back, with one tick more for tier C"
   expect(sent[2]).toMatchObject({ kind: "session", durationMs: 7_200_000 });
   expect(sent[2]).not.toHaveProperty("noEndConfirmed");
   expect((await flint()).session!.expires).toBeGreaterThan(0);
+});
+
+test("Extend begins at 8 hours each time it opens, also after No end was chosen and left", async () => {
+  const user = userEvent.setup();
+  const { sent } = await open("Joined chats", main(<Machines />));
+  const extend = async () => user.click(screen.getAllByRole("button", { name: "Extend the working session of Flint" })[0]!);
+  await extend();
+  await user.click(dialog().getByRole("radio", { name: "No end" }));
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  await extend();
+  expect(dialog().getByRole("radio", { name: "8 hours (default)" })).toBeChecked();
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
+  expect(sent[0]).toMatchObject({ kind: "session", durationMs: defaultSession });
+});
+
+test("Extend shows and asks by the state that it was opened with, until he looks at the new one", async () => {
+  const user = userEvent.setup();
+  const flint = (view: WorkspaceView) => view.agents.find(agent => agent.id === "flint")!;
+  const view = changed("Joined chats", () => {});
+  const { source, answers } = await open(view, main(<Machines />));
+  await user.click(screen.getAllByRole("button", { name: "Extend the working session of Flint" })[0]!);
+  await user.click(dialog().getByRole("radio", { name: "No end" }));
+  expect(endless()).toBeNull();
+  // Another window raises it, and the service loses the choice.
+  const next = structuredClone(view);
+  next.version++;
+  flint(next).tier = "C";
+  next.noEnd = { available: false, reason: "The store could not be brought up to date." };
+  await act(async () => source.show(next));
+  expect(endless()).toBeNull();
+  expect(dialog().queryByText("The store could not be brought up to date.")).toBeNull();
+  // The service refuses the old state, and then he looks at the new one.
+  answers.push({ status: "denied", code: "stale", message: "This changed." });
+  await user.click(dialog().getByRole("button", { name: "Set to no end" }));
+  await user.click(dialog().getByRole("button", { name: "Review the latest state" }));
+  expect(endless()).toBeVisible();
+  expect(dialog().getByText("The store could not be brought up to date.")).toBeVisible();
+  barred("Set to no end");
+});
+
+test("the return says why No end is not offered, as the start does", async () => {
+  const user = userEvent.setup();
+  const source = previewSource("Joined chats");
+  source.comeBack!("sable");
+  const view = await source.snapshot();
+  source.close();
+  view.noEnd = { available: false, reason: "The store could not be brought up to date." };
+  await open(view, main(<Agents />));
+  await user.click(screen.getByRole("button", { name: /^Give it the working session of Sable/ }));
+  expect(offers()).toBe(false);
+  expect(dialog().getByText("The store could not be brought up to date.")).toBeVisible();
+});
+
+test("what ends it is said for the computer where it counts", async () => {
+  expect(noEndText(null)).not.toMatch(/mark|trust/);
+  expect(noEndText("Build laptop")).toMatch(/when you remove the mark or the trust of Build laptop here, or when Build laptop takes back its mark/);
+  const away = (home: boolean) => changed("Your own computers", view => {
+    const heron = view.agents.find(agent => agent.id === "heron")!;
+    heron.session!.expires = null;
+    if (!home) delete heron.home;
+    view.machines.find(machine => machine.id === heron.machine)!.connected = false;
+  });
+  const row = () => screen.getAllByText("Heron", { selector: ".session-who strong" })[0]!.closest("li");
+  const pick = () => userEvent.setup().click(screen.getByRole("button", { name: "Build laptop" }));
+  await open(away(true), main(<Machines />));
+  await pick();
+  expect(row()).toHaveTextContent("It ends here when Build laptop was not heard for 7 days, and comes back when it is heard again and still keeps it.");
+  cleanup();
+  // One that he started here himself is not a copy, and goes on.
+  await open(away(false), main(<Machines />));
+  await pick();
+  expect(row()).toHaveTextContent("The working session has no end and goes on.");
 });
 
 test("removing the mark says how many working sessions end, and how many of them have no end", async () => {

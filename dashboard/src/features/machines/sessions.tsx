@@ -36,7 +36,9 @@ function sessionNote(view: WorkspaceView, agent: Agent) {
       return onOwn(view, agent) ? "It takes no new work, and it cannot report before you resume it." : "It takes no new work. It can still report.";
     default:
       if (machine && !machine.connected && agent.session?.expires === null) {
-        return `${machine.connected === null ? `It is not known whether ${machine.name} is connected` : `${machine.name} is not connected`}. The working session has no end and goes on.`;
+        return `${machine.connected === null ? `It is not known whether ${machine.name} is connected` : `${machine.name} is not connected`}. ${agent.home
+          ? `The working session has no end. It ends here when ${machine.name} was not heard for 7 days, and comes back when it is heard again and still keeps it.`
+          : "The working session has no end and goes on."}`;
       }
       return !machine || machine.connected ? ""
         : machine.connected === null
@@ -63,29 +65,30 @@ function ExtendSession({ agent }: { agent: Agent }) {
   const { view } = useWorkspace();
   const [duration, setDuration] = useState<SessionLength>(defaultSession);
   const group = useId();
-  const bar = noEndBar(view, agent);
+  // Everything in the dialog is read from the view that it shows.
+  const agentIn = (seen: WorkspaceView) => seen.agents.find(item => item.id === agent.id);
   // An ended session gave its authority back. Tier C returns only when the
   // operator says so again, and in no other case is that question asked.
-  const returnsTierC = agent.tier === "C" && sessionState(view, agent.session) === "expired";
-  const find = (seen: WorkspaceView) => seen.agents.find(item => item.id === agent.id)?.session ?? null;
+  const returnsTierC = (seen: WorkspaceView) => agentIn(seen)?.tier === "C" && sessionState(seen, agentIn(seen)!.session) === "expired";
   return <GatedAction kind="session" label="Extend" triggerLabel={`Extend the working session of ${agent.name}`}
     gate={!agent.session ? { available: false, reason: `${agent.name} has no working session. Start a new one for it in Agents.` }
       : agent.home ? { available: false, reason: extendThere(elsewhere(view, agent) ?? "another computer") } : undefined}
     onOpen={() => setDuration(defaultSession)}
     title={`Extend the working session of ${agent.name}`} confirm={duration === null ? "Set to no end" : `Set to ${presetLabel(duration)}`}
-    acknowledge={returnsTierC ? `I confirm that ${agent.name} may work at tier C again.` : undefined}
-    acknowledgeAlso={() => agent.tier === "C" && duration === null ? noEndPledge(agent.name) : undefined}
+    acknowledge={seen => returnsTierC(seen) ? `I confirm that ${agent.name} may work at tier C again.` : undefined}
+    acknowledgeAlso={seen => agentIn(seen)?.tier === "C" && duration === null ? noEndPledge(agent.name) : undefined}
     impact={seen => {
-      const session = find(seen);
+      const now = agentIn(seen), session = now?.session;
       if (!session) return <p>{agent.name} has no working session any more. There is nothing to extend.</p>;
+      const bar = noEndBar(seen, now);
       const state = sessionState(seen, session);
       return <>
         <Facts rows={[["Now", sessionClock(seen, session).label],
           ["After", duration === null ? "No end" : `${presetLabel(duration)} left, counted from now`]]} />
         <ul>
-          <li>{duration === null ? noEndText(elsewhere(seen, agent)) : "This sets the time left. It does not add to it."}</li>
+          <li>{duration === null ? noEndText(elsewhere(seen, now)) : "This sets the time left. It does not add to it."}</li>
           {state === "expired" && <li>{agent.name} can take new work again. Its unfinished work was kept.</li>}
-          {returnsTierC && <li>{agent.name} works at tier C again: {tierText.C.toLowerCase()}. That needs your
+          {returnsTierC(seen) && <li>{agent.name} works at tier C again: {tierText.C.toLowerCase()}. That needs your
             explicit confirmation, because the working session had ended.</li>}
           {state === "paused" && <li>It stays paused.</li>}
           <li>Role, tier and tasks stay as they are.</li>
@@ -93,20 +96,19 @@ function ExtendSession({ agent }: { agent: Agent }) {
         </ul>
         {duration !== null && timerEnd(session.expires) - seen.now > duration && <p className="callout" data-tone="warn">
           {session.expires === null ? `It has no end now. After this it ends in ${presetLabel(duration)}.` : "This is shorter than the time left now."}</p>}
+        <fieldset className="presets">
+          <legend>Working session length</legend>
+          {sessionPresets.map(ms => <label key={ms} className="check">
+            <input type="radio" name={group} checked={ms === duration} onChange={() => setDuration(ms)} />
+            {presetLabel(ms)}{ms === defaultSession && " (default)"}</label>)}
+          {(bar === null || duration === null) && <label className="check">
+            <input type="radio" name={group} checked={duration === null} onChange={() => setDuration(null)} />No end</label>}
+          {seen.noEnd && bar && <p className="text-muted">{bar}</p>}
+        </fieldset>
       </>;
     }}
-    body={(seen, { confirmed, also }) => find(seen) && (duration !== null || !noEndBar(seen, agent)) ? { kind: "session", agentId: agent.id, durationMs: duration,
-      confirmed: returnsTierC && confirmed, ...also && { noEndConfirmed: true as const }, policyVersion: seen.policyVersion } : null}>
-    <fieldset className="presets">
-      <legend>Working session length</legend>
-      {sessionPresets.map(ms => <label key={ms} className="check">
-        <input type="radio" name={group} checked={ms === duration} onChange={() => setDuration(ms)} />
-        {presetLabel(ms)}{ms === defaultSession && " (default)"}</label>)}
-      {(bar === null || duration === null) && <label className="check">
-        <input type="radio" name={group} checked={duration === null} onChange={() => setDuration(null)} />No end</label>}
-      {view.noEnd && bar && <p className="text-muted">{bar}</p>}
-    </fieldset>
-  </GatedAction>;
+    body={(seen, { confirmed, also }) => agentIn(seen)?.session && (duration !== null || !noEndBar(seen, agentIn(seen)!)) ? { kind: "session", agentId: agent.id, durationMs: duration,
+      confirmed: returnsTierC(seen) && confirmed, ...also && { noEndConfirmed: true as const }, policyVersion: seen.policyVersion } : null} />;
 }
 
 export function RevokeSession({ agent, label = "Revoke", offered = true }: { agent: Agent; label?: string; offered?: boolean }) {

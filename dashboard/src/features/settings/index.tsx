@@ -46,7 +46,7 @@ export function SessionDefaults() {
         {presetLabel(ms)}{ms === defaultSession && " (default)"}</li>)}</ul>
     <p className="text-muted">A working session lasts {presetLabel(defaultSession)} unless you choose another
       length when you grant or extend it. It ends by its time. For a chat on this
-      computer or on one marked as your own you can also choose No end. Being connected or trusted never renews it, so
+      computer or on one marked as your own on both sides you can also choose No end. Being connected or trusted never renews it, so
       every extension is your explicit step.</p>
   </>;
 }

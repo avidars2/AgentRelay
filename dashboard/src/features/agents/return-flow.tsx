@@ -3,6 +3,7 @@ import { capability, defaultSession, readsAsOperator, type Agent, type Capabilit
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Unknown } from "../../components/ui";
 import { useFollowUps, type After, type FollowUp } from "../../shared/follow-up";
+import { elsewhere } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
 import { noEndBar, noEndPledge, noEndText } from "../../shared/no-end";
 import { operatorName } from "../../shared/own";
@@ -164,6 +165,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
           : <li>There are then two agents with the name {old.name}. If the old conversation opens and joins again, it is the old one again.{old.session?.expires === null &&
             ` The old ${old.name} has no end, so it stays until you revoke it.`}</li>}</ul>
         <LengthField length={durationMs} bar={noEndBar(seen, client)} change={next => { setDurationMs(next); setEndless(undefined); }} />
+        {seen.noEnd && noEndBar(seen, client) && <p className="text-muted">{noEndBar(seen, client)}</p>}
         <section className="agent-preview" aria-label="What changes">
           <p><strong>This chat starts a new working session as {old.name}, {position(old.role, primary)}, tier {old.tier}.</strong></p>
           <ul>
@@ -174,7 +176,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
             {wake && <li>{wake.enabled ? `It may be woken up to ${count(wake.perHour, "time")} an hour.` : "It is not woken, as the old one was not."}</li>}
             {(old.keptHere || client.keptBefore) && <li>You keep the old {old.name} on this computer only, and the new one as well. No other computer is told of it.</li>}
             {old.session?.paused && <li>The old {old.name} is paused, so the new one is paused as soon as it has started.</li>}
-            <li>{durationMs === null ? noEndText(null) : `The working session ends by itself after ${span(durationMs)}.`}{" "}
+            <li>{durationMs === null ? noEndText(elsewhere(seen, client)) : `The working session ends by itself after ${span(durationMs)}.`}{" "}
               {old.session?.expires !== null ? "How long the old one was is not known."
                 : durationMs !== null && `The old ${old.name} had no end. This one has one unless you choose No end.`}</li>
             <li>Nothing moves to the new chat. Tasks stay with the old {old.name}.{texts > 0 &&

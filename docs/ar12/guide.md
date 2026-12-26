@@ -304,16 +304,25 @@ A working session has a length, eight hours unless you choose another. For a cha
 instead, when you start it under Agents or later with "Extend" under Machines. The pages then show "No end" in place of a time.
 *Tested with simulated clients.*
 
-- **Which chats.** The chats on this computer, and those on a computer that is marked as your own on both sides. The chat of
+- **Which chats.** The chats on this computer, and those on your other computer once each of the two is marked as your own on
+  the page of the other one. The mark on one side alone does not count. The chat of
   another person's computer always has a length, also when you trust that computer.
-- **Tier C.** Tiers A and B need nothing more. For tier C there is a second box to tick, each time a working session gets both:
-  when you start it, when you extend it and when you raise it to tier C.
-- **What ends it.** You revoke it, or you choose a length for it. For a chat of your other computer it also ends when
-  you remove the mark or the trust, or when the pairing ends. The dialog that removes the mark says how many working sessions
-  end. "Freeze all" stops the chat from sending and ends nothing.
+- **Tier C.** Tiers A and B need nothing more. Tier C without an end has a box of its own to tick. When you start such a working session or
+  raise one to tier C, it is the second box, below the one for tier C. "Extend" to "No end" shows only this one while the working
+  session runs at tier C, and both when it had ended.
+- **What ends it.** You revoke it, or you choose a length for it. "Freeze all" stops the chat from sending and ends nothing.
+- **What ends those of your other computer here.** They end at once when you remove the mark or the trust of that computer on this
+  one. The dialog that removes the mark says how many end. They also end when you remove the mark over there, as soon as the two
+  computers are connected.
+- **When the other computer goes silent.** If you remove the trust over there, or that computer is gone, this one is not told.
+  A working session that came from there by itself then ends here after 7 days without a word from it, and leaves the list. It comes back by itself
+  when that computer is heard again and still keeps it. To end it sooner, remove the mark or the trust here as well.
+- **One that you started here yourself** for a chat of your other computer is not a copy. It goes on when the chat's working session
+  over there ends, and also when that computer is silent. Revoke it here.
 - **What does not inherit it.** A chat that returns or takes the place of another starts at eight hours again.
 - **On your other computer.** A chat that has no end at home has none there either. Its tier C goes back to B
-  there until you confirm on that computer that it may have both.
+  there until you confirm on that computer that it may have both. If AgentRelay there is older, or its store could not be changed, the chat has
+  7 days there. They are counted again each time the two computers tell each other something new or connect again.
 - **When it is not offered.** The page says why. After an update the service brings its store up to date once. If that fails, the
   store stays as it was, the working sessions go on, and "No end" is not offered until a later start succeeds.
 
@@ -592,7 +601,7 @@ it again afterwards with the same agents, messages and tasks.
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
 - **Thirty-three tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
   `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
-  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and seven that begin with `dash_own_`. They hold settings, counts, times and ids of
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and eight that begin with `dash_own_`. They hold settings, counts, times and ids of
   agents, machines and messages, and no word of a message and no secret key. Four hold more: `dash_role_prompts` the role prompts that you edited,
   `dash_wake_folders` the paths of the folders where chats said they work, `dash_own_kept_keys` the names of chats whose working session you
   started with a choice about keeping them on this computer, and `dash_own_differs` the names of chats for which you can choose the
