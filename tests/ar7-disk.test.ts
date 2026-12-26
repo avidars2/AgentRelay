@@ -243,6 +243,9 @@ test("reading the places of keys has limits, and what lies on top in them comes 
   for (let n = 0; n < 5; n++) put(`users/me/.kube/cache/${n}`);
   assert.deepEqual([deep, top, cached].map(path => code(disk({ keys: { entries: 3 } }).see(path))), ["ok", "closed", "ok"]);
   assert.equal(code(disk({ keys: { entries: 4 } }).see(deep)), "closed");
+  // One folder that goes deep does not come before the one beside it.
+  const beside = ["p", "q"].map(name => { for (let n = 0; n < 3; n++) put(`users/me/.gnupg/${name}/sub/${n}`); return link(`.gnupg/${name}/key`); });
+  assert.deepEqual(beside.map(path => code(disk({ keys: { entries: 6 } }).see(path))), ["closed", "closed"]);
   // Without any time nothing is known by its number, and the rest works.
   assert.equal(code(disk({ keys: { time: -1 } }).see(top)), "ok");
   assert.equal(code(disk({ keys: { time: -1 } }).see(join(game, "rock.txt"))), "ok");
