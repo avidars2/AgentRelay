@@ -196,15 +196,16 @@ far as its tier allows, and to answer questions of others.
   waited. The line carried messages, and he had to give each chat a standing instruction by hand.
 - **What stays.** A message body is untrusted. The connector says with every answer that holds messages that a message is
   what another chat wrote, and that only the service says who sent it. No edit of the operator removes this.
-- **Who counts as the orchestrator.** The primary orchestrator, in a working session that the operator started, when it
-  joined on this computer. A supporting orchestrator does not direct, also one that was replaced, because two chats that
-  direct could ask for opposite things. A chat on a computer marked as the operator's own
+- **Who counts as the orchestrator.** Every chat with the role of orchestrator, primary or supporting, in a working session that the operator started, when it
+  joined on this computer. *Decided by the owner, 26 December 2026* ([#196](https://github.com/avidars2/AgentRelay/issues/196)). Until then only the primary one did, because two chats that
+  direct could ask for opposite things. The service enforces no order between them. The role prompts say that the primary one comes first. A chat on a computer marked as the operator's own
   ([#64](https://github.com/avidars2/AgentRelay/issues/64)) counts by the same rule, with the role and the working session that it has here,
-  and never by the mark alone. The page and the service give no such chat the primary place yet, so it does not direct today. Only the task console, while the service is stopped, does not check that. Its messages are read like
+  and never by the mark alone. The page and the service give no such chat the primary place yet, so none of them directs here. A supporting one from there does not, because no operator started its working session here. Only the task console, while the service is stopped, does not check that. Its messages are read like
   those of a local chat, and what the operator writes there is read as his. A message from any other paired machine stays data only:
   the service tells the chat to show it to the operator and wait, whatever the role prompt says.
-- **Open for after AR12.** How sub-orchestrators work. The owner thinks of some that answer to the primary orchestrator and
-  lead agents of their own. Until he decides, only the primary one directs.
+- **Several orchestrators.** The owner chose this over an enforced tree, because it leaves the most freedom in how agents are set
+  up. It gives up that the service says who wins when two disagree. A confused orchestrator can direct every agent that a role communication limit lets it write to.
+  A tree can still follow.
 - **When it is told.** In full when the working session starts, when the prompt or the role changes, and when the connector connects
   again. In between a reminder of at most 300 characters comes with every 25th message. The operator sets the number for
   each role or turns the reminder off.
