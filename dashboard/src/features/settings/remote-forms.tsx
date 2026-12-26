@@ -15,10 +15,12 @@ type Offered = RemoteAddresses & { way: "alone" | "apart" };
 const no = (reason: string) => ({ available: false as const, reason });
 
 type Frame = {
-  trigger: string; title: string; confirm: string; gate?: Capability | undefined; tone?: "primary" | "danger";
+  trigger: string; title: string; confirm: string;
+  // The button's own name where several have the same text.
+  label?: string; gate?: Capability | undefined; tone?: "primary" | "danger";
   // Why it cannot be sent yet.
   missing?: string | null;
-  // Null: done, and the dialog closes.
+  // Null or "ok": done, and the dialog closes.
   send(): Promise<Said | null>;
   onOpen?: () => void; children: ReactNode;
 };
@@ -26,7 +28,7 @@ export function RemoteDialog(props: Frame) {
   const [open, setOpen] = useState(false);
   const overlay = useOverlay(), opener = useRef<Element>(null);
   return <>
-    <Button gate={props.gate} tone={props.tone === "danger" ? "danger" : "plain"} aria-haspopup="dialog"
+    <Button gate={props.gate} tone={props.tone === "danger" ? "danger" : "plain"} aria-haspopup="dialog" aria-label={props.label}
       onClick={() => { props.onOpen?.(); setOpen(true); }}>{props.trigger}</Button>
     <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal container={overlay}>
       <Dialog.Overlay className="overlay" />
@@ -51,7 +53,9 @@ function Form({ title, confirm, gate, tone = "primary", missing, send, children,
     // Closed while it waited. What went wrong still has to be told.
     if (!mounted.current) { if (next) tell(title, next.text); return; }
     setSending(false);
-    if (next) setSaid(next); else close();
+    if (next && next.tone !== "ok") { setSaid(next); return; }
+    if (next) tell(title, next.text);
+    close();
   }
   return <form onSubmit={event => { event.preventDefault(); void run(); }}>
     <div className="dialog-body">{children}

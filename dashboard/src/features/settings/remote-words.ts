@@ -1,8 +1,15 @@
 // What Settings says about remote access, in one place.
-import type { RemoteAnswer, RemoteDo, RemoteLink, RemoteWhy, WeakPassword } from "../../live/contracts/remote";
+import type { RemoteAccessEvent, RemoteAnswer, RemoteDo, RemoteLink, RemoteWhy, WeakPassword } from "../../live/contracts/remote";
 import type { Known, Told } from "../../shared/remote-access";
 
-export type Said = { tone: "warn" | "danger" | "unknown"; text: string };
+// "ok": done, and there is something to say all the same.
+export type Said = { tone: "ok" | "warn" | "danger" | "unknown"; text: string };
+
+// With the year, because a browser can have been added long ago.
+export const when = (at: number) => new Date(at).toLocaleString("en-GB",
+  { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+// A name inside a sentence that is only text. Its direction ends with it.
+export const isolated = (name: string) => `\u2068${name}\u2069`;
 
 export const notHere = "Not part of this version yet.";
 export const synchronised = "May be on your other devices too.";
@@ -55,15 +62,42 @@ const whys: Partial<Record<RemoteWhy, string>> = {
   relay: "The address of the relay cannot be used. It needs wss:// and a name, and nothing after the name. Nothing was changed.",
   revoked: "Something that access needs was missing, so every remote browser was suspended.",
   locked: "There were five wrong passwords, so access is locked.",
-  no_password: noneSet
+  no_password: noneSet,
+  no_pin: "The key of this browser is missing from the credential store. Remove it and add it again.",
+  altered: "The entry of this browser was changed. Remove it and add it again.",
+  name: "This cannot be a name. Use up to 40 characters, with a letter or a digit, and none that nobody can see.",
+  name_taken: "Another browser has this name, or one that reads the same."
 };
+const wrong = "Wrong password:";
+const unchecked = "A password that could not be checked, counted as wrong:";
+export const eventText: Record<RemoteAccessEvent["event"], string> = {
+  enrolled: "Added:", removed: "Removed:", revoked: "Remote access was revoked.", locked: "Locked after five wrong passwords.",
+  returned: "Let back in:", wrong_password: wrong, unchecked_password: unchecked,
+  link_used_twice: "Two browsers used the link of one enrolment, so nobody was added.",
+  counter_went_back: "The passkey may have been copied, because its counter went back:",
+  session_not_ended: "The session could not be ended cleanly:", watcher_failed: "A part of the service missed a change of remote access."
+};
+// The return itself has an entry too, and that one names no browser.
+export const openedAgain = "Access was opened again after a revoke or a lock.";
+// What the machine says after a removal. isOn: access was on, so the other browsers count on the
+// file that allows access.
+export function removedText({ database, store, permit }: Extract<RemoteAnswer<"remove">, { ok: true }>, isOn: boolean): Said {
+  if (database || (store && permit !== "destroyed")) return { tone: "ok", text: "Removed." };
+  if (store) return { tone: "warn", text: "Removed. After a restart you have to let the other browsers back in." };
+  return { tone: "danger", text: `This removal was not saved. Remove it again after a restart.${
+    isOn ? " You also have to let the other browsers back in then." : ""}` };
+}
 // Null when all of it was done.
-export function saidOf(wanted: RemoteDo, told: Told): Said | null {
+// now: for the name of the browser that an answer is about.
+export function saidOf(wanted: RemoteDo, told: Told, now?: Known): Said | null {
   if (told.kind === "unknown") return { tone: "unknown", text: unknown };
   if (told.kind === "nothing") return { tone: "warn", text: "The service did not take this, so nothing was done." };
   const answer: RemoteAnswer = told.answer;
-  if (!answer.ok) return { tone: "danger", text: answer.why === "weak" && answer.weak ? weak[answer.weak]
-    : whys[answer.why] ?? "This was refused." };
+  if (!answer.ok) {
+    const text = answer.why === "weak" && answer.weak ? weak[answer.weak] : whys[answer.why] ?? "This was refused.";
+    const about = now?.browsers.find(row => row.id === answer.browser);
+    return { tone: "danger", text: about ? `${isolated(about.name)}: ${text} Nobody was let in.` : text };
+  }
   if ((wanted === "off" || wanted === "revoke") && "saved" in answer && !answer.saved) {
     return { tone: "warn", text: "Access has ended, but that is not saved. A restart could undo it." };
   }

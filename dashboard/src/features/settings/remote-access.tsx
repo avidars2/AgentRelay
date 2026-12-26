@@ -7,7 +7,9 @@ import type { Capability } from "../../contracts";
 import { remoteProblems, useRemoteAccess, type Known } from "../../shared/remote-access";
 import { useWorkspace } from "../../shared/workspace";
 import { AddressDialog, PasswordDialog, RemoteDialog, StartOverDialog, unfinished, type Remote } from "./remote-forms";
-import { linkText, notHere, saidOf, stateText, synchronised, trust, weaker, type Said } from "./remote-words";
+import { Browsers, Events, RevokeAll } from "./remote-browsers";
+import { LetBackIn, useMarks } from "./remote-return";
+import { linkText, notHere, saidOf, stateText, trust, weaker, type Said } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 
@@ -40,6 +42,7 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
   const ready = stored ?? (now.addresses ? undefined : no("Set up remote access first."));
   // off, start and delete_old say what they do on the button, and none of them lets anybody new in.
   const press = (wanted: "off" | "start" | "delete_old") => { setSaid(null); void remote.ask({ do: wanted }).then(told => setSaid(saidOf(wanted, told))); };
+  const { marks, hear } = useMarks();
   const here = now.browsers.filter(row => row.state !== "removed");
   const isOver = now.mode === "revoked" || now.mode === "locked";
   // The end never waits for the answer to something else.
@@ -61,8 +64,11 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
         send={async () => saidOf("off", await remote.ask({ do: "off" }))}>
         <p>The browser with the damaged entry has to be added again. The others stay. If access was on, it is off afterwards.</p></RemoteDialog>}
       {(now.addresses || now.damaged || isUnfinished) && <StartOverDialog remote={remote} now={now} gate={open} onUnfinished={setUnfinished} />}
+      {/* After a revoke there is nothing to end, unless that is not sure to last. */}
+      {(now.addresses || now.damaged) && (now.mode !== "revoked" || now.damaged || now.unsaved) && <RevokeAll remote={remote} now={now} gate={ending} />}
     </div>
-    {isOver && !now.damaged && <LetBackInPlace />}
+    {isOver && !now.damaged && <><p>Only “Let back in” opens it again, for the browsers that you choose.</p>
+      <LetBackIn remote={remote} now={now} gate={ready} marks={marks} hear={hear} /></>}
   </div>;
 
   const id = now.workspace ? <><code>{now.workspace}</code><p className="text-muted">For the configuration of the relay. It is no secret.</p></>
@@ -86,7 +92,8 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
           {now.password.set && <RemoteDialog trigger="Remove the password" title="Remove the password" confirm="Remove it" tone="danger" gate={whole}
             send={async () => saidOf("remove_password", await remote.ask({ do: "remove_password" }))}>
             <p>Remote browsers that use it are suspended. They need a new password, and then you let them back in. Those with a passkey stay.</p></RemoteDialog>}</div></div>],
-      ["Remote browsers", <BrowsersPlace now={now} />]
+      ["Remote browsers", <Browsers remote={remote} now={now} gate={open} whole={whole} marks={marks} hear={hear} />],
+      ["Last events", <Events now={now} />]
     ]} />
   </>;
 }
@@ -105,14 +112,3 @@ function Problems({ now, again }: { now: Known; again: ReactNode }) {
     {!now.store && <p className="callout" data-tone="warn">This computer has no credential store that can be used. Without one, remote access cannot be set up or turned on.</p>}
   </>;
 }
-
-// Named places for the steps after this one: the list, “Revoke all” and “Add a browser”, and the return.
-function BrowsersPlace({ now }: { now: Known }) {
-  const here = now.browsers.filter(row => row.state !== "removed"), keys = here.filter(row => row.method === "passkey");
-  return <div className="settings-control">
-    <p>{here.length ? `${here.length} of up to ${now.mostBrowsers} added, ${keys.length} with a passkey and ${here.length - keys.length} with the password.` : "None is added."}</p>
-    {keys.some(row => row.synchronised) && <p className="text-muted">A passkey: {synchronised}</p>}
-    <p className="text-muted">The list and “Add a browser” are not part of this version yet.</p>
-  </div>;
-}
-const LetBackInPlace = () => <p>Only “Let back in” opens it again, for the browsers that you choose. It is not part of this version yet.</p>;

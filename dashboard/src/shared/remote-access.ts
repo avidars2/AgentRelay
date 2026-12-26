@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { WorkspaceSource, WorkspaceView } from "../contracts";
 import type {
-  ManagedBrowser, OldRemoteEntry, RemoteAccess, RemoteAddresses, RemoteAnswer, RemoteAsk, RemoteDo, RemoteLink, RemoteRequest
+  ManagedBrowser, OldRemoteEntry, RemoteAccess, RemoteAccessEvent, RemoteAddresses, RemoteAnswer, RemoteAsk, RemoteDo, RemoteLink, RemoteRequest
 } from "../live/contracts/remote";
 import { isLive } from "./live";
 import { plainLine } from "./plain-text";
@@ -21,6 +21,8 @@ export type Known = Readonly<{
   password: Readonly<{ set: boolean; works: boolean }>;
   // The name is plain text in one line.
   browsers: readonly Readonly<ManagedBrowser>[]; mostBrowsers: number;
+  // Oldest first. Null: they cannot be read.
+  events: readonly Readonly<RemoteAccessEvent>[] | null;
 }>;
 // "absent": this service has no such route. "unread": the last try failed, and now is from before.
 export type RemoteState = { now: Known | null; status: "reading" | "read" | "unread" | "absent"; busy: RemoteDo | null };
@@ -46,7 +48,8 @@ function knownOf(value: unknown): Known | null {
     addresses: addresses && { page: addresses.page, relayAddress: addresses.relayAddress, way: addresses.way },
     password: { set: password.set, works: password.works },
     browsers: value.browsers.map(({ id, name, method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
-      ({ id, name: plainLine(name, 80), method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }))
+      ({ id, name: plainLine(name, 80), method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries })),
+    events: Array.isArray(value.events) ? value.events.map(({ at, event, browser }) => ({ at, event, browser })) : null
   };
 }
 // The service took none of these for a request, so it did nothing.

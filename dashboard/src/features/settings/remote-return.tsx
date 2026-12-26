@@ -1,0 +1,85 @@
+// "Let back in", the only way back after a revoke or a lock, and only at the machine. What the operator
+// chooses by is only what is sealed: the name, the method and the day it was added. An edited
+// database can change when a browser was last used, so that is not shown here.
+import { useState } from "react";
+import type { Capability } from "../../contracts";
+import type { ManagedBrowser } from "../../live/contracts/remote";
+import type { Known, Told } from "../../shared/remote-access";
+import { RemoteDialog, type Remote } from "./remote-forms";
+import { saidOf, synchronised, when } from "./remote-words";
+
+const no = (reason: string) => ({ available: false as const, reason });
+type Row = Readonly<ManagedBrowser>;
+
+// What an answer said of an entry. The list of the service does not say it, because it shows only
+// when the entry is tried. It lasts until this page of Settings is left.
+export type Marks = Readonly<Record<string, "altered" | "no_pin">>;
+export function useMarks() {
+  const [marks, setMarks] = useState<Marks>({});
+  return { marks, hear(told: Told) {
+    if (told.kind !== "answer" || told.answer.ok) return;
+    const { why, browser } = told.answer;
+    if (browser && (why === "altered" || why === "no_pin")) setMarks(old => ({ ...old, [browser]: why }));
+  } };
+}
+export type Hear = ReturnType<typeof useMarks>["hear"];
+export const markText = { altered: "Its entry was changed. Remove it and add it again.",
+  no_pin: "Its key is missing from the credential store. Remove it and add it again." } as const;
+
+export const methodText = (row: Row) => row.method === "password" ? "The password." : row.synchronised ? `A passkey: ${synchronised}` : "A passkey.";
+
+const Sealed = ({ row }: { row: Row }) => <small>{methodText(row)} Added {when(row.enrolledAt)}.</small>;
+const Warning = () => <>
+  <p>Do not let a browser back in if you think that somebody controlled the server of the page. Remove it and add it again.</p>
+  <p className="text-muted">Each one has to prove itself again before it can do anything.</p></>;
+// Why it cannot be chosen, or null.
+const flawOf = (now: Known, row: Row, mark: Marks[string] | undefined) => mark ? markText[mark]
+  : row.method === "password" && !now.password.set ? "It uses the password, and none is set. Set one first." : null;
+// A tick is for what stood beside it. With another name or date it is none.
+const signOf = (row: Row) => JSON.stringify([row.id, row.name, row.method, row.enrolledAt]);
+
+export function LetBackIn({ remote, now, gate, marks, hear }: { remote: Remote; now: Known; gate: Capability | undefined; marks: Marks; hear: Hear }) {
+  const [ticked, setTicked] = useState<readonly string[]>([]);
+  // The end that this dialog shows. After another one nothing is ticked any more.
+  const [shown, setShown] = useState({ epoch: now.epoch, again: false });
+  if (shown.epoch !== now.epoch) {
+    setShown({ epoch: now.epoch, again: true });
+    setTicked([]);
+  }
+  const rows = now.browsers.filter(row => row.state === "suspended");
+  const chosen = rows.filter(row => ticked.includes(signOf(row)) && !flawOf(now, row, marks[row.id]));
+  return <RemoteDialog trigger="Let back in" title="Let browsers back in" confirm={chosen.length ? "Let back in" : "Turn on without a browser"} gate={gate}
+    onOpen={() => { setTicked([]); setShown({ epoch: now.epoch, again: false }); }}
+    send={async () => {
+      const told = await remote.ask({ do: "let_back_in", epoch: shown.epoch, browsers: chosen.map(row => row.id) });
+      hear(told);
+      return saidOf("let_back_in", told, now);
+    }}>
+    <p>First remove what you do not know. Then choose who gets back in. The others stay suspended.</p>
+    {shown.again && <p role="status" className="callout" data-tone="warn">Access was ended once more since you opened this. Nothing is ticked any more.</p>}
+    {rows.length ? <fieldset className="settings-choices"><legend>Suspended browsers</legend>{rows.map(row => {
+      const flaw = flawOf(now, row, marks[row.id]), sign = signOf(row), isOn = chosen.includes(row);
+      return <label key={row.id} className="check">
+        <input type="checkbox" checked={isOn} disabled={flaw !== null} title={flaw ?? undefined}
+          onChange={() => setTicked(isOn ? ticked.filter(item => item !== sign) : [...ticked, sign])} />
+        <span><bdi>{row.name}</bdi><Sealed row={row} />{flaw && <small>{flaw}</small>}</span></label>;
+    })}</fieldset> : <p>No browser is suspended. You can turn access on and add one.</p>}
+    {rows.length > 0 && <Warning />}
+  </RemoteDialog>;
+}
+
+// One that stayed suspended, while access is on.
+export function LetBackOne({ remote, now, row, mark, gate, hear }: {
+  remote: Remote; now: Known; row: Row; mark: Marks[string] | undefined; gate: Capability | undefined; hear: Hear }) {
+  const flaw = flawOf(now, row, mark), [epoch, setEpoch] = useState(now.epoch);
+  return <RemoteDialog trigger="Let back in" label={`Let ${row.name} back in`} title="Let this browser back in" confirm="Let back in" gate={flaw ? no(flaw) : gate}
+    onOpen={() => setEpoch(now.epoch)}
+    send={async () => {
+      const told = await remote.ask({ do: "let_back_one", epoch, browser: row.id });
+      hear(told);
+      return saidOf("let_back_one", told, now);
+    }}>
+    <p><strong><bdi>{row.name}</bdi></strong></p><p><Sealed row={row} /></p>
+    <Warning />
+  </RemoteDialog>;
+}

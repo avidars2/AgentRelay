@@ -75,7 +75,7 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     for (const name of offers) expect(buttons(), situation).toContain(name);
     for (const name of not) expect(buttons(), situation).not.toContain(name);
   }
-  expect(source.remoteSituations!.names).toHaveLength(22);
+  expect(source.remoteSituations!.names).toHaveLength(31);
 });
 
 test("the workspace id, what this way trusts and the two warnings about proofs are there", async () => {
@@ -84,7 +84,7 @@ test("the workspace id, what this way trusts and the two warnings about proofs a
   expect(row("Addresses")).toHaveTextContent("Whoever runs that server could change the page.");
   expect(row("Password")).toHaveTextContent("Weaker than a passkey.");
   expect(row("Remote browsers")).toHaveTextContent("A passkey: May be on your other devices too.");
-  for (const later of ["Revoke all", "Let back in", "Add a browser"]) expect(buttons()).not.toContain(later);
+  for (const later of ["Let back in", "Add a browser"]) expect(buttons()).not.toContain(later);
 });
 
 test("setting up sends one form, without the / of a copied address, and warns about two servers", async () => {

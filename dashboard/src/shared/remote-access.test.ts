@@ -19,15 +19,27 @@ afterEach(() => { vi.useRealTimers(); });
 
 test("only the known fields go on, as copies", async () => {
   const { calls, store } = world(), read = store.read();
-  const given = Object.assign(now(), { extra: "x" });
+  const given = Object.assign(now({ events: [{ at: 5, event: "enrolled", browser: "1" }] }), { extra: "x" });
   Object.assign(given.browsers[0]!, { key: "k" });
   Object.assign(given.password, { hash: "h" });
   await calls[0]!.answer(200, given);
   await read;
   const kept = store.state().now!;
-  expect(JSON.stringify(kept)).not.toMatch(/extra|"key"|hash|events/);
-  for (const field of ["addresses", "password", "browsers", "undeleted", "deleting"] as const) expect(kept[field], field).not.toBe(given[field]);
+  expect(JSON.stringify(kept)).not.toMatch(/extra|"key"|hash/);
+  expect(kept.events).toEqual([{ at: 5, event: "enrolled", browser: "1" }]);
+  for (const field of ["addresses", "password", "browsers", "undeleted", "deleting", "events"] as const) expect(kept[field], field).not.toBe(given[field]);
   expect(kept).not.toBe(given);
+});
+
+test("of an event only the time, the kind and the browser go on, whatever else it carries", async () => {
+  const { calls, store } = world(), read = store.read();
+  const event = { at: 5, event: "wrong_password", browser: "1" } as const;
+  await calls[0]!.answer(200, now({ events: [{ ...event, address: "192.0.2.7", nobodyKnows: { this: "one" } } as typeof event, { ...event, browser: null }] }));
+  await read;
+  const { events } = store.state().now!;
+  expect(events!.map(item => Object.keys(item).sort())).toEqual([["at", "browser", "event"], ["at", "browser", "event"]]);
+  expect(events).toEqual([event, { ...event, browser: null }]);
+  expect(JSON.stringify(store.state())).not.toMatch(/192\.0\.2\.7|nobodyKnows/);
 });
 
 test("what is no state is none, and the last one stays", async () => {
