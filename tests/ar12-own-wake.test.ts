@@ -408,6 +408,51 @@ test("his message from there gets no place before others when little room is lef
   assert.notEqual(roomAt(f), null);
 });
 
+test("one that waits wakes as soon as the use for a restart of chains has left the hour", slow, async t => {
+  const { f, line, iris, who, id, says } = await atLimit(t);
+  await act(f, { kind: "chain", limit: 1 });
+  await act(f, { kind: "own_restarts", perHour: 1 });
+  // Read past a limit, his first one would move the time of its use.
+  await act(f, { kind: "wake_total", perHour: 30 });
+  const wren = await joins(f, "Wren", "builder");
+  await openRoutes(f);
+  assert.equal((await write(wren, iris.id, "Question")).error, undefined);
+  f.time.advance(10 * minute);
+  await iris.call("inbox");
+  assert.equal((await write(iris, wren.id, "Answer")).error, "chain_ended");
+  // It restarts the chain while nobody listens, so it uses the one of this hour without a wake.
+  // A minute before and after it nothing else counts, because the end of a wake or of a text that
+  // was read makes the service look again too.
+  f.time.advance(minute);
+  says(line, "His first");
+  await until(() => !f.view().chains!.ended.length, "the restart");
+  const room = roomAt(f)!;
+  assert.equal(room, f.time.clock() + hour);
+  f.time.advance(minute);
+  assert.deepEqual(await who.reads(), ["His first"]);
+  // A later wake, so that the limit of the workspace holds also when there is room again.
+  f.time.advance(20 * minute);
+  const here = watch(who);
+  await settle();
+  await tell(f, id, "From this page");
+  assert.equal((await here.answer()).end, "waiting");
+  assert.deepEqual(await who.reads(), ["From this page"]);
+  await act(f, { kind: "wake_total", perHour: 1 });
+  says(line, "His second");
+  await until(() => f.app.messages.waitingFromOwn(id).length === 1, "what waits");
+  f.time.advance(room - f.time.clock() - 10_000);
+  const wakes = spent(f);
+  const at = watch(who);
+  await settle(150);
+  assert.deepEqual([at.done, roomAt(f)], [false, room]);
+  // Nothing else happens then. The end of that use alone lets it through.
+  f.time.advance(10_000);
+  assert.equal((await at.answer()).end, "waiting");
+  assert.deepEqual(await who.reads(), ["His second"]);
+  assert.equal(spent(f), wakes + 1);
+  assert.equal(roomAt(f), room + hour);
+});
+
 test("nothing runs between the question whether a message may lift a limit and its use", slow, async t => {
   // Every question and every use, with the run of code that it was in. A run ends when
   // something that waits for a promise can go on.
