@@ -59,6 +59,8 @@ export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "t
 export type OwnMessage = { machine: string; id: string; reader: string; text: string; replyTo: string | null; ackRequested: boolean; ageMs: number };
 
 export type MessageService = MessageProvider & {
+  // Everything here is frozen and nothing of it is half done. The task service stays the source.
+  isFrozen(): boolean;
   // Text written by an agent, or a correction. Only server code may call this:
   // it derives the sender from an authenticated agent, never from a browser.
   // A correction replaces only text of lower authority or of its own sender.
@@ -884,6 +886,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return { entries: withDeliveries(rows.slice(0, limit), toEntry),
         next: rows.length > limit ? cursorOf(rows[limit - 1]!.seq) : null };
     },
+
+    // Whether nothing leaves, and the last freeze came to its end.
+    isFrozen: () => frozen && !halfDone,
 
     // Frozen: new text is recorded and waits, nothing leaves. Outcomes and
     // confirmations of text that already left are still recorded. Resuming

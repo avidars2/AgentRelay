@@ -43,11 +43,7 @@ export function useProof(action: IntentBody | Intent | null, seen: WorkspaceView
           return;
         }
         if ("refused" in answer) run.refused = answer.refused;
-        // The field for it comes with the sign-in part (#49).
-        else if (answer.method === "password") {
-          answer.drop();
-          run.refused = "This page has no field for your password yet.";
-        } else {
+        else {
           run.ready = answer;
           renew = setTimeout(() => setRound(old => old + 1), Math.max(answer.forMs - earlyMs, 1_000));
         }
@@ -66,6 +62,7 @@ export function useProof(action: IntentBody | Intent | null, seen: WorkspaceView
   return {
     ready: !!run?.ready,
     refused: run?.refused ?? null,
+    minutes: run?.ready?.minutes ?? 0,
     method: run?.ready?.method ?? proofMethod(),
     // For the tap. It gives the request away, so nothing drops it, and the caller passes no action
     // until its answer is there: another request would end this one. Null when it does not count any

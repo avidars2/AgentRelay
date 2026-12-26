@@ -9,12 +9,16 @@ import { relayLimits, type KnockEntry } from "../../../relay/src/wire.js";
 import type { DoorOptions, RelayDoor } from "../host/access.js";
 import type { Connection } from "../host/channels.js";
 import type { Session } from "../host/sessions.js";
-import { createServiceEnds, type ServiceEnd } from "./channel.js";
+import { createServiceEnds, type EnrolEnd, type ServiceEnd } from "./channel.js";
+import type { Enrolments, EnrolLine, EnrolPage, Meeting } from "./enrol.js";
 import {
   clocksOf, createLink, createTurns, dialRelay, mostBrowsers, readAddress, roomKeyOf, workspaceOf,
   type Dial, type DialSeams, type LinkEvent, type LinkState, type Moment, type Receiver, type Speaker, type Wire
 } from "./link.js";
+import { join, type JoinOptions, type JoinSeams } from "./join.js";
 import { privateKeyOf } from "./seal.js";
+
+export type { JoinEvent, JoinSeams, Joined } from "./join.js";
 
 export const remoteBounds = {
   browsers: mostBrowsers,
@@ -89,8 +93,12 @@ export type RemoteOptions = {
   // Whether a browser comes in. In the same turn: a page lets it in, everything else refuses.
   // Absent: nobody does.
   arrived?(line: Line, arrival: Arrival): Page | null;
-  // The same for an enrolment. NOT CALLED YET: every enrolment is refused, whatever stands here.
-  enrolling?(line: Line, arrival: Omit<Arrival, "browser">): Page | null;
+  // Those of enrol.ts, whose digest is in the list of knocks too. meet() is asked before
+  // anything is computed for a browser. stop() is called when the generator of this computer is
+  // broken, because no link works after that. Absent: nobody is enrolled.
+  enrolments?: Pick<Enrolments, "meet" | "stop">;
+  // What the links before this one have used, see channel.ts. Absent: there were none.
+  usedKeys?: Set<string>;
   clocks: Clocks;
   timers: Timers;
   log?(event: RemoteEvent): void;
@@ -99,17 +107,23 @@ export type RemoteOptions = {
 export type RemoteSeams = DialSeams & { dial?: Dial; random?(): number; ephemeral?: () => ReturnType<typeof privateKeyOf>; totalBytes?: number };
 
 type BrowserEntry = { purpose: "browser"; digest: Buffer; key: Buffer; browser: string };
-type Entry = BrowserEntry | { purpose: "enrol"; digest: Buffer };
-type Tab = {
-  id: string; entry: BrowserEntry; end: ServiceEnd | null; wire: Wire; speaker: Speaker; line: Line;
+type EnrolEntry = { purpose: "enrol"; digest: Buffer };
+type Entry = BrowserEntry | EnrolEntry;
+// What a connection of either kind has.
+type Common = {
+  id: string; wire: Wire; speaker: Speaker;
   // It has a place. closing: it was told to go, and nothing more is said or taken.
   accepted: boolean; closing: boolean; over: boolean;
-  page: Page | null;
+  timer: unknown; unanswered: number; answered: number;
+};
+type Tab = Common & {
+  kind: "browser"; entry: BrowserEntry; end: ServiceEnd | null; line: Line; page: Page | null;
   heard: { count: number; at: Moment };
   // The owner wants a first view, and the call that begins it until its turn is asked for.
   asked: boolean; view: (() => void) | null; door: boolean;
-  timer: unknown; unanswered: number; answered: number;
 };
+// One with the link of an enrolment. It has no first view and no door, and hears no goodbye.
+type EnrolTab = Common & { kind: "enrol"; entry: EnrolEntry; end: EnrolEnd | null; line: EnrolLine; page: EnrolPage | null };
 
 function readKnocks(list: readonly Knock[], workspace: Buffer): Map<string, Entry> {
   const wrong = (what: string) => TypeError(`The list of knocks ${what}`);
@@ -157,7 +171,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
   const totalBytes = seams.totalBytes ?? remoteBounds.totalBytes;
   let entries = readKnocks(options.knocks, workspace);
 
-  const tabs = new Set<Tab>();
+  const tabs = new Set<Tab | EnrolTab>();
   let stopping = false;
   let broken = false;
 
@@ -216,13 +230,15 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
   }
 
   const ends = createServiceEnds({
-    key: privateKeyOf(options.serviceKey), workspace, clocks, timers,
+    key: privateKeyOf(options.serviceKey), workspace, clocks, timers, ...options.usedKeys && { usedKeys: options.usedKeys },
     onRepeatedKey() {
       broken = true;
       log({ event: "repeatedKey" });
       // Nobody waits for it. All connections are over already.
       void link.stop();
       link.cut();
+      // Their lines are over too. This overwrites the shared key and tells the page at the machine.
+      options.enrolments?.stop();
     }
   }, seams.ephemeral ? { ephemeral: seams.ephemeral } : {});
   const turns = createTurns({ clocks, timers, room: () => link.room });
@@ -230,26 +246,26 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     dial: seams.dial ?? dialRelay(address, { clocks, timers }, seams), room, name: address.name, process: randomBytes(16), clocks, timers,
     random: seams.random ?? chance,
     knocks: (): KnockEntry[] => [...entries.values()].map(({ digest, purpose }) => ({ digest, purpose })),
-    // An enrolment is refused like a digest that nobody knows.
-    knows: id => !stopping && entries.get(id)?.purpose === "browser",
+    knows: id => !stopping && entries.has(id),
     opened, refused: count, onRoom: turns.pump,
     tell: event => log(event.event === "replaced" ? { event: "replaced", text: replacedText } : event)
   });
 
   // Tells a page to go. A browser that reports nothing could keep it waiting for ever.
-  function leave(tab: Tab, say: (end: ServiceEnd) => void) {
+  function leave<Of extends Tab | EnrolTab>(tab: Of, say: (end: NonNullable<Of["end"]>) => void) {
     if (tab.over || tab.closing) return;
     tab.closing = true;
-    tab.view = null;
+    if (tab.kind === "browser") tab.view = null;
     timers.clear(tab.timer);
     tab.timer = timers.set(() => tab.end!.cut(), remoteBounds.goodbyeMs);
     turns.withdraw(tab.speaker);
     say(tab.end!);
   }
+  // Not for an enrolment. Its owner has said the last word, and no bye may follow it.
   const goodbye = (tab: Tab, reason: ByeReason) => leave(tab, end => end.goodbye(reason));
 
   // A connection that is over, whoever ended it.
-  function forget(tab: Tab) {
+  function forget(tab: Tab | EnrolTab) {
     tab.over = true;
     timers.clear(tab.timer);
     tabs.delete(tab);
@@ -257,7 +273,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     closePage(tab);
     settle();
   }
-  function closePage(tab: Tab) {
+  function closePage(tab: Tab | EnrolTab) {
     const { page } = tab;
     tab.page = null;
     try { page?.closed(); } catch { /* the other pages stay */ }
@@ -266,7 +282,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
   // All that waits, for every page. The one that holds most gives way.
   function trim() {
     for (;;) {
-      let all = link.waiting, most: Tab | null = null;
+      let all = link.waiting, most: Tab | EnrolTab | null = null;
       for (const tab of tabs) {
         const mine = tab.line.waiting;
         all += mine - tab.wire.waiting;
@@ -277,7 +293,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     }
   }
 
-  function beatLater(tab: Tab) {
+  function beatLater(tab: Tab | EnrolTab) {
     tab.timer = timers.set(() => {
       const { opened } = tab.end!;
       if (opened > tab.answered) tab.unanswered = 0;
@@ -286,7 +302,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       tab.unanswered++;
       tab.line.send(beatText);
       // Its turn can have come with the beat. Then the door sends them.
-      if (!tab.over && !tab.closing && !tab.door) beatLater(tab);
+      if (!tab.over && !tab.closing && !(tab.kind === "browser" && tab.door)) beatLater(tab);
     }, beatMs);
   }
 
@@ -298,7 +314,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       return "refuse";
     }
     tab.heard.at = now();
-    const mine = [...tabs].filter(other => other.accepted && other.entry.browser === entry.browser);
+    const mine = [...tabs].filter((other): other is Tab => other.kind === "browser" && other.accepted && other.entry.browser === entry.browser);
     if (mine.length >= remoteBounds.pages) {
       const [quiet] = mine.sort((a, b) => since(b.heard.at) - since(a.heard.at));
       if (since(quiet!.heard.at) <= remoteBounds.quietMs) {
@@ -345,24 +361,101 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     return tab.over ? giveBack() : "accept";
   }
 
+  // The browser has the link, and this is its key. Whether it may be enrolled is for the owner to
+  // say. It has the one place of an enrolment from here on, and only a finished handshake gets here.
+  function enrol(tab: EnrolTab, meeting: Meeting, key: Uint8Array, handshake: Uint8Array): "accept" | "refuse" {
+    let given: unknown;
+    // The owner cuts an older connection of the same browser in here, so it is closed first.
+    try { given = meeting.enrolling(tab.line, { key: Uint8Array.from(key), handshake: Uint8Array.from(handshake) }); } catch { /* refused below */ }
+    if (!isPage(given)) {
+      drop(given);
+      count("arrival");
+      return "refuse";
+    }
+    tab.page = given;
+    // There is one place, whatever the owner did with an older connection. One that is over already
+    // takes it from nobody. The older one's owner can end this one too, so it is asked again.
+    if (!tab.over) for (const other of [...tabs]) if (other !== tab && other.kind === "enrol" && other.accepted) other.end!.cut();
+    if (tab.over) {
+      closePage(tab);
+      return "refuse";
+    }
+    tab.accepted = true;
+    if (!tab.closing) {
+      tab.wire.admit();
+      if (!tab.over) beatLater(tab);
+    }
+    return tab.over ? "refuse" : "accept";
+  }
+
+  const idle = (tab: Tab | EnrolTab) => tab.over || tab.closing;
+  const waitingOf = (tab: Tab | EnrolTab) => tab.over ? 0 : tab.end!.waiting + tab.end!.queued * relayLimits.messageCost + tab.wire.waiting;
+  // Takes a text for this connection, or does what is to be done with one that is too slow.
+  function send(tab: Tab | EnrolTab, text: string, slow: () => void) {
+    if (idle(tab)) return;
+    if (waitingOf(tab) + Buffer.byteLength(text) + relayLimits.messageCost > remoteBounds.queueBytes) return slow();
+    tab.end!.say(text);
+    trim();
+  }
+  const speakerOf = (tab: () => Tab | EnrolTab): Speaker => ({
+    step: () => tab().end!.step(), get queued() { return tab().end!.queued; }, get done() { return tab().end!.done; }
+  });
+  const socketOf = (wire: Wire) => ({ send: (bytes: Uint8Array) => wire.send(bytes), close: () => wire.close() });
+
   function opened(wire: Wire, id: string): Receiver | null {
     const entry = entries.get(id);
-    if (stopping || entry?.purpose !== "browser") return null;
-    const idle = () => tab.over || tab.closing;
-    const waiting = () => tab.over ? 0 : tab.end!.waiting + tab.end!.queued * relayLimits.messageCost + wire.waiting;
-    const line: Line = {
-      get waiting() { return waiting(); },
-      send(text) {
-        if (idle()) return;
-        if (waiting() + Buffer.byteLength(text) + relayLimits.messageCost > remoteBounds.queueBytes) return goodbye(tab, "slow");
-        tab.end!.say(text);
-        trim();
+    if (stopping || !entry) return null;
+    return entry.purpose === "enrol" ? openedEnrolment(wire, id, entry) : openedBrowser(wire, id, entry);
+  }
+  // Nothing here leads to arrived(), to a first view or to the door.
+  function openedEnrolment(wire: Wire, id: string, entry: EnrolEntry): Receiver | null {
+    let meeting: Meeting | null | undefined;
+    try { meeting = options.enrolments?.meet(Uint8Array.from(entry.digest)); } catch { /* refused below */ }
+    if (!(meeting?.psk instanceof Uint8Array)) {
+      drop(meeting);
+      return null;
+    }
+    const { psk } = meeting, of = meeting;
+    // The owner may have stopped everything in there. Then nobody would end this one.
+    if (stopping) {
+      psk.fill(0);
+      return null;
+    }
+    const tab: EnrolTab = {
+      kind: "enrol", id, entry, end: null, wire, accepted: false, closing: false, over: false, page: null, speaker: speakerOf(() => tab),
+      line: {
+        get waiting() { return waitingOf(tab); },
+        send: text => send(tab, text, () => tab.end!.cut()),
+        finish: () => leave(tab, end => end.finish()),
+        cut: () => tab.end?.cut()
       },
+      timer: undefined, unanswered: 0, answered: 0
+    };
+    try {
+      tab.end = ends.openEnrolment({
+        socket: socketOf(wire), extensions: "", psk,
+        enrolling: (key, handshake) => enrol(tab, of, key, handshake),
+        early: text => tab.page!.early(text) === true,
+        onText: text => tab.page!.onText(text),
+        onReady: () => turns.ready(tab.speaker),
+        // This can come before the end is there.
+        onEnd: () => forget(tab)
+      });
+    } catch { /* a shared key that cannot be one, refused below */ } finally { psk.fill(0); }
+    // One that is over already stays nowhere.
+    if (!tab.end || tab.over) return null;
+    tabs.add(tab);
+    return { message: bytes => tab.end!.receive(bytes), closed: () => tab.end!.closed() };
+  }
+  function openedBrowser(wire: Wire, id: string, entry: BrowserEntry): Receiver | null {
+    const line: Line = {
+      get waiting() { return waitingOf(tab); },
+      send: text => send(tab, text, () => goodbye(tab, "slow")),
       goodbye: reason => goodbye(tab, reason),
       finish: () => leave(tab, end => end.finish()),
       cut: () => tab.end?.cut(),
       firstView(start) {
-        if (idle() || tab.asked) return;
+        if (idle(tab) || tab.asked) return;
         tab.asked = true;
         tab.view = start;
         // While it arrives the welcome has not been queued. Then onReady asks for the turn.
@@ -370,13 +463,11 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       }
     };
     const tab: Tab = {
-      id, entry, end: null, wire, line, accepted: false, closing: false, over: false, page: null,
-      speaker: { step: () => tab.end!.step(), get queued() { return tab.end!.queued; }, get done() { return tab.end!.done; } },
+      kind: "browser", id, entry, end: null, wire, line, accepted: false, closing: false, over: false, page: null, speaker: speakerOf(() => tab),
       heard: { count: 0, at: now() }, asked: false, view: null, door: false, timer: undefined, unanswered: 0, answered: 0
     };
-    tabs.add(tab);
     tab.end = ends.open({
-      socket: { send: bytes => wire.send(bytes), close: () => wire.close() },
+      socket: socketOf(wire),
       // The browser's socket ends at the relay, which offers and accepts none.
       extensions: "",
       arrived: (key, handshake) => arrive(tab, key, handshake),
@@ -392,10 +483,8 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       },
       onEnd: () => forget(tab)
     });
-    if (!tab.end) {
-      tabs.delete(tab);
-      return null;
-    }
+    if (!tab.end || tab.over) return null;
+    tabs.add(tab);
     return {
       message(bytes) {
         const end = tab.end!;
@@ -418,7 +507,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
 
   // Changes of the list. Here they hold at once. The relay gets the new list when every browser
   // that is not in it any more has had its goodbye, because it closes them for the list.
-  const stale = (tab: Tab) => entries.get(tab.id) !== tab.entry;
+  const stale = (tab: Tab | EnrolTab) => entries.get(tab.id) !== tab.entry;
   let changing = false;
   let changeTimer: unknown;
   let whenEmpty = () => {};
@@ -443,7 +532,8 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       changeTimer = timers.set(() => { for (const tab of [...tabs]) if (stale(tab)) tab.end!.cut(); }, remoteBounds.removedMs);
     }
     for (const tab of [...tabs]) if (stale(tab)) {
-      if (tab.accepted) goodbye(tab, "removed");
+      // An enrolment is in the list until its last message is out, so nothing of it is lost.
+      if (tab.kind === "browser" && tab.accepted) goodbye(tab, "removed");
       else tab.end!.cut();
     }
     settle();
@@ -462,8 +552,9 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       link.cut();
     }, remoteBounds.stopMs);
     for (const tab of [...tabs]) {
-      if (tab.accepted) goodbye(tab, "shutdown");
-      else tab.end!.cut();
+      if (!tab.accepted) tab.end!.cut();
+      else if (tab.kind === "browser") goodbye(tab, "shutdown");
+      else leave(tab, end => end.finish());
     }
     for (const { door, session } of [...sessions.values()]) try { door.end(session); } catch { /* the others end too */ }
     sessions.clear();
@@ -479,7 +570,8 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     takeDoor,
     // Connects, and goes on trying until stop().
     start: () => link.start(),
-    // The whole list each time. Throws for a list that cannot be used, and changes nothing then.
+    // The whole list each time. Throws for a list that cannot be used, and changes nothing then. The
+    // relay gets it only when it is another one. After a stop it does nothing.
     knocks,
     get state(): RemoteState { return broken ? "broken" : link.state; },
     // The public name of the room, as the relay has it in its configuration.
@@ -488,3 +580,6 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     stop: () => stopped ??= stop()
   };
 }
+
+// All of remote access for one service, with its state, its browsers and its links. See join.ts.
+export const joinRemote = (options: JoinOptions, seams: JoinSeams = {}) => join(options, seams, createRemote);

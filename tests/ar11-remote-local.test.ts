@@ -769,9 +769,11 @@ test("only local.ts calls what checks nothing itself, and only the route of the 
     assert.deepEqual(calling(new RegExp(`\\bstate\\s*\\??\\.\\s*${name}\\b`)), name === "lock" ? [] : [local, ...more], name);
   }
   assert.deepEqual(calling(/\benrolments\s*\??\.\s*(start|show|confirm|cancel)\b/), [local]);
-  // Slice 7c adds the assembly here, and nothing else.
-  assert.deepEqual(calling(/\bcreateLocalRemote\b/), [local]);
-  assert.deepEqual(calling(/\b[lL]ocalRemote\b/), ["dashboard/host/api.ts", "dashboard/host/index.ts", local]);
+  // The joining makes it, and the assembly hands it to the host and to nobody else.
+  assert.deepEqual(calling(/\bcreateLocalRemote\b/), ["dashboard/remote/join.ts", local]);
+  assert.deepEqual(code.get("dashboard/assembly.ts")!.match(/.*\b(localRemote|joined\.local)\b.*/g)?.map(line => line.trim()),
+    ["...remote && { createRemote: remote.takeDoor }, ...joined && { createRemote: joined.takeDoor, localRemote: joined.local },"]);
+  assert.deepEqual(calling(/\b[lL]ocalRemote\b/), ["dashboard/assembly.ts", "dashboard/host/api.ts", "dashboard/host/index.ts", local]);
   assert.deepEqual(code.get("dashboard/host/index.ts")!.match(/.*\blocalRemote\b.*/g), ["  localRemote?: LocalRemote;",
     "  const api = createApi({ gate, exchange: access.exchange, door, localRemote: options.localRemote });"]);
   assert.deepEqual(calling(/\bpaths\.remote\b|\/api\/remote/), ["dashboard/host/api.ts"]);

@@ -15,15 +15,16 @@ import { generate } from "selfsigned";
 import { WebSocket, WebSocketServer } from "ws";
 import { challengeWaitMs, claimHeader, subprotocols } from "../dashboard/src/live/contracts/channel.js";
 import type { Ending } from "../dashboard/src/live/contracts/ends.js";
-import { openBrowserEnd, type BrowserEnd } from "../dashboard/src/live/remote/channel.js";
+import { openBrowserEnd, openEnrolEnd, type EnrolEnd } from "../dashboard/src/live/remote/channel.js";
 import type { Bytes } from "../dashboard/src/live/remote/seal.js";
 import { createRemote, type RemoteEvent, type RemoteOptions, type RemoteSeams } from "../src/dashboard/remote/index.js";
+import type { EnrolLine } from "../src/dashboard/remote/enrol.js";
 import { dialRelay, linkBounds, readAddress, type Carrier, type Dialled } from "../src/dashboard/remote/link.js";
 import { createRelay } from "../relay/src/server.js";
 import { encode, readFromService, relayLimits, type FromRelay, type FromService } from "../relay/src/wire.js";
 import { twoClocks } from "./ar11-ends-kit.js";
 import { eventually, pageFolder, startRelay } from "./ar11-relay-app-kit.js";
-import { claimOf } from "./ar11-relay-kit.js";
+import { claimOf, made } from "./ar11-relay-kit.js";
 import { place } from "./ar4-host-support.js";
 import { cleanupChild } from "./helpers.js";
 import { assemble, type AssemblyOptions } from "../src/dashboard/assembly.js";
@@ -54,14 +55,15 @@ function serve(t: TestContext, port: number, more: Partial<RemoteOptions> = {}, 
   return { remote, time, log, owners, online: () => eventually(() => remote.state === "connected", `connected, not ${remote.state} ${JSON.stringify(log)}`) };
 }
 
-// A page of the product, over a WebSocket of `ws` in place of the browser's.
+// A page of the product, over a WebSocket of `ws` in place of the browser's. With a shared key it is one
+// that is being enrolled.
 async function visit(t: TestContext, port: number, who: Browser, key = who.key, relayName = "localhost") {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/`, [subprotocols.channel, room.workspace, who.knock.toString("base64url")],
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/`, [who.psk ? subprotocols.enrol : subprotocols.channel, room.workspace, who.knock.toString("base64url")],
     { headers: { Host: relayName, Origin: `http://${relayName}` }, perMessageDeflate: false });
   t.after(() => socket.terminate());
   const texts: string[] = [];
   const at = { status: 0, open: false, ending: null as Ending | null, code: 0 };
-  let end: BrowserEnd | null = null;
+  let end: EnrolEnd | null = null;
   socket.on("error", () => {});
   socket.on("unexpected-response", (_, answer) => { at.status = answer.statusCode!; socket.terminate(); });
   const key8 = Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), key.export({ format: "der", type: "pkcs8" }).subarray(-32)]);
@@ -69,13 +71,14 @@ async function visit(t: TestContext, port: number, who: Browser, key = who.key, 
   const bytes = (data: Uint8Array) => Uint8Array.from(data) as Bytes;
   socket.on("open", () => {
     at.status = 101;
-    end = openBrowserEnd({
+    const options = {
       keys: { privateKey, publicKey: bytes(publicOf(key)) }, servicePublic: bytes(publicOf(exchangeKey(serviceSeed))),
       workspace: bytes(Buffer.from(room.workspace, "base64url")), extensions: socket.extensions,
-      clocks: { wall: () => Date.now(), steady: () => performance.now() }, timers: { set: (run, ms) => setTimeout(run, ms).unref(), clear: handle => clearTimeout(handle as NodeJS.Timeout) },
-      socket: { send: data => socket.send(data), close: () => socket.close() },
-      onOpen: () => { at.open = true; }, onText: text => { texts.push(text); }, onEnd: ending => { at.ending = ending; }
-    });
+      clocks: { wall: () => Date.now(), steady: () => performance.now() }, timers: { set: (run: () => void, ms: number) => setTimeout(run, ms).unref(), clear: (handle: unknown) => clearTimeout(handle as NodeJS.Timeout) },
+      socket: { send: (data: Bytes) => socket.send(data), close: () => socket.close() },
+      onOpen: () => { at.open = true; }, onText: (text: string) => { texts.push(text); }, onEnd: (ending: Ending) => { at.ending = ending; }
+    };
+    end = who.psk ? openEnrolEnd({ ...options, psk: bytes(who.psk) }) : openBrowserEnd(options);
   });
   socket.on("message", (data: Buffer, isBinary) => end!.receive(isBinary ? bytes(data).buffer : data.toString()));
   // The browser's end opens frames in later turns, and closed() drops those it has not opened
@@ -145,6 +148,57 @@ test("with the knock of another browser a right key gets nothing, and a removed 
   await eventually(() => back.at.status !== 0, "an answer");
   for (let i = 0; back.at.status === 403 && i < 20; i++) { back = await visit(t, port, person("phone")); await eventually(() => back.at.status !== 0, "an answer"); }
   await back.ready();
+});
+
+test("an enrolment through the real relay: one place, a new connection of the same browser takes it, and the knock goes with the list", async t => {
+  const { port } = await plainRelay(t);
+  const who: Browser = { ...person("new phone"), psk: made("shared key of the link") }, known = [person("phone").entry, person("laptop").entry];
+  const lines: EnrolLine[] = [], heard: string[] = [], psks: Uint8Array[] = [];
+  let closes = 0;
+  const service = serve(t, port, { knocks: [...known, { purpose: "enrol", digest: who.digest }], enrolments: {
+    meet() {
+      const psk = Uint8Array.from(who.psk!);
+      psks.push(psk);
+      return { psk, enrolling(line) {
+        lines.push(line);
+        line.send("ready");
+        return { early: () => true, onText: text => { heard.push(text); }, closed: () => { closes++; } };
+      } };
+    },
+    stop() {}
+  } });
+  service.remote.start();
+  await service.online();
+  const first = await visit(t, port, who);
+  await first.ready();
+  first.say("key");
+  await eventually(() => heard.includes("key") && first.texts.includes("ready"), "both ways");
+  // The relay admits one enrolment in a room. The second is let in, so the first was closed before it.
+  const again = await visit(t, port, who);
+  await again.ready();
+  await first.over();
+  await eventually(() => again.texts.includes("ready") && first.at.code !== 0, "the second is there and the first closed");
+  assert.deepEqual([first.at.code, first.at.ending, closes, lines.length], [1000, { by: "closed" }, 1, 2]);
+  assert.ok(psks.every(psk => psk.every(byte => byte === 0)));
+  // Somebody with the knock and another shared key gets nothing, and an enrolled browser comes in beside it.
+  const guess = await visit(t, port, { ...who, psk: made("a guess") });
+  await guess.over();
+  const phone = await visit(t, port, person("phone"));
+  await phone.ready();
+  assert.deepEqual([guess.at.open, guess.texts, again.at.ending], [false, [], null]);
+  // The last word arrives, and after the list the knock is unknown to the relay.
+  lines[1]!.send("last");
+  lines[1]!.finish();
+  await again.over();
+  assert.deepEqual([again.texts, again.at.code], [["ready", "last"], 1000]);
+  service.remote.knocks(known);
+  for (let tries = 0; ; tries++) {
+    const late = await visit(t, port, who);
+    await eventually(() => late.at.status !== 0, "an answer");
+    if (late.at.status === 403) break;
+    assert.ok(tries < 20);
+  }
+  assert.equal(phone.at.ending, null);
 });
 
 test("one browser that sends rubbish as fast as the relay lets it does not end the link for the others", async t => {

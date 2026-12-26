@@ -1,6 +1,7 @@
 // Reads what this browser keeps from its enrolment. It only reads: #49 makes the key,
 // writes the record and removes it. Nothing here can make a key or export one.
 import type { BrowserKeys, Bytes } from "./seal.js";
+import { isBrowserId } from "./proof.js";
 import type { Timers } from "../contracts/ends.js";
 
 // Where the record lies, under the exact address of the page. #49 writes it there.
@@ -18,8 +19,11 @@ export type StoredRecord = {
   // Both as 43 characters of base64url, as the relay gets them.
   workspace: string;
   knock: string;
+  // The id by which the service knows this browser, 32 characters of hex, from its enrol_ready. No
+  // secret. A passkey signs it, so without it no proof with one can be right.
+  browser: string;
 };
-export type BrowserRecord = { keys: BrowserKeys; servicePublic: Bytes; workspace: string; knock: string };
+export type BrowserRecord = { keys: BrowserKeys; servicePublic: Bytes; workspace: string; knock: string; browser: string };
 // unreadable: the storage gave an error or no answer, or the record is not a right one.
 export type Found = BrowserRecord | "none" | "unreadable";
 
@@ -33,13 +37,13 @@ export function bytesOf(text: unknown): Bytes | null {
 const isKey = (value: unknown): value is Uint8Array => value instanceof Uint8Array && value.length === 32;
 
 export function checkRecord(value: unknown): BrowserRecord | null {
-  const { privateKey, publicKey, servicePublic, workspace, knock } = Object(value) as Partial<StoredRecord>;
+  const { privateKey, publicKey, servicePublic, workspace, knock, browser } = Object(value) as Partial<StoredRecord>;
   if (!(privateKey instanceof CryptoKey) || privateKey.type !== "private" || privateKey.extractable ||
     privateKey.algorithm.name !== "X25519" || !privateKey.usages.includes("deriveBits")) return null;
-  if (!isKey(publicKey) || !isKey(servicePublic) || !bytesOf(workspace) || !bytesOf(knock)) return null;
+  if (!isKey(publicKey) || !isKey(servicePublic) || !bytesOf(workspace) || !bytesOf(knock) || !isBrowserId(browser)) return null;
   // The relay refuses such an offer.
   if (workspace === knock) return null;
-  return { keys: { privateKey, publicKey: publicKey.slice() }, servicePublic: servicePublic.slice(), workspace: workspace!, knock: knock! };
+  return { keys: { privateKey, publicKey: publicKey.slice() }, servicePublic: servicePublic.slice(), workspace: workspace!, knock: knock!, browser };
 }
 
 // Never fails. The cause of an error is not told, because it could name what is stored.

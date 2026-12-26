@@ -14,6 +14,8 @@ import { openRemote, type AccountListener, type Outside } from "../../src/live/r
 export const text43 = (fill: number) => Buffer.alloc(32, fill).toString("base64url");
 export const workspace = text43(1);
 export const knock = text43(2);
+// The id by which the service knows this browser.
+export const browserId = "0123456789abcdef0123456789abcdef";
 export const relay = "wss://agents.example.com";
 const serviceKey = privateKeyOf(Buffer.alloc(32, 7));
 const x25519 = { name: "X25519" };
@@ -25,7 +27,7 @@ export async function madeRecord(more: Partial<StoredRecord> = {}): Promise<Stor
   const jwk = createPublicKey(serviceKey).export({ format: "jwk" });
   return {
     privateKey: pair.privateKey, publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
-    servicePublic: new Uint8Array(Buffer.from(jwk.x!, "base64url")), workspace, knock, ...more
+    servicePublic: new Uint8Array(Buffer.from(jwk.x!, "base64url")), workspace, knock, browser: browserId, ...more
   };
 }
 
@@ -177,7 +179,7 @@ export async function tab(given: { outside?: Partial<Outside>; record?: Found; a
   const wires: Wire[] = [];
   const stored = await madeRecord();
   const record: Found = given.record ?? { keys: { privateKey: stored.privateKey, publicKey: Uint8Array.from(stored.publicKey) },
-    servicePublic: Uint8Array.from(stored.servicePublic), workspace, knock };
+    servicePublic: Uint8Array.from(stored.servicePublic), workspace, knock, browser: stored.browser };
   const wakes = new Set<() => void>();
   const store = createViewStore();
   let reads = 0;

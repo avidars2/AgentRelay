@@ -20,8 +20,9 @@ export type WeakPassword = "short" | "long" | "common" | "pattern" | "address";
 
 // How the connection to the relay stands. "none": there is no link, because access is closed.
 // "refused": the relay does not know this computer yet. "replaced": another copy of this
-// service has its place. "broken": over until the next start.
-export type RemoteLink = "none" | "connecting" | "connected" | "waiting" | "replaced" | "refused" | "broken";
+// service has its place. "bad_address": access is on, but the stored addresses may not be used,
+// so there is no link. Other addresses lead out of it. "broken": over until the next start.
+export type RemoteLink = "none" | "connecting" | "connected" | "waiting" | "replaced" | "refused" | "bad_address" | "broken";
 
 export type ManagedBrowser = {
   id: string;

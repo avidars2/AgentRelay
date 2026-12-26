@@ -70,11 +70,14 @@ function initiator(options: InitiatorOptions, given: Bytes | null) {
   let peer: Bytes = nothing;
   // The last of the three calls that began. drop() goes past all of them.
   let stage = 0;
-  // One of the three calls. A call out of order does nothing. After one that failed, or that was dropped
-  // while Web Crypto was at work, the handshake is over: no result, and no key that came late stays.
+  let atWork = false;
+  // One of the three calls. A call out of order does nothing, also one that comes while another is at
+  // work. After one that failed, or that was dropped while Web Crypto was at work, the handshake is
+  // over: no result, and no key that came late stays.
   async function call<T>(next: number, run: () => Promise<T>): Promise<T> {
-    if (stage !== next - 1) throw Error("The handshake is called once and in order");
+    if (atWork || stage !== next - 1) throw Error("The handshake is called once and in order");
     stage = next;
+    atWork = true;
     try {
       const result = await run();
       if (stage !== next) throw Error("The handshake was dropped");
@@ -84,7 +87,7 @@ function initiator(options: InitiatorOptions, given: Bytes | null) {
       const dropped = stage !== next;
       drop();
       throw dropped ? Error("The handshake was dropped") : error;
-    }
+    } finally { atWork = false; }
   }
 
   async function mixHash(data: Uint8Array) {
