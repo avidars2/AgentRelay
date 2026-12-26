@@ -3393,14 +3393,32 @@ Scope: the rest of the practice try and of its browser run, [issue #49](https://
   connection open delays it by up to a minute.
 - **`node dist/try/main.js remove`** removes the practice folder and its entries in the credential store. The practice
   notes the name of each entry before it makes it. Only those names are deleted, and only with the id of this practice in
-  them. It lists them, asks once, and refuses while the practice runs. It touches no passkey.
+  them. It lists them, asks once, and refuses while the practice runs. It touches no passkey. It cannot
+  reach a real entry, because the store of the practice has another service name.
 
 Found, and not changed here:
 
 - When no answer to a sign-out comes and the relay lets no new connection through, the page keeps the old view on the
   screen, with buttons that are off. The service has ended the sign-in.
-- On a phone of 390 points the design "Command Center" is 462 wide and "Catch-up" 1004. A high dialog then ends below
-  the screen until one zooms out. "Workspace" and "Mission Control" fit.
+- On a phone of 390 points the design "Catch-up" is 1004 wide. A high dialog then ends below the screen until one zooms
+  out. "Workspace" and "Mission Control" fit.
+- In "Command Center" the page Overview has three columns side by side. On a phone only the first is seen in full.
+
+After the security review:
+
+- `remove` works after a crash. It passes a lock that a crash left with two names, and it repairs the database. When a
+  lock is left whose process number belongs to a program that runs, it says so and names the file to delete. The lock
+  of the service is not changed.
+- It takes the lock first and reads the names under it, and again after the yes. A practice without a state folder gets
+  one for the lock, so no other start gets a folder that is going.
+- A copy of a practice folder is refused, because its entries belong to the original too. The practice notes the number
+  of its folder in `origin.json` before it has an id. A copy brings the file along and has another number.
+- Only what the practice made is deleted. Everything else stays and is named, also inside `state`, and also when it came
+  while the question stood. The mark goes last, so the next `remove` finishes what one before it began.
+- When something stops it, it says how many entries are deleted already.
+- "Command Center" fits a phone of 390 points: its readings in the top strip now scroll inside the strip. The browser run
+  needs no zoom any more and checks the width of every page.
+- The test that lists who names the fact about localhost also finds the name when it is put together from parts.
 
 The planted faults and the runs are in the pull request, because they were made on the merged revision.
 

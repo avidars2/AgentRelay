@@ -79,14 +79,6 @@ export async function passkeyOf(page: Page) {
   };
 }
 
-// Two fingers that make the whole page fit. The design "Command Center" is 462 wide on a phone of 390, so the lower
-// end of a high dialog with its buttons lies below the screen until then.
-export async function pinchOut(page: Page) {
-  const session = await page.context().newCDPSession(page);
-  const wide = await page.evaluate(() => visualViewport!.width / document.documentElement.scrollWidth);
-  await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: wide });
-}
-
 export type Machine = {
   page: Page;
   // What the service says of remote access, asked from the signed-in page itself.

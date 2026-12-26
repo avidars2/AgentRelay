@@ -3,8 +3,9 @@
 // to run it.
 import type { Page } from "@playwright/test";
 import { qrOf } from "../src/shared/qr";
+import { sections } from "../src/contracts";
 import { notAddedTitle } from "../src/shell/remote-words";
-import { button, connection, expect, goTo, passkeyOf, pinchOut, test, through, type Kit, type Programs } from "./support/path-kit";
+import { button, connection, expect, goTo, passkeyOf, test, through, type Kit, type Programs } from "./support/path-kit";
 
 const link = (programs: Programs) => expect.poll(() => programs.tell("link"), { timeout: 30_000 });
 
@@ -192,6 +193,15 @@ test("the whole path by clicks: added, approved with a proof, the relay away and
     await expect(connection(page)).toHaveText("Connected");
   });
 
+  await test.step("the workspace is no wider than the phone", async () => {
+    for (const section of sections) {
+      await goTo(page, section);
+      await expect(page.getByRole("main", { name: section, exact: true })).toBeVisible();
+      // A phone makes its window as wide as the page, so that says nothing.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), section).toBe(390);
+    }
+  });
+
   const approve = "Start push work for “Publish the harbour map”", tasks = async () => (await programs.tell("view")).approvals.map(({ action }) => action);
   await test.step("an approval costs a proof", async () => {
     await goTo(page, "Approvals");
@@ -200,10 +210,12 @@ test("the whole path by clicks: added, approved with a proof, the relay away and
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("This needs your passkey.")).toBeVisible();
     await dialog.getByLabel("What you checked").fill("I looked at the map.");
-    await pinchOut(page);
     await passkey.finger(false);
     await button(dialog, "Approve").click();
     await expect(dialog.locator(".callout").last()).toBeVisible();
+    // The longest it gets, and its buttons are still on the screen. The design "Catch-up" is wider than a phone in the
+    // workspace. That is work of its own, so this run stays in the first design.
+    await expect(button(dialog, "Approve")).toBeInViewport({ ratio: 1 });
     expect(await tasks()).toContain(approve);
     await passkey.finger(true);
     await button(dialog, "Approve").click();
