@@ -6,6 +6,7 @@ import type { IntentBody, Outcome, Role, Scenario, WorkspaceView } from "../../c
 import { fixture } from "../../fixtures";
 import { defaultPrompts, defaultReminder } from "../../shared/role-prompts";
 import { SectionView } from "../../shell/section";
+import { stillDirects } from "./model";
 import { closeSources, open } from "../machines/harness.test-support";
 
 afterEach(() => { cleanup(); closeSources(); });
@@ -64,6 +65,7 @@ test("the panel shows each role prompt in full, and what one can and cannot do",
   }
   const said = screen.getByRole("region", { name: "Role prompts" });
   expect(said).toHaveTextContent("It gives no permission. For a request of an orchestrator the lowest of three holds: its tier, the tier of the chat that reads it, and the role communication limit between them. Spending and uploads always need you, at every tier. The service names the limit with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.");
+  expect(said).toHaveTextContent("To let only the primary orchestrator give out work, say so in the role prompts of the builder and the reviewer too. They decide what those chats do with a request of a supporting orchestrator.");
   expect(said).toHaveTextContent("For one from a chat on another computer that is not marked as your own, or from a chat whose working session ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.");
   expect(said).toHaveTextContent("It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its model.");
   expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages every orchestrator on this computer directs work, a supporting one too, and no order between them is enforced. A supporting one on another computer does not direct work here.");
@@ -704,4 +706,21 @@ test("it says nothing about directing for another role", async () => {
   const { user } = await show();
   await menu(user, "Sable", "Make primary builder");
   expect(dialog().getByRole("region", { name: "What changes" })).not.toHaveTextContent("goes on directing");
+});
+
+test("a primary orchestrator that is made supporting goes on directing, and one of another computer does not", async () => {
+  const { user, elsewhere, view } = await show();
+  const changes = () => dialog().getByRole("region", { name: "What changes" });
+  await menu(user, "Iris", "Make supporting orchestrator");
+  expect(changes()).toHaveTextContent("No agent becomes primary orchestrator in its place.");
+  expect(changes()).toHaveTextContent(goesOn);
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  await menu(user, "Iris", "Change role or position");
+  await user.selectOptions(dialog().getByLabelText("Role"), "reviewer");
+  expect(changes()).not.toHaveTextContent("goes on directing");
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  await elsewhere(seen => ({ kind: "role", agentId: "sable", role: "orchestrator", primary: false, policyVersion: seen.policyVersion }));
+  const iris = view().agents.find(agent => agent.id === "iris")!;
+  expect(stillDirects(view(), iris, "orchestrator")).toBe(goesOn);
+  for (const kind of ["remote", "guest"] as const) expect(stillDirects(view(), { ...iris, kind }, "orchestrator")).toBeNull();
 });

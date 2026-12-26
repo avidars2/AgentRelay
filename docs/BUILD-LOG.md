@@ -996,11 +996,12 @@ only a message of the primary orchestrator was work to do for its reader.
 - **The rule.** A message of any chat of this computer with the role of orchestrator counts as a request of an orchestrator, for a supporting one
   too, and also when its reader is an orchestrator. The role, the working session and the pause are looked at when the message is
   handed over. The service enforces no order between orchestrators.
-- **The words.** A message of a supporting orchestrator says that it is one and not the primary one, and that its request still
-  counts. It names the same limit as before: the lowest of the two tiers and the role communication limit. A chat that is told that
+- **The words.** A message of a supporting orchestrator says that it is one and not the primary one, and that its request
+  counts unless the role prompt of the reader says otherwise. It names the same limit as before: the lowest of the two tiers and the role communication limit. A chat that is told that
   its sender does not direct is now told that "an orchestrator" assigns work.
-- **A supporting orchestrator** is told that the service allows it to direct within what the operator and the primary orchestrator
-  have set. Its role prompt can take that away. Only what limits it stands before the role prompt.
+- **A supporting orchestrator** is told that it may direct within what the operator and the primary orchestrator have set, unless its
+  role prompt says otherwise. Only the limit of its requests stands before the role prompt. To let only the primary one give out
+  work, the prompts of the builder and the reviewer have to say so too.
 - **The default role prompts.** A builder or a reviewer that gets work from two orchestrators that conflicts follows the primary
   one, tells both and does not do both. The primary orchestrator declines what goes against its plan or the operator's word. Work
   counts only from an orchestrator of this workspace. The owner has not read the new words yet.
@@ -1015,6 +1016,7 @@ Unchanged: tiers, role communication limits, wakes, chains and copies. Only the 
 
 Not run: a try with real chats. The page was not looked at in a browser by a person.
 
-The security review found no fault in the rule. Its four points about words are in.
+The security review found no fault in the rule. Its four points about words are in. A second read by
+another model led to one more round about words, two warnings on the page and some tests.
 
 Next permitted step: the owner reads the role prompts and decides about the merge.

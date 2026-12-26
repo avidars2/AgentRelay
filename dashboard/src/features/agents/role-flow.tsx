@@ -76,6 +76,7 @@ function RolePreview({ seen, agent, role, primary }: {
         wait{vacated === "builder" && " and offered work is not accepted"}
         {vacated === "orchestrator" && " and no task can be created"}. A message that still waits
         after {waitLimit(seen)} fails and is not sent.</li>}
+      {vacated === "orchestrator" && stillDirects(seen, agent, role) && <li>{stillDirects(seen, agent, role)}</li>}
       {impact.directed.length > 0 && role !== "orchestrator" && <li>{agent.name} can no longer send or
         change the tasks it directs. To continue them, replace {agent.name} with an orchestrator.</li>}
       {impact.lowered && <li>Its tier goes from C to B. Tier C needs a new confirmation in the new role.</li>}
