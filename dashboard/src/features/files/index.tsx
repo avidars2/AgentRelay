@@ -3,6 +3,7 @@
 import "./files.css";
 import type { FeatureModule } from "../../shared/registry";
 import { ApprovedFolders } from "./folders";
+import { OutsideTools } from "./tools";
 
 function Files() {
   return <div className="fi-page">
@@ -12,6 +13,7 @@ function Files() {
       <p className="text-muted">A chat at tier B or C sends from these without asking you. For most other files it asks under Approvals.</p>
       <ApprovedFolders />
     </section>
+    <OutsideTools />
   </div>;
 }
 

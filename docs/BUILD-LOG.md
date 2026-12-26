@@ -1137,3 +1137,13 @@ It changes only the page and its preview.
 - **Known.** At 390 pixels designs A and B are wider than the window, also in older sections. The menu of design D takes
   several rows there now.
 - **Next.** The received folder and the transfers on the same page.
+
+## 2026-12-26 · AR7, sixth piece: the page Files points to the guide for outside programs
+
+On the branch `feat/ar7-6b2-tools-pointer`, from the second part. The owner chose a pointer on the page and no button.
+
+- **Built.** Below the approved folders the page says that AgentRelay cannot move files yet, names Syncthing and Magic
+  Wormhole, gives the path of the guide in the checkout, and says that none of AgentRelay's rules apply to them. It is only text.
+- **Needs.** The guide `docs/guides/file-transfer-tools.md` is not on this branch. It comes from `docs/file-transfer-tools`.
+- **Later.** When transfers work, take away `dashboard/src/features/files/tools.tsx` and its line in `index.tsx`.
+- **Not run.** Nothing on a real phone.

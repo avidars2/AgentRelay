@@ -7,6 +7,8 @@
   .fi-block, .fi-list { display: grid; gap: .75rem; min-width: 0; }
   .fi-entry, .fi-add { display: grid; gap: .75rem; min-width: 0; padding: .875rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
   .fi-entry > h3 { font-weight: 600; }
+  .fi-tools { display: grid; gap: .375rem; min-width: 0; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; }
+  .fi-tools code { overflow-wrap: anywhere; }
   .fi-line { display: block; }
   .fi-closed, .dialog-body .fi-closed { margin: 0; padding: 0; list-style: none; }
   .fi-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
