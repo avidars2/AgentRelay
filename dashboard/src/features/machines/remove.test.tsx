@@ -104,6 +104,23 @@ test("the dialog names every task, what can never start, and the messages that f
     tasks: [{ taskId: "t0", taskVersion: 3 }, { taskId: "t1", taskVersion: 4 }] });
 });
 
+test("the dialog names the other chat of each task", async () => {
+  const view = old({}, [{ title: "Draw the legend", owner: "flint", phase: "accepted" }, { title: "Test the legend", owner: "moss", origin: "flint", phase: "accepted" },
+    { title: "Print the map", owner: "moss", origin: "reed", phase: "accepted" }], over(normal));
+  view.past = [{ id: "reed", name: "Reed" }];
+  await open(view, <SessionList agents={[agent(view, "moss")]} />);
+  await user.click(button());
+  expect(within(within(dialog()).getByRole("list", { name: "Tasks that close" })).getAllByRole("listitem").map(item => item.textContent))
+    .toEqual(["“Draw the legend”, which it directs and Flint owns", "“Test the legend”, which it owns and Flint directs",
+      "“Print the map”, which it owns and Reed (no longer listed) directs"]);
+});
+
+test("an old builder whose orchestrator works can also be replaced, and the page says so", async () => {
+  const view = old({}, [{ owner: "moss", origin: "flint", phase: "accepted" }]);
+  await open(view, <SessionList agents={[agent(view, "moss")]} />);
+  expect(screen.getByText(/^Cannot be removed from the list now: Another chat/)).toHaveTextContent("Move or close that task first, or replace this agent.");
+});
+
 test("a chat of another computer is removed here only, and the dialog names that computer", async () => {
   const away = old({ kind: "remote", machine: "remote", session: null });
   await open(away, <SessionList agents={[agent(away, "moss")]} />);

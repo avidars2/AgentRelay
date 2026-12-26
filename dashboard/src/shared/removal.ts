@@ -14,7 +14,7 @@ export const removal = {
   none: "Nothing holds this chat on the list any more. There is nothing to remove.",
   many: (count: number) => `It has ${count} open tasks, and at most ${mostClosed} close at once. Close or move some in Tasks first.`,
   unsettled: "One of its tasks runs, waits for a check or has an unknown outcome. Settle that in Tasks first.",
-  shared: "Another chat with a running working session takes part in one of its tasks. Move or close that task first.",
+  shared: "Another chat with a running working session takes part in one of its tasks. Move or close that task first, or replace this agent.",
   changed: "The open tasks of this chat changed after you opened this. Look at them and decide again.",
   fails: (count: number) => `This would fail ${several(count, "waiting message")} now. Look at the latest state and decide again.`,
   done: (closed: number, failed: number) => `${several(closed, "open task")} closed as replaced.` +

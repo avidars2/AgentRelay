@@ -1,4 +1,4 @@
-import type { Agent, WorkspaceView } from "../../contracts";
+import type { Agent, TaskView, WorkspaceView } from "../../contracts";
 import { elsewhere } from "../../shared/elsewhere";
 import { onOwn } from "../../shared/own";
 import { heldTasks, removalBar, stranded } from "../../shared/removal";
@@ -16,6 +16,11 @@ function otherPlace(view: WorkspaceView, agent: Agent) {
 }
 
 function Impact({ seen, agent }: { seen: WorkspaceView; agent: Agent }) {
+  const { ownerOf } = useWorkspace();
+  // The other chat of the task loses it too, so it is named.
+  const part = ({ owner, origin }: TaskView) => owner === agent.id
+    ? `which it owns${origin === agent.id ? "" : ` and ${ownerOf(origin)} directs`}`
+    : `which it directs${owner === null ? "" : ` and ${ownerOf(owner)} owns`}`;
   const now = seen.agents.find(item => item.id === agent.id);
   if (!now) return <p>{agent.name} is not on the list any more. There is nothing to remove.</p>;
   const bar = removalBar(seen, now);
@@ -23,7 +28,7 @@ function Impact({ seen, agent }: { seen: WorkspaceView; agent: Agent }) {
   const closing = heldTasks(seen, now.id), stuck = stranded(seen, closing), place = otherPlace(seen, now);
   return <>
     <p>{count(closing.length, "open task")} {closing.length === 1 ? "closes" : "close"} as replaced:</p>
-    <ul aria-label="Tasks that close">{closing.map(task => <li key={task.id}>“{task.title}”, {task.owner === now.id ? "which it owns" : "which it directs"}</li>)}</ul>
+    <ul aria-label="Tasks that close">{closing.map(task => <li key={task.id}>“{task.title}”, {part(task)}</li>)}</ul>
     <ul>
       <li>This cannot be undone. To keep a task, hand it over or replace {now.name} first.</li>
       {stuck.length > 0 && <li><strong>{count(stuck.length, "other task")} can never start after this</strong>, because {stuck.length === 1
