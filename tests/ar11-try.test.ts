@@ -6,8 +6,9 @@ import "./no-store.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { connect, createServer, Server, type AddressInfo } from "node:net";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,6 +122,44 @@ test("the real folder is known under every name, and nothing in it changes", asy
   assert.equal((await openPractice(join(home, "agentrelay practice"), real)).folder, join(home, "agentrelay practice"));
 });
 
+test("a folder that becomes another one after the first look gets no mark", async t => {
+  const home = disposable(t), real = join(home, "real"), up = join(home, "up"), aside = join(home, "aside"), folder = join(up, "practice");
+  mkdirSync(real);
+  mkdirSync(up);
+  const swap = () => { renameSync(up, aside); symlinkSync(real, up); }, back = () => { rmSync(up); renameSync(aside, up); };
+  const { mkdirSync: make } = fs;
+  t.after(() => { fs.mkdirSync = make; syncBuiltinESMExports(); });
+  // It has looked once and searches a port now. Nothing else runs until this test waits.
+  let opening = openPractice(folder, real);
+  swap();
+  await assert.rejects(opening, /belongs to your real/);
+  assert.deepEqual([readdirSync(real), readdirSync(aside)], [[], []]);
+  back();
+  // Another folder under the same name, which is not the real one either.
+  opening = openPractice(folder, real);
+  renameSync(up, aside);
+  mkdirSync(up);
+  await assert.rejects(opening, /was changed meanwhile\. Nothing was written/);
+  assert.deepEqual([readdirSync(up), readdirSync(aside)], [[], []]);
+  rmdirSync(up);
+  renameSync(aside, up);
+  // At the last moment, when the folder itself is made: then there is an empty one, without a mark.
+  fs.mkdirSync = ((...given: Parameters<typeof make>) => { swap(); return make(...given); }) as typeof make;
+  syncBuiltinESMExports();
+  await assert.rejects(openPractice(folder, real), /belongs to your real/);
+  fs.mkdirSync = make;
+  syncBuiltinESMExports();
+  assert.deepEqual([everything(real), readdirSync(aside)], [["practice"], []]);
+  rmdirSync(join(real, "practice"));
+  back();
+  // And later, when the name of the workspace is noted.
+  const place = await openPractice(folder, real);
+  swap();
+  mkdirSync(join(real, "practice"));
+  assert.throws(() => { place.room = room; }, /belongs to your real/);
+  assert.deepEqual([everything(real), place.room], [["practice"], null]);
+});
+
 test("a link in the state is refused before anything is opened", async t => {
   const home = disposable(t), folder = join(home, "practice"), real = join(home, "real"), state = join(folder, "state");
   await openPractice(folder, real);
@@ -137,7 +176,9 @@ test("a link in the state is refused before anything is opened", async t => {
   await refused();
   rmSync(state);
   mkdirSync(join(state, "deep"), { recursive: true, mode: 0o700 });
-  for (const [make, at] of [[symlinkSync, join(state, "tasks.sqlite")], [linkSync, join(state, "tasks.sqlite")], [symlinkSync, join(state, "tasks.sqlite-wal")], [symlinkSync, join(state, "deep", "any")]] as const) {
+  for (const [make, at] of [[symlinkSync, join(state, "tasks.sqlite")], [linkSync, join(state, "tasks.sqlite")], [symlinkSync, join(state, "tasks.sqlite-wal")], [symlinkSync, join(state, "deep", "any")],
+    // Whatever it is called: a Mac opens the first of these as the database.
+    [linkSync, join(state, "TASKS.SQLITE")], [linkSync, join(state, "deep", "any")], [linkSync, join(folder, "notes")]] as const) {
     make(database, at);
     await refused();
     rmSync(at);
@@ -322,7 +363,7 @@ function joinedWorkspace(t: TestContext, stateDirectory: string) {
   return JSON.parse(readFileSync(secrets, "utf8")) as [string, string][];
 }
 
-test("whatever the practice does, the entries of a real workspace and of linked computers stay as they are", async t => {
+test("even in one store without a label, the entries of a real workspace and of linked computers stay as they are, whatever the practice does", async t => {
   const home = disposable(t), folder = join(home, "practice"), place = await openPractice(folder, join(home, "real"));
   const real = joinedWorkspace(t, join(home, "real"));
   // The secret of a linked computer, the password, and what else the program keeps.
@@ -390,6 +431,9 @@ test("whatever the practice does, the entries of a real workspace and of linked 
 // The command as somebody types it. It thinks that it has a terminal, and the stand-in for the store
 // ends it with 9 as soon as the program of the store is asked for.
 const terminal = `data:text/javascript,${encodeURIComponent('Object.defineProperty(process.stdout, "isTTY", { value: true })')}`;
+// Nothing cleans up when the test process is killed, and the command goes on without its input. So in
+// a test it ends with the process that started it, and its relay with it.
+const tied = ["--import", `data:text/javascript,${encodeURIComponent(`if (process.argv[1]?.endsWith("main.js")) setInterval(() => { if (process.ppid !== ${process.pid}) process.exit(1); }, 250).unref();`)}`];
 function command(t: TestContext, args: string[], preloads = [...noStore(), "--import", terminal], change = (_root: string) => {}) {
   const root = disposable(t), home = join(root, "home");
   mkdirSync(home);
@@ -399,7 +443,7 @@ function command(t: TestContext, args: string[], preloads = [...noStore(), "--im
   symlinkSync(installedPackages(), join(root, "node_modules"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   change(root);
-  const child = spawn(process.execPath, [...preloads, join(root, "dist", "try", "main.js"), ...args], { cwd: root, env: { HOME: home, PATH: "", PRACTICE_MARKER: "1" }, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [...tied, ...preloads, join(root, "dist", "try", "main.js"), ...args], { cwd: root, env: { HOME: home, PATH: "", PRACTICE_MARKER: "1" }, stdio: ["pipe", "pipe", "pipe"] });
   cleanupChild(t, child);
   let out = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => { out += chunk; });
@@ -465,8 +509,8 @@ test("both programs listen on this computer alone, the relay gets no variable, a
   assert.deepEqual([await answers(port), await isFree(port)], [false, true]);
 });
 
-// In place of the relay: it never answers and does not hear that it should stop. Should even the cleanup
-// not be reached, it ends by itself, long after every test.
+// In place of the relay: it never answers and does not hear that it should stop. When the test process
+// is gone it ends, because no cleanup comes then.
 function silent(t: TestContext) {
   const file = join(disposable(t), "pid");
   let known = 0;
@@ -475,7 +519,7 @@ function silent(t: TestContext) {
   const text = `import { writeFileSync } from "node:fs";
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
     process.on("message", () => {});
-    setTimeout(() => process.exit(), 90_000);
+    setInterval(() => { try { process.kill(${process.pid}, 0); } catch { process.exit(); } }, 250);
     writeFileSync(${JSON.stringify(file)}, String(process.pid));`;
   return { pid, text, change: (root: string) => writeFileSync(join(root, "dist", "try", "relay.js"), text) };
 }

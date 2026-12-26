@@ -46,14 +46,12 @@ function leadsNowhere(path: string): boolean {
   const up = dirname(path);
   return up !== path && leadsNowhere(up);
 }
-// The service would follow a link and work on what is at its end. A database can have a second name too.
-function hasLinks(state: string) {
-  const found = lstatSync(state, { throwIfNoEntry: false });
-  if (!found) return false;
-  if (!found.isDirectory()) return true;
-  return readdirSync(state, { recursive: true, withFileTypes: true }).some(entry => entry.isSymbolicLink()
-    || (entry.isFile() && entry.name.includes(".sqlite") && lstatSync(join(entry.parentPath, entry.name)).nlink > 1));
-}
+// The service would follow a link and work on what is at its end. A file with a second name (a hard link)
+// is one too, whatever it is called: what is written here would change it there.
+const hasLinks = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true }).some(entry => {
+  const found = lstatSync(join(entry.parentPath, entry.name), { throwIfNoEntry: false });
+  return found?.isSymbolicLink() || (found?.isFile() && found.nlink > 1);
+});
 // Complete or not at all, so a crash leaves no folder that is refused later.
 function keep(folder: string, mark: Mark) {
   const draft = join(folder, draftName);
@@ -79,13 +77,21 @@ const free = (wanted: number) => (["127.0.0.1", "::1"] as const).reduce(async (b
   });
 }, Promise.resolve<number | null>(wanted));
 
-// Throws for every folder that is not new, empty or from an earlier try. Nothing is changed then.
-export async function openPractice(path: string, real = applicationData()) {
-  if (!process.getuid) throw Error("This try runs on macOS and Linux only.");
+// Where the path leads now. Throws for a link and for everything of the real folder.
+function lookAt(path: string, real: string) {
   if (lstatSync(resolve(path), { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("The practice folder must not be a link.");
   if (leadsNowhere(resolve(path))) throw Error("A link on the way to this folder leads nowhere. Choose another folder.");
   const folder = whole(path), own = whole(real);
   if (inside(folder, own) || inside(own, folder)) throw Error("This folder belongs to your real AgentRelay. A practice workspace needs a folder of its own.");
+  return folder;
+}
+
+// Throws for every folder that is not new, empty or from an earlier try. Nothing is changed then.
+export async function openPractice(path: string, real = applicationData()) {
+  if (!process.getuid) throw Error("This try runs on macOS and Linux only.");
+  const folder = lookAt(path, real), way = above(folder).join();
+  // Time has passed since the first look, and a folder on the way can be another one by now.
+  const still = (same: () => boolean) => { if (lookAt(path, real) !== folder || !same()) throw Error("The practice folder was changed meanwhile. Nothing was written."); };
   const file = join(folder, markName);
   const refuse = () => Error("This folder holds something that is no practice workspace. Nothing was changed. Choose another folder.");
   let now: Mark;
@@ -95,21 +101,26 @@ export async function openPractice(path: string, real = applicationData()) {
       if (!lstatSync(file).isFile()) throw refuse();
       now = mark.parse(JSON.parse(readFileSync(file, "utf8")));
     } catch { throw refuse(); }
-    if (hasLinks(join(folder, "state"))) throw Error("The state of this practice workspace has a link in it. Nothing was opened. Choose another folder.");
+    if (hasLinks(folder)) throw Error("This practice folder has a link in it. Nothing was opened. A file with a second name counts as a link. Choose another folder.");
     if (await free(now.port) === null) throw Error(`Another program uses port ${now.port}. It can be this try in another terminal. The practice relay needs the port, because browsers were added for that address. Stop that program first.`);
   } else {
     let found: number | null = null;
     for (let i = 0; i < 20 && (found === null || taken.includes(found)); i++) found = await free(0);
     if (found === null || taken.includes(found)) throw Error("No free port was found.");
+    still(() => above(folder).join() === way);
     checkDirectory(folder, true);
     now = { practice: 1, port: found, room: null };
+    // Making it took a moment too.
+    still(() => true);
     keep(folder, now);
   }
+  const [own] = above(folder);
   return {
     folder, stateDirectory: join(folder, "state"), port: now.port,
     get room() { return now.room; },
     set room(room) {
       const next = { ...now, room };
+      still(() => above(folder)[0] === own);
       keep(folder, next);
       now = next;
     }
