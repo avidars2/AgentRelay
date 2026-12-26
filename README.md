@@ -65,6 +65,7 @@ idle chat was not shown there. [AR12](docs/ar12/evidence.md) tested that later.
 
 | If you're… | Read |
 | --- | --- |
+| Moving files between two computers before AgentRelay can | [Guide to two outside tools](docs/guides/file-transfer-tools.md) |
 | Reviewing what comes next | [Roadmap](docs/ROADMAP.md) and [build log](docs/BUILD-LOG.md) |
 | Reproducing the original build | [Agent rules](AGENTS.md) and [builder handoff](docs/handoffs/first-builder.md) |
 | Checking the proof | [Local exchange](docs/milestones/AR1.md) and [availability](docs/milestones/AR2.md) |

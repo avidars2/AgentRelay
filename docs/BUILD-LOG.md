@@ -2539,6 +2539,53 @@ keeps its question and that new tasks follow the new tier.
   had lost its orchestrator before the lowering, because its working session was revoked. In both
   no request was ever shown.
 
+## 2026-12-26 · A guide to two outside tools for moving files
+
+AgentRelay's own file transfer (AR7) is not finished. Avi decided that the project covers two
+ready-made programs until then, Syncthing and Magic Wormhole.
+
+- **What there is.** [The guide](guides/file-transfer-tools.md) has the install, a careful setup, the
+  use and the removal of each, and one prompt for each to paste into a chat. The README links to it.
+- **What AgentRelay does.** It installs, downloads and bundles neither program. A chat may offer to install one when a
+  person asks, and asks before it does.
+- **What does not apply.** With either tool there are no approved folders, no question before a file leaves and
+  no record of a transfer. The guide says so at its start.
+- **Not run.** Neither program was installed or started, and no chat was given the prompts. The commands come from the
+  documentation, package pages and source code of the two projects, read on this day.
+
+## 2026-12-26 · Every orchestrator directs
+
+Scope: [#196](https://github.com/avidars2/AgentRelay/issues/196), a small step of its own that the owner decided today. Until now
+only a message of the primary orchestrator was work to do for its reader.
+
+- **The rule.** A message of any chat of this computer with the role of orchestrator counts as a request of an orchestrator, for a supporting one
+  too, and also when its reader is an orchestrator. The role, the working session and the pause are looked at when the message is
+  handed over. The service enforces no order between orchestrators.
+- **The words.** A message of a supporting orchestrator says that it is one and not the primary one, and that its request
+  counts unless the role prompt of the reader says otherwise. It names the same limit as before: the lowest of the two tiers and the role communication limit. A chat that is told that
+  its sender does not direct is now told that "an orchestrator" assigns work.
+- **A supporting orchestrator** is told that it may direct within what the operator and the primary orchestrator have set, unless its
+  role prompt says otherwise. Only the limit of its requests stands before the role prompt. To let only the primary one give out
+  work, the prompts of the builder and the reviewer have to say so too.
+- **The default role prompts.** A builder or a reviewer that gets work from two orchestrators that conflicts follows the primary
+  one, tells both and does not do both. The primary orchestrator declines what goes against its plan or the operator's word. Work
+  counts only from an orchestrator of this workspace. The owner allowed the new words into main on the same day.
+- **An orchestrator that was replaced still directs,** as a supporting one, until it is paused, revoked or gets another role, or
+  its working session ends. The dialogs of the page that replace the primary orchestrator say so.
+- **A computer marked as the operator's own.** An orchestrator there has a working session here as a supporting one by
+  itself, without an action of the operator here. So it directs the chats here only from the primary place, as before, and its
+  messages are information otherwise. This is the strict way, chosen while the owner was away, and he can change it. One small
+  function in `sender.ts` holds it. A chat of any other paired machine stays data.
+
+Unchanged: tiers, role communication limits, wakes, chains and copies. Only the primary orchestrator creates tasks on the board.
+
+Not run: a try with real chats. The page was not looked at in a browser by a person.
+
+The security review found no fault in the rule. Its four points about words are in. A second read by
+another model led to one more round about words, two warnings on the page and some tests.
+
+Next permitted step: the owner reads the role prompts and decides about the merge.
+
 ## 2026-12-26 · AR11: main with the kept questions is merged in
 
 Scope: `main` at `06a0847` is merged into the epic, with the kept questions of waiting tasks (#165) and the
