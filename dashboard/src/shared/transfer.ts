@@ -98,6 +98,7 @@ export const addBars = {
   name: "The path of the folder has characters that cannot be seen or is too long.",
   wide: "This folder usually holds more than one project. Add a folder in the list of approved folders instead.",
   closed: "This folder holds a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.",
+  received: "It is the received folder, or lies in it or around it. What arrives there could then be sent on without you.",
   unknown: "AgentRelay could not look at all of this folder."
 } as const;
 export type AddBar = keyof typeof addBars;
@@ -114,6 +115,11 @@ export const askLimits = {
   shown: 50, questionBytes: 65_536, chatBytes: 21_504, folderBytes: 32_768
 } as const;
 
+// How many transfers in a row chats may take part in without the operator, on this computer.
+export const transferLimitBounds = { first: 100, most: 1_000 } as const;
+const goesOn = "The operator has to write to an agent, resume one, or let the agents go on. Nothing was sent.";
+export const transferLimitWords = (limit: number) => `Chats on this computer have taken part in ${limit} ${limit === 1 ? "transfer" : "transfers"} in a row without the operator. ${goesOn}`;
+
 // What a chat is told when nothing was asked, beside the refusals above.
 export const askRefusals = {
   session: "Only a chat that joined AgentRelay on this computer and has a running working session can send files.",
@@ -127,7 +133,10 @@ export const askRefusals = {
   refused_before: "The operator refused this place, one in it or one around it in this working session. Do not ask again.",
   silenced: "The operator wants no more questions about files from this chat in this working session.",
   too_large: "The list of files is too long to show to the operator. Send the folder, or fewer files.",
-  unavailable: "The other computer cannot take files now."
+  unavailable: "The other computer cannot take files now.",
+  // The desk says the number too. See transferLimitWords.
+  transfer_limit: `Chats on this computer have taken part in as many transfers in a row as the operator allows. ${goesOn}`,
+  transfer_limit_there: "Chats on the other computer have taken part in as many transfers in a row as the operator allows. He has to let them go on there. Nothing was sent."
 } as const;
 export type AskRefusalCode = keyof typeof askRefusals;
 
@@ -139,6 +148,7 @@ export const transferNotices = {
   late: "This transfer ended, because it was not answered or did not start in time.",
   over: "This transfer ended with a working session, a pause or the link between the two computers.",
   rules: "This transfer ended, because the rules of the operator do not allow it any more.",
+  own_limit: "This transfer ended before it started, because the limit of transfers in a row was reached. The operator has to let the agents go on.",
   changed: "This transfer ended, because something in it changed before it started. Ask again if it still applies."
 } as const;
 export type TransferNotice = keyof typeof transferNotices;

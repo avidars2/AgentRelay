@@ -490,3 +490,17 @@ test("the child makes a .git only as a folder", slow, t => {
   for (const parts of [["sub", ".git"], [".git", ".GIT"], [".git"]]) assert.equal(code(disk.create(place, id, mark, parts, 1, false)), "list", JSON.stringify(parts));
   assert.equal(code(disk.finish(place, id, mark, ".git", [])), "name");
 });
+
+test("cleaning takes a test file that a killed child left, and nothing that only looks like one", slow, t => {
+  const { disk, place, id, put, at } = prepared(t), name = (end: string) => `.incoming-test-${end}`, left = name(randomUUID());
+  const larger = name(randomUUID()), folder = name(randomUUID()), link = name(randomUUID()), second = name(randomUUID()), others = [larger, folder, link, second, name("x"), name(randomUUID().toUpperCase()), name(randomUUID()) + ".txt"];
+  put(join(place, left), left);
+  put(join(place, larger), "x".repeat(larger.length + 1));
+  mkdirSync(join(place, folder));
+  symlinkSync(put(at("other", "x")), join(place, link));
+  linkSync(put(at("other", "y"), ""), join(place, second));
+  for (const other of others.slice(4)) put(join(place, other), "");
+  const said = need(disk.tidy(place, [id], []));
+  assert.deepEqual([said.strange.sort(), said.held], [[...others].sort(), [id]]);
+  assert.deepEqual(readdirSync(place).sort(), [...others, `.incoming-${id}`].sort());
+});

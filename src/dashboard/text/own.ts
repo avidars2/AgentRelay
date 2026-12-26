@@ -553,7 +553,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   }
 
   return {
-    agreed: (machine: string) => agreed(machine) !== null, hears, counts, told, sync,
+    agreed: (machine: string) => agreed(machine) !== null, hears,
+    // The numbers of both marks, for what holds only as long as these two do.
+    marks(machine: string) { const peer = agreed(machine); return peer && { mine: peer.mine, theirs: peer.theirs }; },
+    counts, told, sync,
     isKept,
     // At the start of the service, before anything arrives.
     restore() {

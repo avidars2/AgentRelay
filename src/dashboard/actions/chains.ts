@@ -1,6 +1,7 @@
 // How far agents may write to each other without the operator. The message
 // provider keeps the numbers and the counts.
 import { mostSince, mostWindowHours, textLimits, type MessageService } from "../messages/index.js";
+import type { StoppedTransfer } from "../../../dashboard/src/contracts.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, command, need } from "./refusal.js";
 import type { Body, Step } from "./tasks.js";
@@ -56,7 +57,11 @@ export function textWait({ tx }: Step, { hours, failing, policyVersion }: Body<"
 }
 
 // The counts start again after the commit.
-export function chainResume({ tx }: Step, { policyVersion }: Body<"chain_resume">): Committed {
+// stopped: the transfers that a limit stopped, here or on another computer. The count of this one starts again with the chains.
+export function chainResume({ tx }: Step, { policyVersion }: Body<"chain_resume">, stopped: readonly Pick<StoppedTransfer, "where">[] = []): Committed {
   checkPolicy(tx, policyVersion);
-  return { target: null, result: {}, summary: "Agents may go on writing to each other. All chains start again." };
+  const has = (place: StoppedTransfer["where"]) => stopped.some(({ where }) => where === place);
+  return { target: null, result: {}, summary: "Agents may go on writing to each other. All chains start again." +
+    (has("here") ? " The count of transfers starts again too, and those that the limit of this computer stopped can be asked for again." : "") +
+    (has("there") ? " The limit of transfers on another computer is not changed. What it stopped only leaves this list." : "") };
 }

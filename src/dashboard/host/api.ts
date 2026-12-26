@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import type { Outcome } from "../../../dashboard/src/contracts.js";
+import type { Outcome, TransferPages } from "../../../dashboard/src/contracts.js";
 import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits, paths, type SessionReply } from "../../../dashboard/src/live/contracts/wire.js";
 import type { Gate } from "./gate.js";
@@ -17,6 +17,9 @@ const historyQuery = z.strictObject({
   limit: z.string().regex(/^[1-9]\d?$/).transform(Number)
     .pipe(z.number().max(limits.historyPage)).optional()
 });
+const whole = z.string().regex(/^(?:0|[1-9]\d{0,14})$/).transform(Number);
+const linesQuery = z.strictObject({ before: whole.optional(), limit: whole.pipe(z.number().min(1).max(limits.transferPage)).optional() });
+const filesQuery = z.strictObject({ machine: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/), id: z.uuidv4(), from: whole.optional() });
 const maxQuery = 2048;
 
 export function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -65,19 +68,21 @@ const unknown = (message: string): Outcome => ({ status: "unknown", message });
 const close = { connection: "close" };
 const isRolePrompt = (value: unknown) => typeof value === "object" && value !== null && "kind" in value && value.kind === "role_prompt";
 
-// The three HTTP endpoints. Every one passes the gate before it reads a
+// The HTTP endpoints. Every one passes the gate before it reads a
 // body. Nothing from the request but the JSON body reaches a provider.
 export function createApi(options: {
   gate: Gate;
   sessions: Sessions;
   state: StateProvider;
   actions: ActionProvider;
+  // The record of transfers. Its answers hold paths of this computer.
+  transfers?: TransferPages;
   timers: Timers;
   actionMs: number;
   // A session began. The host resets its expiry deadline.
   onSession: () => void;
 }) {
-  const { gate, sessions, state, actions, timers } = options;
+  const { gate, sessions, state, actions, transfers, timers } = options;
 
   const wrongMethod = (res: ServerResponse, allow: string) => send(res, 405, { error: "method" }, { allow });
 
@@ -139,7 +144,7 @@ export function createApi(options: {
     if (!res.destroyed) send(res, status, outcome);
   }
 
-  function history(req: IncomingMessage, res: ServerResponse, query: string) {
+  function reading<T>(req: IncomingMessage, res: ServerResponse, query: string, shape: z.ZodType<T>, answer: (asked: T) => unknown) {
     if (req.method !== "GET") return wrongMethod(res, "GET");
     const pass = gate.admit(req, { write: false, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
@@ -149,9 +154,9 @@ export function createApi(options: {
       if (fields.has(name)) valid = false;
       fields.set(name, value);
     }
-    const parsed = historyQuery.safeParse(Object.fromEntries(fields));
+    const parsed = shape.safeParse(Object.fromEntries(fields));
     if (!valid || !parsed.success) return send(res, 400, { error: "query" });
-    send(res, 200, state.history(parsed.data));
+    send(res, 200, answer(parsed.data));
   }
 
   // path is the exact request path. query is the raw text after "?".
@@ -159,7 +164,9 @@ export function createApi(options: {
     res.setHeader("cache-control", "no-store");
     if (path === paths.session) return session(req, res);
     if (path === paths.intents) return intents(req, res);
-    if (path === paths.history) return history(req, res, query);
+    if (path === paths.history) return reading(req, res, query, historyQuery, asked => state.history(asked));
+    if (transfers && path === paths.transfers) return reading(req, res, query, linesQuery, transfers.lines);
+    if (transfers && path === paths.transferFiles) return reading(req, res, query, filesQuery, transfers.files);
     // Events exist only as an authenticated WebSocket upgrade.
     if (path === paths.events) return send(res, 426, { error: "upgrade" }, { upgrade: "websocket" });
     send(res, 404, { error: "not_found" });

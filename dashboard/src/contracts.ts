@@ -2,7 +2,9 @@
 // Both adapters (isolated preview and local service) implement WorkspaceSource.
 // Null always means "not reported". Show it as unknown, never as zero or fine.
 import type { TransferProgress } from "./shared/progress.js";
-import type { TransferDetail, TransferRecordPage } from "./shared/transfer-record.js";
+import type { NearCode, ReceivedState } from "./shared/received.js";
+import type { TransferFilePage, TransferFileQuery, TransferLinePage, TransferLineQuery } from "./shared/transfer-record.js";
+import type { TransferDetail, TransferRecordPage } from "./shared/transfer-shown.js";
 import type { AddBar, OutsideReason, TransferKind } from "./shared/transfer.js";
 
 export const variations = ["A", "B", "C", "D"] as const;
@@ -479,6 +481,58 @@ export type TransferQuestion = {
   noAdd: AddBar | null;
   askedAt: number;
   ends: number;
+  // The message that the chat names as the reason for its wish, when this chat was handed it.
+  // Null: it named none, or one that it never got. sender: an agent id or "operator".
+  askedBy?: { message: string; sender: string } | null;
+};
+
+// Receiving files, and the limit of transfers in a row (AR7). Only the page at the machine gets
+// these: no remote browser, no chat, no other computer.
+export type ReceivedView = ReceivedState & {
+  // The place that would be made at the first switch-on. Null: one is chosen, or there is none to propose.
+  proposed: string | null;
+  // When the last test of the folder ended, and whether one runs.
+  testedAt: number | null;
+  testing: boolean;
+  // What AgentRelay put there and still lies there, as of the last look. whole: false when there is more.
+  // Null: nothing lies there, or nothing was weighed yet.
+  holds: { transfers: number; bytes: number; oldest: number; whole: boolean } | null;
+  // Came whole and has no final name, at most 50. name is a word of the other computer, cleaned.
+  unnamed: { id: string; machine: string; name: string; files: number; bytes: number; at: number }[];
+  // Names in the folder that AgentRelay does not know, cleaned, at most 20.
+  strange: string[];
+  look: ReceivedLook | null;
+};
+// What the service found at a path that may become the received folder. filled: something is in it.
+export type ReceivedLook = { id: string; given: string; path: string; there: boolean; filled: boolean; cloud: boolean; near: NearCode[]; at: number };
+// Whether this computer takes files from another one. One for each paired computer.
+export type ReceivesFrom = {
+  machine: string;
+  on: boolean;
+  changedAt: number | null;
+  // Why it cannot be switched on now. Null: it can, or it is on.
+  bar: "pairing" | "not_own" | "not_connected" | null;
+};
+// Transfers in a row without the operator, sent and received together.
+export type TransferLimit = {
+  limit: number;
+  most: number;
+  count: number;
+  // Those that the limit stopped since it started again, oldest first, at most 50 for each place in where.
+  stopped: StoppedTransfer[];
+};
+// Another number after each change of the record of transfers, and never because of progress alone. So
+// the page knows when to read the record again. It says nothing of what is in it.
+export type RecordVersion = number;
+export type StoppedTransfer = {
+  at: number;
+  // Which computer reached its limit. there: machine is that one.
+  where: "here" | "there";
+  machine: string;
+  // Null: only the other computer knows it.
+  from: string | null;
+  to: string | null;
+  kind: TransferKind | null;
 };
 
 export type WorkspaceView = {
@@ -549,11 +603,15 @@ export type WorkspaceView = {
   approvedFolders?: ApprovedFolder[];
   folderLook?: FolderLook | null;
   transferQuestions?: TransferQuestion[];
-  // ASSUMED, no service sends these two yet. Transfers that were offered and are not over, and those that
-  // ended a short while ago. recordVersion rises with each change of the record. Progress alone changes neither it nor
-  // a version that an open dialog compares.
+  // The received folder, from whom this computer takes files, and the limit of transfers. Sent on
+  // once they were sent. Absent: this service cannot do it.
+  received?: ReceivedView;
+  receives?: ReceivesFrom[];
+  transferLimit?: TransferLimit;
+  recordVersion?: RecordVersion;
+  // ASSUMED, no service sends these yet. Transfers that were offered and are not over, and those that
+  // ended a short while ago. Progress alone changes neither recordVersion nor a version that an open dialog compares.
   transfers?: TransferProgress[];
-  recordVersion?: number;
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
@@ -672,6 +730,26 @@ export type IntentBody =
   // Clears the record of transfers. What waits or runs stays, and no limit starts again.
   // Only at the machine: no remote browser may ever send it.
   | ({ kind: "record_clear" } & PolicyTarget)
+  // All of these are only at the machine as well.
+  // Whether this computer takes files from that one. path: the full path of the received folder
+  // that he saw, which is refused as stale when it is another by now. Needed to switch on.
+  // Switching off is never refused as stale.
+  | ({ kind: "receive_from"; machineId: string; enabled: boolean; path: string | null } & PolicyTarget)
+  // Another received folder has two steps, like approving one. filled: he saw that something is
+  // in it. endRunning: transfers that run may be ended for it.
+  | { kind: "received_look"; path: string }
+  | ({ kind: "received_choose"; lookId: string; path: string; filled: boolean; endRunning: boolean } & PolicyTarget)
+  // Tests the received folder again.
+  | { kind: "received_check" }
+  // The bytes that stay free on its drive.
+  | ({ kind: "received_reserve"; bytes: number } & PolicyTarget)
+  // A transfer that came whole and has no final name: tries that again, or deletes it.
+  | ({ kind: "received_name"; partId: string } & PolicyTarget)
+  | ({ kind: "received_delete"; partId: string } & PolicyTarget)
+  // Looks at an approved folder again.
+  | { kind: "folder_check"; folderId: string }
+  // The count stays.
+  | ({ kind: "transfer_limit"; limit: number } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an
@@ -750,6 +828,9 @@ export type Connection =
   // link: nobody signed in here yet, or the link was no longer good.
   | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" };
 
+// The record of transfers for the page at the machine, as its two addresses give it.
+export type TransferPages = { lines(query: TransferLineQuery): TransferLinePage; files(query: TransferFileQuery): TransferFilePage };
+
 export interface WorkspaceSource {
   snapshot(): Promise<WorkspaceView>;
   subscribe(onChange: (snapshot: WorkspaceView) => void): () => void;
@@ -757,9 +838,13 @@ export interface WorkspaceSource {
   // Never rejects for a refused or lost action. See Outcome.
   submit(intent: Intent): Promise<Outcome>;
   history(query: HistoryQuery): Promise<HistoryPage>;
-  // ASSUMED, no service answers these yet. The record of transfers, and one transfer of it with its files.
-  // Absent: this source cannot read the record. Only for the page at the machine.
-  transferRecord?(before: number | null): Promise<TransferRecordPage>;
+  // The record of transfers, newest first, and the files of one of them. Only the page at the
+  // machine can ask. Absent: this source has none.
+  transferRecord?(query: TransferLineQuery): Promise<TransferLinePage>;
+  transferFiles?(query: TransferFileQuery): Promise<TransferFilePage>;
+  // ASSUMED, no service answers these two. The page Files was built against them in the preview, and is
+  // still to be moved to the two above. See transfer-shown.ts.
+  transferLines?(before: number | null): Promise<TransferRecordPage>;
   transferDetail?(key: { machine: string; id: string }, from: number): Promise<TransferDetail>;
   close(): void;
 }

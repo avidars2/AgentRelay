@@ -281,7 +281,7 @@ test("only the assembly and the actions of the page reach the transfer, and noth
   assert.ok(all.length > 50);
   // Any mention of the path counts, so no form of an import gets by.
   const users = all.filter(file => /transfer\/|shared\/transfer/.test(source(join("src", file)).replace(/\/\/.*/g, "")));
-  assert.deepEqual(users.sort(), ["dashboard/actions/transfers.ts", "dashboard/assembly.ts"]);
+  assert.deepEqual(users.sort(), ["dashboard/actions/receiving.ts", "dashboard/actions/transfers.ts", "dashboard/assembly.ts"]);
   // What chats, other computers and the page's own server run, with all that it loads.
   const from = ["connector", "dashboard/text", "dashboard/devices", "dashboard/host", "dashboard/messages", "dashboard/wake", "dashboard/state", "dashboard/sessions"]
     .flatMap(folder => readdirSync(join("dist/src", folder), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".js")).map(file => join("dist/src", folder, file)));

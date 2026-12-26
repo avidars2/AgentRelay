@@ -408,6 +408,24 @@ test("history sends the bounded query and fails loudly", async () => {
   }
 });
 
+test("the record of transfers is read in pages and fails loudly", async () => {
+  const { source } = await online();
+  const lines = { lines: [], next: 7, cleared: [] }, files = { line: null, rows: [], next: null };
+  answers[`GET ${paths.transfers}`] = { status: 200, body: lines };
+  answers[`GET ${paths.transferFiles}`] = { status: 200, body: files };
+  expect(await source.transferRecord!({})).toEqual(lines);
+  expect(requests.at(-1)).toMatchObject({ method: "GET", path: paths.transfers, headers: { [proofHeader]: session.proof }, credentials: "omit" });
+  expect(await source.transferRecord!({ before: 7, limit: 5 })).toEqual(lines);
+  expect(requests.at(-1)!.path).toBe(`${paths.transfers}?before=7&limit=5`);
+  expect(await source.transferFiles!({ machine: "studio", id: "one", from: 500 })).toEqual(files);
+  expect(requests.at(-1)!.path).toBe(`${paths.transferFiles}?machine=studio&id=one&from=500`);
+  for (const answer of ["down", { status: 400, body: { error: "query" } }, { status: 200, body: { lines: "none", rows: [] } }] as Answer[]) {
+    answers[`GET ${paths.transfers}`] = answers[`GET ${paths.transferFiles}`] = answer;
+    await expect(source.transferRecord!({})).rejects.toThrow("The record of transfers could not be read");
+    await expect(source.transferFiles!({ machine: "studio", id: "one" })).rejects.toThrow("The record of transfers could not be read");
+  }
+});
+
 test("signing out is confirmed by the service and closing stops everything", async () => {
   const { source, store, states } = await online();
   answers[`DELETE ${paths.session}`] = "down";

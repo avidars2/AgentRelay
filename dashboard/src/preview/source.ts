@@ -112,7 +112,7 @@ export function previewSource(first: Scenario): PreviewSource {
       if (!online) throw Error("The workspace service is stopped. History is not available.");
       return page(state.history, query);
     },
-    async transferRecord(before) {
+    async transferLines(before) {
       if (!online) throw Error("The workspace service is stopped. The record is not available.");
       return structuredClone(recordPage(state, before));
     },

@@ -36,6 +36,9 @@ export type MessageOptions = {
   // confirmed although it looks like it holds a secret goes to no other one. Absent:
   // to nobody.
   isHere?: (agent: string) => boolean;
+  // Another count that starts again with those of the texts, in the same moments: the one of
+  // transfers. isStopped: whether it has stopped somebody. See transfer/limit.ts.
+  transfers?: { isEmpty(): boolean; isStopped(): boolean; reset(): boolean };
   clock?: () => number;
   timers?: Timers;
 };
@@ -188,7 +191,7 @@ const digestOf = (message: Posted, named?: readonly string[]) => createHash("sha
 const clean = (reason: string) => redact(reason).slice(0, bounds.reason);
 
 export function createMessageProvider(options: MessageOptions): MessageService {
-  const { db, transport, primary, isHere = () => false, clock = Date.now, timers = defaultTimers } = options;
+  const { db, transport, primary, isHere = () => false, transfers, clock = Date.now, timers = defaultTimers } = options;
   const store = openStore(db);
   const chains = openChains(db);
   const countOn = db.prepare(`INSERT INTO dash_chain_written SELECT ?1, MAX(texts) FROM dash_chain_written
@@ -587,7 +590,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     // The operator takes part again. A role that nobody holds is no agent yet. Where that
     // is counted, only a chain that has ended is worth it, and without a count there is no reset.
     if (sender === "operator" && readers.some(agent => !isNextPrimary(agent)) &&
-      (mayRestart ? chains.isStopped() && mayRestart(idOf(seq)) : !chains.isEmpty())) letGoOn();
+      (mayRestart ? (chains.isStopped() || transfers?.isStopped()) && mayRestart(idOf(seq))
+        : !chains.isEmpty() || transfers?.isEmpty() === false)) letGoOn();
     dispatch(prepared);
     return seq;
   }
@@ -616,6 +620,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   function letGoOn() {
     if (chains.reset()) dirty = true;
+    if (transfers?.reset()) dirty = true;
   }
 
   function confirm(id: string, agent: string, state: "delivered" | "acknowledged" | "accepted") {
@@ -805,7 +810,11 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     letGoOn: () => { unit(letGoOn); },
     letWork(hours: number | null) {
       if (hours === null) chains.endWindow();
-      else chains.startWindow(clock() + z.int().min(1).max(mostWindowHours).parse(hours) * hourMs);
+      else {
+        chains.startWindow(clock() + z.int().min(1).max(mostWindowHours).parse(hours) * hourMs);
+        // Only the start of it. Transfers go on counting during it, and its end changes nothing for them.
+        transfers?.reset();
+      }
     },
     chains() {
       // Only while it lasts. The orchestrator ends it by reading.

@@ -47,6 +47,15 @@ const kept = {
   transfer_refuse: ["questionId", "silence"],
   transfer_cancel: ["machine", "transferId"],
   record_clear: ["policyVersion"],
+  receive_from: ["machineId", "enabled", "policyVersion"],
+  received_look: [],
+  received_choose: ["filled", "endRunning", "policyVersion"],
+  received_check: [],
+  received_reserve: ["bytes", "policyVersion"],
+  received_name: ["partId", "policyVersion"],
+  received_delete: ["partId", "policyVersion"],
+  folder_check: ["folderId"],
+  transfer_limit: ["limit", "policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 
