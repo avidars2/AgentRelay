@@ -107,6 +107,18 @@ test("a computer that lies gets at most a supporting session of tier B, and remo
   assert.deepEqual([f.agent("Mallory"), f.agent("Eve")], [undefined, undefined]);
 });
 
+test("the word counts only beside the mark of this computer that holds now", slow, async t => {
+  const { f, line } = await marked(t);
+  await line.does({ grants: [grant(mallory)] });
+  assert.equal(typeof endOf(f, "Mallory"), "number");
+  // Its own mark is the right one, and the one of this computer is not.
+  for (const yours of [token(), null]) line.say({ yours, grants: [forever()] });
+  await settle(200);
+  assert.equal(typeof endOf(f, "Mallory"), "number");
+  await line.does({ grants: [forever()] });
+  assert.equal(endOf(f, "Mallory"), null);
+});
+
 test("an end that comes and goes makes twenty changes in a minute, and the end itself counts at once", slow, async t => {
   const { f, line } = await marked(t);
   await line.does({ grants: [forever()] });
