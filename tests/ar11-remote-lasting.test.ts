@@ -394,6 +394,20 @@ test("starting over deletes the old access secret whatever end somebody wrote in
   }
 });
 
+test("starting over deletes the access secret of the highest epoch, also where a lower one was written", async t => {
+  const of = await ready(t);
+  await of.state.revoke().store;
+  assert.deepEqual(await of.state.letBackIn(both), ok);
+  const { epoch } = of.state;
+  assert.ok(epoch > 1 && of.vault.has(names.access(epoch)));
+  edit(of, "mode='revoked', epoch=1");
+  await of.restart();
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.idle();
+  assert.deepEqual(of.entries("remote.access"), [names.access(of.state.epoch)]);
+  assert.ok(of.state.epoch > epoch);
+});
+
 test("starting over from access that is on asks the store once for each old entry", async t => {
   const of = await ready(t);
   assert.deepEqual(await of.state.startOver(), ok);
@@ -441,6 +455,12 @@ test("after a revoke over damaged numbers and starting over, trying again is don
     assert.equal((mode === "off" ? of.state.turnOff() : mode === "revoked" ? of.state.revoke() : of.state.lock()).database, false, mode);
     await of.idle();
     assert.deepEqual([await of.state.deleteOld(), of.state.unsaved], [no("damaged"), true], mode);
+    // One that is not written has settled nothing.
+    of.failing.add("database");
+    assert.deepEqual(await of.state.startOver(), no("database"), mode);
+    await of.idle();
+    assert.deepEqual([await of.state.deleteOld(), of.state.unsaved], [no("damaged"), true], mode);
+    of.failing.clear();
     assert.deepEqual(await of.state.startOver(), ok, mode);
     await of.idle();
     assert.deepEqual([await of.state.deleteOld(), of.state.unsaved, of.state.undeleted], [ok, false, []], mode);

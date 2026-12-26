@@ -763,6 +763,11 @@ test("start over writes nothing over a database that could only not be read at t
   assert.deepEqual(await at.answer({ do: "start_over", addresses: moved }), no("database"));
   await of.idle();
   assert.deepEqual([of.dump(), [...of.vault], of.hasPermit(), of.calls], [before, vault, true, []]);
+  // The read at the call fails too. That says nothing about the numbers, so it is no damage either.
+  fails = true;
+  assert.deepEqual([await of.state.startOver(moved), fails], [no("database"), false]);
+  await of.idle();
+  assert.deepEqual([of.dump(), [...of.vault], of.hasPermit(), of.calls], [before, vault, true, []]);
   // A restart brings everything back.
   assert.deepEqual([await of.restart(), of.inside(), of.state.addresses], [ok, both, addresses]);
 });

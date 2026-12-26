@@ -2738,11 +2738,17 @@ edited the database. The page is fixed on a branch of its own.
 Known limit: an old access secret that is gone already is noted once more. When the store then refuses the deletion, the page
 names the old key of a revoke although there is none, until "Try again" worked.
 
+A limit that is older than this: "Start over" can only delete entries whose numbers and rows are still in the database. If
+somebody changes the numbers of the epoch and of the keys there, and later puts back old files with their permit, access
+opens with nobody in, and when the rows of the browsers were deleted too, the browsers come back. The credential store
+gives no list, so the service cannot find such entries.
+
 One expectation of an older test changed. While "Start over" deletes old entries, the page hears of "access" and "service"
 in place of "service" alone.
 
 Checks: the typecheck and all 2,328 tests of the full root suite pass, none skipped. 12 planted faults, one at a time in a
-copy of the built files, were each caught by a failed assertion.
+copy of the built files, were each caught by a failed assertion. After that one test was added and two were extended, for
+three more faults, each caught. No program code changed, and only the `ar11-remote-*` files ran again: 516 of 516.
 
 Not run: the unit tests of the dashboard, a joined route, a phone, a passkey, the real credential store and Windows.
 
