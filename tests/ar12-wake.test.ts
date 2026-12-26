@@ -289,7 +289,7 @@ for (const [route, hello] of [["codex", codexHello("x")], ["claude-code", claude
     assert.deepEqual(counts(f, "Sable"), { [`${route} read`]: 2, [`${route} refused`]: 2 });
     // Its text waits when the session ends, and wakes nobody.
     await act(f, { kind: "wake", agentId: id, enabled: false, perHour: 30 });
-    f.time.advance(f.agent("Sable").session!.expires - f.time.clock() - minute);
+    f.time.advance(f.agent("Sable").session!.expires! - f.time.clock() - minute);
     await tell(f, id, "Before the end");
     f.time.advance(2 * minute);
     await act(f, { kind: "wake", agentId: id, enabled: true, perHour: 30 });

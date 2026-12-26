@@ -389,10 +389,10 @@ test("a text waits while its sender is paused, holds nobody back, and goes on af
 test("a text of a sender whose session has ended is handed over", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
   await act(f, { kind: "session", agentId: irisId, confirmed: false, durationMs: 8 * hour });
-  f.time.advance(f.agent("Sable").session!.expires - f.time.clock() - minute);
+  f.time.advance(f.agent("Sable").session!.expires! - f.time.clock() - minute);
   assert.equal((await write(sable, { agent: irisId }, "Before the end")).error, undefined);
   f.time.advance(2 * minute);
-  assert.ok(f.view().agents.find(item => item.id === sableId)!.session!.expires < f.time.clock());
+  assert.ok(f.view().agents.find(item => item.id === sableId)!.session!.expires! < f.time.clock());
   assert.deepEqual(await iris.reads(), ["Before the end"]);
 });
 
@@ -427,7 +427,7 @@ test("a text that a pause held back goes on waiting when the session of its read
 test("texts of a session that is over for good fail, and those of one that can be extended wait", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
   await act(f, { kind: "session", agentId: sableId, confirmed: false, durationMs: 8 * hour });
-  f.time.advance(f.agent("Iris").session!.expires - f.time.clock() - minute);
+  f.time.advance(f.agent("Iris").session!.expires! - f.time.clock() - minute);
   await tell(f, irisId, "From the operator");
   await write(sable, { agent: irisId }, "From Sable");
   f.time.advance(2 * minute);

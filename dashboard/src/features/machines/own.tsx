@@ -1,6 +1,7 @@
 import type { Machine, WorkspaceView } from "../../contracts";
 import { filesApart } from "../../shared/elsewhere";
 import { ownStatus } from "../../shared/own";
+import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { Fingerprints } from "./device";
 import { GatedAction } from "./gated";
@@ -8,7 +9,7 @@ import { EndedWork } from "./sessions";
 
 const names = (items: { name: string }[]) => items.map(item => item.name).join(", ");
 const find = (view: WorkspaceView, machine: Machine) => view.machines.find(item => item.id === machine.id);
-const working = (view: WorkspaceView) => (agent: WorkspaceView["agents"][number]) => agent.session && agent.session.expires > view.now;
+const working = (view: WorkspaceView) => (agent: WorkspaceView["agents"][number]) => agent.session && runs(agent.session.expires, view.now);
 
 function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
   const { name } = machine;

@@ -188,7 +188,7 @@ test("an end that was seen stays the end when the clock goes back, also after a 
       assert.equal((await peer.call({ op: "status" })).error, "unpaired", look);
       assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).state], [0, "expired"]);
       // It never looks as if it ends in the future.
-      assert.ok(f.facts(id).session!.expires <= f.service.sessions.clock());
+      assert.ok(f.facts(id).session!.expires! <= f.service.sessions.clock());
       assert.equal(f.service.sessions.mayTakeWork(id), false);
       refused(await extend(false), "confirmation_required");
     }

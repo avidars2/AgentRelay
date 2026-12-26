@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import type { Agent, TaskView } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge, Unknown } from "../../components/ui";
 import { aboutTasks, elsewhere, taskBar, unlistedText } from "../../shared/elsewhere";
-import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from "../../shared/format";
+import { ago, agentStatus, clockOn, resetText, sessionLeft, tierText, usageText } from "../../shared/format";
 import { onOwn } from "../../shared/own";
+import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { RevokeSession } from "../machines/sessions";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
@@ -148,8 +149,8 @@ function Detail({ agent }: { agent: Agent }) {
     </span>],
     ["Working session", <span className="agent-stack">
       {agent.session
-        ? <span>{left(view, agent.session.expires)}, {agent.session.expires > view.now ? "ends" : "ended"} at{" "}
-            {clockOn(view, agent.session.expires)}{agent.session.paused && ", paused"}</span>
+        ? <span>{sessionLeft(view, agent.session.expires)}{agent.session.expires !== null &&
+            `, ${runs(agent.session.expires, view.now) ? "ends" : "ended"} at ${clockOn(view, agent.session.expires)}`}{agent.session.paused && ", paused"}</span>
         : <span>No working session</span>}
       {agent.home && place !== null && <HomeSession agent={agent} place={place} />}
       <Button tone="quiet" onClick={() => go("Machines", { agent: agent.id })}>

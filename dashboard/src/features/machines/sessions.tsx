@@ -6,6 +6,7 @@ import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components
 import { aboutTasks, elsewhere, unlistedText } from "../../shared/elsewhere";
 import { ago, clockOn, tierText } from "../../shared/format";
 import { extendThere, onOwn } from "../../shared/own";
+import { timerEnd } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { openTasksOf, presetLabel, sessionClock, sessionState } from "./status";
@@ -84,7 +85,7 @@ function ExtendSession({ agent }: { agent: Agent }) {
           <li>Role, tier and tasks stay as they are.</li>
           <li>Only this step extends a working session. Reconnecting or trusting a machine never does.</li>
         </ul>
-        {session.expires - seen.now > duration && <p className="callout" data-tone="warn">
+        {timerEnd(session.expires) - seen.now > duration && <p className="callout" data-tone="warn">
           This is shorter than the time left now.</p>}
       </>;
     }}
@@ -139,7 +140,7 @@ function SessionRow({ agent }: { agent: Agent }) {
     </div>
     <div className="session-time">
       <SessionClock agent={agent} />
-      {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
+      {agent.session && agent.session.expires !== null && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
     <p className="session-note">{agent.keptHere && "You keep this chat on this computer only. "}{place !== null && `This chat joined on ${onOwn(view, agent) ? "your other" : "another"} computer. ${agent.unlisted
       ? `${unlistedText(place)} You can revoke its working session here.` : aboutTasks(view, agent)} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length

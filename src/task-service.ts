@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { limits } from "../dashboard/src/live/contracts/wire.js";
 import { Denied } from "./protocol.js";
-import { Authority, type Principal } from "./task-authority.js";
+import { runs, timerEnd } from "../dashboard/src/shared/session-end.js";
+import { Authority, running, type Principal } from "./task-authority.js";
 import { TaskJournal } from "./task-journal.js";
 import { createTask, isTerminal, transition, type Task } from "./task-lifecycle.js";
 import { mayVerify, needsApproval, requiredCheck } from "./task-policy.js";
@@ -166,14 +167,14 @@ export class TaskService {
       SELECT g.session, g.fingerprint, g.role, g.tier, g.expires, p.session IS NOT NULL AS leads
       FROM task_grants AS g
       LEFT JOIN task_primaries AS p ON p.role=g.role AND p.session=g.session
-      WHERE g.expires>? OR p.session IS NOT NULL
+      WHERE ${running("g.expires")} OR p.session IS NOT NULL
         OR g.session IN (SELECT value FROM json_each(?))
         OR g.fingerprint IN (SELECT value FROM json_each(?))
       ORDER BY g.rowid`
     ).all(now, JSON.stringify([...involved]), JSON.stringify(bounds.connected)).map(row => ({
       session: String(row.session), fingerprint: String(row.fingerprint),
       role: row.role as Principal["role"], tier: row.tier as Principal["tier"],
-      expires: Number(row.expires), primary: row.leads === 1
+      expires: row.expires as Principal["expires"], primary: row.leads === 1
     }));
     const routes = this.db.prepare(
       "SELECT sender,recipient,tier FROM task_routes ORDER BY sender,recipient"
@@ -181,8 +182,8 @@ export class TaskService {
       from: row.sender as Principal["role"], to: row.recipient as Principal["role"],
       tier: row.tier as Principal["tier"]
     }));
-    for (const { expires } of sessions) times.push(expires);
-    const ahead = times.filter(at => at > now);
+    for (const { expires } of sessions) times.push(timerEnd(expires));
+    const ahead = times.filter(at => at > now && at < Infinity);
     return {
       policy, sessions, routes, tasks, omitted: page.total - tasks.length,
       deadline: ahead.length ? Math.min(...ahead) : null
@@ -278,7 +279,7 @@ export class TaskService {
     const sender = this.auth.stored(next.origin);
     const session = next.owner ?? this.auth.holder("builder");
     const known = session ? this.auth.stored(session) : null;
-    const builder = known && (next.owner || known.expires > now) ? known
+    const builder = known && (next.owner || runs(known.expires, now)) ? known
       : { role: known?.role ?? "builder" as const, tier: strictest(known?.tier ?? "B", "B") };
     const before = sending && next.under ? next.under.work ?? "C" : workUnder(next);
     next.under = {

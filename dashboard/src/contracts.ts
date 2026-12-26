@@ -36,7 +36,8 @@ export type Capability = { available: true } | { available: false; reason: strin
 export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000, 604_800_000] as const;
 export const defaultSession = 28_800_000;
 export type WorkSession = {
-  expires: number;
+  // null: it has no end. Compare it only through shared/session-end.ts.
+  expires: number | null;
   paused: boolean;
 };
 

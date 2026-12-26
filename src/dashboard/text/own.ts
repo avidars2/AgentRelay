@@ -8,6 +8,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { readsAsOperator, sessionPresets, type Agent, type Client, type Machine, type Role, type Tier, type WorkspaceView } from "../../../dashboard/src/contracts.js";
+import { runs, timerEnd, type End } from "../../../dashboard/src/shared/session-end.js";
+import { running } from "../../task-authority.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { NotSettled, type DeviceService } from "../devices/index.js";
 import { longestHoldMs, type Timers } from "../messages/index.js";
@@ -49,7 +51,7 @@ export type MirroredSessions = {
   pause(session: string): void;
 };
 type Content = Pick<OwnState, "mark" | "yours" | "routes" | "work"> &
-  { grants: (Omit<Grant, "left"> & { expires: number })[] | null };
+  { grants: (Omit<Grant, "left"> & { expires: End })[] | null };
 type Grant = NonNullable<OwnState["grants"]>[number];
 type Link = {
   // The approved key at the time when the link came up.
@@ -157,7 +159,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const forgetWoke = db.prepare("UPDATE dash_own_lifts SET woke = 0 WHERE message = ?");
   // In the order in which the sessions began, so a new one never displaces another.
   const grants = db.prepare(`SELECT g.session, g.role, g.tier, g.expires, s.name, s.paused FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session)
-    ORDER BY g.expires <= ?, g.rowid`);
+    ORDER BY NOT ${running("g.expires")}, g.rowid`);
   const routes = db.prepare("SELECT sender AS \"from\", recipient AS \"to\", tier FROM task_routes ORDER BY sender, recipient");
 
   // The stored rows, asked for with each text and each view, so they are read only
@@ -303,7 +305,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const now = clock();
     return grants.all(now).filter(row => isOwnChat(String(row.session)) && !isKept(String(row.session))).slice(0, maxChats)
         .map(row => ({ chat: chatName(String(row.session), machine), name: shownName(row.name), role: row.role as Role, tier: row.tier as Tier,
-          expires: Number(row.expires) > now ? Number(row.expires) : 0, paused: row.paused === 1 }));
+          expires: runs(row.expires as End, now) ? row.expires as End : 0, paused: row.paused === 1 }));
   }
   // What chats of that computer have to do here, for its page and for those chats. Only
   // those with something to say, so most changes here cause no frame.
@@ -323,7 +325,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const { grants, ...rest } = JSON.parse(content) as Content;
     const now = clock();
     devices.send(machine, { op: "own_state", v: 1, rev, seen: link.applied ? link.heard!.rev : null, ask, ...rest,
-      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.min(longest, Math.max(0, expires - now)) })) } satisfies OwnState);
+      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.min(longest, Math.max(0, timerEnd(expires) - now)) })) } satisfies OwnState);
   }
   function later(machine: string, link: Link, ms: number, run: () => void) {
     if (link.sent.timer !== undefined) timers.clear(link.sent.timer);
@@ -370,7 +372,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A" || before?.lowered === 1;
     const paused = pausedHere.get(session) !== undefined, held = paused || before?.held === 1;
     // A session that has ended says nothing about now, and one that he revoked is over anyway.
-    const differs = before && Number(grant.expires) > clock() && !revokedHere(before.key) &&
+    const differs = before && runs(grant.expires as End, clock()) && !revokedHere(before.key) &&
       ((before.lowered === 1 && grant.tier !== "A") || (before.held === 1 && !paused));
     read = null;
     // What he chose last counts.
@@ -476,7 +478,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         if (!row?.session || !rules.grantOf(row.session)) {
           const byHand = rules.grantOfKey(key);
           // The operator here started one himself. It is his while it lasts.
-          if (left < 1_000 || (byHand && byHand.expires > tx.now) || !may()) continue;
+          if (left < 1_000 || (byHand && runs(byHand.expires, tx.now)) || !may()) continue;
           if (byHand) setAside(machine, byHand.session);
           const aside = facts().aside.get(key);
           const tier = lower(grant.tier, aside?.lowered ? "A" : "B");
@@ -490,21 +492,21 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         const { session } = row;
         const here = rules.grantOf(session)!;
         const next: Row = { ...row, home: grant.tier, paused: Number(grant.paused) };
-        const ended = here.expires <= tx.now;
+        const ended = !runs(here.expires, tx.now);
         if (!left && !ended) {
           changes();
           sessions.setEnd(session, tx.now);
         }
-        else if (left && (ended || Math.abs(here.expires - tx.now - left) > driftMs)) {
+        else if (left && (ended || Math.abs(timerEnd(here.expires) - tx.now - left) > driftMs)) {
           // An earlier end can move again and again, so also that has a limit: 16 in a
           // minute for all chats of that computer together, on top of the changes.
-          const free = changes() || (!ended && here.expires > tx.now + left && sooner());
+          const free = changes() || (!ended && timerEnd(here.expires) > tx.now + left && sooner());
           complete &&= free;
           if (free) sessions.setEnd(session, tx.now + left);
         }
         // What the operator here chose since the last look.
         if (here.tier !== row.tier) next.choice = here.tier;
-        if (here.role !== role && rules.grantOf(session)!.expires > tx.now && may()) {
+        if (here.role !== role && runs(rules.grantOf(session)!.expires, tx.now) && may()) {
           tx.run({ op: "role", session, role, primary: false });
           // Tier C never follows a session into another role.
           if (next.choice === "C") next.choice = null;

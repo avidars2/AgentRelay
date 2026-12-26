@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Denied } from "../../protocol.js";
+import { running } from "../../task-authority.js";
 import { TaskService } from "../../task-service.js";
 import type { createWorkingSessions } from "./index.js";
 
@@ -17,7 +18,7 @@ export class SessionTasks extends TaskService {
   // A paused orchestrator hands out nothing new. The base class asks the same
   // for accept, start and acknowledge. A retry still gets its receipt.
   private checkHandout(key: string, input: object) {
-    const grant = this.store.prepare("SELECT session FROM task_grants WHERE fingerprint=? AND expires>?")
+    const grant = this.store.prepare(`SELECT session FROM task_grants WHERE fingerprint=? AND ${running()}`)
       .get(key, this.sessions.clock());
     // Without an active session the base class gives its own refusal.
     if (!grant || this.sessions.mayStartWork(String(grant.session))) return;

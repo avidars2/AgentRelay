@@ -83,7 +83,7 @@ test("an edit shows what changes and who hears of it, and is sent with the versi
   const lines = within(dialog().getByRole("list", { name: "Changed lines" })).getAllByRole("listitem");
   expect(lines.map(item => item.textContent)).toEqual([`Removed ${line}`, "Added Ask when a request is unclear."]);
   const what = dialog().getByRole("region", { name: "What changes" });
-  const names = before.agents.filter(agent => agent.role === "builder" && agent.kind === "client" && agent.session && agent.session.expires > before.now).map(agent => agent.name);
+  const names = before.agents.filter(agent => agent.role === "builder" && agent.kind === "client" && agent.session && agent.session.expires! > before.now).map(agent => agent.name);
   expect(names.length).toBeGreaterThan(0);
   expect(what).toHaveTextContent(names.join(", "));
   expect(what).toHaveTextContent(/next checks? (its|their) status, looks? at (its|their) inbox or waits? for messages\. Until then the old one holds\./);

@@ -2,6 +2,7 @@
 // the contract. The sender is always the agent whose key was proven on the
 // connection. Text is data: it is stored and handed over, and never run.
 import type { Address, Claims as ShownClaims, Role, Tier } from "../../../dashboard/src/contracts.js";
+import { runs, timerEnd } from "../../../dashboard/src/shared/session-end.js";
 import { MessageRefused, TextRefused, type MessageService, type Outbound, type Timers } from "../messages/index.js";
 import { nextPrimary } from "../messages/input.js";
 import { hasCredential } from "../messages/redact.js";
@@ -186,7 +187,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     return admitted;
   }
 
-  const running = <G extends Grant>(grant: G | null) => grant && grant.expires > clock() ? grant : null;
+  const running = <G extends Grant>(grant: G | null) => grant && runs(grant.expires, clock()) ? grant : null;
   function goesOn(agent: string) {
     const stop = stopOf(agent);
     if (stop) refuse(stop.code);
@@ -264,7 +265,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // Only Codex is woken by an id, so without a Codex chat nobody asks.
   function unsettledUntil(): number | null {
     if (clock() >= settledAt || ![...connections.values()].some(({ claims }) => claims?.wake.route === "codex")) return null;
-    const ends = rules.active(clock()).filter(({ session }) => !known.has(session) && kinds.of(session) === "client").map(item => item.expires);
+    const ends = rules.active(clock()).filter(({ session }) => !known.has(session) && kinds.of(session) === "client").map(item => timerEnd(item.expires));
     return ends.length ? Math.min(settledAt, Math.max(...ends)) : null;
   }
   function awayNow() {
@@ -659,7 +660,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   }
   // One timer for each open wait: its own end, or that of the session.
   function arm(entry: Wait) {
-    const expires = rules.grantOf(entry.agent)?.expires ?? 0;
+    const grant = rules.grantOf(entry.agent);
+    const end = grant ? timerEnd(grant.expires) : 0;
     entry.timer = timers.set(() => {
       entry.timer = undefined;
       const end = endNow(entry);
@@ -667,7 +669,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       else if (clock() >= entry.until) finishSafely(entry, "time");
       // The session was extended.
       else arm(entry);
-    }, Math.max(0, Math.min(entry.until, expires) - clock()));
+    }, Math.max(0, Math.min(entry.until, end) - clock()));
   }
 
   function stop(connection: Connection, { wait }: CallOf<"stop">): Result {

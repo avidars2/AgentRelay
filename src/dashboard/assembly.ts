@@ -3,7 +3,9 @@
 // in which the parts start and stop.
 import type { Machine, WorkspaceView } from "../../dashboard/src/contracts.js";
 import { rolePromptBounds } from "../../dashboard/src/shared/role-prompts.js";
+import type { End } from "../../dashboard/src/shared/session-end.js";
 import { Denied } from "../protocol.js";
+import { running } from "../task-authority.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
@@ -122,8 +124,8 @@ export async function assemble(options: AssemblyOptions) {
     await devices.start();
 
     const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +
-      "WHERE p.role=? AND g.role=p.role AND g.expires>?");
-    const endOf = db.prepare("SELECT expires FROM task_grants WHERE session=? AND expires>?");
+      `WHERE p.role=? AND g.role=p.role AND ${running("g.expires")}`);
+    const endOf = db.prepare(`SELECT expires FROM task_grants WHERE session=? AND ${running()}`);
     const policy = db.prepare("SELECT frozen FROM task_policy");
     const isFrozen = () => policy.get()!.frozen !== 0;
     const isActive = (agent: string) => endOf.get(agent, clock()) !== undefined;
@@ -189,7 +191,7 @@ export async function assemble(options: AssemblyOptions) {
     const clients = createClientTransport({ stopOf, barrierOf: route => standingOf(route) ?? chats.arrival(route) });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
-      endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
+      endOf(agent) { const row = endOf.get(agent, clock()); return row ? { expires: row.expires as End } : null; },
       holdOf(agent) { const code = holdOf(agent); return code && held[code]; }
     });
     const messages = createMessageProvider({
@@ -242,7 +244,7 @@ export async function assemble(options: AssemblyOptions) {
       const past = revoked.length ? sessions.past(revoked) : new Map<string, never>();
       return new Map([...facts].map(([id, { name, machine, session, usage, state: held }]): [string, SessionFacts] => [id, {
         name, machine, usage, paused: session?.paused ?? null, limited: held === "usage limited",
-        expires: session?.expires ?? null, last: past.get(id) ?? null
+        ...session && { expires: session.expires }, last: past.get(id) ?? null
       }]));
     }
     const namesOf = (ids: readonly string[]) => new Map([...sessions.facts(ids)]
@@ -270,7 +272,7 @@ export async function assemble(options: AssemblyOptions) {
       state.invalidate();
       return link;
     }
-    const activeOf = db.prepare("SELECT fingerprint, session FROM task_grants WHERE expires>? AND " +
+    const activeOf = db.prepare(`SELECT fingerprint, session FROM task_grants WHERE ${running()} AND ` +
       "fingerprint IN (SELECT value FROM json_each(?))");
     calls = createClientCalls({
       messages, transport: clients, rules, kinds, stopOf, clock, timers,

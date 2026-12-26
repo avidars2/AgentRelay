@@ -1,6 +1,6 @@
 import type { Agent, Role, TaskView, WorkspaceView } from "../../contracts";
 import { TaskChip } from "../../components/ui";
-import { left, tierText } from "../../shared/format";
+import { sessionLeft, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { count, endsSoon, waitingFor } from "./model";
 
@@ -38,7 +38,7 @@ export function MessageLine({ seen, role, next, name, maybe = false }: {
 export function Expiring({ seen, primary, instead }: { seen: WorkspaceView; primary: Agent | null; instead: string }) {
   if (!primary || !endsSoon(seen, primary)) return null;
   return <p className="callout" data-tone="warn">The working session of {primary.name} has{" "}
-    {left(seen, primary.session!.expires)}. If it ends before you confirm, {instead} becomes
+    {sessionLeft(seen, primary.session!.expires)}. If it ends before you confirm, {instead} becomes
     primary {primary.role} instead.</p>;
 }
 

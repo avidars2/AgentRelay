@@ -3,6 +3,7 @@ import { identity, identityCase } from "../machines/status";
 import { identityOpen } from "../../shared/attention";
 import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
 import { recipientOf } from "../../shared/recipient";
+import { runs } from "../../shared/session-end";
 import type { Selection } from "../../shared/workspace";
 
 // Most pressing first. An alert list is always sorted in this order.
@@ -33,7 +34,7 @@ export type Completion = { key: string; title: string; at: number; target: Alert
 
 const urgentKinds: AlertKind[] = ["conflict", "uncertain", "failure", "interrupted"];
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
-const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || agent.session.expires <= view.now;
+const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || !runs(agent.session.expires, view.now);
 
 function taskAlert(task: TaskView, held: boolean): Pick<Alert, "key" | "kind" | "tone" | "label" | "detail"> | null {
   const cause = (key: string, kind: AlertKind, tone: Tone, label: string, fallback: string | null) =>

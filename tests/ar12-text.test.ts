@@ -136,7 +136,7 @@ test("a wait ends on a text, in time, when stopped, on freeze, on pause and with
   assert.equal(await ends(() => pause(f, irisId, true)), "held");
   await pause(f, irisId, false);
   const { expires } = f.agent("Iris").session!;
-  f.time.advance(expires - f.time.clock() - 1_000);
+  f.time.advance(expires! - f.time.clock() - 1_000);
   assert.equal(await ends(() => f.time.advance(1_000)), "expired");
   assert.equal((await iris.call("wait")).error, "expired");
   for (const ms of [0, 45_001, 1.5]) assert.equal((await iris.call("wait", { ms })).error, "invalid");

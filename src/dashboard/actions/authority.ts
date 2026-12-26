@@ -1,11 +1,12 @@
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import type { End } from "../../../dashboard/src/shared/session-end.js";
 import type { OperatorConsole } from "../../task-service.js";
 import type { Committed } from "./ledger.js";
 import type { TaskBar } from "./own.js";
 import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
 import { noTasks, seenTask, type Body, type Done, type Step } from "./tasks.js";
 
-export type ActiveSession = { session: string; role: Role; tier: Tier; expires: number; primary: boolean };
+export type ActiveSession = { session: string; role: Role; tier: Tier; expires: End; primary: boolean };
 
 // Sessions whose working time has not ended. Revoked and expired ones are absent.
 export function activeSessions(tx: OperatorConsole) {

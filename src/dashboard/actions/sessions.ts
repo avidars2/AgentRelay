@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { readsAsOperator, type Role, type Tier } from "../../../dashboard/src/contracts.js";
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { OperatorConsole } from "../../task-service.js";
 import { activeSessions } from "./authority.js";
 import type { Committed } from "./ledger.js";
@@ -41,7 +42,8 @@ export const noSessions = "Working-session controls are not connected to this wo
 // exactly the authority that the operator confirmed, and not more.
 function confirmSession(tx: OperatorConsole, agentId: string, durationMs: number) {
   const session = activeSessions(tx).find(item => item.session === agentId);
-  if (!session || session.expires > tx.now + durationMs) throw Error("Session does not match the request");
+  // Compared as null too: no end is never the answer to a length, nor a time to no end.
+  if (!session || session.expires === null || session.expires > tx.now + durationMs) throw Error("Session does not match the request");
   return session;
 }
 
@@ -85,7 +87,7 @@ export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingS
   const held = tx.session(intent.agentId);
   need(held, "unknown_target", "That agent has no working session in this workspace.");
   // An ended session gave its authority back. Tier C returns only when asked for.
-  need(held.tier !== "C" || held.expires > tx.now || intent.confirmed, "confirmation_required",
+  need(held.tier !== "C" || runs(held.expires, tx.now) || intent.confirmed, "confirmation_required",
     "This working session has ended. Confirm that the agent may work with few questions again.");
   sessions.extend(tx, intent.agentId, intent.durationMs);
   const { expires, role, tier } = confirmSession(tx, intent.agentId, intent.durationMs);

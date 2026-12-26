@@ -2,9 +2,11 @@
 // text is taken and again when it is handed over.
 import type { DatabaseSync } from "node:sqlite";
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import type { End } from "../../../dashboard/src/shared/session-end.js";
+import { running } from "../../task-authority.js";
 import type { RefusalCode } from "./client-frames.js";
 
-export type Grant = { session: string; role: Role; tier: Tier; expires: number };
+export type Grant = { session: string; role: Role; tier: Tier; expires: End };
 // leads: 1 when it holds the primary place of its role.
 export type Placed = Grant & { leads: number };
 export type Denial = { code: Extract<RefusalCode, "no_route" | "route_tier">; reason: string };
@@ -28,14 +30,14 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
   const byKey = db.prepare(`${placed} WHERE fingerprint=?`);
   const bySession = db.prepare(`${placed} WHERE session=?`);
   const senderOf = db.prepare(`SELECT session, role, tier, expires, (SELECT p.session FROM task_primaries AS p JOIN task_grants AS g
-    ON g.session=p.session WHERE p.role='orchestrator' AND g.expires>?2) AS lead, (SELECT role FROM task_grants WHERE session=?3) AS reader,
-    (SELECT json_group_array(session) FROM task_grants WHERE role='orchestrator' AND expires>?2) AS orchestrators FROM task_grants WHERE session=?1`);
+    ON g.session=p.session WHERE p.role='orchestrator' AND ${running("g.expires", "?2")}) AS lead, (SELECT role FROM task_grants WHERE session=?3) AS reader,
+    (SELECT json_group_array(session) FROM task_grants WHERE role='orchestrator' AND ${running("expires", "?2")}) AS orchestrators FROM task_grants WHERE session=?1`);
   const routeOf = db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?");
   const holderOf = db.prepare("SELECT session FROM task_primaries WHERE role=?");
-  const active = db.prepare("SELECT session, expires FROM task_grants WHERE expires>?");
+  const active = db.prepare(`SELECT session, expires FROM task_grants WHERE ${running()}`);
   const others = db.prepare(`SELECT g.session, g.role, g.tier, g.expires, p.session IS NOT NULL AS leads
     FROM task_grants AS g LEFT JOIN task_primaries AS p ON p.role=g.role AND p.session=g.session
-    WHERE g.expires>? AND g.session<>? ORDER BY g.role, g.session LIMIT 50`);
+    WHERE ${running("g.expires")} AND g.session<>? ORDER BY g.role, g.session LIMIT 50`);
 
   const standing = db.prepare(`WITH reader AS (SELECT COALESCE(?3, (SELECT role FROM task_grants WHERE session=?2)) AS role)
     SELECT reader.role AS toRole, g.role, g.tier, r.tier AS route, s.paused FROM reader

@@ -7,6 +7,7 @@ import {
   sessionPresets, type Agent, type Client, type Machine, type Outcome, type Role, type Tier, type WorkSession
 } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
+import { runs, type End } from "../../../dashboard/src/shared/session-end.js";
 import { Denied } from "../../protocol.js";
 import { Authority } from "../../task-authority.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
@@ -203,15 +204,16 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   // The facts, and whether each machine that the session belongs to has trust.
   function inspect(agentIds: readonly string[]): Map<string, { facts: SessionFacts; allowed: boolean }> {
     const now = clock();
-    const rows = db.prepare(`SELECT asked.value AS id, fingerprint, expires, ended, name, machine,
+    const rows = db.prepare(`SELECT asked.value AS id, g.session AS held, fingerprint, expires, ended, name, machine,
       paused, used, quota, unit, resets
       FROM json_each(?) AS asked LEFT JOIN task_grants AS g ON g.session=asked.value
       LEFT JOIN dash_sessions AS s ON s.session=asked.value`).all(JSON.stringify(agentIds));
     return new Map(rows.map(row => {
-      const link = row.expires === null ? undefined : links.get(String(row.fingerprint));
-      const over = Number(row.expires) <= now;
-      const expires = Number(row.expires === 0 ? row.ended : row.expires);
-      const session = row.expires === null ? null : { expires, paused: row.paused === 1 };
+      // No end is NULL in the store, and so is everything of a grant that is not there.
+      const link = row.held === null ? undefined : links.get(String(row.fingerprint));
+      const over = !runs(row.expires as End, now);
+      const expires = row.expires === 0 ? Number(row.ended) : row.expires as End;
+      const session = row.held === null ? null : { expires, paused: row.paused === 1 };
       const usage = row.used === null ? null : { used: Number(row.used), unit: String(row.unit),
         limit: row.quota as number | null, resetsAt: row.resets as number | null };
       const state = !session ? "expired" : !link ? "offline" : over ? "expired"
@@ -244,7 +246,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   function mayTakeWork(agentId: string) {
     const { facts: { session, usage }, allowed } = inspect([agentId]).get(agentId)!;
     // Trust can also go without an operator action, when an identity changes.
-    return !!session && session.expires > clock() && !session.paused && !usedUp(usage) && allowed;
+    return !!session && runs(session.expires, clock()) && !session.paused && !usedUp(usage) && allowed;
   }
 
   // Grants a session to a connected key. An ended session of the same key is
@@ -257,7 +259,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     }
     endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
-    if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
+    if (prior && !runs(prior.expires as End, tx.now)) tx.run({ op: "revoke", session: prior.session });
     const supporting = input.supporting || (link.remoteChat && input.role !== "reviewer");
     const result = tx.run({ ...input, op: "grant", ...supporting ? { supporting } : {} });
     db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")

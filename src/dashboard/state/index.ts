@@ -1,5 +1,6 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { TaskService } from "../../task-service.js";
 import type { Agent, Client, AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
@@ -115,7 +116,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
       { waiting: texts?.counts, fromOwn: texts?.fromOwn, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
         wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, ownClient: options.own?.client });
-    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
+    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && runs(grant.expires, now));
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);

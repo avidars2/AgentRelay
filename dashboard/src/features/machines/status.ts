@@ -1,7 +1,8 @@
 // Four separate facts about a machine: discovered, paired, connected and
 // authorized. None of them implies another, so each has its own wording.
 import type { Agent, Machine, WorkSession, WorkspaceView } from "../../contracts";
-import { ago, isOpen, left, type Tone } from "../../shared/format";
+import { ago, isOpen, sessionLeft, type Tone } from "../../shared/format";
+import { runs, timerEnd } from "../../shared/session-end";
 
 export type Status = { label: string; tone: Tone; detail: string };
 
@@ -77,7 +78,7 @@ export const closedOff = (view: WorkspaceView, machine: Machine) => trustStop(vi
 
 export type SessionState = "none" | "expired" | "paused" | "active";
 export const sessionState = (view: WorkspaceView, session: WorkSession | null): SessionState =>
-  !session ? "none" : session.expires <= view.now ? "expired" : session.paused ? "paused" : "active";
+  !session ? "none" : !runs(session.expires, view.now) ? "expired" : session.paused ? "paused" : "active";
 
 // The shortest preset. Less time than this is worth a look.
 const soon = 1_800_000;
@@ -85,8 +86,10 @@ export function sessionClock(view: WorkspaceView, session: WorkSession | null): 
   switch (sessionState(view, session)) {
     case "none": return { label: "No working session", tone: "neutral" };
     case "expired": return { label: `Working session expired ${ago(view, session!.expires)}`, tone: "warn" };
-    case "paused": return { label: `Paused, ${left(view, session!.expires)}`, tone: "warn" };
-    default: return { label: left(view, session!.expires), tone: session!.expires - view.now < soon ? "warn" : "ok" };
+    case "paused": return { label: `Paused, ${session!.expires === null ? "no end" : sessionLeft(view, session!.expires)}`, tone: "warn" };
+    // Neutral, so that one without an end stands out from those with a time.
+    default: return { label: sessionLeft(view, session!.expires), tone: session!.expires === null ? "neutral"
+      : timerEnd(session!.expires) - view.now < soon ? "warn" : "ok" };
   }
 }
 
