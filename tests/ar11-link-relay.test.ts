@@ -216,8 +216,17 @@ test("the service is back after a restart of the relay, and its pages connect ag
 });
 
 test("two services for one room: the newer one takes it, the older one waits and takes only an empty room", async t => {
-  const { port } = await plainRelay(t);
-  const [older, newer] = [serve(t, port), serve(t, port)];
+  const { relay, port } = await plainRelay(t);
+  // What the relay has answered to each claim of the older one, once that one has dealt with it.
+  const answers: (number | null)[] = [];
+  const older = serve(t, port, {}, {
+    dial: (claim, tell) => dialRelay(readAddress(`ws://${relayName}:443`), older.time, { port })(claim, {
+      ...tell,
+      opened: carrier => { tell.opened(carrier); answers.push(101); },
+      refused: (step, status) => { tell.refused(step, status); answers.push(status); }
+    })
+  });
+  const newer = serve(t, port);
   older.remote.start();
   await older.online();
   newer.remote.start();
@@ -226,15 +235,18 @@ test("two services for one room: the newer one takes it, the older one waits and
   assert.ok(older.log.some(item => item.event === "replaced"));
   // The room is taken, so its claim gets 409, and the holder is not disturbed.
   older.time.pass(5 * 60 * second);
-  await new Promise(done => setTimeout(done, 100));
+  await eventually(() => answers.length === 2, "the relay has answered");
+  assert.deepEqual(answers, [101, 409]);
   assert.deepEqual([older.remote.state, newer.remote.state], ["replaced", "connected"]);
   const stopped = newer.remote.stop();
   newer.time.pass(3 * second);
   await stopped;
+  await eventually(() => relay.counts().webSockets === 0, "the relay knows that the room is empty");
   older.time.pass(9 * 60 * second);
   assert.equal(older.remote.state, "replaced");
   older.time.pass(60 * second);
   await older.online();
+  assert.deepEqual(answers, [101, 409, 101]);
 });
 
 test("the assembled service with the option connects, serves a remote page at the door of its host and says goodbye when it stops", async t => {
