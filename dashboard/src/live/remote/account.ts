@@ -680,7 +680,7 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
   source.watchConnection(next => {
     const connected = next.state === "online" || "connected" in next && next.connected === true;
     minutes.connection(next.state === "online", connected);
-    if (!connected) revoke.lost();
+    revoke.connection(connected);
   });
   joined = joinPage(source, account, enrol, revoke, now => now.state !== "error" ? null
     : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null, { ...time, forget });

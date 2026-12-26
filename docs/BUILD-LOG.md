@@ -3115,4 +3115,19 @@ Not run: a real service behind a real relay with this page, Safari, a phone and 
 What stays open: between a goodbye and the next connection the page says "You are signed out" or "Reconnecting" and has no "Revoke all".
 Part 5's slice 6 adds it there. A relay can hold back every request, and then only the machine helps.
 
-Next permitted step: the review of this step.
+The review asked for small changes, and they are done:
+
+- "Agents keep working." stood where the page cannot know it, because the work can have been frozen before. The question, the answer and
+  the screen for "off" now say only that this did not freeze the work.
+- When access was let back in, the page says that the machine does not carry out this request now, and that an earlier try may have
+  ended access. Before, it said that the request did nothing.
+- "Try now" is there only without a connection. Beside "Stop sending it" the page says that the revoke may still happen.
+- A kept request from a clock that was set back since is still not sent. The page now says that it was never confirmed.
+
+Four lines in the tests of this step changed with that: three stated the old sentences or the button, and one said that such a request
+goes without a word. Three protections that had no test have one. A second tab that was loaded with the same request goes on sending it
+after "Stop sending it" in the first one. It shows its own screen.
+
+The counts of the runs on the merged revision are in the pull request.
+
+Next permitted step: the merge into `epic/ar11`.

@@ -843,7 +843,12 @@ test("from a signed-in page: nothing leaves before the confirmation, and only th
   expect(screen.queryByRole("navigation")).toBeNull();
   await answer(kit);
   await heading(done);
-  expect(screen.getByRole("main")).toHaveTextContent("Agents keep working.");
+  expect(screen.getByRole("main")).toHaveTextContent("This did not freeze the work.");
+  // The rest of the page has heard it with the answer and not only at the goodbye.
+  expect(screen.getByRole("main")).toHaveTextContent("Texts that you had not sent are gone.");
+  let heard: unknown;
+  kit.source.watchConnection(now => { heard = now; })();
+  expect(heard).toMatchObject({ state: "signed_out", cause: "revoked" });
   for (const name of [kit.view.name, kit.view.tasks[0]!.title]) expect(everywhere(kit)).not.toContain(name);
   expect(keptRevoke()).toBeNull();
   await kit.bye("revoked");
@@ -926,6 +931,7 @@ test("after a cut it is not confirmed, the same request goes again on the next c
   await waitFor(() => expect(revokes(kit)).toHaveLength(1));
   await act(async () => { kit.wire.options.onEnd({ by: "closed" } as never); });
   await heading("Not confirmed");
+  expect(button("Try now")).toBeInTheDocument();
   expect(screen.getByRole("main")).toHaveTextContent(/Remote access may still be open, and work may not be frozen\..*This page is still trying\..*until \d\d:\d\d\./);
   await kit.connect(2);
   expect(revokes(kit)).toHaveLength(1);
@@ -964,7 +970,9 @@ test("after ten minutes the page stops and says that it was never confirmed", as
   await waitFor(() => expect(revokes(kit)).toHaveLength(1));
   await kit.pass(10_000);
   await heading("Not confirmed");
-  expect(button("Try now")).toBeInTheDocument();
+  // The connection stands, so there is nothing to try.
+  expect(screen.queryByRole("button", { name: "Try now" })).toBeNull();
+  expect(screen.getByRole("main")).toHaveTextContent("If you stop sending it, the machine may still end remote access.");
   await kit.pass(589_000);
   expect(screen.getByRole("main")).toHaveTextContent("This page is still trying.");
   await kit.pass(1_000);
@@ -1017,7 +1025,7 @@ test("once access was let back in, the old request ends nothing and the page mak
   expect(revokes(kit).map(({ epoch }) => epoch)).toEqual([1, 1]);
   await kit.say({ type: "revoke_old", request: revokes(kit)[0]!.request });
   await heading("Remote access was opened again");
-  expect(screen.getByRole("main")).toHaveTextContent(/so this request did nothing\..*Nobody here knows whether all work is frozen\./);
+  expect(screen.getByRole("main")).toHaveTextContent(/so the machine does not carry out this request now\. An earlier try may have ended it\..*Nobody here knows whether all work is frozen\./);
   await user.click(button("Go on"));
   expect(await screen.findByRole("button", { name: "This browser" })).toBeInTheDocument();
   await kit.account("signed_in");

@@ -61,13 +61,14 @@ export type UnansweredRevoke = { freeze: boolean; until: number | null };
 export type RevokeState =
   // sent: it left a moment ago, and an answer can still come in time. unconfirmed: nobody here knows whether it
   // was done. The page sends it again on each new connection. left: it left this page at least once. kept: it is
-  // still there after a reload.
-  | { step: "sent" | "unconfirmed"; freeze: boolean; until: number; left: boolean; kept: boolean }
+  // still there after a reload. connected: a connection stands, so there is nothing to try.
+  | { step: "sent" | "unconfirmed"; freeze: boolean; until: number; left: boolean; kept: boolean; connected: boolean }
   // Ten minutes without an answer. The request is gone, and the page sends nothing more. asked: when he asked.
   | { step: "over"; freeze: boolean; asked: number }
   // Only by the sealed answer of the service. frozen: null when it was not asked for.
   | { step: "done"; saved: boolean; frozen: boolean | null }
-  // Access had ended and was let back in since he asked. The service did nothing.
+  // The service has a later epoch: access has ended and was let back in, and it does not carry this one out now.
+  // Whether an earlier try of it had ended access is not known here.
   | { step: "old"; freeze: boolean };
 
 export type SignInStep = { step: "asking" | "ready" | "proving" | "refused"; message: string | null };

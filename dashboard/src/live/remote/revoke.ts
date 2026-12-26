@@ -56,6 +56,8 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
   let left = false, stored = false;
   // The open connection, once it has told its account, and what was said on it without an answer.
   let line: AccountLine | null = null;
+  // The source has a connection, also before it has told its account.
+  let connected = false;
   const said = new Map<string, { freeze: boolean; at: Moment; text: NonNullable<ReturnType<AccountLine["say"]>> }>();
   let result: Extract<RevokeState, { step: "over" | "done" | "old" }> | null = null;
   // One that a goodbye has ended before its answer.
@@ -117,7 +119,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
 
   return {
     state(): RevokeState | null {
-      return result ?? (kept && { step: late ? "unconfirmed" : "sent", freeze: kept.freeze, until: kept.asked + revokeTiming.keepMs, left, kept: stored });
+      return result ?? (kept && { step: late ? "unconfirmed" : "sent", freeze: kept.freeze, until: kept.asked + revokeTiming.keepMs, left, kept: stored, connected });
     },
     // For the screen of a goodbye that is no answer.
     open(): UnansweredRevoke | null {
@@ -135,13 +137,16 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
       workspace = of;
       try {
         const text = storage().getItem(revokePlace), found = readKept(text), passed = found && clocks.wall() - found.asked;
-        // A time that is still to come says nothing about how old it is. One whose ten minutes are over goes in look(),
-        // before anything is sent.
+        // One whose ten minutes are over goes in look(), before anything is sent.
         if (found?.workspace === of && passed! >= 0) {
           kept = found;
           from = { at: now(), before: passed! };
           late = left = stored = true;
-        } else if (text !== null) storage().removeItem(revokePlace);
+        } else if (text !== null) {
+          storage().removeItem(revokePlace);
+          // A clock was set back, so nobody knows how old it is. It is not sent, but he never heard what became of it.
+          if (found?.workspace === of) result = { step: "over", freeze: found.freeze, asked: found.asked };
+        }
       } catch { /* a browser without a storage has kept none */ }
       look();
     },
@@ -170,6 +175,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     account(next: AccountLine) {
       if (line && hexOf(line.hash) !== hexOf(next.hash)) said.clear();
       line = next;
+      connected = true;
       // This browser is in again, so what ended is over.
       if (result?.step === "done") result = null;
       unanswered = null;
@@ -203,6 +209,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     // A sealed goodbye. These two end access for every browser and raise the epoch, so nothing is left to send.
     goodbye(reason: ByeReason) {
       line = null;
+      connected = false;
       said.clear();
       const was = kept ?? (result?.step === "over" ? result : null);
       if (was && (reason === "revoked" || reason === "locked")) {
@@ -212,9 +219,11 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
       }
       look();
     },
-    // The connection is over, whatever was said before.
-    lost() {
-      if (!line) return;
+    // Every report of the source. false: the connection is over, whatever was said before.
+    connection(up: boolean) {
+      if (up === connected && (up || !line)) return;
+      connected = up;
+      if (up) return look();
       line = null;
       said.clear();
       look();

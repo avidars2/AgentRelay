@@ -106,3 +106,22 @@ test("when the page cannot ask, the question stays open and says that nothing wa
   expect(dialog).toBeInTheDocument();
   expect(screen.getByRole("alert")).toHaveTextContent("This page cannot ask for that now. Nothing was sent.");
 });
+
+test("the screens of a revoke say only what the page knows", async () => {
+  const page = start("?remote&screen=not-added")!;
+  await screen.findByRole("heading", { level: 1 });
+  const says: [string, string[], string[]][] = [
+    ["Revoke all, done", ["This did not freeze the work."], ["Agents keep working"]],
+    ["Switched off, revoke not confirmed", ["That does not freeze the work."], ["Agents keep working"]],
+    ["Revoke all, let back in since", ["does not carry out this request now. An earlier try may have ended it."], ["since you asked", "did nothing"]],
+    ["Revoke all, not connected", ["This page is not connected, so nothing has left it yet.", "Try now"], ["If you stop sending it"]],
+    ["Revoke all, connected, not sent", ["Nothing has left this page yet."], ["not connected", "Try now", "If you stop sending it"]],
+    ["Revoke all, not confirmed, connected", ["If you stop sending it, the machine may still end remote access."], ["Try now", "freeze all work"]],
+    ["Revoke all with a freeze, not confirmed", ["the machine may still end remote access and freeze all work.", "Try now"], []]
+  ];
+  for (const [name, texts, never] of says) {
+    act(() => page.double!.show(name));
+    for (const text of texts) expect(screen.getByRole("main"), name).toHaveTextContent(text);
+    for (const text of never) expect(screen.getByRole("main"), name).not.toHaveTextContent(text);
+  }
+});

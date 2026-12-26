@@ -10,7 +10,7 @@ const enrol = (now: EnrolStep, back = false): RemoteScreen => ({ at: "enrol", no
 const locked = (more: Partial<Locked> = {}): Locked => ({ at: "locked", why: "expired", needs: "passkey", unsaved: false, signIn: { step: "ready", message: null }, ...more });
 const asked = Date.UTC(2026, 11, 22, 14, 3), until = asked + 600_000;
 const revoke = (now: RevokeState): RemoteScreen => ({ at: "revoke", now });
-const trying = { freeze: false, until, left: true, kept: true };
+const trying = { freeze: false, until, left: true, kept: true, connected: false };
 // As a record, so that a new reason cannot be forgotten.
 const failures: Record<EnrolFailure, boolean> = {
   damaged: false, version: false, elsewhere: false, framed: false, too_old: false, tags: false, no_storage: false, unreachable: false, lost: true, late: false,
@@ -58,6 +58,8 @@ export const screens: Readonly<Record<string, RemoteScreen | null>> = {
   "Revoke all with a freeze, sent": revoke({ ...trying, step: "sent", freeze: true }),
   "Revoke all, not confirmed": revoke({ ...trying, step: "unconfirmed" }),
   "Revoke all with a freeze, not confirmed": revoke({ ...trying, step: "unconfirmed", freeze: true }),
+  "Revoke all, not confirmed, connected": revoke({ ...trying, step: "unconfirmed", connected: true }),
+  "Revoke all, connected, not sent": revoke({ ...trying, step: "unconfirmed", connected: true, left: false }),
   "Revoke all, not connected": revoke({ ...trying, step: "unconfirmed", left: false, kept: false }),
   "Revoke all, never confirmed": revoke({ step: "over", freeze: false, asked }),
   "Revoke all with a freeze, never confirmed": revoke({ step: "over", freeze: true, asked }),

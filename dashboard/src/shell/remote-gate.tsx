@@ -8,7 +8,7 @@ import type { EnrolStep, RemotePage, RemoteScreen, RevokeState } from "../shared
 import type { Gone } from "./gate";
 import { reloadPage } from "./reload";
 import { RevokeAll } from "./remote-revoke";
-import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, revokeText, revokeWords, signOutUnsaved, unansweredText, type Words } from "./remote-words";
+import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, revokeText, revokeWords, signOutUnsaved, stopText, unansweredText, type Words } from "./remote-words";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 const wait = (reason: string) => ({ available: false as const, reason });
@@ -69,7 +69,8 @@ function Revoking({ page, now }: { page: RemotePage; now: RevokeState }) {
   const { step } = now;
   if (step === "sent") return null;
   return <div className="gate-actions">
-    {step === "unconfirmed" && <Button tone="primary" onClick={() => page.reconnect()}>Try now</Button>}
+    {step === "unconfirmed" && !now.connected && <Button tone="primary" onClick={() => page.reconnect()}>Try now</Button>}
+    {step === "unconfirmed" && now.left && <p>{stopText(now.freeze)}</p>}
     {step === "unconfirmed" && <Button tone="quiet" onClick={page.revoke.forget}>Stop sending it</Button>}
     {step === "done" && <Button tone="primary" onClick={() => page.reconnect()}>Try again</Button>}
     {(step === "over" || step === "old") && <Button tone="primary" onClick={page.revoke.leave}>Go on</Button>}

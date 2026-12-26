@@ -56,12 +56,12 @@ test("it goes once on each connection, and never again after the answer", () => 
   expect(one.sent).toEqual([]);
   expect(k.revoke.ask(false)).toBe(true);
   expect(one.sent).toEqual([{ type: "revoke_all", request: first, epoch: 4, freeze: false }]);
-  expect(k.revoke.state()).toEqual({ step: "sent", freeze: false, until: start + 10 * minute, left: true, kept: true });
+  expect(k.revoke.state()).toEqual({ step: "sent", freeze: false, until: start + 10 * minute, left: true, kept: true, connected: true });
   // Another account on the same connection is no new connection.
   k.revoke.account(one.line);
   k.pass(minute);
   expect([one.sent.length, k.step]).toEqual([1, "unconfirmed"]);
-  k.revoke.lost();
+  k.revoke.connection(false);
   const two = k.connect(), three = k.connect();
   expect([two.sent, three.sent]).toEqual([one.sent, one.sent]);
   expect(three.say(done(first))).toBe(true);
@@ -84,7 +84,7 @@ test("ten seconds, a break or no connection is not confirmed", () => {
   const cut = kit();
   cut.connect();
   cut.revoke.ask(false);
-  cut.revoke.lost();
+  cut.revoke.connection(false);
   expect(cut.step).toBe("unconfirmed");
   const none = kit();
   none.revoke.ask(false);
@@ -123,7 +123,7 @@ test("only the first answer in its exact form, to what was said on this connecti
     expect(() => one.say(frame), name).toThrow("does not understand");
     expect([k.step, k.kept?.request], name).toEqual(["sent", first]);
   }
-  k.revoke.lost();
+  k.revoke.connection(false);
   // After the break it was not said on any connection yet.
   expect(() => one.say(done(first))).toThrow();
   const two = k.connect();
@@ -146,6 +146,11 @@ test("an answer that comes after the operator took the request away, or after th
   k.revoke.forget();
   expect([k.step, k.kept]).toEqual([null, null]);
   expect([k.connect().sent, one.sent.length]).toEqual([[], 1]);
+  // That it was not carried out is no news about a request that he took away.
+  const gone = kit(), old = gone.connect();
+  gone.revoke.ask(true);
+  gone.revoke.forget();
+  expect([old.say({ type: "revoke_old", request: first }), gone.step]).toEqual([false, null]);
   const late = kit(), line = late.connect();
   late.revoke.ask(false);
   late.pass(10 * minute);
@@ -185,7 +190,7 @@ test("a reload goes on with the same request and the time that is left", () => {
   before.revoke.close();
   // The epoch of now is another one. The request stays what it was.
   const k = kit({ store, at: start + 9 * minute, epoch: 6 });
-  expect(k.revoke.state()).toEqual({ step: "unconfirmed", freeze: true, until: start + 10 * minute, left: true, kept: true });
+  expect(k.revoke.state()).toEqual({ step: "unconfirmed", freeze: true, until: start + 10 * minute, left: true, kept: true, connected: false });
   const line = k.connect();
   expect(line.sent).toEqual([{ type: "revoke_all", request: first, epoch: 4, freeze: true }]);
   expect(line.say({ type: "revoke_old", request: first })).toBe(false);
@@ -201,7 +206,7 @@ test("what is read back counts only in its exact form, for this workspace and wi
   const { freeze: _, ...short } = right;
   const never: [string, unknown, string | null][] = [
     ["older than ten minutes", { ...right, asked: start - 10 * minute }, "over"], ["days old", { ...right, asked: start - 5_000 * minute }, "over"],
-    ["from later", { ...right, asked: start + 1 }, null], ["another workspace", { ...right, workspace: "B".repeat(43) }, null], ["one field less", short, null],
+    ["from later", { ...right, asked: start + 1 }, "over"], ["another workspace", { ...right, workspace: "B".repeat(43) }, null], ["one field less", short, null],
     ["one field more", { ...right, more: 1 }, null], ["id", { ...right, request: "x" }, null], ["epoch 0", { ...right, epoch: 0 }, null], ["epoch text", { ...right, epoch: "4" }, null],
     ["freeze", { ...right, freeze: 1 }, null], ["time", { ...right, asked: null }, null], ["null", null, null], ["list", [right], null]
   ];
@@ -233,6 +238,8 @@ test("two goodbyes end the request, and every other one leaves it", () => {
     k.revoke.ask(true);
     k.revoke.goodbye(reason);
     expect([k.step, k.revoke.open(), k.kept, k.connect().sent], reason).toEqual([null, { freeze: true, until: null }, null, []]);
+    // In again: the note goes with the end that it was about.
+    expect(k.revoke.open(), reason).toBeNull();
   }
   for (const reason of ["off", "removed", "idle", "expired", "signed_out", "shutdown", "slow", "tabs", "busy", "view_changed"] as const) {
     const k = kit();
@@ -259,4 +266,19 @@ test("a page that was closed sends nothing and waits for nothing", () => {
   expect([k.waiting.size, k.wakes.length, k.revoke.ask(true)]).toEqual([0, 0, false]);
   k.revoke.account({ ...line.line, hash: new Uint8Array(32).fill(9) });
   expect(line.sent).toHaveLength(1);
+});
+
+test("the page knows whether a connection stands, also before its account and after a goodbye", () => {
+  const k = kit(), on = () => (k.revoke.state() as { connected: boolean }).connected;
+  k.revoke.ask(false);
+  expect(on()).toBe(false);
+  k.revoke.connection(true);
+  expect([on(), k.revoke.state()]).toMatchObject([true, { step: "unconfirmed", left: false }]);
+  k.connect();
+  k.revoke.connection(false);
+  expect(on()).toBe(false);
+  k.connect();
+  expect(on()).toBe(true);
+  k.revoke.goodbye("expired");
+  expect(on()).toBe(false);
 });
