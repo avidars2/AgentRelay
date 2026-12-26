@@ -302,11 +302,12 @@ test("after everything went nothing goes a second time, whatever the other compu
   }
 });
 
-test("a folder that is taken off after everything went does not keep it from being completed", long, async t => {
+test("a folder that is taken off or changed after everything went does not keep it from being completed", long, async t => {
   const { one, id, entry, talking, next } = await allSent(t);
   talking.say({ op: "stop", code: "stopped" });
   await broken(one, id);
   one.desk.actions.remove(entry);
+  one.made.put("users/me/work/art/new");
   one.review();
   const asked = await next();
   assert.deepEqual(await asked.hear(), { op: "ask", id });
@@ -345,10 +346,10 @@ test("the names of the files do not go when the yes ended while the other comput
   for (const how of ["cancel", "folder"] as const) {
     const { one, id, entry, come } = await sending(t, ["aaaa"]), talking = await come();
     assert.equal((await talking.hear())!.op, "open");
+    // A cancel ends the connection at once, without a word of the other computer.
     if (how === "cancel") assert.equal(one.cancel(one.id, id), null);
     // Nobody has looked at it since, so the question after the word is the first one.
-    else one.desk.actions.remove(entry);
-    talking.say({ op: "go" });
+    else { one.desk.actions.remove(entry); talking.say({ op: "go" }); }
     assert.deepEqual(await talking.answer(), { op: "stop", code: "stopped" }, how);
     await done(one, id);
     await talking.closed;

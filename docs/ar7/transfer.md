@@ -147,7 +147,7 @@ the question goes too. When everything went, it cannot be cancelled any more, on
 The other computer hears of each end that it cannot know. The word goes over the link that is there anyway and holds the number and whether the transfer failed. If that computer is away, the word waits
 for at most seven days, with at most 50 for each computer, and goes once at each new link until it is answered. The receiver of the word ends only a transfer
 of its own with exactly that computer. It gives the same answer for a number that it does not know. So the word opens no new
-way in, and the answer tells nothing. The other computer shows the transfer as "failed" or "cancelled", and never why. One that
+way in, and the answer tells nothing. The other computer shows the transfer as "failed" or "cancelled", without a reason. One that
 waits for an answer there can only become "cancelled".
 
 ## Limits for each other computer

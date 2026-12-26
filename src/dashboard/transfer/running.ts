@@ -322,7 +322,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       files: lists.files, done, digests: store.digests(row), signal: mine.stop.signal, limits: pieces, read: disk.read, bar: () => barOf(line),
       moved(files, bytes) { if (files > mine.done) store.set(line, { there: files }); moves(line, mine, files, bytes); },
       sent(at, sha256) { tasks.batch(() => { store.setDigest(line, at, sha256); ways().fileDone(key(line), numbers[at]!, sha256); }); },
-      again: () => sameFolder(line),
+      // Once it was said that everything went, the folder of now does not matter any more.
+      again: async () => line.checking ? null : sameFolder(line),
       all() { tasks.batch(tx => { store.set(line, { checking: true, state: "checking" }); ways().move(key(line), "checking", tx.now); }); changed(); }
     });
     const after = store.get(line), more = { bytes: mine.bytes, again: mine.done > was };
