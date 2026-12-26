@@ -3306,3 +3306,20 @@ tests of the dashboard, 132 of 132 browser checks of the small run. Four planted
 tests were not run, because the change is only in the page.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.5: the owner's numbers for actions without a proof
+
+The owner raised the limit, because ten actions at once are too few. One browser now has 20 at once and 10 a minute, and
+all together have 30 and 20 a minute. Before it was 10 and 5, and 15 and 10. What counts, what never counts, the two
+answers and the entries for each browser are as before.
+
+So one browser can do at most 620 of these actions in its first hour and 600 in each one after it, and all together 1,230
+and then 1,200. With the largest text to four chats, the costliest case measured, that is about 5 MB and 11 MB an hour
+in the store. Sending the same value again still ends no approval.
+
+The tests follow the numbers and prove the same things. A new one lets 400 browsers come and go and finds eight entries.
+The test of the request frames is again as it was before the limit, since 14 bodies fit into 20.
+
+Not run: a browser, a phone, a real passkey, the real credential store, a real relay and Windows.
+
+Next permitted step: the merge into `epic/ar11`.

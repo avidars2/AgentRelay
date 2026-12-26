@@ -55,7 +55,7 @@ function rig(t: TestContext, options: { free?: FreeActions; mayAct?: DoorOptions
 }
 
 test("the numbers stand in one place, and one browser cannot use up all", () => {
-  assert.deepEqual(freeActions, { browser: { atOnce: 10, everyMs: 12_000 }, together: { atOnce: 15, everyMs: 6_000 } });
+  assert.deepEqual(freeActions, { browser: { atOnce: 20, everyMs: 6_000 }, together: { atOnce: 30, everyMs: 3_000 } });
   assert.ok(one.atOnce < together.atOnce && one.everyMs > together.everyMs);
   // As many entries as browsers that can be enrolled.
   assert.equal(defaults.relaySessions, mostBrowsers);
@@ -135,7 +135,7 @@ test("all browsers together have one allowance, and who is refused by one of the
   assert.match(JSON.stringify(all.body), /"Your remote browsers sent many actions in a short time\. This attempt did nothing\. Wait a moment, then try again\. Freeze all still works\."/);
   // Its own is told first.
   assert.deepEqual(await act(phone), own);
-  // The tablet has the five that it had not used and more, so the common one is what holds it.
+  // The tablet has what it had not used and more, so the common one is what holds it.
   at.steady += 5 * together.everyMs;
   assert.deepEqual([await times(5, tablet), await act(tablet)], [allowed(5), all]);
 });
@@ -165,7 +165,8 @@ test("a freeze and an action with its own proof take nothing", async t => {
   await times(30, phone, freeze);
   await times(30, phone, undefined, proof);
   assert.deepEqual(await times(one.atOnce + 1, phone), [...allowed(one.atOnce), 429]);
-  assert.deepEqual(await times(6, begin("tablet")), [200, 200, 200, 200, 200, 429]);
+  const rest = together.atOnce - one.atOnce;
+  assert.deepEqual(await times(rest + 1, begin("tablet")), [...allowed(rest), 429]);
 });
 
 test("what an earlier proof covers, what is refused, what cannot be read and what comes before the first view count", async t => {
@@ -234,11 +235,30 @@ test("there are never more entries than browsers that can be enrolled, and one w
   assert.deepEqual(await it.times(one.atOnce + 1, last), [...allowed(one.atOnce), 429]);
 });
 
-// Eight entries, all with something taken, and the common allowance is empty. The first browser took eight.
+test("of 400 browsers that came and went eight entries are left, and one that is signed in keeps its own", async t => {
+  const it = rig(t, { free: { browser: one, together: { atOnce: 100_000, everyMs: 1 } } }), home = it.begin("home");
+  await it.times(one.atOnce, home);
+  const names = Array.from({ length: 400 }, (_, i) => `b${i}`);
+  // Whether the first try of a new sign-in goes on. Then it takes what is left.
+  const visit = async (name: string, count: number) => {
+    const session = it.begin(name), statuses = await it.times(count, session);
+    it.door.end(session);
+    return statuses[0]!;
+  };
+  for (const name of names) assert.equal(await visit(name, one.atOnce), 200);
+  const known: string[] = [];
+  for (const name of names.toReversed()) if (await visit(name, 1) === 429) known.push(name);
+  assert.deepEqual(known, names.slice(1 - mostBrowsers).reverse());
+  assert.deepEqual(await it.act(home), own);
+});
+
+// Eight entries, all with something taken, and the common allowance is empty. The first browser has two left.
 async function crowded(t: TestContext) {
   const it = rig(t), names = Array.from({ length: mostBrowsers }, (_, i) => `b${i}`), sessions = names.map(it.begin);
-  assert.deepEqual(await it.times(8, sessions[0]!), allowed(8));
-  for (const session of sessions.slice(1)) assert.deepEqual(await it.times(1, session), [200]);
+  assert.deepEqual(await it.times(one.atOnce - 2, sessions[0]!), allowed(one.atOnce - 2));
+  const others = sessions.slice(1), rest = together.atOnce - one.atOnce + 2;
+  assert.ok(rest >= others.length);
+  for (let i = 0; i < rest; i++) assert.deepEqual(await it.times(1, others[i % others.length]!), [200]);
   assert.deepEqual(await it.act(sessions[1]!), all);
   // How many of its tries go on in two minutes, one a second.
   const count = async (session: Session) => {
@@ -267,7 +287,7 @@ test("a browser that signed out and in again keeps its entry while another one m
   const it = rig(t, { free: { browser: one, together: { atOnce: 10_000, everyMs: 1 } } });
   const names = Array.from({ length: mostBrowsers }, (_, i) => `b${i}`), sessions = names.map(it.begin);
   // The first has more left than the last, and both sign out. Only the first comes back, and it is silent then.
-  for (const [i, session] of sessions.entries()) await it.times(i === 0 ? 5 : one.atOnce, session);
+  for (const [i, session] of sessions.entries()) await it.times(i === 0 ? one.atOnce - 5 : one.atOnce, session);
   it.door.end(sessions[0]!);
   it.door.end(sessions.at(-1)!);
   const again = it.begin("b0");
@@ -424,7 +444,7 @@ async function emptied(t: TestContext) {
     return reply()?.status as number | undefined;
   };
   const off = { kind: "wake_all", enabled: false };
-  // 15 actions take far less than the 6 seconds after which one more may come.
+  // All of them take a fraction of the 3 seconds after which one more may come.
   for (let i = 0; i < one.atOnce; i++) assert.equal(await say(pages[0]!, off), 200);
   assert.equal(await say(pages[0]!, off), 429);
   for (let i = one.atOnce; i < together.atOnce; i++) assert.equal(await say(pages[1]!, off), 200);

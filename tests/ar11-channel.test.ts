@@ -288,7 +288,7 @@ test("a channel that throws or closes at any moment costs only itself and leaves
 });
 
 test("a request frame gets exactly what the HTTP route answers", async t => {
-  const { host, open, actions, state, time, begin } = await relayed(t);
+  const { host, open, actions, state, begin } = await relayed(t);
   const page = await signIn(host);
   const far = open(begin());
   actions.answer = async input => ({ status: "denied", code: "stale", message: JSON.stringify(input).slice(0, 40) });
@@ -302,8 +302,6 @@ test("a request frame gets exactly what the HTTP route answers", async t => {
     "x".repeat(requestFrameSize - 60)];
   const statuses: number[] = [];
   for (const body of bodies) {
-    // As long as one more free action of a browser takes to come back.
-    time.advance(12_000);
     const before = actions.calls.length;
     const route = await call(host, paths.intents, { method: "POST", body, headers: { "content-type": "application/json", ...page.write } });
     const byRoute = actions.calls.slice(before);
