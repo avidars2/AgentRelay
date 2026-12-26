@@ -7,10 +7,11 @@ import { existsSync, readdirSync, readFileSync, renameSync, symlinkSync } from "
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { refusal } from "../src/dashboard/transfer/contract.js";
-import { createReader, passedOnWindows, type ReaderOptions } from "../src/dashboard/transfer/reader.js";
+import { childLimits, createReader, passedOnWindows, type ReaderOptions } from "../src/dashboard/transfer/reader.js";
 import { placesHere } from "../src/dashboard/transfer/here.js";
 import { isClosed } from "../src/dashboard/transfer/places.js";
 import { transferLimits } from "../dashboard/src/shared/transfer.js";
+import { applicationData } from "../src/paths.js";
 import { code, computer, decided, mac, madeUpToken, tokenKind } from "./ar7-kit.js";
 
 const slow = { timeout: 60_000 };
@@ -79,6 +80,53 @@ test("a child that hangs at an opening is ended, and the service goes on meanwhi
   await until(() => children().every(pid => before.includes(pid)));
 });
 
+test("a child that hangs is ended when the service ends", slow, async t => {
+  const { game } = setup(t);
+  execFileSync("mkfifo", [join(game, "pipe")], { env: { PATH: "/usr/bin:/bin" } });
+  const { stdout, status } = spawnSync(process.execPath, ["dist/tests/ar7-exit-while-hanging.js", join(game, "rock.txt")], { encoding: "utf8", env: {}, timeout: 30_000 });
+  assert.equal(status, 0);
+  const pid = Number(stdout), alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  assert.ok(pid > 1, stdout);
+  t.after(() => { if (alive()) process.kill(pid, "SIGKILL"); });
+  await until(() => !alive());
+});
+
+test("only a few children run at once, some jobs wait and more are refused", slow, async t => {
+  const { reader, game, places, put } = setup(t), rock = join(game, "rock.txt"), look = { kind: "file" as const, path: rock };
+  assert.deepEqual([childLimits.atOnce, childLimits.waiting], [4, 16]);
+  await until(() => children().length === 0);
+  // Children that never answer, so that all of them are there when they are counted.
+  const program = new URL(`file://${put("try/idle.mjs", "process.on('disconnect', () => process.exit()); process.on('message', () => {});")}`);
+  const stuck = createReader({ places, program, mount: "/nothing/mount" }), stop = new AbortController();
+  const jobs = Array.from({ length: 30 }, () => stuck.look(look, stop.signal));
+  await until(() => children().length === 4);
+  await new Promise(done => setTimeout(done, 300));
+  assert.equal(children().length, 4);
+  // Those that wait can be stopped too.
+  stop.abort();
+  assert.deepEqual((await Promise.all(jobs)).map(code), [...Array(20).fill("stopped"), ...Array(10).fill("busy")]);
+  // Each one that ends hands its place on.
+  assert.deepEqual((await Promise.all(Array.from({ length: 20 }, () => reader.look(look)))).map(code), Array(20).fill("ok"));
+});
+
+test("long transfers do not keep a look waiting", slow, async t => {
+  const { reader, disk, game } = setup(t), rock = join(game, "rock.txt"), stop = new AbortController();
+  let taken = 0;
+  const jobs = Array.from({ length: childLimits.atOnce }, () => reader.read([decided(disk(), rock, game)], () => { taken++; return new Promise(() => {}); }, stop.signal));
+  await until(() => taken === childLimits.atOnce);
+  const answer = await Promise.race([reader.look({ kind: "file", path: rock }), new Promise<null>(done => setTimeout(() => done(null), 5_000))]);
+  stop.abort();
+  assert.ok(answer?.ok);
+  assert.deepEqual((await Promise.all(jobs)).map(code), Array(childLimits.atOnce).fill("stopped"));
+});
+
+test("a file that slows the secret check down is refused, and the reason says so", slow, async t => {
+  const { game, disk, places, put } = setup(t), reader = createReader({ places, limits: { check: 500 } });
+  const file = put("users/me/work/game/note.txt", "eyJ-".repeat(65_536) + ` ${madeUpToken}`);
+  assert.deepEqual(await reader.read([decided(disk(), file, game, true)], () => assert.fail("Nothing can come")), refusal("slow", { at: 0 }));
+  await until(() => children().length === 0);
+});
+
 test("a stop acts while a child hangs, between two pieces and before anything began", slow, async t => {
   const { game, disk, places, reader, put } = setup(t);
   execFileSync("mkfifo", [join(game, "pipe")], { env: { PATH: "/usr/bin:/bin" } });
@@ -113,6 +161,8 @@ test("on Windows sending is not available until the check has passed there", asy
   const rock = "C:\\work\\rock.txt", print = { device: 1n, file: 1n, size: 1n, modified: 1n, changed: 1n };
   for (const answer of [await reader.available(), await reader.look({ kind: "file", path: rock }), await reader.list("C:\\work", true),
     await reader.read([{ real: rock, print, within: null, secrets: true }], () => {})]) assert.deepEqual(answer, refusal("unchecked"));
+  // Also for a path that is refused elsewhere, so the reason is always the same there.
+  for (const path of ["nothing", "C:\\work\\.ssh\\x"]) assert.equal(code(await reader.look({ kind: "file", path })), "unchecked");
 });
 
 test("the check for a real Windows computer does nothing anywhere else", slow, () => {
@@ -129,7 +179,15 @@ test("a drive that the system does not call local is refused, also when it canno
 
 const folder = resolve("src/dashboard/transfer");
 const source = (file: string) => readFileSync(file, "utf8");
-const imports = (text: string) => [...text.matchAll(/(?:from|import\()\s*"([^"]+)"/g)].map(([, name]) => name!);
+// Each form of an import. One whose name is put together, or is no plain text, fails.
+function imports(text: string) {
+  for (const [whole] of text.matchAll(/\bimport\s*\((?!\s*(["'`])[^"'`$]*\1\s*[,)])[^)]*/g)) assert.fail(whole);
+  return [...text.matchAll(/(?:\bfrom|\bimport\s*\(?)\s*(["'`])([^"'`]+)\1/g)].map(([, , name]) => name!);
+}
+test("the test for imports sees each form of one", () => {
+  assert.deepEqual(imports(`import "a"; import { x } from 'b'; await import(\`c\`); export * from "d"; import e from"e";`), ["a", "b", "c", "d", "e"]);
+  for (const text of ["import(name)", "import(\"node:\" + name)", "import(`node:${name}`)"]) assert.throws(() => imports(text), text);
+});
 
 test("only one file of the transfer reaches the disk", () => {
   const files = readdirSync(folder);
@@ -169,10 +227,28 @@ test("Node lets the child write nothing and start nothing", slow, async t => {
   assert.ok(!existsSync(out));
 });
 
+test("the child has no database that could write", slow, async t => {
+  const { places, put } = setup(t);
+  const program = put("try/child.mjs", `process.on("message", async () => process.send({ ok: false, code: await import("node:sqlite").then(() => "loaded", error => error.code) }));
+    process.on("disconnect", () => process.exit());`);
+  assert.equal(code(await createReader({ places, program: new URL(`file://${program}`) }).available()), "ERR_UNKNOWN_BUILTIN_MODULE");
+});
+
+test("a home that is reached through a link works through the child too", slow, async t => {
+  const { places, home, at, game } = setup(t);
+  symlinkSync(home, at("users", "known"));
+  const reader = createReader({ places: { ...places, home: at("users", "known") } });
+  for (const path of [at("users", "known", "work", "game"), game]) assert.ok((await reader.look({ kind: "folder", path })).ok, path);
+  assert.ok((await reader.list(game, true)).ok);
+  assert.equal(code(await reader.look({ kind: "file", path: join(home, ".ssh", "id_made_up") })), "closed");
+});
+
 test("the closed places of this computer hold the data of AgentRelay and the checkout it runs from", () => {
   const places = placesHere();
   assert.ok(isClosed(resolve("package.json"), places));
-  assert.ok(isClosed(join(places.home, "Library/Application Support/AgentRelay/x"), places));
+  assert.ok(places.closed.includes(applicationData()));
+  assert.ok(isClosed(join(applicationData(), "x"), places));
+  assert.ok(places.closed.some(folder => join(folder, "package.json") === resolve("package.json")));
   assert.ok(isClosed(join(places.home, ".anything"), places));
 });
 

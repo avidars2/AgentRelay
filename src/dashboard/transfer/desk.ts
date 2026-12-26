@@ -16,7 +16,7 @@ import {
 import type { TaskService } from "../../task-service.js";
 import { redact } from "../messages/redact.js";
 import { askShape, refusal, transferPrint, type DecidedFile, type Seen, type SeenRow } from "./contract.js";
-import { namedRows, standing } from "./decide.js";
+import { namedRows, standing, type Standing } from "./decide.js";
 import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
 import { broad, holds, type Places } from "./places.js";
@@ -102,8 +102,13 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
       const drive = await works(path);
       if (drive !== null) device.set(path, drive);
     }
-    const stands = seen.map((one, at) => standing(one, near[at]!.flatMap(entry =>
-      device.has(entry.path) ? [{ real: entry.path, device: device.get(entry.path)!, entry }] : []), system));
+    const stands: Exclude<Standing<{ real: string; device: bigint; entry: FolderEntry }>, TransferRefusal>[] = [];
+    for (const [at, one] of seen.entries()) {
+      const stand = standing(one, near[at]!.flatMap(entry => device.has(entry.path) ? [{ real: entry.path, device: device.get(entry.path)!, entry }] : []), system);
+      // A file with a second name is refused and never a question.
+      if ("code" in stand) return { ...stand, ...what.kind === "files" && { at } };
+      stands.push(stand);
+    }
     // The check is off only where each entry of this chat that holds the file has it off, also one that does not
     // work now. For a folder those in it count too. For a file outside it is on (M24).
     const within = (one: Seen) => folders.all().filter(entry => lends(entry, chat) && one.kind === "folder" && holds(one.real, entry.path, system));
@@ -227,8 +232,8 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     if (!free()) return "waiting";
     const chat = people.chat(row.session)!, paths = row.places.map(place => place.real);
     const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {});
-    // A place that did not answer in time can answer later, while the yes holds.
-    if (!result.ok && ["slow", "stopped", "failed"].includes(result.code)) return "waiting";
+    // A place that did not answer in time, or no free child process, can be better later, while the yes holds.
+    if (!result.ok && ["slow", "busy", "stopped", "failed"].includes(result.code)) return "waiting";
     const answer = tasks.batch(tx => {
       judge(tx.now);
       const now = requests.get(id);
