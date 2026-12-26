@@ -2965,15 +2965,17 @@ sentences for every other value without a connection. The page only; the service
 - Only with a connection does the page say that a browser can get in. While the relay is away, does not know this
   computer, belongs to another copy or is just being connected to, it says so and that no browser gets in.
 - A service that another copy replaced tries again by itself, so the line above every page stays silent about it, as it
-  does while the relay is away. Settings says that a new start takes the place back at once.
+  does while the relay is away. Settings says that turning access off and on takes the place back at once.
 - Each new try of the service is `connecting` for a moment. While the relay stays away the page keeps the words of the
   outage, so they do not change with every try. Decisions read the real value.
+- "Can get in" and the mark "On" belong to `connected` alone. For a value that the page does not know it says so.
+- Over damaged data the page does not send the operator to "Change addresses", which cannot be used then.
 - One function says whether a browser can be added now: only with a connection. Steps 5c and 5d use it.
 - At 360 pixels the line stays inside the window in all four designs, also where the page itself is wider.
 - The preview has a situation for bad addresses, and its fault now lasts as in the service.
 
-Checks, with the epic merged in: both typechecks, 1,508 of 1,508 unit tests of the dashboard and 130 of 130 browser
-checks of the small run. 33 planted faults in a copy were each caught, one of them only after a test was completed.
+Checks, with the epic merged in: both typechecks, 1,513 of 1,513 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 39 planted faults in a copy were each caught, one of them only after a test was completed.
 
 Not run: the page on the joined service, a phone, Windows, the root tests after the merge and the full browser run.
 

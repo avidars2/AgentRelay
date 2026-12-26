@@ -141,6 +141,16 @@ test("a new try is told as the same outage, and the kept word never outlives it"
   }
 });
 
+test("the answer to a request keeps the word of the outage as a look does", async () => {
+  const { calls, store } = world(), read = store.read();
+  await calls[0]!.answer(200, now({ link: "waiting" }));
+  await read;
+  const told = store.ask({ do: "delete_old" });
+  await calls[1]!.answer(200, { answer: { ok: true }, now: now({ link: "connecting" }) });
+  expect(await told).toMatchObject({ kind: "answer" });
+  expect([store.state().now!.link, shownLink(store.state().now!)]).toEqual(["connecting", "waiting"]);
+});
+
 test("only the words read the kept link", () => {
   for (const link of ["none", "connecting", "connected", "waiting", "replaced", "refused", "bad_address", "broken"] as const) {
     const { events: _, ...rest } = now({ link }), real: Known = { ...rest, stillAway: false }, kept: Known = { ...rest, stillAway: true };

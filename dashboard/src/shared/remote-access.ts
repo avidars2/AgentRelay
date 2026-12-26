@@ -150,7 +150,8 @@ export const hasNoLink = ({ link }: Pick<Known, "link">) => link === "bad_addres
 // Whether "Add a browser" can do anything now. A link made without a connection would lead nowhere
 // until there is one, and its time would run out. How many there can be is not looked at here.
 export const canAddBrowser = (now: Pick<Known, "open" | "link">) => now.open && now.link === "connected";
-export const badAddress = "The stored addresses cannot be used, so there is no connection. Enter other ones with “Change addresses”.";
+export const badAddress = "The stored addresses cannot be used, so there is no connection.";
+export const otherAddress = `${badAddress} Enter other ones with “Change addresses”.`;
 
 export type RemoteProblem = { key: string; text: string };
 const still = (what: string) => `The credential store still has ${what}.`;
@@ -158,7 +159,8 @@ const oldKeys: Record<OldRemoteEntry, string> = {
   access: still("the old key of a revoke"), browser: still("the key of a removed browser"),
   password: still("the key of an old password"), service: still("old keys of this service")
 };
-// What the operator has to hear of on every page. What is only being deleted is no problem.
+// What the operator has to hear of on every page. What is only being deleted is no problem. They
+// stand in one row, and only damage always comes first, so no other may begin with "It" or "Its".
 export const remoteProblems = (now: Known): RemoteProblem[] => [
   ...now.damaged === "numbers" ? [{ key: "damaged:numbers", text: "Its stored numbers are damaged, so remote access stays closed." }] : [],
   ...now.damaged === "rows" ? [{ key: "damaged:rows", text: "The stored entry of a browser is damaged, so remote access stays closed." }] : [],
@@ -166,6 +168,7 @@ export const remoteProblems = (now: Known): RemoteProblem[] => [
     : "Something is not saved for sure, because the folder of the service does not confirm it. A power cut could undo it." }] : [],
   ...now.undeleted.map(kind => ({ key: `undeleted:${kind}`, text: oldKeys[kind] })),
   ...now.link === "refused" ? [{ key: "link", text: "The relay does not know this computer yet." }] : [],
-  ...now.link === "bad_address" ? [{ key: "link:address", text: badAddress }] : [],
-  ...now.link === "broken" ? [{ key: "link:broken", text: "It has stopped because of a fault. Start AgentRelay again." }] : []
+  // Over damage nobody can change the addresses, and what is said about the damage leads on.
+  ...now.link === "bad_address" && !now.damaged ? [{ key: "link:address", text: otherAddress }] : [],
+  ...now.link === "broken" ? [{ key: "link:broken", text: "The connection has stopped because of a fault. Start AgentRelay again." }] : []
 ];

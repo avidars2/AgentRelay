@@ -56,7 +56,7 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     ["The relay does not know this computer", ["The relay does not know this computer yet. Put the workspace id"], ["Turn off"], never],
     ["The relay cannot be reached", ["The service tries again by itself."], ["Turn off"], never],
     ["Another copy has the place at the relay", ["Another copy of this service has the place"], ["Turn off"], never],
-    ["The connection is over", ["does not come back before the service starts again"], ["Turn off"], never],
+    ["The connection is over", ["It comes back only when you start AgentRelay again."], ["Turn off"], never],
     ["The stored addresses cannot be used", ["The stored addresses cannot be used, so there is no connection."], ["Turn off", "Change addresses", "Start over"], never],
     ["The credential store did not answer at the start", ["On, but closed. It could not be opened when the service started."], ["Try again", "Turn off"], ["Turn on"]],
     ["No credential store", ["This computer has no credential store that can be used."], ["Set up"], ["Turn on"]],
@@ -80,7 +80,7 @@ test("every situation has its sentence, and only what fits it can be pressed", a
 });
 
 const badText = "The stored addresses cannot be used, so there is no connection. Enter other ones with “Change addresses”.";
-const brokenText = "Remote access has stopped because of a fault. Start AgentRelay again.";
+const brokenText = "The connection has stopped because of a fault. It comes back only when you start AgentRelay again.";
 
 test("without a link that can come back the page says why, and nowhere that a browser gets in", async () => {
   for (const [link, situation, says] of [["bad_address", "The stored addresses cannot be used", badText], ["broken", "The connection is over", brokenText]] as const) {
@@ -112,7 +112,7 @@ test("without a connection that comes back by itself the page does not say that 
   for (const [situation, says, relay] of [
     ["The relay cannot be reached", "On, but the relay cannot be reached at the moment. No remote browser gets in until it can.", "The service tries again by itself."],
     ["Another copy has the place at the relay", "On, but another copy of this service has the place at the relay. No remote browser gets in here while it does.",
-      "It looks again by itself, at most about an hour later. Start AgentRelay again here to take the place back at once."],
+      "This one tries again by itself within an hour. To take the place back at once, turn access off and on again here."],
     ["The relay does not know this computer", "On, but the relay does not know this computer yet. No remote browser gets in until it does.", "Put the workspace id into the configuration of the relay."],
     ["On, connecting to the relay", "On. The service is connecting to the relay. No remote browser gets in until it is connected.", "Connecting."]
   ] as const) {
@@ -128,6 +128,48 @@ test("without a connection that comes back by itself the page does not say that 
     expect(row("Access"), situation).toHaveTextContent("On. The remote browsers that you added can get in.");
     expect(panel(), situation).not.toHaveTextContent("No browser can be added");
   }
+});
+
+test("over damage nothing sends to other addresses, because they cannot be changed then", async () => {
+  let more: Partial<RemoteAccess> = {};
+  await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  const stored = (await state({})).addresses;
+  for (const damaged of ["numbers", "rows"] as const) for (const addresses of [stored, null]) {
+    const what = `${damaged} ${addresses !== null}`;
+    more = { link: "bad_address", damaged, addresses, open: false, workspace: null };
+    await act(async () => source.remoteSituations!.show("On and connected"));
+    expect(row("Relay"), what).toHaveTextContent(/^RelayThe stored addresses cannot be used, so there is no connection\.$/);
+    expect(line(), what).toHaveTextContent("so remote access stays closed.Show in Settings");
+    expect(document.body, what).not.toHaveTextContent("Enter other ones");
+    expect(isOff(button("Start over")), what).toBe(false);
+  }
+});
+
+test("only a connection says that browsers get in, and an unknown value of the link says nothing about it", async () => {
+  let more: Partial<RemoteAccess> = { link: "none" };
+  await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  expect(row("Access")).toHaveTextContent("No connection On, but without a connection. No remote browser gets in.");
+  more = { link: "newer" as RemoteAccess["link"] };
+  await act(async () => source.remoteSituations!.show("On and connected"));
+  expect(row("Access")).toHaveTextContent("Connection unknown On. This page cannot tell whether there is a connection.");
+  expect(row("Relay")).toHaveTextContent("This page cannot tell whether there is a connection.");
+  expect(panel()).not.toHaveTextContent(/can get in|gets in|No connection|No browser can be added/);
+});
+
+test("without an open access the workspace id is not shown, and the page says so", async () => {
+  await show();
+  for (const situation of ["The stored addresses cannot be used", "The credential store did not answer at the start"]) {
+    await act(async () => source.remoteSituations!.show(situation));
+    expect(row("Workspace id"), situation).toHaveTextContent("Not shown, because access is not open.");
+  }
+});
+
+test("a fault after a closed line about a relay that refuses shows the line again", async () => {
+  const { user } = await show("The relay does not know this computer");
+  await user.click(button("Close this line about remote access", line()!));
+  expect(line()).toBeNull();
+  await act(async () => source.remoteSituations!.show("The connection is over"));
+  expect(line()).toHaveTextContent("The connection has stopped because of a fault.");
 });
 
 test("while the relay stays away the page says the same during every new try", async () => {
@@ -174,7 +216,7 @@ test("other addresses lead out of bad ones, and nothing but a restart out of a f
 });
 
 test("the line above every page tells of both and leads to Settings, also from another page", async () => {
-  for (const [situation, says] of [["The stored addresses cannot be used", badText], ["The connection is over", "It has stopped because of a fault. Start AgentRelay again."]] as const) {
+  for (const [situation, says] of [["The stored addresses cannot be used", badText], ["The connection is over", "The connection has stopped because of a fault. Start AgentRelay again."]] as const) {
     location.hash = "#/A/overview";
     const { user } = await show(situation);
     expect(line(), situation).toHaveTextContent(`Remote access. ${says}`);

@@ -7,7 +7,7 @@ import type { Capability } from "../../contracts";
 import { canAddBrowser, hasNoLink, remoteProblems, shownLink, useRemoteAccess, type Known } from "../../shared/remote-access";
 import { useWorkspace } from "../../shared/workspace";
 import { AddressDialog, PasswordDialog, RemoteDialog, StartOverDialog, unfinished, type Remote } from "./remote-forms";
-import { linkText, notHere, saidOf, stateText, synchronised, trust, weaker, type Said } from "./remote-words";
+import { knowsLink, linkText, notHere, relayText, saidOf, stateText, synchronised, trust, weaker, type Said } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 
@@ -54,13 +54,13 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
   const ending = connection.state !== "online" ? open : undefined;
 
   const access = <div className="settings-control">
-    <p>{now.mode === "on" && now.link !== "connected" && now.link !== "none" ? <Chip tone={shownLink(now) === "connecting" ? "neutral" : "warn"}>No connection</Chip> : now.open ? <Chip tone="active">On</Chip> : <Chip tone={now.mode === "off" ? "neutral" : "warn"}>Closed</Chip>} {stateText(now)}</p>
+    <p><Mark now={now} /> {stateText(now)}</p>
     {isUnfinished && isOver && <p className="callout" data-tone="warn">{unfinished}</p>}
     <div className="settings-inline">
       {!now.addresses && !now.damaged && <AddressDialog remote={remote} now={now} gate={stored} trigger="Set up" />}
       {now.addresses && now.mode === "off" && <RemoteDialog trigger="Turn on" title="Turn on remote access" confirm="Turn on" gate={ready}
         send={async () => saidOf("on", await remote.ask({ do: "on" }))}>
-        {now.link === "broken" ? <p>{linkText.broken} Until then no remote browser gets in, also when this is on.</p> : <>
+        {now.link === "broken" ? <p>{linkText.broken} You can turn access on now, but no remote browser gets in before that.</p> : <>
           {here.length > 0 && <p>The remote browsers that you added can get in from then on.</p>}
           <p>The service connects to the relay at <code>{now.addresses.relayAddress}</code></p></>}
         <p>{trust[now.addresses.way]}</p></RemoteDialog>}
@@ -76,7 +76,7 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
   </div>;
 
   const id = now.workspace ? <><code>{now.workspace}</code><p className="text-muted">For the configuration of the relay. It is no secret.</p></>
-    : now.mode === "on" && hasNoLink(now) ? <p>Not shown, because there is no connection.</p>
+    : now.mode === "on" && !now.open ? <p>Not shown, because access is not open.</p>
     : here.length ? <p>Shown while access is on.</p> : <p>The relay does not know this computer yet. The id is shown once access is on.</p>;
 
   return <>
@@ -84,7 +84,7 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
     <Problems now={now} again={<Button gate={stored} onClick={() => press("delete_old")}>Try to delete them again</Button>} />
     <Facts rows={[
       ["Access", access],
-      ["Relay", <p>{linkText[shownLink(now)]}</p>],
+      ["Relay", <p>{relayText(now)}</p>],
       ["Workspace id", id],
       ["Addresses", <div className="settings-control">
         {now.addresses ? <><p>Page: <code>{now.addresses.page}</code></p><p>Relay: <code>{now.addresses.relayAddress}</code></p>
@@ -100,6 +100,14 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
       ["Remote browsers", <BrowsersPlace now={now} />]
     ]} />
   </>;
+}
+
+// It says the same as the sentence beside it.
+function Mark({ now }: { now: Known }) {
+  if (now.mode !== "on" || (!now.open && !hasNoLink(now))) return <Chip tone={now.mode === "off" ? "neutral" : "warn"}>Closed</Chip>;
+  if (now.link === "connected") return <Chip tone="active">On</Chip>;
+  if (!knowsLink(now)) return <Chip tone="neutral">Connection unknown</Chip>;
+  return <Chip tone={shownLink(now) === "connecting" ? "neutral" : "warn"}>No connection</Chip>;
 }
 
 const passwordText = ({ password, open }: Known) => !password.set ? "None is set. A browser with a passkey needs none."
@@ -124,7 +132,7 @@ function BrowsersPlace({ now }: { now: Known }) {
     <p>{here.length ? `${here.length} of up to ${now.mostBrowsers} added, ${keys.length} with a passkey and ${here.length - keys.length} with the password.` : "None is added."}</p>
     {keys.some(row => row.synchronised) && <p className="text-muted">A passkey: {synchronised}</p>}
     <p className="text-muted">The list and “Add a browser” are not part of this version yet.</p>
-    {now.link !== "none" && !canAddBrowser(now) && <p>No browser can be added while there is no connection.</p>}
+    {now.link !== "none" && knowsLink(now) && !canAddBrowser(now) && <p>No browser can be added while there is no connection.</p>}
   </div>;
 }
 const LetBackInPlace = () => <p>Only “Let back in” opens it again, for the browsers that you choose. It is not part of this version yet.</p>;
