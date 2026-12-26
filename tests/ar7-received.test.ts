@@ -206,6 +206,77 @@ test("the space of all accepted transfers counts, and it is looked at again whil
   assert.equal(code(received.setReserve(4_999_999_999)), "reserve");
 });
 
+test("a paused transfer keeps no space for itself, and is asked about it again when it goes on", slow, async t => {
+  const { received, disk, place, again } = await ready(t);
+  need(received.setReserve(5_000_000_000));
+  const free = Number(need(disk().space(place)).free), large = Math.floor((free - 5_000_000_000) * 0.6), rows = [file(4, "a"), file(large, "large")];
+  const fits = async (of = received) => of.fits(large, (await of.check()).free!) === null;
+  assert.equal(await fits(), true);
+  const { id } = need(await received.accept(offer(rows)));
+  // It was accepted a moment ago and its first byte is still to come.
+  assert.equal(await fits(), false);
+  received.rest(id);
+  assert.equal(await fits(), true);
+  assert.equal((await received.check()).state, "ready");
+  // The same when it was writing at once and is stopped here, so that nobody calls rest().
+  const straight = need(await received.accept(offer([file(large, "s")])));
+  assert.equal(await fits(), false);
+  assert.equal(code(await received.write(straight.id, [file(large, "s")], async function* () { throw new Error("broken"); })), "stopped");
+  assert.equal(await fits(), true);
+  // While it writes it counts, and after a break not any more.
+  let during: boolean | null = null;
+  assert.equal(code(await received.write(id, rows, async function* (row, at) { if (at === 1) { during = await fits(); throw new Error("broken"); } yield content(row.parts, 4); })), "stopped");
+  assert.deepEqual([during, await fits(), await fits(again())], [false, true, true]);
+  // Another one took the space meanwhile, so this one has to wait.
+  const other = need(await received.accept(offer([file(large, "b")])));
+  let asked = 0;
+  assert.equal(code(await received.write(id, rows, async function* () { asked++; yield Buffer.from("x"); })), "space");
+  assert.equal(asked, 0);
+  need(await received.drop(other.id));
+  assert.equal(await fits(), true);
+});
+
+test("what another computer can ask about space has no border finer than a GB", slow, async t => {
+  const { received, disk, place } = await ready(t), GB = 1e9;
+  const said = (bytes: number, free: number) => { const none = received.fits(bytes, free); return none && [none.missing, none.reserve]; };
+  // The reserve is 20 GB. Nothing changes within one GB, and the number that is missing is whole.
+  for (const free of [30 * GB, 30 * GB + 1, 30_123_456_789, 31 * GB - 1]) for (let size = 0; size < 14; size++) {
+    const answers = [1, 2, 499_999_999, GB - 1, GB].map(more => said(size * GB + more, free));
+    for (const answer of answers) assert.deepEqual(answer, size < 10 ? null : [(size - 9) * GB, 20 * GB], `${free} ${size}`);
+  }
+  // An offer has the same border. It would fit by 400 MB, but not in whole GB.
+  const free = Number(need(disk().space(place)).free);
+  need(received.setReserve(free - 1_500_000_000));
+  const none = await received.accept(offer([file(1_100_000_000, "a")]));
+  assert.deepEqual([code(none), (none as { missing?: number }).missing! % GB], ["space", 0]);
+});
+
+test("folders of an offer that is broken off while they are made are removed before the answer", slow, async t => {
+  const { received, place } = await ready(t), rows = Array.from({ length: 6_000 }, (_, at) => folder("n" + String(at).padStart(5, "0")));
+  need(received.setReserve(5_000_000_000));
+  const keep = need(await received.accept(offer([file(1, "a")])));
+  for (let tries = 0; tries < 2; tries++) {
+    const stop = new AbortController(), going = received.accept(offer(rows, { kind: "folder", first: "Rock" }), stop.signal);
+    let most = 0;
+    while (most < 20) { for (const id of parts(place)) if (id !== keep.id && id.length === 36) most = Math.max(most, readdirSync(inPart(place, id)).length); await new Promise(done => setTimeout(done, 1)); }
+    stop.abort();
+    assert.equal(code(await going), "stopped");
+    assert.deepEqual([parts(place), received.parts().map(({ id }) => id)], [[keep.id], [keep.id]]);
+  }
+});
+
+test("a try that brings nothing does not keep a paused transfer alive", slow, async t => {
+  const { received, place, time } = await ready(t), rows = [file(4, "a"), file(4, "b")], { id } = need(await received.accept(offer(rows)));
+  const nothing = async function* () { throw new Error("broken"); };
+  assert.equal(code(await received.write(id, rows, async function* (row, at) { if (at === 1) throw new Error("broken"); yield content(row.parts, 4); })), "stopped");
+  for (const days of [3, 3]) { time.now += days * 86_400_000; assert.equal(code(await received.write(id, rows, nothing)), "stopped"); }
+  need(await received.clean());
+  assert.deepEqual(parts(place), [id]);
+  time.now += 86_400_000;
+  need(await received.clean());
+  assert.deepEqual([parts(place), received.parts().length], [[], 0]);
+});
+
 test("after a stop or a new start the complete files stay, and the rest comes again", slow, async t => {
   const { received, place, again } = await ready(t), rows = [file(4, "a"), file(4, "b"), file(4, "c")], { id } = need(await received.accept(offer(rows)));
   const stop = new AbortController();

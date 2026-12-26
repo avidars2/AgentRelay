@@ -1199,3 +1199,22 @@ On the branch `feat/ar7-6b2-tools-pointer`, from the second part. The owner chos
 - **Needs.** The guide `docs/guides/file-transfer-tools.md` is not on this branch. It comes from `docs/file-transfer-tools`.
 - **Later.** When transfers work, take away `dashboard/src/features/files/tools.tsx` and its line in `index.tsx`.
 - **Not run.** Nothing on a real phone.
+
+## 2026-12-26 · AR7, fourth piece, first part: agreeing on a transfer
+
+On the branch `feat/ar7-4a-wire`, from `epic/ar7`. Nothing in the running program uses it yet, and it ends
+before the first byte of a file. [How it works](ar7/transfer.md) is on a page of its own.
+
+- **Built.** A connection for each transfer on the port of the link, the frames, the question about the size, the
+  offer with its list, going on after a break, the question how a transfer ended, and the limits.
+- **Found first.** The reader kept every piece of a file in memory until the file was done. 2 GiB took 2 GiB. It
+  now keeps about 12 MiB, and a test with 512 MiB watches it.
+- **After the design read.** Whoever makes the connection says what for. A row belongs to a key and not only
+  to a machine. A paused transfer keeps no space, and a try that brings nothing does not renew its seven days.
+- **The record.** Each end of a transfer has a fixed code. A chat hears of the
+  received folder only what the other computer hears.
+- **After the security review.** The size question had told the free space to the byte in about 30 tries. It now
+  decides in whole GB. The sender had no end for the whole talk, and has one of 22 minutes. The folders of an offer that is
+  broken off are removed before the answer.
+- **Not run.** Two real computers, Windows, and a browser.
+- **Next.** The files themselves, without packing. Packing and going on inside a file come after the first real transfer.
