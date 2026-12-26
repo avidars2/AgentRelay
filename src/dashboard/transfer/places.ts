@@ -16,7 +16,7 @@ export const loose = (name: string) => name.normalize("NFC").toUpperCase().toLow
 // Closed by name wherever they are. .git is a file in a worktree and a submodule.
 const closedNames = new Set([".ssh", ".gnupg", ".aws", ".git", ".trash", ".trashes", "$recycle.bin", "system volume information"]);
 // Closed on each drive of Windows, whatever the environment says.
-const windowsFolders = new Set(["windows", "program files", "program files (x86)", "programdata", "recovery"]);
+const windowsFolders = new Set(["windows", "windows.old", "boot", "program files", "program files (x86)", "programdata", "recovery"]);
 const systemFolders: Record<System, string[]> = {
   darwin: ["/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/opt", "/etc", "/private", "/dev", "/cores", "/tmp", "/var"],
   linux: ["/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/opt", "/boot", "/dev", "/proc", "/sys", "/run", "/var", "/tmp", "/root", "/snap"],
@@ -54,6 +54,7 @@ export function badPath(path: string, system: System): boolean {
 function looselyIn(path: string[], folder: string[]) {
   return folder.length <= path.length && folder.every((part, at) => loose(part) === loose(path[at]!));
 }
+export const isIn = (path: string, folder: string, system: System) => looselyIn(partsOf(path, system), partsOf(folder, system));
 // Directly in a home folder, everything that starts with a dot is closed.
 export const hidden = (name: string) => name.startsWith(".");
 
@@ -64,8 +65,12 @@ export function isClosed(path: string, places: Places): boolean {
   const names = parts.slice(1), inHome = looselyIn(parts, home);
   if (names.some(name => closedNames.has(loose(name)) || system === "linux" && /^\.trash-/i.test(name))) return true;
   if (system === "win32" && windowsFolders.has(loose(names[0] ?? ""))) return true;
-  if (places.closed.some(folder => looselyIn(parts, partsOf(folder, system)))) return true;
-  if (inHome) return hidden(parts[home.length] ?? "");
+  // A home can lie in a folder of the system, such as /var/home. That does not close the home.
+  const around = (folder: string) => inHome && systemFolders[system].includes(folder) && isIn(places.home, folder, system);
+  if (places.closed.some(folder => looselyIn(parts, partsOf(folder, system)) && !around(folder))) return true;
+  if (inHome) return hidden(parts[home.length] ?? "") || system === "win32" && loose(parts[home.length] ?? "").startsWith("ntuser.dat");
+  // The homes on another drive of Windows.
+  if (system === "win32" && names.length > 1 && loose(names[0]!) === "users") return true;
   // The folder of all homes itself is no home. tooWide() is for that one.
   return places.homes.some(folder => {
     const homes = partsOf(folder, system);
@@ -95,8 +100,14 @@ export const below = (folder: string, path: string, system: System) =>
 type Environment = Record<string, string | undefined>;
 // own: the data of AgentRelay and the checkout that the service runs from.
 export function closedPlaces({ system, home, env, own }: { system: System; home: string; env: Environment; own: string[] }): Places {
-  const { join, isAbsolute, parse } = system === "win32" ? win32 : posix;
-  const given = (...names: string[]) => names.map(name => env[name]).filter(value => value !== undefined && isAbsolute(value)) as string[];
+  const { join, isAbsolute, normalize, parse } = system === "win32" ? win32 : posix;
+  // As it is given and without . and .. in it. A path on Windows without a drive is on the drive of whoever uses it.
+  const drives = system === "win32" ? [...new Set([parse(home).root, "C:\\"])] : [];
+  const given = (...names: string[]) => names.flatMap(name => {
+    const value = system === "win32" ? env[name]?.replace(/^\\\\\?\\(?=[a-z]:)/i, "") : env[name];
+    if (value === undefined || !isAbsolute(value)) return [];
+    return [value, ...system === "win32" && /^[\\/](?![\\/])/.test(value) ? drives.map(drive => win32.normalize(drive + value)) : [normalize(value)]];
+  });
   // A client can keep its data elsewhere when one of these names a folder.
   const clients = given("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME");
   if (system !== "win32") return { system, home, homes: [system === "darwin" ? "/Users" : "/home"],

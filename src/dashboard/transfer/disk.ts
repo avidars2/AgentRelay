@@ -16,13 +16,14 @@ import { basename, dirname, join, parse } from "node:path";
 import { transferLimits, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
 import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile } from "./contract.js";
 import { badName, leftOut, sameName } from "./names.js";
-import { badPath, hidden, holds, isClosed, partsOf, tooWide, type Places } from "./places.js";
+import { badPath, hidden, holds, isClosed, isIn, partsOf, tooWide, type Places } from "./places.js";
 import { inName, secretCheck } from "./secrets.js";
 
 // mounts: on macOS the tops of the drives that are part of this computer.
 export type DiskRules = { places: Places; mounts: string[] };
 // Only for tests: what happens between two steps, and what a look at a file shows.
-export type Hooks = { beforeOpen?: () => void; afterOpen?: () => void; stat?: (stats: BigIntStats, path: string | null) => BigIntStats };
+// resolved: between following a path and walking the real one. folder: before a folder is listed. entries: another limit for a list.
+export type Hooks = { beforeOpen?: () => void; afterOpen?: () => void; resolved?: () => void; folder?: (path: string) => void; entries?: number; stat?: (stats: BigIntStats, path: string | null) => BigIntStats };
 export type Piece = { ok: true; piece: Buffer } | { ok: true; end: SentFile };
 export type Disk = ReturnType<typeof openDisk>;
 
@@ -39,7 +40,7 @@ export function provesNoLinks(flag: number): boolean {
   try { return !opens("/etc/hosts"); } catch (error) { return (error as NodeJS.ErrnoException).code === "ELOOP"; }
 }
 
-const codes: Record<string, TransferRefusalCode> = { ENOENT: "missing", ENOTDIR: "missing", ETIMEDOUT: "away", EDEADLK: "away" };
+const codes: Record<string, TransferRefusalCode> = { ENOENT: "missing", ENOTDIR: "missing", ETIMEDOUT: "away", EDEADLK: "away", ESTALE: "changed" };
 const codeOf = (error: unknown): TransferRefusalCode => codes[(error as NodeJS.ErrnoException).code ?? ""] ?? "unreadable";
 const number = ({ dev, ino }: BigIntStats) => `${dev}:${ino}`;
 const printOf = (stats: BigIntStats): Fingerprint =>
@@ -64,54 +65,105 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const inside = (folder: string) => attempt(() => readdirSync(folder)) ?? [];
   const wide = { homes: forms(places.homes), closed: forms(places.closed) };
   const all = forms([places.home]).map(home => ({ system, home, ...wide }));
-  const homeNumbers = numbers([places.home]), homesNumbers = numbers(places.homes);
+  // With the number of a link that is the home, because the way to it goes through that link.
+  const linkNumber = attempt(() => number(lstatSync(places.home, { bigint: true })));
+  const homeNumbers = new Set([...numbers([places.home]), ...linkNumber ? [linkNumber] : []]), homesNumbers = numbers(places.homes);
   const closedNumbers = numbers([...places.closed, ...inside(places.home).filter(hidden).map(name => join(places.home, name))]);
   const drives = new Set(mounts.flatMap(mount => { const stats = follow(mount); return stats ? [stats.dev] : []; }));
 
-  const closedText = (path: string) => all.some(one => isClosed(path, one));
+  // A home can have two forms, when a link leads to it. What lies in one of them is judged by that
+  // one alone. For the other form it would lie in the home of somebody else.
+  function closedText(path: string) {
+    const mine = all.filter(({ home }) => isIn(path, home, system));
+    return (mine.length ? mine : all).some(one => isClosed(path, one));
+  }
   // above: the number of the folder that holds it.
   const closedNumber = (above: string | null, name: string, here: string) => closedNumbers.has(here) ||
     above !== null && (homeNumbers.has(above) && hidden(name) || homesNumbers.has(above) && !homeNumbers.has(here));
   const elsewhere = (stats: BigIntStats) => system === "darwin" && !drives.has(stats.dev);
 
+  // This process stands in each folder on the way and looks at the next name from there. By a
+  // whole path a folder can be another one for a moment, when somebody swaps a folder above it. From
+  // inside, such a swap changes nothing. chdir() opens no file. Node keeps the answer of cwd() until the next chdir().
+  const lookHere = (name: string, full: string) => { const stats = lstatSync("./" + name, { bigint: true }); return hooks.stat?.(stats, full) ?? stats; };
+  const standing = () => { process.chdir("."); return process.cwd(); };
+  const changed = () => Object.assign(new Error("A folder changed"), { code: "ESTALE" });
+  // mark: the number that the folder had when it was looked at. It was there then. So one that is
+  // gone now was changed, and "missing" would tell what a link in its place leads to.
+  function enter(name: string, full: string, mark: string) {
+    try { process.chdir("./" + name); } catch (error) {
+      throw codeOf(error) === "missing" || (error as NodeJS.ErrnoException).code === "ELOOP" ? changed() : error;
+    }
+    if (number(lookHere("", full)) !== mark) throw changed();
+  }
+
   // Where a path leads, one step at a time. It stops at the first closed place, by its text
   // before the disk is asked, so the answer is the same whether something is there. On
   // Windows it also stops before a link to a network path is followed.
-  function trail(given: string): TransferRefusalCode | null {
-    let at = parse(given).root, above: string | null = null, links = 0;
+  function trail(given: string): { real: string; mark: string } | TransferRefusalCode {
     const parts = (path: string) => path.split(windows ? /[\\/]/ : "/").filter(Boolean);
-    const todo = parts(given.slice(at.length));
+    const todo = parts(given.slice(parse(given).root.length));
+    // here: the number of the folder it stands in. last: what it looked at there and did not enter.
+    let at = "", here = "", last: { name: string; mark: string; folder: boolean } | null = null, links = 0;
+    // A drive letter on Windows can stand for a folder. Then it is followed like a link.
+    function begin(root: string): TransferRefusalCode | null {
+      const top = windows ? real(root) : root, { root: drive } = parse(top);
+      if (windows && !/^[a-z]:[\\/]$/i.test(drive)) return "not_local";
+      at = drive;
+      todo.unshift(...parts(top.slice(drive.length)));
+      process.chdir(drive);
+      here = number(lookHere("", drive));
+      return closedNumbers.has(here) ? "closed" : null;
+    }
+    const stop = begin(parse(given).root);
+    if (stop) return stop;
     while (todo.length) {
       const name = todo.shift()!;
       if (name === ".") continue;
+      if (last && !last.folder) return "missing";
+      if (last) { enter(last.name, at, last.mark); here = last.mark; last = null; }
       if (name === "..") {
         at = dirname(at);
-        above = number(look(at));
+        process.chdir("..");
+        here = number(lookHere("", at));
         continue;
       }
       const next = join(at, name), back = todo.indexOf("..");
       if (closedText(join(next, ...back < 0 ? todo : todo.slice(0, back)))) return "closed";
       if (badPath(next, system)) return "path";
-      const stats = look(next), here = number(stats);
-      if (closedNumber(above, name, here)) return "closed";
-      if (!stats.isSymbolicLink()) { at = next; above = here; continue; }
+      const stats = lookHere(name, next), mark = number(stats);
+      if (closedNumber(here, name, mark)) return "closed";
+      if (!stats.isSymbolicLink()) { at = next; last = { name, mark, folder: stats.isDirectory() }; continue; }
       if (++links > 40) return "unreadable";
-      const target = readlinkSync(next), { root } = parse(target);
+      const target = readlinkSync("./" + name), { root } = parse(target);
       if (windows && root && !/^[a-z]:[\\/]$/i.test(root)) return "not_local";
-      if (root) { at = root; above = null; }
       todo.unshift(...parts(target.slice(root.length)));
+      const no = root ? begin(root) : null;
+      if (no) return no;
     }
-    return null;
+    hooks.resolved?.();
+    const folder = standing();
+    if (!last) return { real: folder, mark: here };
+    // As the disk writes it. Its folder has to be the one that this process stands in.
+    const { name, mark } = last, path = attempt(() => real("./" + name));
+    if (path === undefined || path !== join(folder, basename(path))) throw changed();
+    return { real: path, mark };
   }
-  // Each folder of a real path and the path itself. Null when a link is in it after all.
+  // Each folder of a real path and the path itself. Each has to be where the path says, so a
+  // link on the way shows. It ends in the folder that holds the last one.
   function steps(path: string): BigIntStats[] | null {
-    const [root, ...names] = partsOf(path, system), seen: BigIntStats[] = [];
-    let at = windows ? root + "\\" : root!;
-    for (const name of [null, ...names]) {
-      if (name !== null) at = join(at, name);
-      const stats = look(at);
+    const [root, ...names] = partsOf(path, system), top = windows ? root + "\\" : root!;
+    process.chdir(top);
+    const seen = [lookHere("", top)];
+    let at = top;
+    for (const [index, name] of names.entries()) {
+      at = join(at, name);
+      const stats = lookHere(name, at);
       if (stats.isSymbolicLink()) return null;
       seen.push(stats);
+      if (index === names.length - 1) break;
+      process.chdir("./" + name);
+      if (process.cwd() !== at || number(lookHere("", at)) !== number(stats)) return null;
     }
     return seen;
   }
@@ -134,15 +186,37 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     if (badPath(given, system)) return refusal("path");
     if (closedText(given)) return refusal("closed");
     try {
-      const stop = trail(given);
-      if (stop) return refusal(stop);
-      const path = real(given), seen = found(path);
+      const end = trail(given);
+      if (typeof end === "string") return refusal(end);
+      let seen: ReturnType<typeof found>;
+      // It was there a moment ago. An answer that tells more would tell about another place.
+      try { seen = found(end.real); } catch { return refusal("changed"); }
       if (typeof seen === "string") return refusal(seen);
-      const stats = seen.at(-1)!, kind = stats.isFile() ? "file" : stats.isDirectory() ? "folder" : null;
+      const path = end.real, stats = seen.at(-1)!;
+      if (number(stats) !== end.mark) return refusal("changed");
+      const kind = stats.isFile() ? "file" : stats.isDirectory() ? "folder" : null;
       if (!kind) return refusal("not_plain");
       return { ok: true, given, real: path, kind, print: printOf(stats), names: Number(stats.nlink),
         volume: seen.length < 2 || seen.at(-2)!.dev !== stats.dev };
     } catch (error) { return refusal(codeOf(error)); }
+  }
+
+  // Does something with each name in a folder while this process stands in it. mark: the number
+  // that the folder had when it was found. Null: it is not that one, or it changed meanwhile.
+  function standIn<T>(path: string, mark: string, each: (name: string, stats: () => BigIntStats) => T | undefined): T | null | undefined {
+    hooks.folder?.(path);
+    process.chdir(path);
+    const before = lookHere("", path);
+    if (process.cwd() !== path || number(before) !== mark) return null;
+    const open = opendirSync(".");
+    let end: T | undefined;
+    try {
+      for (let entry = open.readSync(); entry && end === undefined; entry = open.readSync()) {
+        const { name } = entry;
+        end = each(name, () => lookHere(name, join(path, name)));
+      }
+    } finally { open.closeSync(); }
+    return samePrint(printOf(before), printOf(lookHere("", path))) && standing() === path ? end : null;
   }
 
   // The names, sizes and times in a folder. It opens no file. A folder is sent whole or not
@@ -154,38 +228,36 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     if (top.real !== folder) return refusal("changed");
     if (all.some(one => tooWide(folder, one, top.volume))) return refusal("closed");
     const rows: SeenRow[] = [], problems: { code: TransferRefusalCode; parts: NameParts; secrets: string[] }[] = [];
-    const todo: { path: string; parts: NameParts }[] = [{ path: folder, parts: [] }];
+    const todo: { path: string; parts: NameParts; mark: string }[] = [{ path: folder, parts: [], mark: `${top.print.device}:${top.print.file}` }];
     let bytes = 0n, count = 0, left = 0;
     const problem = (code: TransferRefusalCode, parts: NameParts, kinds: string[] = []) => { problems.push({ code, parts, secrets: kinds }); };
     try {
       for (let here = todo.pop(); here; here = todo.pop()) {
-        const before = look(here.path), open = opendirSync(here.path);
-        try {
-          for (let entry = open.readSync(); entry; entry = open.readSync()) {
-            if (++count > transferLimits.entries) return refusal("too_many");
-            const path = join(here.path, entry.name), parts = [...here.parts, entry.name];
-            if (closedText(path)) return refusal("closed");
-            const stats = look(path), mark = number(stats);
-            if (closedNumber(number(before), entry.name, mark) || homeNumbers.has(mark) || homesNumbers.has(mark)) return refusal("closed");
-            if (stats.isSymbolicLink()) problem("link", parts);
-            else if (stats.isFile() && leftOut(entry.name)) left++;
-            else if (!stats.isFile() && !stats.isDirectory()) problem("not_plain", parts);
-            else if (stats.dev !== top.print.device) problem("other_device", parts);
-            else if (badName(parts) || badPath(path, system)) problem("name", parts);
-            else if (stats.isDirectory()) {
-              rows.push({ kind: "folder", parts });
-              todo.push({ path, parts });
-            } else if (stats.nlink !== 1n) problem("second_name", parts);
-            else {
-              const kinds = secrets ? inName(entry.name) : [];
-              if (kinds.length) problem("secret", parts, kinds);
-              rows.push({ kind: "file", parts, print: printOf(stats) });
-              bytes += stats.size;
-            }
+        const folder = here;
+        const end = standIn(folder.path, folder.mark, (name, stand): TransferRefusal | undefined => {
+          if (++count > (hooks.entries ?? transferLimits.entries)) return refusal("too_many");
+          const path = join(folder.path, name), parts = [...folder.parts, name];
+          if (closedText(path)) return refusal("closed");
+          const stats = stand(), mark = number(stats);
+          if (closedNumber(folder.mark, name, mark) || homeNumbers.has(mark) || homesNumbers.has(mark)) return refusal("closed");
+          if (stats.isSymbolicLink()) problem("link", parts);
+          else if (stats.isFile() && leftOut(name)) left++;
+          else if (!stats.isFile() && !stats.isDirectory()) problem("not_plain", parts);
+          else if (stats.dev !== top.print.device) problem("other_device", parts);
+          else if (badName(parts) || badPath(path, system)) problem("name", parts);
+          else if (stats.isDirectory()) {
+            rows.push({ kind: "folder", parts });
+            todo.push({ path, parts, mark });
+          } else if (stats.nlink !== 1n) problem("second_name", parts);
+          else {
+            const kinds = secrets ? inName(name) : [];
+            if (kinds.length) problem("secret", parts, kinds);
+            rows.push({ kind: "file", parts, print: printOf(stats) });
+            bytes += stats.size;
           }
-        } finally { open.closeSync(); }
-        // A folder that was put in the place of this one, or that got another file meanwhile.
-        if (real(here.path) !== here.path || !samePrint(printOf(before), printOf(look(here.path)))) return refusal("changed");
+          return undefined;
+        });
+        if (end !== undefined) return end ?? refusal("changed");
       }
     } catch (error) {
       const code = codeOf(error);
@@ -201,7 +273,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     return twice ? refusal("same_name", { names: twice }) : { ok: true, real: folder, rows, bytes, leftOut: left };
   }
 
-  let file: { handle: number; decided: DecidedFile; read: number; hash: ReturnType<typeof createHash>; check: ReturnType<typeof secretCheck> | null } | null = null;
+  let file: { handle: number; decided: DecidedFile; read: number; got: number; hash: ReturnType<typeof createHash>; check: ReturnType<typeof secretCheck> | null } | null = null;
   // One place in memory for all pieces. A piece holds until the next one is read.
   let space: Buffer | null = null;
   function close() {
@@ -240,14 +312,16 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       const kinds = secrets ? inName(basename(path)) : [];
       if (kinds.length) return refusal("secret", { names: [[basename(path)]], secrets: kinds });
       hooks.beforeOpen?.();
-      const handle = openSync(path, flags);
-      file = { handle, decided, read: 0, hash: createHash("sha256"), check: secrets ? secretCheck() : null };
+      // On Windows from the folder that found() stands in, because no flag there refuses a link on the way.
+      const handle = openSync(windows ? "./" + basename(path) : path, flags);
+      file = { handle, decided, read: 0, got: 0, hash: createHash("sha256"), check: secrets ? secretCheck() : null };
       hooks.afterOpen?.();
       const stats = lookAt(handle);
       if (!stats.isFile()) return failed("not_plain");
       if (!sameWay(handle, path)) return failed("changed");
       if (device !== null && stats.dev !== device) return failed("other_device");
-      if (device !== null && stats.nlink !== 1n) return failed("second_name");
+      // Also when the operator allowed it once. Nobody can show him where the other name is.
+      if (stats.nlink !== 1n) return failed("second_name");
       return samePrint(printOf(stats), print) ? { ok: true } : failed("changed");
     } catch (error) {
       const code = codeOf(error);
@@ -256,20 +330,20 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     }
   }
 
-  // The next bytes of the open file, checked before they are handed on.
-  function next(): Piece | TransferRefusal {
+  // The next bytes of the open file, in two steps: reading them, and checking them before they
+  // are handed on. So a check that takes too long is not taken for a file that does not answer.
+  function fetch(): { ok: true } | Piece | TransferRefusal {
     if (!file) return refusal("failed");
-    const { handle, decided, hash, check } = file, size = Number(decided.print.size);
+    const { handle, decided, hash } = file, size = Number(decided.print.size);
+    file.got = 0;
     try {
       space ??= Buffer.allocUnsafe(transferLimits.piece);
       let got = 0;
       for (let more = 1; more && got < space.length; got += more) more = readSync(handle, space, got, space.length - got, null);
       if (got) {
-        const piece = space.subarray(0, got), kinds = check?.(piece) ?? [];
-        if (kinds.length) return failed("secret", { names: [[basename(decided.real)]], secrets: kinds });
-        hash.update(piece);
+        file.got = got;
         file.read += got;
-        return file.read > size ? failed("changed") : { ok: true, piece };
+        return file.read > size ? failed("changed") : { ok: true };
       }
       if (file.read !== size || !samePrint(printOf(lookAt(handle)), decided.print) || !sameWay(handle, decided.real)) return failed("changed");
       const end = { bytes: file.read, sha256: hash.digest("hex") };
@@ -280,5 +354,23 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       return failed(code === "missing" ? "changed" : code);
     }
   }
-  return { guard, see, list, open, next, close };
+  function hand(): Piece | TransferRefusal {
+    if (!file?.got || !space) return refusal("failed");
+    const { decided, hash, check } = file, piece = space.subarray(0, file.got), kinds = check?.(piece) ?? [];
+    file.got = 0;
+    if (kinds.length) return failed("secret", { names: [[basename(decided.real)]], secrets: kinds });
+    hash.update(piece);
+    return { ok: true, piece };
+  }
+  // Both at once.
+  function next(): Piece | TransferRefusal {
+    const got = fetch();
+    return !got.ok || "end" in got || "piece" in got ? got : hand();
+  }
+  // Whoever runs this in a process with other work gets the working folder back. The child has no other work.
+  const start = process.cwd();
+  const andBack = <A extends unknown[], R>(work: (...given: A) => R) => (...given: A): R => {
+    try { return work(...given); } finally { process.chdir(start); }
+  };
+  return { guard, see: andBack(see), list: andBack(list), open: andBack(open), fetch: andBack(fetch), hand, next: andBack(next), close };
 }

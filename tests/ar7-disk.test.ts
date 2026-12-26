@@ -156,7 +156,7 @@ test("a pipe is no file and does not hold the reader up", { timeout: 20_000 }, t
   const swapped = disk({ beforeOpen() {
     rmSync(path);
     pipe(path);
-    const other = spawn("/bin/sh", ["-c", 'sleep 4; exec 3<>"$0"; sleep 1', path], { stdio: "ignore", detached: true });
+    const other = spawn("/bin/sh", ["-c", '/bin/sleep 4; exec 3<>"$0"; /bin/sleep 1', path], { stdio: "ignore", detached: true });
     t.after(() => { try { process.kill(-other.pid!, "SIGKILL"); } catch { /* It has ended. */ } });
   } });
   const file = decided(disk(), path, game), started = Date.now();
@@ -169,8 +169,8 @@ test("in a folder a file with a second name and one of another drive are refused
   linkSync(path, at("second"));
   assert.equal(seen(disk(), path).names, 2);
   assert.equal(code(disk().open(decided(disk(), path, game))), "second_name");
-  // Allowed once by the operator, who was told about the second name.
-  assert.equal(code(disk().open(decided(disk(), path, null))), "ok");
+  // Also when the operator allowed it once: he cannot be told where the other name is.
+  assert.deepEqual(readAll(disk(), decided(disk(), path, null)), { ...refusal("second_name"), pieces: [] });
   assert.deepEqual(disk().list(game, true), refusal("second_name", { names: [["note.txt"]] }));
   rmSync(at("second"));
   // No second drive is made here. What the system says about the file is changed instead.
@@ -252,6 +252,181 @@ test("a folder that changes while it is listed is refused", t => {
   assert.equal(code(swapped.list(game, true)), "changed");
 });
 
+test("a swap above the listed folder brings no name out of another one", t => {
+  for (const moment of ["found", "entered", "standing"] as const) {
+    const { home, put, disk, game } = computer(t), a = join(game, "a"), listed = join(a, ".config");
+    put("users/me/work/game/a/.config/x");
+    put("users/me/.config/id_rsa");
+    put("users/me/.config/customer-name.txt");
+    let away = false, tried = 0;
+    // The folder above the listed one becomes a link to the home folder, and turns back once names were read.
+    const swap = () => { if (tried++) return; renameSync(a, join(game, "aside")); symlinkSync(home, a); away = true; };
+    const back = () => { if (!away) return; rmSync(a); renameSync(join(game, "aside"), a); away = false; };
+    let looks = 0, names = 0;
+    const answer = disk({
+      folder(path) { if (moment === "entered" && path === listed) swap(); },
+      stat(stats, path) {
+        if (path === listed && ++looks === { found: 1, entered: 0, standing: 2 }[moment]) swap();
+        if (path && /id_rsa|customer/.test(path) && ++names === 2) back();
+        return stats;
+      }
+    }).list(game, true);
+    back();
+    assert.equal(tried > 0, true, moment);
+    assert.deepEqual(answer, refusal("changed"), moment);
+    assert.ok(disk().list(game, true).ok);
+  }
+});
+
+test("a swap above the listed folder tells nothing about a closed folder, also not that it is large", t => {
+  const { home, at, put, disk, game } = computer(t), sub = join(game, "sub"), listed = join(sub, "in");
+  put("users/me/work/game/sub/in/x");
+  // The other folder has a link to the keys in it, and more names than fit.
+  symlinkSync(join(home, ".ssh"), join(home, "work", "b"));
+  mkdirSync(at("users", "me", "work", "other", "in"), { recursive: true });
+  symlinkSync(join(home, ".ssh"), join(home, "work", "other", "in", "b"));
+  for (const name of ["1", "2", "3", "4"]) put(`users/me/work/other/in/${name}`);
+  for (const entries of [20_000, 5]) {
+    let looks = 0;
+    const answer = disk({ entries, stat(stats, path) {
+      if (path === listed && ++looks === 2) { renameSync(sub, at("aside")); symlinkSync(join(home, "work", "other"), sub); }
+      return stats;
+    } }).list(game, false);
+    rmSync(sub);
+    renameSync(at("aside"), sub);
+    assert.equal(looks > 1, true);
+    assert.deepEqual(answer, refusal("changed"), String(entries));
+  }
+});
+
+test("a swap of a folder above between two looks tells nothing about a file in a closed place", t => {
+  const { home, at, put, disk, game } = computer(t), sub = join(game, "sub"), path = put("users/me/work/game/sub/in/id_made_up");
+  put("users/me/.ssh/in/id_made_up", "a key");
+  mkdirSync(join(home, ".aws", "in"), { recursive: true });
+  const results = new Map<string, string[]>();
+  // How often a folder on the way is looked at before it is swapped. In .aws there is no such file.
+  for (const target of [".ssh", ".aws"]) for (const moment of [1, 2, 3, 4, 5]) for (const returns of [true, false]) {
+    let looks = 0, away = false;
+    const back = () => { if (away) { rmSync(sub); renameSync(at("aside"), sub); away = false; } };
+    const swapped = disk({ stat(stats, seenPath) {
+      if (seenPath?.startsWith(sub) && ++looks === moment) { renameSync(sub, at("aside")); symlinkSync(join(home, target), sub); away = true; }
+      else if (returns && seenPath === path) back();
+      return stats;
+    } });
+    const answer = swapped.see(path), what = `${target} ${moment} ${returns}`;
+    back();
+    // The right file, or nothing. Never the size of the key, and the same answer whether it is there.
+    if (answer.ok) assert.equal(answer.print.size, 9n, what); else assert.ok(["changed", "closed"].includes(answer.code), `${what} ${answer.code}`);
+    results.set(`${moment} ${returns}`, [...results.get(`${moment} ${returns}`) ?? [], code(answer)!]);
+  }
+  for (const [what, [there, absent]] of results) assert.equal(there, absent, what);
+  assert.ok([...results.values()].flat().includes("changed"));
+});
+
+test("what changes after the way was followed is told as a change, whatever is there now", t => {
+  const { home, at, put, disk, game } = computer(t), rock = join(game, "rock.txt"), aside = at("aside");
+  const after = (work: () => void) => { const answer = disk({ resolved: work }).see(rock); rmSync(rock, { force: true }); renameSync(aside, rock); return answer; };
+  // Gone, another file, and a link into a closed place where something is or not.
+  assert.deepEqual(after(() => renameSync(rock, aside)), refusal("changed"));
+  assert.deepEqual(after(() => { renameSync(rock, aside); put("users/me/work/game/rock.txt", "another"); }), refusal("changed"));
+  for (const name of ["id_made_up", "nothing"]) assert.deepEqual(after(() => { renameSync(rock, aside); symlinkSync(join(home, ".ssh", name), rock); }), refusal("changed"), name);
+  // Also while the folders of the found path are walked once more.
+  let ready = false;
+  const late = disk({ resolved() { ready = true; }, stat(stats, path) { if (ready && path === game) { ready = false; renameSync(rock, aside); } return stats; } }).see(rock);
+  renameSync(aside, rock);
+  assert.deepEqual(late, refusal("changed"));
+  // The same for a folder on the way, right after the look at it.
+  const sub = join(game, "sub"), path = put("users/me/work/game/sub/in/x");
+  mkdirSync(join(home, ".ssh", "in"));
+  for (const name of ["in", "nothing", "id_made_up"]) {
+    let done = false;
+    const answer = disk({ stat(stats, seenPath) { if (seenPath === sub && !done) { done = true; renameSync(sub, aside); symlinkSync(join(home, ".ssh", name), sub); } return stats; } }).see(path);
+    rmSync(sub);
+    renameSync(aside, sub);
+    assert.deepEqual(answer, refusal("changed"), name);
+  }
+  // A file is no folder. That was so before.
+  assert.equal(code(disk().see(join(rock, "x"))), "missing");
+});
+
+test("each folder of a found path has to be the one that was looked at", t => {
+  const { at, put, disk, game } = computer(t), sub = join(game, "sub"), path = put("users/me/work/game/sub/in/x");
+  put("outside/in/x");
+  let ready = false, away = false;
+  // The folder becomes a link to another drive between the look and the step into it.
+  const answer = disk({ resolved() { ready = true; }, stat(stats, seenPath) {
+    if (ready && !away && seenPath === sub) { away = true; renameSync(sub, at("aside")); symlinkSync(at("outside"), sub); return stats; }
+    return away ? Object.assign(Object.create(Object.getPrototypeOf(stats) as object), stats, { dev: 99n }) as typeof stats : stats;
+  } }).see(path);
+  assert.equal(away, true);
+  assert.deepEqual(answer, refusal("changed"));
+});
+
+test("a listed folder is the one that was found, and nothing changes in it meanwhile", t => {
+  const { home, at, put, disk, game } = computer(t), sub = join(game, "sub");
+  put("users/me/work/game/sub/1");
+  put("users/me/work/game/sub/2");
+  // The folder .ssh itself comes in its place, with no link.
+  const moved = disk({ folder(path) { if (path === sub) { renameSync(sub, at("aside")); renameSync(join(home, ".ssh"), sub); } } }).list(game, false);
+  renameSync(sub, join(home, ".ssh"));
+  renameSync(at("aside"), sub);
+  assert.deepEqual(moved, refusal("changed"));
+  assert.deepEqual(disk({ entries: 3 }).list(game, false), refusal("too_many"));
+  // A name comes in while it is read. That counts before any other reason to stop.
+  for (const entries of [3, 20_000]) {
+    let done = false;
+    assert.deepEqual(disk({ entries, stat(stats, path) { if (path && path !== sub && path.startsWith(sub) && !done) { done = true; put(`users/me/work/game/sub/new-${entries}`); } return stats; } }).list(game, false), refusal("changed"), String(entries));
+    assert.equal(done, true);
+  }
+});
+
+test("a home that is reached through a link stays open, and what is closed in it stays closed", t => {
+  const { home, at, places } = computer(t);
+  symlinkSync(home, at("users", "known"));
+  symlinkSync(at("users"), at("all"));
+  for (const [usual, made] of [[at("users", "known"), { home: at("users", "known"), homes: [at("users")] }], [at("all", "me"), { home: at("all", "me"), homes: [at("all")] }]] as const) {
+    const disk = openDisk({ places: { ...places, ...made, homes: [...made.homes] }, mounts: ["/"] });
+    for (const way of [usual, home]) {
+      assert.equal(seen(disk, join(way, "work", "game", "rock.txt")).real, join(home, "work", "game", "rock.txt"), way);
+      assert.ok(disk.list(join(home, "work", "game"), true).ok);
+      for (const path of [join(way, ".ssh", "id_made_up"), join(way, ".ssh", "nothing"), join(way, "..", "other", "notes.txt")]) assert.equal(code(disk.see(path.replace("/me/../", "/").replace("/known/../", "/"))), "closed", path);
+      assert.equal(code(disk.list(home, true)), "closed");
+    }
+  }
+});
+
+test("a folder that is closed by its number only is not listed, and no file in it is opened", t => {
+  const { home, at, put, disk, game } = computer(t), key = put("vault/key.txt"), file = decided(disk(), key, null);
+  put("users/me/work/game/kept/x");
+  assert.equal(code(disk().open(file)), "ok");
+  assert.ok(disk().list(game, true).ok);
+  // Names with a dot in the home folder close what they lead to. Neither place says so in its text.
+  symlinkSync(at("vault"), join(home, ".kept"));
+  symlinkSync(join(game, "kept"), join(home, ".also"));
+  assert.deepEqual(disk().open(file), refusal("closed"));
+  assert.deepEqual(disk().list(game, true), refusal("closed"));
+});
+
+test("the folder that has to hold a file may not be a link for a moment either", t => {
+  const { at, disk, game } = computer(t), file = decided(disk(), join(game, "rock.txt"), game);
+  let looks = 0;
+  // The file was found already. The folder is itself again before the opening.
+  const swapped = disk({
+    stat(stats, path) { if (path === file.real && ++looks === 1) { renameSync(game, at("aside")); symlinkSync(at("aside"), game); } return stats; },
+    beforeOpen() { rmSync(game); renameSync(at("aside"), game); }
+  });
+  assert.deepEqual(swapped.open(file), refusal("changed"));
+  assert.equal(looks, 1);
+});
+
+test("a folder with too many things in it is refused", t => {
+  const { put, disk, game } = computer(t);
+  put("users/me/work/game/a/b.txt");
+  assert.ok(disk({ entries: 3 }).list(game, true).ok);
+  assert.deepEqual(disk({ entries: 2 }).list(game, true), refusal("too_many"));
+  assert.equal(transferLimits.entries, 20_000);
+});
+
 test("the secret check looks at the bytes that are sent, also on the border of two pieces", t => {
   const { put, disk, game } = computer(t);
   const check = (content: string | Buffer, name = "note.txt", secrets = true) => {
@@ -268,9 +443,18 @@ test("the secret check looks at the bytes that are sent, also on the border of t
     const answer = check(content);
     assert.deepEqual([code(answer), answer.pieces.length], ["secret", 1], String(before));
   }
+  // A full second piece is read into the same memory as the first one.
+  const full = check(Buffer.concat([Buffer.alloc(piece - 12, "x "), Buffer.from(` ${madeUpToken} `), Buffer.alloc(piece, "y ")]));
+  assert.deepEqual([code(full), full.pieces.length], ["secret", 1]);
   for (const text of [Buffer.from(`\ufeffuse ${madeUpToken}`, "utf16le"), Buffer.from(`use ${madeUpToken}`, "utf16le").swap16(), Buffer.concat([Buffer.from("x"), Buffer.from(madeUpToken, "utf16le")])]) {
     assert.equal(code(check(text)), "secret");
     assert.equal(code(check(Buffer.concat([Buffer.alloc(piece - 31, 0x20), text]))), "secret");
+  }
+  // At the very end of the file, in both orders, with and without a mark at the start, and at an odd place.
+  const ends = { "a password or key in quotes": 'pass' + 'word="123456789012"', [tokenKind]: madeUpToken.slice(0, 24), "an AWS key id": "AK" + "IA" + "ABCDEFGHIJKLMNOP", "a Google API key": "AI" + "za" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345678" };
+  for (const [kind, text] of Object.entries(ends)) for (const start of ["\ufeff", ""]) for (const swap of [false, true]) for (const before of ["", "x"]) {
+    const wide = Buffer.from(`${start} ${text}`, "utf16le"), answer = check(Buffer.concat([Buffer.from(before), swap ? wide.swap16() : wide]));
+    assert.deepEqual([code(answer), answer.pieces.length, "secrets" in answer && answer.secrets], ["secret", 0, [kind]], `${kind} ${swap} ${before}`);
   }
   assert.equal(code(check("nothing here")), "ok");
   assert.equal(code(check("nothing here", ".npmrc")), "secret");

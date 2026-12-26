@@ -43,15 +43,16 @@ export const transferRefusals = {
   kind: "A folder was named where a file is needed, or a file where a folder is needed.",
   not_local: "This is on a network drive or on another computer. AgentRelay sends only from drives of this computer.",
   away: "The content of this file is not on this computer yet.",
-  slow: "This place did not answer in time.",
+  slow: "This took too long. The place did not answer, or its content could not be checked for secrets in time.",
   changed: "The file or folder changed while AgentRelay looked at it. Try again when nothing writes to it.",
   link: "The folder holds a link. AgentRelay sends a folder complete or not at all.",
-  second_name: "A file here has a second name elsewhere on the disk.",
+  second_name: "A file here has a second name elsewhere on the disk, so it is not sent. A copy of the file has one name only.",
   other_device: "Something here is on another drive than its folder.",
   name: "This name cannot be stored on every computer. It holds a character that is not allowed, or it is too long or too deep.",
   same_name: "Two names would be the same on the other computer.",
   too_many: "These are too many files for one transfer.",
   secret: "This looks like it holds a secret.",
+  busy: "AgentRelay looks at many other files now. Try again in a moment.",
   stopped: "This was stopped.",
   unchecked: "Sending is not available on Windows yet. The check of the paths has not passed on a real Windows computer.",
   no_guard: "Sending is not available. This system does not refuse links in a path when AgentRelay opens a file.",
@@ -68,7 +69,6 @@ export type TransferRefusal = {
 // Why the operator is asked about a file that no approved folder covers.
 export const outsideReasons = {
   place: "It is in no approved folder.",
-  second_name: "This file has a second name elsewhere on the disk.",
   other_device: "This file is on another drive than its approved folder."
 } as const;
 export type OutsideReason = keyof typeof outsideReasons;

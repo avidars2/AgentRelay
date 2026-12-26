@@ -23,9 +23,11 @@ export const secretShapes: readonly { name: string; shape: RegExp }[] = [
 // Names of files that are kept for secrets. A name is compared without upper and lower
 // case. An example file is let through by its name, and its text is still looked at.
 const secretNames: readonly { name: string; shape: RegExp }[] = [
-  { name: "a file with settings that are often secret", shape: /^\.env(?:\.(?!example$).*)?$/ },
-  { name: "a file with sign-in data", shape: /^(?:\.npmrc|\.pypirc|[._]netrc|\.pgpass|\.git-credentials|\.htpasswd)$/ },
-  { name: "a private key file", shape: /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|.*\.(?:pem|key|p12|pfx|ppk|jks|keystore|kdbx))$/ }
+  { name: "a file with settings that are often secret", shape: /^(?:.*\.env|\.env\.(?!example$).*|\.envrc|\.mcp\.json|secrets\.ya?ml|.*\.tfstate(?:\.backup)?)$/ },
+  { name: "a file with sign-in data", shape: /^(?:\.npmrc|\.pypirc|[._]netrc|\.pgpass|\.git-credentials|\.htpasswd|\.dockercfg|credentials\.json)$/ },
+  // Copies too. The public half ends in .pub and is let through.
+  { name: "a private key file", shape: /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:(?!(?:_sk)?\.pub)[.~_ -].*)?|.*\.(?:pem|p12|pfx|ppk|jks|keystore|kdbx)(?:~|\.(?:bak|backup|old|orig|save|copy|tmp|\d+))?)$/ },
+  { name: "a file that ends in .key, as private keys do", shape: /\.key(?:~|\.(?:bak|backup|old|orig|save|copy|tmp|\d+))?$/ }
 ];
 // file: the last part of a path, in lower case.
 export const secretsInName = (file: string): string[] =>

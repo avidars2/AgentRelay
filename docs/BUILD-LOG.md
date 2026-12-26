@@ -1002,12 +1002,18 @@ what remains are in [the checks](ar7/checks.md).
   swapped a folder for a link. So the real path is opened with a flag of macOS that refuses each link.
   Node has no name for this flag. A test at the start of each child process shows that it works, and without that nothing is sent.
 - **Strict choices that the owner still has to confirm.** A file with a second name on the disk
-  counts as outside. The checkout of AgentRelay and `~/Library` stay closed, and so do
+  is refused everywhere. The checkout of AgentRelay and `~/Library` stay closed, and so do
   `/Users/Shared` and whatever a dot name in the home folder links to.
 - **A second drive** was tried once by hand on a Mac, with a disk image. The tests change what the
   system says about the drive instead.
 - **Speed.** On this Mac, through the child process, 512 MB of random bytes were read and checked
   at about 270 MB a second, and text at about 550. Without the secret check it was about 1,500.
+- **After the security review.** It found no way to get the content of an unapproved file out. One
+  gap let names out: a folder swapped above the listed one brought in names from a closed place,
+  and a look at one path could tell the size of a closed file in the same way. The child now
+  steps into each folder while it lists it or follows a path. A second reader found that a
+  secret at the very end of a UTF-16 file was missed. Seven guards that no test held have a test each. At most four
+  children look at files at once, more secret names are known, and a check that takes too long says so.
 - **Not run.** Everything about a real Windows computer. Sending from there is off until the check
   script has passed on one. No cloud folder, no network drive, and no question of macOS about
   Documents or Downloads was tried.

@@ -1,6 +1,7 @@
 // The child process that does all work on files of the operator (M9). It gets finished
-// decisions and answers with facts. It loads no database and nothing for a network, and
-// Node lets it write nothing and start no program, see reader.ts. The service ends it when it hangs.
+// decisions and answers with facts. Node blocks its
+// writing with node:fs and starting programs, see reader.ts. A network and a database are kept out by
+// what this file loads, and a test follows that. The service ends it when it hangs.
 import type { TransferRefusal } from "../../../dashboard/src/shared/transfer.js";
 import { refusal, type DecidedFile, type Listed, type Seen } from "./contract.js";
 import { openDisk, type Disk, type DiskRules, type Hooks, type Piece } from "./disk.js";
@@ -10,7 +11,8 @@ export type Ask =
   | { do: "see"; path: string }
   | { do: "list"; folder: string; secrets: boolean }
   | { do: "open"; file: DecidedFile }
-  | { do: "next" };
+  | { do: "fetch" }
+  | { do: "hand" };
 export type Answer = Seen | Listed | Piece | { ok: true } | TransferRefusal;
 
 // hooks: only for tests.
@@ -26,7 +28,8 @@ export function serve(hooks?: Hooks) {
       case "see": return disk.see(ask.path);
       case "list": return disk.list(ask.folder, ask.secrets);
       case "open": return disk.open(ask.file);
-      case "next": return disk.next();
+      case "fetch": return disk.fetch();
+      case "hand": return disk.hand();
     }
   };
   // One question, one answer. The next piece is read only when the service asks for it, so

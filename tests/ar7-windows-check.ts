@@ -5,7 +5,10 @@
 // It needs no administrator. It works only in a new folder of its own in the temporary
 // folder, and with --cloud in a second one inside the cloud folder that you name. It removes
 // both at the end, and the drive letters that it made. Each line says pass, fail or skipped.
-// It ends with 0 only when no line says fail. Sending from Windows stays off until the
+// It ends with 1 when a line says fail, and with 3 when none does but a line was skipped that
+// has to pass: a mapped network drive, a link to a network path, and a drive letter for the folder
+// of all homes. Looking at one of the first two can send the sign-in of the user to another computer. Start it
+// once more as an administrator for them. Sending from Windows stays off until the
 // lines are looked at and passedOnWindows in reader.ts is changed.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
@@ -18,7 +21,7 @@ import type { DecidedFile, Seen } from "../src/dashboard/transfer/contract.js";
 import { openDisk, type Hooks } from "../src/dashboard/transfer/disk.js";
 import { placesHere } from "../src/dashboard/transfer/here.js";
 import type { Places } from "../src/dashboard/transfer/places.js";
-import { createReader } from "../src/dashboard/transfer/reader.js";
+import { childMarks, createReader } from "../src/dashboard/transfer/reader.js";
 
 if (process.platform !== "win32") {
   console.error("This check is for a Windows computer. It did nothing.");
@@ -27,11 +30,13 @@ if (process.platform !== "win32") {
 const { values: { cloud } } = parseArgs({ options: { cloud: { type: "string" } } });
 
 let failed = 0, skipped = 0;
+const missing: string[] = [];
 const say = (word: "pass" | "fail" | "skipped", what: string, why = "") => {
   if (word === "fail") failed++;
   if (word === "skipped") skipped++;
   console.log(`${word.padEnd(8)} ${what}${why && ` (${why})`}`);
 };
+const needed = (what: string, why: string) => { missing.push(what); say("skipped", what, `${why}, and it has to pass`); };
 const is = (what: string, got: string, ...wanted: string[]) => say(wanted.includes(got) ? "pass" : "fail", what, wanted.includes(got) ? "" : `got ${got}, wanted ${wanted.join(" or ")}`);
 const code = (answer: { ok: true } | TransferRefusal) => answer.ok ? "ok" : answer.code;
 const administrator = "needs an administrator";
@@ -87,7 +92,7 @@ async function all() {
     is("a junction is told with its real place", seen(join(game, "way", "rock.txt")).real, join(outside, "rock.txt"));
     is("a junction into a closed folder is closed", code(disk().see(join(game, "shut", "relay.txt"))), "closed");
     is("the same when nothing is there", code(disk().see(join(game, "shut", "nothing"))), "closed");
-    is("a folder with a junction is refused", code(disk().list(game, false)), "closed");
+    is("a folder with a junction into a closed folder is refused", code(disk().list(game, false)), "link");
     rmdirSync(join(game, "shut"));
     is("a folder with another junction is refused", code(disk().list(game, false)), "link");
     is("a path through a junction is not opened as it is", read({ ...decided(rock), real: join(game, "way", "rock.txt") }).end, "changed");
@@ -127,12 +132,12 @@ async function all() {
   await check("mapped drive", () => {
     const letter = freeLetter(), share = `\\\\localhost\\${root[0]}$${root.slice(2)}`;
     // The share of a whole drive is open to administrators only.
-    if (!letter || run("net.exe", ["use", letter, share, "/persistent:no"]).status !== 0) return say("skipped", "a mapped network drive", administrator);
+    if (!letter || run("net.exe", ["use", letter, share, "/persistent:no"]).status !== 0) return needed("a mapped network drive", administrator);
     letters.push({ letter, remove: () => { run("net.exe", ["use", letter, "/delete", "/y"]); } });
     is("a mapped network drive is refused", code(disk().see(`${letter}\\outside\\rock.txt`)), "not_local", "path");
   });
   await check("link to a network path", () => {
-    try { symlinkSync("\\\\localhost\\nothing", join(game, "net"), "dir"); } catch { return say("skipped", "a link to a network path", administrator); }
+    try { symlinkSync("\\\\localhost\\nothing", join(game, "net"), "dir"); } catch { return needed("a link to a network path", administrator); }
     is("a link to a network path is refused before it is followed", code(disk().see(join(game, "net", "x"))), "not_local");
     rmdirSync(join(game, "net"));
   });
@@ -158,6 +163,59 @@ async function all() {
     back();
     say(content.subarray(0, got.bytes.length).equals(got.bytes) ? "pass" : "fail", "a swap during the reading brings in no other bytes", refused ? "Windows did not allow the swap" : "");
     is("and it is noticed", got.end, ...refused ? ["ok"] : ["changed"]);
+  });
+  // A folder on the way becomes a junction to a closed one at one moment, and is itself again at a later one.
+  await check("swaps to a closed folder and back", () => {
+    const above = join(game, "above"), path = join(above, "deep", "note.txt"), kept = at("above-aside");
+    put(path, "inside");
+    for (const [there, closed] of [["with the file there", at("data")], ["without it", join(places.home, ".ssh")]] as const) {
+      if (there === "with the file there") put(join(closed, "deep", "note.txt"), "OUTSIDE, and longer"); else mkdirSync(join(closed, "deep"), { recursive: true });
+      put(join(closed, "deep", "OUTSIDE.txt"), "OUTSIDE");
+      let away = false, allowed = true, tried = false;
+      const swap = () => { if (tried) return; tried = true; try { renameSync(above, kept); symlinkSync(closed, above, "junction"); away = true; } catch { allowed = false; } };
+      const back = () => { if (existsSync(kept)) { if (existsSync(above)) rmdirSync(above); renameSync(kept, above); } away = false; };
+      const looks = (moment: number): Hooks => { let count = 0; return { stat(stats, seenPath) { if (seenPath?.startsWith(above) && ++count === moment) swap(); else if (away && seenPath === path) back(); return stats; } }; };
+      const file = decided(path), tries: [string, () => string][] = [
+        ...[1, 2, 3, 4, 5].map((moment): [string, () => string] => [`after look ${moment} of see()`, () => { const found = disk(looks(moment)).see(path); return found.ok ? found.print.size === 6n ? "inside" : "OUTSIDE" : found.code; }]),
+        ["after the path was followed", () => { const found = disk({ resolved: swap }).see(path); return found.ok ? found.print.size === 6n ? "inside" : "OUTSIDE" : found.code; }],
+        ...[1, 2, 3, 4, 5, 6].map((moment): [string, () => string] => [`after look ${moment} of the opening`, () => readTo(looks(moment))]),
+        ["before the opening", () => readTo({ beforeOpen: swap })],
+        ["before the opening, and back after it", () => readTo({ beforeOpen: swap, afterOpen: back })],
+        ["after the opening", () => readTo({ afterOpen: swap })],
+        ["at the end of the file", () => readTo({}, swap)],
+        ["before the listing", () => names({ folder: at => { if (at === join(above, "deep")) swap(); } })],
+        ...[1, 2, 3].map((moment): [string, () => string] => [`after look ${moment} of the listing`, () => names(looks(moment))])
+      ];
+      function readTo(hooks: Hooks, between?: () => void) { const got = read(file, hooks, between); return got.bytes.includes("OUTSIDE") ? "OUTSIDE" : got.end === "ok" ? "inside" : got.end; }
+      function names(hooks: Hooks) { const list = disk(hooks).list(game, false); return JSON.stringify(list, (_, value: unknown) => typeof value === "bigint" ? String(value) : value).includes("OUTSIDE.txt") ? "OUTSIDE" : list.ok ? "inside" : list.code; }
+      for (const [moment, work] of tries) {
+        tried = false; allowed = true;
+        let got = "an error";
+        try { got = work(); } finally { back(); }
+        // Refused, or the right file. The numbers, names and bytes of the closed one never come out.
+        const fine = ["inside", "changed", "closed", "unreadable", "link"].includes(got);
+        say(fine ? "pass" : "fail", `a swap ${moment}, ${there}`, `${got}${allowed ? "" : ", Windows did not allow the swap"}${tried ? "" : ", this moment did not come"}`);
+      }
+    }
+  });
+  await check("a drive letter for the folder of all homes", () => {
+    const letter = freeLetter();
+    put(at("users", "other", "notes.txt"), "closed");
+    if (!letter || run("subst.exe", [letter, at("users")]).status !== 0) return needed("a drive letter for the folder of all homes", "none could be made");
+    letters.push({ letter, remove: () => { run("subst.exe", [letter, "/D"]); } });
+    for (const path of ["other\\notes.txt", "other\\nothing", "me\\.ssh\\id_made_up", "me\\.ssh\\nothing"]) is(`through a drive letter for all homes, ${path}`, code(disk().see(`${letter}\\${path}`)), "closed");
+    const own = freeLetter();
+    if (!own || run("subst.exe", [own, places.home]).status !== 0) return needed("a drive letter for the home", "none could be made");
+    letters.push({ letter: own, remove: () => { run("subst.exe", [own, "/D"]); } });
+    for (const path of [".ssh\\id_made_up", ".ssh\\nothing"]) is(`through a drive letter for the home, ${path}`, code(disk().see(`${own}\\${path}`)), "closed");
+  });
+  await check("the child process writes nothing and starts nothing", () => {
+    const out = at("written.txt"), program = put(at("try", "child.mjs"), `import { writeFileSync } from "node:fs";
+      import { spawnSync } from "node:child_process";
+      const tried = what => { try { what(); return "done"; } catch (error) { return error.code; } };
+      console.log([tried(() => writeFileSync(${JSON.stringify(out)}, "x")), tried(() => spawnSync("cmd.exe", ["/c", "ver"])), await import("node:sqlite").then(() => "loaded", error => error.code)].join(" "));`);
+    is("writing, a program and node:sqlite in the child", spawnSync(process.execPath, [...childMarks, program], { encoding: "utf8", windowsHide: true, timeout: 30_000 }).stdout.trim(), "ERR_ACCESS_DENIED ERR_ACCESS_DENIED ERR_UNKNOWN_BUILTIN_MODULE");
+    is("and nothing was written", String(existsSync(out)), "false");
   });
   await check("change during the reading", () => {
     const got = read(decided(join(sub, "large.bin")), {}, () => writeFileSync(join(sub, "large.bin"), "x", { flag: "a" }));
@@ -193,4 +251,5 @@ try { await all(); } finally {
   for (const folder of [root, ...cloudFolders]) say(existsSync(folder) ? "fail" : "pass", "what this check made is gone");
 }
 console.log(`\n${failed ? `${failed} failed` : "None failed"}, ${skipped} skipped. Node ${process.version}, Windows ${execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), ["/d", "/c", "ver"], { encoding: "utf8" }).trim()}.`);
-process.exitCode = failed ? 1 : 0;
+if (missing.length) console.log(`Not proven, so sending has to stay off: ${missing.join(", ")}.`);
+process.exitCode = failed ? 1 : missing.length ? 3 : 0;

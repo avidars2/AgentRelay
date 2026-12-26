@@ -9,6 +9,7 @@ import { namedRows, standing } from "../src/dashboard/transfer/decide.js";
 import { badName, leftOut, sameName } from "../src/dashboard/transfer/names.js";
 import { badPath, closedPlaces, holds, isClosed, tooWide, type System } from "../src/dashboard/transfer/places.js";
 import { localMounts } from "../src/dashboard/transfer/reader.js";
+import { inName } from "../src/dashboard/transfer/secrets.js";
 
 const both: System[] = ["darwin", "win32"];
 const full = (system: System, rest: string) => system === "win32" ? `C:\\${rest.replaceAll("/", "\\")}` : `/${rest}`;
@@ -86,7 +87,7 @@ test("a file outside is told why, and all approved folders around it count", () 
   const folders = [{ real: "/work", device: 1n }, { real: "/work/game", device: 1n }, { real: "/other", device: 1n }];
   assert.deepEqual(standing(file("/work/game/rock"), folders, "darwin"), { inside: folders.slice(0, 2) });
   assert.deepEqual(standing(file("/work-keys/rock"), folders, "darwin"), { outside: "place" });
-  assert.deepEqual(standing(file("/work/rock", { names: 2 }), folders, "darwin"), { outside: "second_name" });
+  for (const path of ["/work/rock", "/nowhere/rock"]) assert.deepEqual(standing(file(path, { names: 2 }), folders, "darwin"), refusal("second_name"));
   assert.deepEqual(standing(file("/work/rock", { print: print({ device: 2n }) }), folders, "darwin"), { outside: "other_device" });
   // The number of names of a folder counts the folders in it.
   assert.deepEqual(standing(file("/work", { kind: "folder", names: 7 }), folders, "darwin"), { inside: folders.slice(0, 1) });
@@ -115,6 +116,8 @@ test("two names that one computer takes for the same are found, also for folders
   assert.ok(sameName([row("file", "a"), row("folder", "A")]));
   assert.ok(sameName([row("file", "a"), row("file", "a", "b")]));
   assert.equal(sameName([row("folder", "a"), row("file", "a", "b"), row("file", "a", "c"), row("file", "b")]), null);
+  assert.equal(sameName([row("file", "a", "b"), row("folder", "a")]), null);
+  for (const between of [[], [row("file", "a", "b")]]) assert.ok(sameName([row("folder", "a"), ...between, row("folder", "a")]));
   const named = namedRows([file("/one/Rock"), file("/two/rock")], "darwin");
   assert.deepEqual(named, refusal("same_name", { names: [["Rock"], ["rock"]] }));
   assert.deepEqual(namedRows([file("/one/a"), file("/two/b:c")], "darwin"), refusal("name", { names: [["b:c"]], at: 1 }));
@@ -175,4 +178,28 @@ test("only drives that macOS calls local count", () => {
     "//me@server/local on /Volumes/share (smbfs, nodev, nosuid, mounted by me)", "/dev/disk5s2 on /Volumes/Some Stick (1) (hfs, local, nodev, mounted by me)",
     "//me@server/x on /Volumes/fake (local) on /Volumes/real (smbfs, nodev)", ""].join("\n");
   assert.deepEqual(localMounts(list), ["/", "/Volumes/Some Stick (1)"]);
+});
+
+test("names of files that are kept for secrets are known, with their copies, and harmless ones pass", () => {
+  for (const name of [".env", ".env.local", ".ENV.production", "prod.env", ".envrc", ".mcp.json", "secrets.yaml", "Secrets.yml", "terraform.tfstate", "terraform.tfstate.backup",
+    ".npmrc", ".dockercfg", "credentials.json", "id_rsa", "id_rsa.bak", "id_ed25519_sk-old", "server.pem", "server.pem.bak", "server.p12~", "store.jks.1", "site.key", "site.key.old"]) assert.equal(inName(name).length, 1, name);
+  for (const name of [".env.example", "environment.ts", "id_rsa.pub", "id_ed25519_sk.pub", "keys.ts", "key.txt", "monkey", "secrets.ts", "credentials.ts", "server.pem.md", "mcp.json"]) assert.deepEqual(inName(name), [], name);
+  assert.deepEqual(inName("talk.key"), ["a file that ends in .key, as private keys do"]);
+});
+
+test("a folder that the environment names is closed however it is written", () => {
+  const closed = (system: System, home: string, value: string, path: string) => isClosed(path, closedPlaces({ system, home, env: { CODEX_HOME: value }, own: [] }));
+  for (const value of ["/x/../codex", "/./codex", "/codex/", "//codex"]) assert.ok(closed("darwin", "/Users/me", value, "/codex/auth.json"), value);
+  for (const value of ["C:\\work\\..\\codex", "\\codex", "\\\\?\\C:\\codex", "C:/codex", "\\x\\..\\codex"]) assert.ok(closed("win32", "C:\\Users\\me", value, "C:\\codex\\auth.json"), value);
+  assert.ok(closed("win32", "D:\\Users\\me", "\\codex", "D:\\codex\\auth.json"));
+  assert.ok(!closed("win32", "C:\\Users\\me", "codex", "C:\\codex\\auth.json"));
+});
+
+test("more places of Windows are closed, and a home in a folder of the system stays open", () => {
+  const windows = closedPlaces({ system: "win32", home: "C:\\Users\\me", env: {}, own: [] });
+  for (const path of ["C:\\Windows.old\\x", "D:\\boot\\x", "C:\\Users\\me\\NTUSER.DAT", "C:\\Users\\me\\ntuser.dat.LOG1", "D:\\Users\\other\\notes.txt"]) assert.ok(isClosed(path, windows), path);
+  for (const path of ["C:\\Users\\me\\work\\x", "D:\\work\\users\\x", "C:\\Users\\me\\work\\ntuser.dat"]) assert.ok(!isClosed(path, windows), path);
+  const linux = closedPlaces({ system: "linux", home: "/var/home/me", env: {}, own: [] });
+  assert.ok(!isClosed("/var/home/me/work/x", linux));
+  for (const path of ["/var/log/x", "/var/home/me/.ssh/x", "/var/home/me/.config"]) assert.ok(isClosed(path, linux), path);
 });
