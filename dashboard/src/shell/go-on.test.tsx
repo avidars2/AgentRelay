@@ -100,6 +100,7 @@ test("fewer that wait are another number too", async () => {
   expect(dialog()).not.toHaveTextContent("Something changed");
   await act(async () => { source.show({ ...view, version: 2, waitingFromAfar: 1 }); });
   shows(3);
+  expect(dialog()).toHaveTextContent("Something changed while this was open.");
   expect(isOff(confirm())).toBe(true);
   await user.click(button("Review the latest state", dialog()));
   shows(1);
