@@ -48,8 +48,8 @@ export function remotePlaces(step: Step, intent: Body<"remote_places">, places: 
     summary: `Up to ${limit} ${limit === 1 ? "message" : "messages"} from remote browsers may wait for one chat. What waits already stays.` };
 }
 
-// See remote/minutes.ts.
-export interface MinuteControls { now(): { minutes: number }; view(): { most: number }; set(minutes: number): void }
+// See remote/minutes.ts. changed() comes after the commit, so that a time under other minutes ends at once.
+export interface MinuteControls { now(): { minutes: number }; view(): { most: number }; set(minutes: number): void; changed?(): void }
 export function remoteMinutes(step: Step, intent: Body<"remote_minutes">, proof: MinuteControls): Committed {
   const { minutes } = intent, { most } = proof.view();
   need(minutes <= most, "invalid", `Choose at most ${most} minutes.`);
