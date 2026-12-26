@@ -98,8 +98,11 @@ export function openLedger(db: DatabaseSync) {
     at INTEGER NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, target TEXT,
     detail TEXT NOT NULL, summary TEXT NOT NULL
   )`);
-  // For lastTiers(), which every new view asks. An older build leaves it alone.
-  db.exec("CREATE INDEX IF NOT EXISTS dash_actions_tier ON dash_actions (target, seq) WHERE kind = 'tier'");
+  // Whether an action set nothing, because the same value was there. Damaged detail counts as one that did.
+  const unchanged = "CASE WHEN json_valid(detail) AND json_extract(detail, '$.result.unchanged') = 1 THEN 1 ELSE 0 END";
+  // For lastTiers(), which every new view asks. An older build leaves it alone. However many rows
+  // set nothing, none of them is read.
+  db.exec(`CREATE INDEX IF NOT EXISTS dash_actions_tier_set ON dash_actions (target, ${unchanged}, seq) WHERE kind = 'tier'`);
 
   return {
     // The newest choice of a tier for each of these agents. The operation of an action begins with
@@ -110,7 +113,7 @@ export function openLedger(db: DatabaseSync) {
             WHEN json_valid(a.detail) AND json_extract(a.detail, '$.origin.transport') = 'local' THEN 0 END AS afar,
           CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.tier') END AS tier
         FROM json_each(?) AS asked JOIN dash_actions AS a
-          ON a.seq = (SELECT seq FROM dash_actions WHERE kind = 'tier' AND target = asked.value ORDER BY seq DESC LIMIT 1)`)
+          ON a.seq = (SELECT seq FROM dash_actions WHERE kind = 'tier' AND target = asked.value AND ${unchanged} = 0 ORDER BY seq DESC LIMIT 1)`)
         .all(JSON.stringify(agentIds)).map(({ agent, afar, tier }) =>
           [String(agent), { tier: tier === "A" || tier === "B" || tier === "C" ? tier as Tier : null, afar: afar === null ? null : afar === 1 }]));
     },

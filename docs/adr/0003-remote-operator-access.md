@@ -27,11 +27,23 @@ there, and so are these parts of the next three:
   removing a browser, of the revoke and of the return is there too, after its review and
   three rounds of fixes. So is the local route through which the page at the machine is
   to manage all of this. Its page in Settings exists for setting up, on and off, the
-  addresses and the password. Only the preview shows it. This item was built on the orchestrator's
+  addresses, the password, the list of browsers and "Let back in". Only the preview shows it. This item was built on the orchestrator's
   recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
   owner answered points 10, A and B as assumed. He also confirmed that the password
   brings no access back after a revoke, and he added one-time keys as a way back besides
   the machine, which are not built. Parts of points 7 and 9 are still assumptions.
+  As built since then: the name of a browser and the date of its enrolment are under its
+  second seal, because the operator chooses by them whom to let back in. An entry whose name
+  or date was edited does not get in any more, like one with an edited key. A new name is
+  sealed again, and only over an entry that is whole. Two limits stay. Somebody
+  who has the old name of a browser with the seal that belonged to it can bring that name back.
+  No whole old entry is needed for that, and a revoke in between does not prevent it. So a lost
+  browser is to be removed and not only renamed.
+  The last connection, the last use and the state of a browser are not sealed, because they
+  change without the operator, so "Let back in" does not show them to choose by.
+  An entry that was changed is marked, and the log says so. That shows when access starts, and when
+  "Let back in" opens, because then each suspended entry is held against its key before anybody is
+  shown.
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The full view that the owner chose
   afterwards is there too, with the switch for the stricter one. The page at the machine

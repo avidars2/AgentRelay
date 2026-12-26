@@ -2953,6 +2953,50 @@ and one makes no difference because a second guard holds.
 Next permitted step: the merge of this step, then 7d. The pages need words for `bad_address` and `broken` before step
 5b can be merged on top.
 
+## 2026-12-26 · AR11.4, step 7d, first half: a practice try, and remote access in Chromium
+
+Scope: the starter for the first try on one computer, and the browser run of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) as far as it goes without the pages that are not in yet.
+
+- **The starter** is in `try/`, outside the program. `node dist/try/main.js` starts the service on a practice
+  workspace with made-up agents and tasks, and the real relay as a process beside it, on loopback only. It takes only
+  a folder that is new, empty or its own. Ctrl+C ends all of it, and the relay ends also when the command is killed.
+- **The gate.** Nothing that ships names that folder, and the shipped program runs from a copy without it. The
+  starter is the one place outside the tests that gives `remoteAccess` and `localPage`.
+- **The browser run** `dashboard/e2e/path.config.ts` has two browsers: the machine, and the phone behind the relay with
+  a virtual passkey. It shows the page of the relay, Off and On, Off without a relay, a link that breaks, and
+  the return after a restart of either program. What a page will do later is marked `STAND-IN`.
+- The assembly returns the public name of the service at the relay, for whoever sets up a relay.
+
+Checks: both typechecks, the 7 tests of the new browser run, all 2,423 tests of the full root suite, 1,080 of them `ar11`,
+none skipped, and all 1,460 unit tests of the dashboard. 19 planted faults: 15 were caught at once. 4 only made a test
+hang, so the tests got limits and clean up after themselves, and now all 4 fail.
+
+After the review of this half:
+
+- The folder check compares folders by device and file number, because a Mac knows one folder under several
+  names. It also refuses links in the state of a practice.
+- The practice has its own name in the credential store. A test shows that the entries of a real workspace and of
+  linked computers stay the same, whatever the practice does.
+- The practice relay holds both addresses of `localhost`. A relay that never answers ends the start after ten seconds,
+  and Ctrl+C ends the command at any time.
+
+Checks after that: both typechecks, the 7 tests of the browser run, all 2,430 tests of the full root suite, 1,087 of them
+`ar11`, none skipped, and all 1,460 unit tests of the dashboard. 21 more planted faults: 19 were caught, one only
+made a test hang and is caught since the test was fixed, and one makes no difference because a second guard holds.
+
+**With steps 5b, 5c and 6c merged in.** The page has its own `remoteAccess`, a request to the route of remote access. So
+the test of the gate keeps its exact list for the service, and shows that no file and no configuration of the page
+leads outside the dashboard. The browser run looks for the new words of the phone. Checks: both typechecks, 7 of 7 of
+the browser run and 2,467 of 2,467 root tests. Three planted faults were each caught.
+
+The form in Settings takes no address at `http://localhost`, so the first try cannot be done by clicks yet. The second half
+changes that, for the starter alone.
+
+Not run: the real credential store, a real passkey, Safari, Firefox, Windows. No browser was enrolled in this run.
+
+Next permitted step: the review of this half. The second half needs the pages in Settings and on the phone.
+
 ## 2026-12-26 · AR11.5: what the view did not say yet
 
 Slice 4 of the page for a remote browser. Three facts are new in the view:
@@ -3085,6 +3129,182 @@ the typecheck of the dashboard, 1,524 of 1,524 of its unit tests and 132 of 132 
 
 Next permitted step: the merge into `epic/ar11`, after step 5c, because two texts send the operator to "Let back in".
 
+## 2026-12-26 · AR11.4 step 5c: the list of remote browsers
+
+Scope: the list at the machine with rename and remove, "Revoke all", "Let back in" and the last events. Before that,
+one change of the stored state. As in step 5b only the preview shows the page.
+
+**The name and the date of the enrolment are sealed.** The operator chooses by them whom to let back in, and an
+edited database could change both. They are in the second seal now.
+
+- An entry with an edited or swapped name or date is out at the next start, and "Let back in" refuses it.
+- A new name is sealed again, only over an entry that is whole. For a browser that is not in, the credential store
+  is asked for its key. When that or the database fails, the name and the seal stay as they were.
+- The old name of a browser with the seal that belonged to it brings that name back. The last connection,
+  the last use and the state are not sealed.
+- Nobody uses remote access yet, so nothing is converted. An entry from before this change counts as changed.
+
+After the security review of the seal:
+
+- Two rows with one id, or a row whose method or state is none, count as damaged, and access stays closed. Before, a
+  table that was made again without its key could show one browser under a second name, and the operator would have let
+  in the other one. A method that is none made the start throw.
+- An entry that was changed is marked in the list and logged once for each run. The start and "Turn on" find it. After a
+  revoke, "Let back in" first asks the service to hold each suspended entry against its key, and shows nobody before.
+- Without a credential store a new name says so. It no longer says that the key is missing.
+
+**The page.**
+
+- "Let back in" chooses nothing at first, and its button is off until browsers or "Nobody yet" are chosen, so no key
+  opens access by itself. It shows only what is sealed: name, method and the day the browser was added.
+  It names the end of access that was shown, and another end takes every choice away.
+- A changed entry can only be removed. When the entries cannot be checked, no browser is shown to choose.
+- Each result of a removal has its sentence, also when the browser may come back after a restart.
+- "Revoke all" waits for nothing else and does not ask about the freeze. It is there also while "Turn on" or "Let
+  back in" still waits for the credential store, and ends that. After one of them got no answer it stays until access
+  is open or an end is answered.
+- Without a browser to let back in the dialog says why: after other addresses, or after a "Start over" that was not
+  finished.
+- "Add a browser" is a named place for step 5d.
+
+Checks, with step 7b merged in: both typechecks, 2,362 of 2,362 root tests, 1,425 of 1,425 unit tests of the dashboard
+and 130 of 130 browser checks of the small run. 103 planted faults in a copy were each caught: 50 at first, 21 after the
+review of the page and 32 after that of the seal, two of these only after a test was added or both of two looks were
+taken out.
+
+Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
+
+**With step 5b merged in.** The place for adding a browser is there only while access is open and connected. Where it
+is not, the page says why. "Let back in" says that a browser can be added once there is a connection, and over a fault
+that none can be added. Its dialog says over a fault, as "Turn on" does, that nobody gets in before a new start. Three
+older expectations changed: the preview has 32 situations, and right after a return the page says that the service is
+connecting. Checks: both typechecks, 2,449 of 2,449 root tests, 1,577 of 1,577 unit tests of the dashboard and 130 of
+130 browser checks of the small run. The root tests ran before the last change, which is only in the page. Eight
+planted faults in a copy were each caught.
+
+Next permitted step: the merge of step 5c, then step 5d.
+
+## 2026-12-26 · AR11.4 step 5d: "Add a browser" at the machine
+
+Scope: the QR code and the dialog in Settings that makes a one-time link, shows the fingerprint of the browser that used
+it and adds that browser. The shipped program does not join the route, so the button is only in the preview.
+
+- The code is made in the page by an encoder of our own: bytes only, error correction level M, versions 1 to 10. A
+  longer link is refused, and the dialog then shows only the text. That starts at a hostname of 68 characters.
+- The link is shown once. It is in the memory of the open dialog and goes when a browser uses it, when its time is over
+  and when the dialog closes. Closing also ends it at the service.
+- The dialog asks the service once a second. This question and the end of a link stand beside the rule of one request at a
+  time. They wait for nothing, hold nothing back and leave the known state of remote access as it is.
+- The fingerprint is shown only while the service says that a browser waits. The operator types its last two groups anew
+  for each try.
+- "Added" needs an answer that says so. When none comes the dialog says that nobody knows, and asks again.
+- The time left follows whichever clock is ahead, as it does in the service.
+- The preview has 15 more situations with an invented phone.
+
+Two lines of the test of step 5b changed: "Add a browser" is no longer a missing button, and the names of its 22
+situations are checked in place of their number.
+
+Checks: both typechecks, 2,320 of 2,320 root tests, 1,413 of 1,413 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 51 planted faults in a copy were each caught. For the longest text of each version the encoder
+gives the same modules as the generator of macOS, and three of those codes are in the tests. The reader of macOS read the
+codes from pictures of the preview in all four designs.
+
+Not run: a camera of a phone, Safari, a joined route, a passkey, Windows and the full browser run.
+
+The review found no must. After it:
+- "Copy the link" says so also where the browser gives the page no clipboard.
+- After a lost answer to "Add", neither a second try nor closing the dialog says that nothing was added. Closing tells
+  what the service knows.
+- A link in a form that cannot be right is not shown, and its enrolment is ended.
+- Four protections that had no test have one.
+
+Checks after it: both typechecks, 1,419 of 1,419 unit tests of the dashboard and 130 of 130 browser checks of the small
+run. 10 more planted faults were each caught. The root suite was not run again.
+
+**With steps 5b, 5c and 6c merged in.**
+
+- The dialog stands once in the list of remote browsers, outside its rows. "Add a browser" opens it, and so does "Replace"
+  in each row. It keeps a copy of the name, so it stays when the row goes.
+- Both buttons are there only while access is open and connected. When the connection goes while the dialog is open, it says
+  so, shows nothing of the link and offers only to close. Nothing is ended for it, and it goes on when the connection is
+  back in time.
+- When the removal of a replaced browser may not last, the dialog says it with the words of step 5c for a removal. Other
+  sentences that steps 5b and 5c already had are theirs now too.
+- The keyboard goes back to the button that was pressed. When that went with its row, it goes to "Add a browser".
+
+Older expectations changed with this: where the button stands, one row about a relay that cannot be reached, the shared
+sentences, the 47 situations of the preview, and "Revoke all" and "Add a browser", which are no longer missing.
+
+Checks: both typechecks, 2,449 of 2,449 root tests, 1,680 of 1,680 unit tests of the dashboard, 132 of 132 browser checks
+of the small run. Six more planted faults were each caught. Of the full browser run only the 15 tests over the ordinary day
+were run, which open Settings too, and 13 passed. The control check of designs A and C fails in Overview, where clicks in
+an open dialog run out of time. It fails in the same places on `epic/ar11` without this step. Settings has no dead control.
+
+Not run: a real relay with this page, a phone, Safari and Windows.
+
+Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.5: a limit for actions without a proof
+
+A remote browser could send free actions as fast as they were done. The worst case was setting an agent to the tier that
+it already had. Each one raised the version of the access rules, so approvals ended and the operator at the machine was
+refused each time as out of date: 116 of 116 tries in one minute.
+
+- The door of the relay counts actions without a proof of their own: 10 at once and 5 a minute for one browser, 15 and
+  10 a minute for all together. The strict numbers, until the owner has chosen. They stand in one constant.
+- "Freeze all", ending remote access and an action with its own proof are never refused by it. What an earlier proof
+  covers counts.
+- The same tier or role communication limit from a remote browser keeps its row and raises no version.
+- "Freeze all" from a remote browser while everything is frozen raises no version and leaves no row, so "Revoke all" with
+  a freeze then leaves only the record of the revoke. At the machine it does both, as before.
+
+Six older test files changed in how they are set up, because they send
+more than ten free actions on a clock that stands still. One test resumes work first, because the freeze after it left no
+row otherwise. The rules are in
+[the channel document](ar11/channel.md#actions-without-a-proof-of-their-own).
+
+Open for the owner: the numbers, whether pausing or revoking one chat should count, whether a message that no chat has a
+place for should be refused, and whether the machine should show that a browser ran into the limit.
+
+After the security review, which found no way around the count:
+
+- A second "Freeze all" no longer stopped a resume that was waiting for its touch. Now every freeze ends the open requests
+  for a proof of an action, and at the machine a repeated one raises the version again.
+- "Nothing changed" from a remote browser no longer marks the tier as last set from there.
+- A refused action could throw out the entry of another browser, which then had its ten back. Room is made only for an
+  action that goes on, and whether a browser is signed in is asked by its id.
+
+Known: when the steady clock gives no number, no session holds, so everything from a remote browser is refused, the two
+stops too. It was so before this step. While one browser freezes without end, no other one can finish a proof. The machine can.
+
+Checks after it, with the epic merged in: both typechecks, 2,491 of 2,491 root tests. Ten more planted faults in a copy were each
+caught by a failed assertion. One test of this step was turned round: the same tier from afar leaves the mark as it is. "Freeze on"
+costs 7 statements again. In a flood of one minute no try of the operator at the machine was refused over the same tier, and one of
+119 over the freeze, the one that met the first freeze.
+
+Not run: a browser, a phone, a real passkey, the real credential store, a real relay and Windows.
+
+Next permitted step: the check of this round by the reviewer.
+
+## 2026-12-26 · AR11.4 step 5d: the page after its review
+
+- "Replace" said "Remove it first" whatever had happened to the old browser. When that one was removed meanwhile, the
+  dialog now says so and offers only to close, because a new link for it would be refused. When it was signed out or
+  suspended, it offers a new link. The page reads the list again at that end, since its copy can be 10 seconds old.
+- "It takes the place of …" goes when the link is over.
+- When the connection goes after "Add" was pressed, the dialog says that the answer can still come and that the list
+  shows whether the browser was added. Until now it said that no browser can be added.
+- A new test covers a connection that goes while the link is still asked for. That already worked.
+
+Not built: "stopped" still always reads as a fault, also when the service is only being stopped. The service tells them
+apart by the link in its answer, "broken" only after a fault, and the page leaves that out. No service answers this page
+yet, so it belongs to the step that joins them. The link also stays on the page after 90 seconds without an answer,
+when the service has ended it.
+
+Two older expectations changed, both for the sentence "Remove it first". Checks: both typechecks, 1,685 of 1,685 unit
+tests of the dashboard, 132 of 132 browser checks of the small run. Four planted faults in a copy were each caught. The root
+tests were not run, because the change is only in the page.
+
 ## 2026-12-26 · AR11.4 step 6e: "Revoke all" on the remote page
 
 Scope: a remote browser can end all remote access, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49). The service has
@@ -3125,7 +3345,7 @@ The review asked for small changes, and they are done:
 - A kept request from a clock that was set back since is still not sent. The page now says that it was never confirmed.
 
 Four lines in the tests of this step changed with that: three stated the old sentences or the button, and one said that such a request
-goes without a word. Three protections that had no test have one. A second tab that was loaded with the same request goes on sending it
+goes without a word. Two more name a new field. Three protections that had no test have one. A second tab that was loaded with the same request goes on sending it
 after "Stop sending it" in the first one. It shows its own screen.
 
 The counts of the runs on the merged revision are in the pull request.

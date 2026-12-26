@@ -1,0 +1,8 @@
+@layer components {
+  .add-browser-code { display: grid; justify-items: center; }
+  /* A scanner needs dark on light, also in a dark design and with colours that the system sets. */
+  .add-browser-code svg { width: min(100%, 17rem); height: auto; border-radius: .25rem; forced-color-adjust: none; }
+  .add-browser-link { display: block; overflow-wrap: anywhere; user-select: all; font-size: .8125rem; }
+  .add-browser-groups { font: 600 1.5rem/1.4 ui-monospace, monospace; letter-spacing: .04em; overflow-wrap: anywhere; }
+  .add-browser-typed { font-family: ui-monospace, monospace; letter-spacing: .08em; }
+}

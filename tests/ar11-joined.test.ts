@@ -527,9 +527,10 @@ test("other minutes and End now at the machine end a window at once, and its pag
 test("the rule asks the service for its stored limits, and another view sends every page away", async t => {
   const it = await joinedKit(t);
   await it.on();
-  const phone = await it.enrol("Phone"), page = await it.visit(phone);
+  const phone = await it.enrol("Phone"), first = await it.visit(phone), second = await it.visit(await it.enrol("Tablet"));
   let n = 0;
-  async function ask(body: object) {
+  // A browser may send ten without a proof at once, so the other one sends the rest.
+  async function ask(body: object, page = n < 10 ? first : second) {
     const id = ++n;
     page.say({ type: "intent", id, body: action({ policyVersion: it.app.state.snapshot().policyVersion, ...body }) });
     for (let i = 0; i < 50 && !page.frames().some(frame => frame.type === "reply" && frame.id === id); i++) await turn();
@@ -540,7 +541,10 @@ test("the rule asks the service for its stored limits, and another view sends ev
     ["wake_total", { perHour: waking!.total.perHour - 1 }, { perHour: waking!.total.perHour + 1 }], ["chain", { limit: chains!.limit - 1 }, { limit: chains!.limit + 1 }],
     ["write_limit", { limit: chains!.perAgent! - 1 }, { limit: chains!.perAgent! + 1 }], ["remote_places", { limit: remotePlaces!.places - 1 }, { limit: remotePlaces!.places + 1 }],
     ["remote_minutes", { minutes: remoteMinutes!.minutes - 1 }, { minutes: remoteMinutes!.minutes + 1 }], ["own_restarts", { perHour: 1 }, { perHour: 1_000 }]
-  ] as const) assert.deepEqual([name, await ask({ kind: name, ...more }), await ask({ kind: name, ...less })], [name, 403, 200]);
+  ] as const) {
+    if (n === 10) assert.equal(await ask({ kind: "chain", limit: 1 }, first), 429);
+    assert.deepEqual([name, await ask({ kind: name, ...more }), await ask({ kind: name, ...less })], [name, 403, 200]);
+  }
   // How often one chat may be woken.
   const client = await chat(it as unknown as Service, undefined, { client: "codex", version: "1.2", folder: "/work/iris" });
   assert.equal((await it.local({ kind: "grant", clientId: client.fingerprint, name: "Iris", role: "reviewer", tier: "B", confirmed: false, durationMs: 7_200_000 })).status, "confirmed");
@@ -549,7 +553,7 @@ test("the rule asks the service for its stored limits, and another view sends ev
   assert.deepEqual([await wakes(wake!.perHour + 1), await wakes(wake!.perHour - 1), await wakes(wake!.perHour)], [403, 200, 403]);
   await client.leave();
   assert.equal((await it.local({ kind: "remote_view", stricter: !it.app.state.snapshot().remoteView!.stricter })).status, "confirmed");
-  assert.deepEqual([page.bye(), page.over], ["view_changed", true]);
+  for (const page of [first, second]) assert.deepEqual([page.bye(), page.over], ["view_changed", true]);
   await it.visit(phone);
 });
 

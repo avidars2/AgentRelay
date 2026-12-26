@@ -38,6 +38,8 @@ export type RemoteSituations = {
   readonly names: readonly string[];
   readonly name: string;
   show(name: string): void;
+  // What the invented phone shows when it is added, for the operator to type.
+  readonly phone?: string;
   watch(changed: () => void): () => void;
 };
 
