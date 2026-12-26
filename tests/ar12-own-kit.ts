@@ -24,8 +24,6 @@ export async function appears(f: Service, name: string) {
   return f.agent(name);
 }
 
-// Sable, a builder on Studio, and Iris, a reviewer on Laptop. Each has one
-// session, at home. Only Studio has routes between their roles.
 // Call it before the two computers speak. What it gives says whether each has confirmed the
 // last state of the other one, so that none is on its way or is sent again later.
 export function inStep(pair: Service[]) {
@@ -45,6 +43,9 @@ export function inStep(pair: Service[]) {
   }
   return () => [...said.values()].every(({ rev, seen }) => rev !== undefined && rev === seen);
 }
+
+// Sable, a builder on Studio, and Iris, a reviewer on Laptop. Each has one
+// session, at home. Only Studio has routes between their roles.
 export async function own(t: TestContext, codex?: Parameters<typeof twoMachines>[1]) {
   const pair = await twoMachines(t, codex);
   const { host, away } = pair;
