@@ -1950,3 +1950,89 @@ Still open: a folder name from a paired computer is cut at 200 characters before
 `eyJ-` makes the mask slow, and the shared list of shapes misses some secrets.
 
 Next permitted step: the merge into `epic/ar11`, then step 3 on top of it.
+
+## 2026-12-25 · AR11.5 step 3: messages and resumes from a remote browser
+
+Scope: the third step of #50, on `feat/ar11-50-step3-messages`, for `epic/ar11`. Step 2 is built at the
+same time on another branch. Nothing in the shipped program turns remote access on.
+
+- A message that the operator writes in a remote browser starts no stopped chain again. It gives no
+  agent more messages, to other agents or to the operator, and wakes nobody past a wake limit. Within
+  the limits it wakes a chat like any other message.
+- A resume from a remote browser, of one agent or of everything, starts no stopped chain again. Messages
+  that waited for the resume leave as before. At the machine messages and resumes do what they did.
+- The service tells the two apart by the id of the action, which begins with `relay:` for a remote
+  browser. The stored message keeps it, so this also holds after a restart. No table has changed.
+- A plain message is free in the rule now. It stays at the machine when one of its readers is a chat on
+  another computer, when nobody knows where a reader is, and for a role that no agent with a running
+  working session holds.
+- A role can move while a message waits for it. When it moves to a chat on the operator's other
+  computer, the message ends as "unsupported" with the reason. It would arrive there as his own message and
+  lift limits.
+- `role.ts` reads from the store where an agent is. Before, its caller had to say it.
+
+An agent that has written to the operator as often as it may cannot answer a message from a remote
+browser. He has to write to an agent at the machine, resume one there or let the agents go on.
+
+A message from afar can stand behind one that waits for the link to the other computer. Then it is
+shown as waiting too, and ends when its turn comes. It never leaves.
+
+Checks: both typechecks pass, all 573 `ar11` tests and all 1,236 unit tests of the dashboard. In the full
+root suite 1,817 of 1,818 passed, none skipped. The one that failed, "at most 64 texts are open on one
+machine, and the next ones wait here", reached its time limit. Its file alone passes, 25 of 25. After these runs only a comment
+in `provider.ts` changed. 27 planted faults, one at a time in a copy of the built files, each made a test fail.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program,
+because nothing joins them yet.
+
+The page does not know yet that a role whose holder has ended counts as held by nobody. It calls such a
+message free, and the service refuses it. That line is in the part of the shared file that step 2 changes.
+
+Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 3: the fixes after the review
+
+Scope: the review of `ab3110f` and a second reading by another model, on the same branch.
+
+- Messages from a remote browser have places of their own: ten may wait for one agent, from all remote
+  browsers together. Before, they shared the 50 places of the machine. Whoever held the phone could fill
+  those without a proof, and then a message at the machine failed and woke nobody. Ten is the number that
+  the operator's other computers have, because this is also the operator away from the machine.
+- A freeze at the machine that the message service did not follow could start stopped chains when it was
+  repeated after a resume from a remote browser. Now the chains stay stopped when the last freeze or
+  resume came from there. They also stay stopped when the repeated action itself came from there, so
+  a free repeat never finishes a resume of the machine.
+- New tests use ids as the page makes them. They also cover an answer, a message that asks for a receipt,
+  one with a task, one to a role at a wake limit, a group of three and a repeat without a receipt.
+
+After a fault in the store, a resume at the machine can read "Resumed work" while the chains stay stopped,
+because a repeat from a remote browser finished it. The page still shows those chains. A message at the
+machine, a resume of one agent, a freeze and a resume, or "Let them go on" starts them.
+
+A message that the operator wrote at the machine keeps its power to lift limits while it waits, also when
+a resume from a remote browser lets it go. It is his own message, and that resume costs a proof.
+
+Checks: both typechecks pass and all 577 `ar11` tests. 29 files on messages, chains, limits, waking and
+other computers, run one at a time, pass with 612 of 612. In the run of the dashboard's unit tests 1,235
+of 1,236 passed. The one that failed, "a change arrives as a delta, and a gap is closed with a fresh view",
+did not find its text in time. Its file alone passes, 22 of 22, and no page has changed. 53 planted faults
+were each caught, one of them only after a test was corrected. Not run after these fixes: the full root
+suite. It follows once step 2 is merged. Also not run: a browser, a real passkey, the browser checks, Windows.
+
+Next permitted step: merge step 2 into this branch, then the full root suite.
+
+## 2026-12-25 · AR11.5 step 3: joined with step 2
+
+Scope: `epic/ar11` at `f6bc222`, with step 2 and the enrolment of part 4, merged into the branch of step 3.
+
+- A remote browser is told that messages are available. Those to another computer and those with a likely
+  secret stay at the machine.
+- The page now counts a role as held by nobody once the working session of its primary is over, as the
+  service does. Before, it called a message to that role free and the service refused it.
+- The tests of step 2 no longer say where an agent is, because `role.ts` reads it from the store.
+
+Checks: both typechecks pass, all 765 `ar11` tests, all 1,241 unit tests of the dashboard and all 2,010 tests
+of the full root suite, none skipped. Three planted faults in the new fact each failed an assertion. Not run:
+a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program.
+
+Next permitted step: the review of the fixes to step 3.

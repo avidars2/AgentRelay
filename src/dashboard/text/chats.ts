@@ -56,6 +56,7 @@ const reasons = {
   unsaid: "The other computer has not said over this link that both are your own. The message is sent when it has.",
   unsaidThere: "The computer of its sender has not said over this link that both are your own. It is handed over when it has.",
   frozenBack: "This computer or the other one is frozen. The answer goes there after a resume.",
+  fromAfar: "Not sent. You wrote it in a remote browser, and this agent is on another computer, where it could lift limits. Write it at the machine.",
   nameless: "Not sent. It is not known any more which message of yours from the other computer this answers. You can read it here.",
   readerOver: "Not handed over. The working session of this chat has ended on its own computer.",
   notOwn: "Not sent. That computer is not marked as your own any more.",
@@ -391,6 +392,10 @@ export function createMachineChats({ db, devices, rules, kinds, own, ownTasks, s
     submit({ delivery, agent, sender, copy, text }: Outbound): Submission {
       const refusal = never(sender, agent, copy);
       if (refusal !== null) return { state: "unsupported", reason: refusal };
+      // The rule for a remote browser refuses it for a chat of another computer, but a role can
+      // move while it waits. It would leave as his text, and start chains and wake chats there.
+      // It does not wait, because nothing would ever release it.
+      if (sender === "operator" && messages?.read(delivery.split(":")[0]!)?.fromAfar) return { state: "unsupported", reason: reasons.fromAfar };
       const why = whyNot(agent, sender);
       const wait = (reason: string): Submission => {
         blocked.set(agent, reason);

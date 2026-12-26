@@ -139,9 +139,11 @@ export function openStore(db: DatabaseSync) {
     WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
   const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
-  const open = prepare<{ operator: number; own: number; agents: number; copies: number; sender: number; senderCopies: number }>(`SELECT
-      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator' AND m.operation NOT LIKE 'own:%') AS operator,
+  // GLOB, because LIKE ignores case, and RELAY:1 is an id of the machine.
+  const open = prepare<{ operator: number; own: number; afar: number; agents: number; copies: number; sender: number; senderCopies: number }>(`SELECT
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator' AND m.operation NOT LIKE 'own:%' AND m.operation NOT GLOB 'send:relay:*') AS operator,
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator' AND m.operation LIKE 'own:%') AS own,
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator' AND m.operation GLOB 'send:relay:*') AS afar,
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender <> 'operator') AS agents,
       COUNT(*) FILTER (WHERE d.copy = 1) AS copies,
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = ?2) AS sender,

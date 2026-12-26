@@ -86,7 +86,7 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
     return row?.host ? false : row?.connected === true ? freezes.get(machine) ?? false : null;
   });
   const role = createRoleFacts({ db, clock, trusted, frozenAt,
-    elsewhere: to => page().elsewhere(to), wakeOf: agent => page().wakeOf(agent), numberOf: name => page().numberOf(name), restarts: () => page().restarts() });
+    wakeOf: agent => page().wakeOf(agent), numberOf: name => page().numberOf(name), restarts: () => page().restarts() });
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady, ...more });
   const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
   t.after(() => access.stop());
@@ -164,11 +164,10 @@ const judged = (body: object, facts: Partial<Facts> = {}) => moveOf(body as Inte
 
 test("there are 61 moves, and each one has the need that was decided", () => {
   assert.equal(moves.length, 61);
-  assert.deepEqual(needing("nothing").sort(), ["cancel", "correct", "create", "deny", "freeze_on", "handoff_same", "pause_on", "revoke"]);
+  assert.deepEqual(needing("nothing").sort(), ["cancel", "correct", "create", "deny", "freeze_on", "handoff_same", "message", "pause_on", "revoke"]);
   assert.deepEqual(needing("proof").sort(), ["approve", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "pause_off"]);
-  assert.equal(needing("machine").length, 47);
-  // A plain message is there only until the step that takes its effects away.
-  assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), ["message"]);
+  assert.equal(needing("machine").length, 46);
+  assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), []);
   assert.deepEqual(Object.keys(whyMachine).filter(move => remoteNeeds[move as Move] !== "machine"), []);
 });
 
@@ -277,7 +276,7 @@ test("each of the 61 moves passes the door only in its own way, and nothing else
     ran(await far.prove(far.text(bodies[move]())), move);
     answers.push(move);
   };
-  for (const move of ["deny", "create", "correct", "cancel", "handoff_same", "pause_on", "revoke"] as const) await free(move);
+  for (const move of ["deny", "create", "correct", "cancel", "handoff_same", "message", "pause_on", "revoke"] as const) await free(move);
   assert.deepEqual([f.row(ids.going).owner, f.row(ids.denying).hold, f.row(ids.old).phase], [ids.moss, "blocked", "cancelled"]);
   // Moss is paused now and has tier B. The looser target counts first.
   assert.equal(far.move(bodies.handoff_looser()), "handoff_looser");

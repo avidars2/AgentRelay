@@ -41,8 +41,9 @@ export const remoteNeeds = {
   later_end: "proof", earlier_end: "machine", session_unknown: "machine",
   revoke: "nothing", create: "nothing", correct: "nothing", cancel: "nothing",
   handoff_same: "nothing", handoff_stopped: "proof", handoff_looser: "proof", handoff_unknown: "machine",
-  // At the machine until a message from afar lifts no limit any more.
-  message: "machine", message_elsewhere: "machine", message_secret: "machine",
+  // A message from afar lifts no limit here. On another computer of the operator it could, so
+  // one to an agent there stays at the machine, and so does one to a role that nobody holds.
+  message: "nothing", message_elsewhere: "machine", message_secret: "machine",
   grant: "machine", tier_higher: "machine", tier_lower: "machine", route_looser: "machine", route_stricter: "machine",
   role_primary: "machine", role_other: "machine", replace: "machine",
   deliver: "machine", interrupt: "machine", retire: "machine",
@@ -149,9 +150,13 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
         nameOf(view.agents.find(item => item.primary && item.role === "builder")?.id ?? null)].some(isHidden) } : null;
     },
     // The view does not say which computer knows how to lift no limit.
-    elsewhere: to => to.kind === "agent" ? place(to.id)
-      : to.kind === "group" ? to.ids.every(id => place(id) === "no") ? "no" : "yes"
-        : place(view.agents.find(item => item.primary && item.role === to.role)?.id),
+    elsewhere(to) {
+      if (to.kind === "agent") return place(to.id);
+      if (to.kind === "group") return to.ids.every(id => place(id) === "no") ? "no" : "yes";
+      // Nobody holds a role once the working session of its primary is over, as in the service.
+      const holder = view.agents.find(item => item.primary && item.role === to.role);
+      return holder?.session && holder.session.expires > now ? place(holder.id) : "yes";
+    },
     wakeOf: id => agent(id)?.wake ?? null,
     numberOf: name => (name === "wake_total" ? view.waking?.total.perHour
       : name === "chain" ? view.chains?.limit : view.chains?.perAgent) ?? null,
@@ -162,8 +167,7 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
 const tier = "It decides how much agents may do without asking you.", chat = "It decides which chat directs or takes the work.";
 const limits = "These limits hold agents back while you are away.", trust = "Trust in a computer is given, changed and taken away only there.";
 const words = "They tell every chat with that role what to do.", settling = "Settling this task is not open to a remote browser yet.";
-// Why a move is only at the machine, for the page. "There" is the machine. A plain message has
-// no reason, because it stays there only until a message from afar lifts no limit.
+// Why a move is only at the machine, for the page. "There" is the machine.
 export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   grant: "A new working session gives a chat access. Start it there.",
   tier_higher: tier, tier_lower: tier, route_looser: tier, route_stricter: tier,

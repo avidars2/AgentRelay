@@ -6,8 +6,9 @@ import { isHidden } from "../../../dashboard/src/shared/secret.js";
 // The stored facts that the rule for a remote browser asks for. They are read from the shared
 // database at each question, without a transaction, and nothing is kept. Null means not known,
 // and the rule then takes the stricter move. Whoever creates this has opened the tables of the
-// task service, the working sessions and the operator's own computers before.
-export function createRoleFacts({ db, clock, trusted, frozenAt, elsewhere, wakeOf, numberOf, restarts }: {
+// task service, the working sessions, the operator's own computers and the kinds of agents
+// before.
+export function createRoleFacts({ db, clock, trusted, frozenAt, wakeOf, numberOf, restarts }: {
   db: DatabaseSync;
   // The clock of the working sessions, which never goes back.
   clock: () => number;
@@ -18,7 +19,7 @@ export function createRoleFacts({ db, clock, trusted, frozenAt, elsewhere, wakeO
   // frozen the task service refuses every handoff.
   frozenAt(machineId: string): boolean | null;
   // Asked of the parts that own them.
-  elsewhere: Facts["elsewhere"]; wakeOf: Facts["wakeOf"]; numberOf: Facts["numberOf"]; restarts: Facts["restarts"];
+  wakeOf: Facts["wakeOf"]; numberOf: Facts["numberOf"]; restarts: Facts["restarts"];
 }): { facts(): Facts; policy(): number } {
   const agent = db.prepare(`SELECT g.role, g.tier, g.expires, s.machine, s.paused, c.paused AS home FROM task_grants AS g
     LEFT JOIN dash_sessions AS s ON s.session = g.session LEFT JOIN dash_own_chats AS c ON c.session = g.session WHERE g.session = ?`);
@@ -32,6 +33,14 @@ export function createRoleFacts({ db, clock, trusted, frozenAt, elsewhere, wakeO
   // Whom an approval page can name: who asks and who gets the task. A name stays when the access goes.
   const names = db.prepare(`SELECT asked.value AS id, s.name FROM json_each(?) AS asked LEFT JOIN dash_sessions AS s ON s.session = asked.value
     UNION ALL SELECT p.session, s.name FROM task_primaries AS p LEFT JOIN dash_sessions AS s ON s.session = p.session WHERE p.role = 'builder'`);
+  // A client joined on this computer, and a guest gets its messages from this service. Any other
+  // agent is a chat on another computer, or nobody knows.
+  const kind = db.prepare("SELECT k.kind FROM task_grants AS g JOIN dash_text_kinds AS k ON k.session = g.session WHERE g.session = ?");
+  const isHere = (id: string | undefined) => id !== undefined && ["client", "guest"].includes(String(kind.get(id)?.kind));
+  // Who gets a message for a role now. A holder whose working session has ended is none: the
+  // message would wait, and nobody knows who holds the role next.
+  const holder = db.prepare(`SELECT p.session FROM task_primaries AS p JOIN task_grants AS g ON g.session = p.session
+    WHERE p.role = ? AND g.role = p.role AND g.expires > ?`);
   const version = db.prepare("SELECT version FROM task_policy WHERE singleton = 1");
 
   return {
@@ -39,7 +48,13 @@ export function createRoleFacts({ db, clock, trusted, frozenAt, elsewhere, wakeO
     facts() {
       const now = clock();
       return {
-        now, elsewhere, wakeOf, numberOf, restarts,
+        now, wakeOf, numberOf, restarts,
+        // Never "keeps_limits": no computer can say yet that such a message lifts no limit there.
+        elsewhere(to) {
+          const readers = to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids
+            : [holder.get(to.role, now)?.session as string | undefined];
+          return readers.length > 0 && readers.every(isHere) ? "no" : "yes";
+        },
         // The service stores 0 once it has seen the end. Before that the end itself is there.
         endOf(id) { const row = agent.get(id); return row ? Number(row.expires) : null; },
         agentOf(id) { const row = agent.get(id); return row ? { role: row.role as Role, tier: row.tier as Tier } : null; },

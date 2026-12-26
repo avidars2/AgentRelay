@@ -43,7 +43,8 @@ export interface MessageProvider {
   send(intent: Extract<Intent, { kind: "message" }>, recipients: string[]): Promise<Delivery[]>;
   // Same bounds, filters and opaque cursor as the workspace history.
   history(query: HistoryQuery): HistoryPage;
-  freeze(enabled: boolean): void;
+  // keepChains: a resume leaves the chains stopped that a limit has stopped.
+  freeze(enabled: boolean, keepChains?: boolean): void;
   onChange(listener: () => void): () => void;
 }
 

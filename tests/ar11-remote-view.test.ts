@@ -82,7 +82,7 @@ async function doors(t: TestContext, f: Service, more: Partial<DoorOptions> = {}
   t.after(() => db.close());
   const { clock } = f.app.sessions, page = () => factsOfView(f.view(), clock());
   const role = createRoleFacts({ db, clock, trusted: machine => f.machine(machine)?.host === true, frozenAt: machine => f.machine(machine)?.host ? false : null,
-    elsewhere: to => page().elsewhere(to), wakeOf: agent => page().wakeOf(agent), numberOf: name => page().numberOf(name), restarts: () => page().restarts() });
+    wakeOf: agent => page().wakeOf(agent), numberOf: name => page().numberOf(name), restarts: () => page().restarts() });
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady });
   const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers,
     bounds: { ...defaults, queueBytes: 1e9, maxHistory: 1e6 } });
@@ -233,7 +233,7 @@ test("a remote browser is told what each move needs, and a kind that is only at 
     assert.equal(can.available, moves.some(move => (remoteNeeds as Record<Move, string>)[move] !== "machine"), kind);
     if (!can.available) assert.match(can.reason, /^Only at the machine\./);
   }
-  assert.deepEqual(kinds.filter(kind => seen.capabilities[kind]!.available).sort(), ["cancel", "correct", "create", "decide", "freeze", "handoff", "pause", "revoke", "session"]);
+  assert.deepEqual(kinds.filter(kind => seen.capabilities[kind]!.available).sort(), ["cancel", "correct", "create", "decide", "freeze", "handoff", "message", "pause", "revoke", "session"]);
   // What the service cannot do itself stays so, with its own reason, and what is missing stays missing.
   const some = forRemote({ ...provider.snapshot(), capabilities: { freeze: { available: false, reason: `No ${secret}` }, tier: { available: false, reason: "Not here" } } });
   assert.deepEqual(some.capabilities, { freeze: { available: false, reason: `No ${maskMark}` }, tier: { available: false, reason: "Only at the machine. It decides how much agents may do without asking you." } });
@@ -260,7 +260,7 @@ test("every text that the rule reads of a task is one that is masked, and the ot
   await f.step(one, "accept", taskId);
   const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
   t.after(() => db.close());
-  const facts = createRoleFacts({ db, clock: f.app.sessions.clock, trusted: () => true, frozenAt: () => false, elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined });
+  const facts = createRoleFacts({ db, clock: f.app.sessions.clock, trusted: () => true, frozenAt: () => false, wakeOf: () => null, numberOf: () => null, restarts: () => undefined });
   const hidden = () => facts.facts().taskOf(taskId)!.hidden;
   const { snapshot, version } = db.prepare("SELECT snapshot, version FROM task_history WHERE task_id=? ORDER BY version DESC LIMIT 1").get(taskId) as { snapshot: string; version: number };
   const store = (job: object) => { db.prepare("UPDATE task_history SET snapshot=? WHERE task_id=? AND version=?").run(JSON.stringify(job), taskId, version); };
