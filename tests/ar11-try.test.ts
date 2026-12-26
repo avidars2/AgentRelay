@@ -652,10 +652,36 @@ test("nothing that ships names the starter, and only the starter turns remote ac
   assert.deepEqual(shipped.filter(file => /["'`/]try\/|["'`]try["'`]/.test(read(file))), []);
   // Who gives the assembly its option, who lets a page at localhost be the remote one, and who takes
   // the real store.
-  const all = [...shipped, ...listed("try")], naming = (what: RegExp) => all.filter(file => what.test(read(file).replace(/^\s*\/\/.*$/gm, "")));
+  const all = [...shipped, ...listed("try")], page = listed(join("dashboard", "src"));
+  const naming = (what: RegExp, files = all) => files.filter(file => what.test(read(file).replace(/^\s*\/\/.*$/gm, "")));
   const start = join("try", "start.ts"), remote = join("src", "dashboard", "remote"), assembly = join("src", "dashboard", "assembly.ts");
   assert.deepEqual(naming(/\bassemble\(/), [assembly, join("src", "dashboard.ts"), start].sort());
-  assert.deepEqual(naming(/\bremoteAccess\b/), [assembly, start]);
+  // On the side of the service. The page calls its own request to the route of remote access by the same word,
+  // and that request can turn access on, but only where the assembly was given the option. That the shipped
+  // program has no such route and answers 404 is proven in ar11-link-closed.test.ts, by "the shipped program
+  // runs in every way without remote access".
+  assert.deepEqual(naming(/\bremoteAccess\b/, all.filter(file => !page.includes(file))), [assembly, start]);
+  // That can never be the option: no file of the page reaches one outside the dashboard, however it is
+  // named. One test compares the rules of the preview with those of the service.
+  const outside = page.flatMap(file => [...read(file).matchAll(/["'`](\.{1,2}\/[^"'`]*)["'`]/g)].map(([, to]) => join(file, "..", to!)).filter(to => !to.startsWith(join("dashboard", "/"))).map(to => [file, to]));
+  assert.deepEqual(outside, [[join("dashboard", "src", "preview", "rules.test.ts"), join("src", "task-policy")]]);
+  // Nor under another name: whatever is no path is a package of the dashboard or a part of Node, and its
+  // configuration gives no name to a folder. Every package is a version from the registry.
+  const board = (name: string) => read(join("dashboard", name)), own = JSON.parse(board("package.json")) as Record<string, unknown> & { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  const packages = { ...own.dependencies, ...own.devDependencies };
+  const bare = page.flatMap(file => [...read(file).matchAll(/(?:\bfrom|\bimport|\b(?:import|require)\()\s*["']([^."'\s][^"'\s<>(){};,]*)["']/g)].map(([, name]) => name!));
+  assert.ok(bare.length > 100);
+  assert.deepEqual([...new Set(bare)].filter(name => !name.startsWith("node:") && !Object.keys(packages).some(known => name === known || name.startsWith(`${known}/`))), []);
+  assert.deepEqual(Object.values(packages).filter(version => !/^\d+\.\d+\.\d+$/.test(version)), []);
+  assert.deepEqual(Object.keys(own).sort(), ["dependencies", "devDependencies", "engines", "name", "private", "scripts", "type", "version"]);
+  assert.deepEqual(readdirSync("dashboard").filter(name => /^(vite|vitest|tsconfig|jsconfig)\b/.test(name)).sort(), ["tsconfig.json", "vite.config.ts"]);
+  const { compilerOptions, ...others } = JSON.parse(board("tsconfig.json")) as { compilerOptions: Record<string, unknown> };
+  assert.deepEqual(others, { include: ["src", "e2e", "*.ts"] });
+  assert.deepEqual(Object.keys(compilerOptions).sort(), ["jsx", "module", "moduleResolution", "noEmit", "noUncheckedIndexedAccess", "skipLibCheck", "strict", "target", "types"]);
+  const vite = board("vite.config.ts").replace(/^\s*\/\/.*$/gm, "");
+  assert.deepEqual(vite.match(/^import .*$/gm), ['import { defineConfig } from "vitest/config";', 'import react from "@vitejs/plugin-react";', 'import tailwindcss from "@tailwindcss/vite";']);
+  assert.deepEqual([vite.match(/^  \w+/gm), vite.match(/plugins: .*/g)], [["  plugins", "  server", "  test"], ["plugins: [react(), tailwindcss()],"]]);
+  assert.doesNotMatch(vite, /alias|resolve|\.\.\//);
   assert.deepEqual(naming(/\blocalPage\b/), [join(remote, "join.ts"), join(remote, "state.ts"), start]);
   assert.deepEqual(naming(/\blocalPage: true\b/), [start]);
   assert.deepEqual(listed("try").filter(file => /platformCredentialStore/.test(read(file))), [join("try", "main.ts")]);

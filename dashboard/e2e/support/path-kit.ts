@@ -48,11 +48,13 @@ async function startPrograms() {
   try {
     await answer();
     let at = await tell("start");
+    // Every address that this service had. A page from before a restart goes on asking the old one.
+    const origins = [at.origin];
     return {
       tell, end,
-      get at() { return at; },
+      get at() { return at; }, origins,
       // As when the computer starts again. The store keeps what it has, and so does the folder.
-      async restart() { await tell("stop"); at = await tell("start"); }
+      async restart() { await tell("stop"); at = await tell("start"); origins.push(at.origin); }
     };
   } catch (error) {
     await end();
@@ -108,7 +110,7 @@ export const test = base.extend<Kit>({
     expect(problems).toEqual([]);
   },
   machine: async ({ browser, programs, problems }, use) => {
-    const context = await watched(browser.newContext(), problems, () => [programs.at.origin]);
+    const context = await watched(browser.newContext(), problems, () => programs.origins);
     const page = await context.newPage();
     // The proof of the sign-in is only in the memory of the page. It is taken from its own requests.
     let proof = "";

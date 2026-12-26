@@ -2985,6 +2985,14 @@ Checks after that: both typechecks, the 7 tests of the browser run, all 2,430 te
 `ar11`, none skipped, and all 1,460 unit tests of the dashboard. 21 more planted faults: 19 were caught, one only
 made a test hang and is caught since the test was fixed, and one makes no difference because a second guard holds.
 
+**With steps 5b, 5c and 6c merged in.** The page has its own `remoteAccess`, a request to the route of remote access. So
+the test of the gate keeps its exact list for the service, and shows that no file and no configuration of the page
+leads outside the dashboard. The browser run looks for the new words of the phone. Checks: both typechecks, 7 of 7 of
+the browser run and 2,467 of 2,467 root tests. Three planted faults were each caught.
+
+The form in Settings takes no address at `http://localhost`, so the first try cannot be done by clicks yet. The second half
+changes that, for the starter alone.
+
 Not run: the real credential store, a real passkey, Safari, Firefox, Windows. No browser was enrolled in this run.
 
 Next permitted step: the review of this half. The second half needs the pages in Settings and on the phone.

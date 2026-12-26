@@ -1,7 +1,7 @@
 // #49, step 7d, the first half: what of the whole path works before the pages for it are in. Each
 // step that a page will do later is marked STAND-IN here and in support/path-kit.ts. See path.config.ts for how
 // to run it.
-import { remoteText } from "../src/live/remote/source";
+import { notAddedTitle } from "../src/shell/remote-words";
 import { connection, expect, passkeyOf, test, type Programs } from "./support/path-kit";
 
 const link = (programs: Programs) => expect.poll(() => programs.tell("link"), { timeout: 30_000 });
@@ -16,7 +16,7 @@ test("the phone gets the page from the real relay under its policy and hears tha
   const policy = answer!.headers()["content-security-policy"]!;
   expect(policy).toContain(`connect-src ${programs.at.relayAddress};`);
   expect(policy).toContain("frame-ancestors 'none'");
-  await expect(page.getByText(remoteText.notEnrolled)).toBeVisible();
+  await expect(page.getByRole("heading", { name: notAddedTitle.none })).toBeVisible();
   // It has nothing of the workspace, and it stored nothing.
   await expect(page.getByText("Practice workspace")).toHaveCount(0);
   expect(await page.evaluate(async () => [(await indexedDB.databases()).length, localStorage.length, document.cookie])).toEqual([0, 0, ""]);
@@ -29,7 +29,7 @@ test("Off and On end and make the link, and the page of the relay stays", async 
   // STAND-IN (5b): the switch.
   expect(await machine.ask({ do: "off" })).toEqual({ ok: true, saved: true });
   expect((await machine.read()).link).toBe("none");
-  await expect((await phone.open()).getByText(remoteText.notEnrolled)).toBeVisible();
+  await expect((await phone.open()).getByRole("heading", { name: notAddedTitle.none })).toBeVisible();
   // Longer than the last words and the first wait for another try.
   await machine.page.waitForTimeout(4_000);
   expect(await programs.tell("link")).toBe("none");
@@ -91,7 +91,7 @@ test("after a restart of the service remote access is back by itself, and after 
   // Nobody has signed in at the machine since.
   await link(programs).toBe("connected");
   expect(programs.at.page).toBe(page);
-  await expect((await phone.open()).getByText(remoteText.notEnrolled)).toBeVisible();
+  await expect((await phone.open()).getByRole("heading", { name: notAddedTitle.none })).toBeVisible();
   await machine.signIn();
   const after = await machine.read();
   expect([after.mode, after.open, after.link, after.workspace, after.epoch]).toEqual(["on", true, "connected", before.workspace, before.epoch]);
@@ -105,7 +105,7 @@ test("after a restart of the service remote access is back by itself, and after 
 test("the virtual passkey answers at the address of the practice relay, under its policy", async ({ machine, phone }) => {
   await machine.setUpAndTurnOn();
   const page = await phone.open();
-  await expect(page.getByText(remoteText.notEnrolled)).toBeVisible();
+  await expect(page.getByRole("heading", { name: notAddedTitle.none })).toBeVisible();
   const passkey = await passkeyOf(page);
   // STAND-IN (6c): the page itself will ask for these two. The service sees nothing of them here.
   const use = () => page.evaluate(async () => {
