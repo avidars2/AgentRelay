@@ -483,14 +483,14 @@ test("a cancel while the other computer is asked to come frees the way to it at 
   await until(() => one.running.port.ready(to), "the free way");
 });
 
-test("after everything went the sender goes on asking, also when more than three answers in a row got lost", long, async t => {
+test("after everything went the sender goes on asking, also after more than three tries in a row without an answer", long, async t => {
   const { one, id, talking, next } = await allSent(t);
   talking.say({ op: "stop", code: "stopped" });
   for (let n = 0; n < 5; n++) {
     await broken(one, id);
     const asked = await next();
     assert.deepEqual(await asked.hear(), { op: "ask", id });
-    asked.socket.destroy();
+    asked.say({ op: "no", code: "crowded" });
   }
   await broken(one, id);
   const last = await next();
