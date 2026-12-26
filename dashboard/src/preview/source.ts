@@ -4,7 +4,8 @@ import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOp
 import { previewCover } from "./cover";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
-import { isOvertaken, mayFromAfar } from "../shared/from-afar";
+import { countFromAfar } from "./chats";
+import { isOutdated, mayFromAfar } from "../shared/from-afar";
 import type { CoveringSource } from "../shared/cover";
 import type { Prepared, Prover, ProvingSource, Touched } from "../shared/proof";
 import { changedMeanwhile, remoteProofNeeded } from "../shared/remote-role";
@@ -33,8 +34,9 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
   // What the service sends to a remote browser. The choice at the machine can only make it stricter here.
   const isStricter = () => remote === "stricter" || !!state.view.remoteView?.stricter;
   const sent = () => isStricter() ? stricterSent : plainSent;
-  const copyOf = (view: WorkspaceView) => structuredClone(remote === null ? view
-    : sent().view({ ...view, remoteView: { ...view.remoteView, stricter: isStricter() } }));
+  const counted = (view: WorkspaceView) => typeof view.waitingFromAfar === "number" ? { ...view, waitingFromAfar: countFromAfar(state) } : view;
+  const copyOf = (view: WorkspaceView) => structuredClone(remote === null ? counted(view)
+    : sent().view({ ...counted(view), remoteView: { ...view.remoteView, stricter: isStricter() } }));
   let shown = copyOf(state.view);
 
   function schedule() {
@@ -101,7 +103,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
       const denied = (message: string) => ({ covered: false, outcome: { status: "denied", code: "forbidden", message } as Outcome });
       const refused = refusal(intent, true);
       if (refused) return { covered: false, outcome: refused };
-      if (policyVersion !== state.view.policyVersion || isOvertaken(intent, state.view, state.view)) return denied(changedMeanwhile);
+      if (policyVersion !== state.view.policyVersion || isOutdated(intent, state.view, state.view)) return denied(changedMeanwhile);
       return covers(intent) ? { covered: true, outcome: act(intent, true) } : denied(remoteProofNeeded);
     }
   });
@@ -126,7 +128,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
       const seen = copyOf(state.view), refused = refusal(intent, true);
       if (refused && refused.status !== "confirmed") return { refused: refused.message };
       // A receipt is not asked here, as in the service.
-      if (isOvertaken(intent, seen, seen)) return { refused: changedMeanwhile };
+      if (isOutdated(intent, seen, seen)) return { refused: changedMeanwhile };
       const mine = request = {}, asked = structuredClone(intent), until = performance.now() + proofMs;
       const stands = () => request === mine && online && performance.now() < until;
       let ended = false;
@@ -138,7 +140,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
           await null;
           if (ended) return { status: "untouched", message: "The prompt was closed." };
           if (!online) return lostService();
-          if (isOvertaken(asked, seen, copyOf(state.view))) return { status: "denied", code: "forbidden", message: changedMeanwhile };
+          if (isOutdated(asked, seen, copyOf(state.view))) return { status: "denied", code: "forbidden", message: changedMeanwhile };
           const refused = refusal(asked, true), minutes = minutesFor(asked);
           if (refused) return refused;
           if (minutes > 0) covering.begin(minutes);

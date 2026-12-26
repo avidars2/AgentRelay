@@ -135,9 +135,20 @@ export function setTextWait(state: State, { hours, failing }: Body<"text_wait">)
     old ? ` ${texts} failed because of this.` : ""}`, null);
 }
 
-export function chainResume(state: State) {
+const waitingFromAfar = ({ view, afar }: State) => view.messages.filter(({ id, deliveries }) => afar.includes(id) && deliveries.some(item => item.state === "queued"));
+export const countFromAfar = (state: State) => waitingFromAfar(state).length;
+
+// waiting: how many messages from there a remote browser was told of. Those may wake their chats now.
+export function chainResume(state: State, { waiting }: Body<"chain_resume">, afar: boolean) {
+  need(afar === (waiting !== undefined), "invalid", "This page did not say how many messages it lets go. Load it again, then try again. Nothing changed.");
+  const found = afar ? waitingFromAfar(state) : [], n = found.length;
+  need(n <= (waiting ?? 0), "stale", `${n} ${n === 1 ? "message that you wrote in a remote browser waits" : "messages that you wrote in a remote browser wait"} now, more than this page said. Look at the latest state and decide again.`);
+  const fresh = found.filter(({ id }) => !state.letGo.includes(id));
+  state.letGo.push(...fresh.map(({ id }) => id));
   letGoOn(state);
-  return recordAuthority(state, "chain_resume", "Agents may go on writing to each other. All chains start again.", null);
+  if (fresh.length) refreshWaiting(state);
+  return recordAuthority(state, "chain_resume", `Agents may go on writing to each other. All chains start again.${fresh.length
+    ? ` ${fresh.length} waiting ${fresh.length === 1 ? "message" : "messages"} that you wrote in a remote browser may pass a wake limit.` : ""}`, null);
 }
 
 function changed(state: State, action: string, summary: string) {

@@ -2,6 +2,7 @@
 // one of the service, asked with the facts of the view. It only labels buttons: the service decides.
 import type { Capability, IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts.js";
 import type { Method } from "./proof.js";
+import { mostNamed } from "./remote-parts.js";
 import { changedMeanwhile, factsOfView, machineOnly, moveOf, remoteProofNeeded, ruleOf, type Move } from "./remote-role.js";
 
 // proof: the move, when it costs one. covered: an earlier proof can be enough for it. alone: why it never is.
@@ -39,11 +40,20 @@ const whyProof: Partial<Record<Move, string>> = {
 export const proofName = (method: Method | null) => method === null ? "your passkey or password" : `your ${method}`;
 export const proofText = (move: Move, method: Method | null) => `This needs ${proofName(method)}.${whyProof[move] ? ` ${whyProof[move]}` : ""}`;
 
+// How many messages from remote browsers wait. Null when it is not known: the view does not say it,
+// or says something that is no such number. That is never taken for none.
+export const waitsFromAfar = ({ waitingFromAfar: n }: WorkspaceView) =>
+  typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= mostNamed ? n : null;
+
 // The rules or the task are other ones than the action names, so the service would refuse it after
 // the touch.
-export const isOvertaken = (body: IntentBody, seen: WorkspaceView, view: WorkspaceView) =>
+export const isOutdated = (body: IntentBody, seen: WorkspaceView, view: WorkspaceView) =>
   ("policyVersion" in body ? body.policyVersion : seen.policyVersion) !== view.policyVersion ||
   ("taskVersion" in body && view.tasks.find(task => task.id === body.taskId)?.version !== body.taskVersion);
+// Or it names a number of waiting messages, and another one holds now. He has to see that one first.
+// The number of the action itself, because the one of a retry is from before this view.
+export const isOvertaken = (body: IntentBody, seen: WorkspaceView, view: WorkspaceView) => isOutdated(body, seen, view) ||
+  (body.kind === "chain_resume" && body.waiting !== undefined && body.waiting !== waitsFromAfar(view));
 // The service does not say which of the two this browser has.
 export const inOwnWords = (outcome: Outcome, method: Method | null): Outcome => outcome.status === "denied" && asksForProof(outcome.message)
   ? { ...outcome, message: outcome.message.replace(proofName(null), proofName(method)) } : outcome;
