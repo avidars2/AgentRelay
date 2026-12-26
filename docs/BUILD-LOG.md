@@ -2917,3 +2917,6 @@ which is one more statement (62 for a send, 97 for a wait that gets a text).
 "Let them go on" now stands beside the message box of a remote browser, with the number, and works there with a proof. The action names the
 number that the dialog shows. If the number moves meanwhile, the dialog stops and asks again with the new one. Without a known number the
 button stays off.
+
+After two reviews: a retry is compared by the number that it names itself, so it does not go out when another number waits now. A tier whose
+stored origin is damaged or missing is not known. The dialog says why messages can wait on, and what a freeze holds.
