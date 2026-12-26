@@ -300,7 +300,8 @@ from being used, for all Codex chats.
 - **What is not noticed:** a folder that was moved or renamed after the chat worked there.
 - **Chats from before this version:** a chat whose access was revoked before the update is not covered, because its folder was never stored. One that still has access is
   covered from its next connection.
-- **A chat in `/`:** the connector names no folder when it runs there, so nothing is protected for such a chat.
+- **A chat in `/`:** the connector names no folder when it runs there, so nothing is protected for such a chat. On Windows the same holds for
+  the root of the drive with the home folder, such as `C:\`. The root of another drive counts as a folder.
 
 **A program named with its full path** gets no check itself. It is the operator's word. That word does not cover what the PATH leads
 to: it is filtered as for a found program, and what runs a script gets the same checks. So also right after a restart, before any
@@ -319,8 +320,11 @@ Codex chat the one that wakes it. The paths go to the signed-in page only, not t
 remote computer. Name the path there. An update can move the program inside the extension. Then the page says so,
 and an older extension that is still on the disk does not take its place.
 
-**Windows.** Built and never run there: `codex.exe` on the PATH and in the extension, whose folder name
-`windows-x86_64` is a guess from the names on macOS. The `.cmd` of npm is not used, because it needs a shell. **Owner and
+**Windows.** Tried on one computer: the search found the program of the extension, in `bin\windows-x86_64\codex.exe`. A Codex chat was
+woken with the `codex.exe` of the npm package, named with `--codex`. A wake-up with the program of the extension was not tried. The `.cmd` of npm is not used, because it needs a shell. When it is on the
+PATH and no program was found that can be started, the page lists it and says to name a `codex.exe`. In the try,
+the package of npm had one under `vendor\x86_64-pc-windows-msvc\bin`. A full path with `--codex` that
+does not end in `.exe`, or has no drive or share, is refused at the start of the dashboard. **Owner and
 permissions of a file are not checked there**, because Node does not tell them. So another user of the computer could place a
 `codex.exe` in a folder of the PATH that is open to all, for example one directly under `C:\`, and it would run with the
 rights of the operator. It was so before the search too. The page says it there. A full path with `--codex` avoids it. On Linux the folder names in the extension are a guess too.
@@ -544,7 +548,7 @@ state and again when he ran the [gate](../BUILD-LOG.md#2026-12-25--ar12-accepted
 6. A message during a turn of several minutes in Claude Code, and two messages during one. Note whether
    `$.prompt.submit` resolves when its turn starts or when it ends.
 7. A connector process of Claude Code that is stopped. Its calls go to the background, and the mod pauses.
-8. Windows: `--codex` with the `.exe`, without a shell, and a program that was found.
+8. Windows: a wake-up with a program that the service found by itself, such as the one of the extension. One named with `--codex` woke a chat there.
 9. **A program that the service found by itself, with a real Codex chat:** one in a terminal and one in the panel, of
    different versions. Both should be woken, each by the program that its details name. Also whether a program of another
    version than the chat wakes it at all.
