@@ -78,9 +78,16 @@ const lookHolds = 600_000;
 
 export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, changed, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
-  function covering(session: string, path: string) {
-    const chat = people.chat(session);
-    return chat ? folders.around(chat, path).map(entry => entry.id) : [];
+  function covering(session: string) {
+    let mine: Map<string, FolderEntry> | null = null;
+    return (folder: string, path: string) => {
+      if (!mine) {
+        const chat = people.chat(session);
+        mine = new Map(chat ? folders.all().filter(entry => lends(entry, chat)).map(entry => [entry.id, entry]) : []);
+      }
+      const entry = mine.get(folder);
+      return entry !== undefined && folders.has(entry, path);
+    };
   }
   // What the last look at each approved folder showed. In memory, because only a new look counts.
   const looks = new Map<string, { state: NonNullable<ApprovedFolder["state"]>; at: number }>();
@@ -429,11 +436,16 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   // he said no with it in place. was: the entry before the change.
   function approved(id: string, was: FolderEntry | null) {
     const entry = folders.get(id)!, same = [...folders.all().filter(other => other.id !== id && other.path === entry.path), ...was ? [was] : []];
-    for (const { request, session, place, real, by } of requests.allRefused()) {
-      const chat = people.chat(session);
-      if (!chat || !lends(entry, chat)) { requests.unlift(request, place, id); continue; }
-      const had = same.filter(other => lends(other, chat));
-      if ((!had.length || had.some(other => by.includes(other.id))) && folders.around(chat, real).some(around => around.id === id)) requests.lift(request, place, id);
+    // For each chat once: null when the folder is not for it, or else the entries with this path that it had.
+    const chats = new Map<string, FolderEntry[] | null>();
+    for (const { request, session, place, was: { real }, by } of requests.allRefused()) {
+      if (!chats.has(session)) {
+        const chat = people.chat(session);
+        chats.set(session, chat && lends(entry, chat) ? same.filter(other => lends(other, chat)) : null);
+      }
+      const had = chats.get(session)!;
+      if (!had) { if (by.includes(id)) requests.unlift(request, place, id); continue; }
+      if ((!had.length || had.some(other => by.includes(other.id))) && folders.has(entry, real)) requests.lift(request, place, id);
     }
   }
   const usersBar = (users: FolderUsers): Denied | null => users.kind === "every" || users.agents.every(id => people.chat(id)) ? null

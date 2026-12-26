@@ -62,8 +62,9 @@ rules and checks stay. This holds for a folder that he adds, also with a yes, an
 - When he takes the folder off the list or away from this chat, the refusal counts again.
 - A new refusal after the approval holds.
 - The folder has to hold the refused place itself. When he refused a whole folder, approving a part of it lifts nothing.
-- The chat cannot cause this. A refused file that it moves into an approved folder stays refused, and so does one in a folder that
-  it can use only through another role that it got later.
+- The chat cannot cause this. A refused file that it moves into another approved folder stays refused, also when he
+  approves the folder where it was. So does one in a folder that it can use only through another role that it got later.
+- A folder inside one that the chat had at the refusal is a new approval, and it lifts what he refused in it.
 
 The chat is not told that a refusal was lifted. Its line in the record stays as it was.
 

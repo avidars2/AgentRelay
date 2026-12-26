@@ -1074,6 +1074,18 @@ test("a folder lifts a refusal only for the chats that he gives it to", long, as
   // Taken away is taken away, also when the role changes after it.
   f.roles.set(f.sable, "reviewer");
   assert.equal(await again(f, path), "refused_before");
+  // The other way round: it had the folder, and with another role it has it no more.
+  assert.equal(f.desk.actions.setUsers(more, 2, only("builder"), f.now), null);
+  assert.equal(await again(f, path, f.moss), "started");
+  f.roles.set(f.moss, "reviewer");
+  assert.equal(await again(f, path, f.moss), "refused_before");
+  f.roles.set(f.moss, "builder");
+  assert.equal(await again(f, path, f.moss), "started");
+  // A chat that does not run while he changes the users has no part in that.
+  f.roles.delete(f.moss);
+  assert.equal(f.desk.actions.setUsers(more, 3, every, f.now), null);
+  f.roles.set(f.moss, "builder");
+  assert.equal(await again(f, path, f.moss), "refused_before");
 });
 
 test("a refusal after the approval holds, and one approval lifts only what lies in it", long, async t => {
@@ -1137,4 +1149,56 @@ test("what lifted a refusal goes with it", long, async t => {
   f.db.prepare("DELETE FROM task_grants WHERE session=?").run(f.sable);
   f.pass(2 * 60 * minute);
   assert.equal(lifts(), 0);
+});
+
+test("a refused file that was moved away before its folder was approved stays refused", long, async t => {
+  const f = world(t), path = outside(f), art = join(f.home, "work", "art"), away = join(f.game, "river.png"), loose = join(f.home, "work", "loose.png");
+  await f.approve(f.game);
+  f.refuse(await question(f, path));
+  renameSync(path, away);
+  assert.equal(await again(f, away), "refused_before");
+  await f.approve(art);
+  assert.equal(await again(f, away), "refused_before");
+  assert.equal(await again(f, { kind: "files", paths: [join(f.game, "rock.txt"), away] }), "refused_before");
+  // In no approved folder it is no new question either.
+  renameSync(away, loose);
+  assert.equal(await again(f, loose), "refused_before");
+  assert.deepEqual([f.sent.length, f.questions().length], [0, 0]);
+  // In the folder that he approved it goes, wherever it lies there.
+  mkdirSync(join(art, "sub"));
+  renameSync(loose, join(art, "sub", "other.png"));
+  assert.equal(await again(f, join(art, "sub", "other.png")), "started");
+});
+
+test("many refusals do not make the service stand still", { timeout: 240_000 }, async t => {
+  const f = world(t), ids: string[] = [];
+  for (let at = 0; at < 42; at++) { mkdirSync(join(f.home, "work", "many", `d${at}`), { recursive: true }); ids.push(await f.approve(join(f.home, "work", "many", `d${at}`))); }
+  await f.approve(f.game);
+  f.refuse(await question(f));
+  f.control.ready = false;
+  for (let at = 0; at < 5; at++) assert.equal(await again(f, f.put(`users/me/work/game/w${at}.txt`)), "waiting");
+  // How often the database is asked by one look after a commit, by a wish and by a change of the list.
+  const { db } = f, prepare = db.prepare.bind(db);
+  let asked = 0;
+  db.prepare = text => { asked++; return prepare(text); };
+  const cost = async (work: () => unknown) => { asked = 0; const start = performance.now(); await work(); return { asked, ms: performance.now() - start }; };
+  const all = async (n: number) => [await cost(() => f.desk.review()), await cost(() => again(f, join(f.game, "rock.txt"))), await cost(() => f.desk.actions.setUsers(ids[0]!, n, every, f.now))];
+  const few = await all(1);
+  // 80 refused questions of 50 files each, all lifted, as after a very long day.
+  const row = prepare("SELECT * FROM dash_transfer_requests WHERE state='refused'").get()!, facts = JSON.parse(String(row.facts)) as { places: object[] };
+  db.exec("BEGIN");
+  for (let n = 0; n < 80; n++) {
+    const places = Array.from({ length: 50 }, (_, at) => { const real = join(f.home, "work", "many", `d${(n + at) % 42}`, `${n}-${at}.png`); return { ...facts.places[0], given: real, real, file: `9${n}00${at}` }; });
+    prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, made, asked, ends, over, notice, told, ? FROM dash_transfer_requests WHERE id=?").run(`many-${n}`, JSON.stringify({ ...facts, places }), row.id!);
+    places.forEach((_, at) => prepare("INSERT INTO dash_transfer_lifted VALUES (?,?,?)").run(`many-${n}`, at, ids[(n + at) % 42]!));
+  }
+  db.exec("COMMIT");
+  const many = await all(2);
+  assert.equal(await again(f, f.put("users/me/work/many/d1/0-1.png")), "waiting");
+  t.diagnostic(JSON.stringify({ few, many }));
+  // The number of queries does not grow with the refusals. One more wait is there after the first round, and each place that changes is one write.
+  assert.ok(many[0]!.asked <= few[0]!.asked + 5, JSON.stringify({ few, many }));
+  assert.ok(many[1]!.asked <= few[1]!.asked + 10, JSON.stringify({ few, many }));
+  // About 0.1 s each on a Mac. Before, one look took 1.5 s and a wish up to 5 s.
+  for (const { ms } of many) assert.ok(ms < 3_000, JSON.stringify(many));
 });
