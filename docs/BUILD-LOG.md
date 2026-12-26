@@ -3603,7 +3603,7 @@ Next permitted step: the read of this step.
 
 ## 2026-12-26 · AR11.5 step 8: the browser checks of the remote page
 
-Tests only. No file of the program changed.
+Tests, and one sentence of the page.
 
 - **The page of a remote browser in the matrix.** All designs and scenarios at 1280 pixels, one with the stricter view, and at 390 what
   fits a phone today. The smoke set has one cell for each design, so it has 137 tests and takes as long as before.
@@ -3618,8 +3618,8 @@ Tests only. No file of the program changed.
 What does not fit a phone at 390 pixels, and is a step of its own: design "Catch-up" is 1031 wide, and Overview of "Command Center" cuts
 off its second and third column. Most controls of the workspace are lower than 44 pixels. No test expects this.
 
-One sentence is not exact. A new tab of a suspended browser, or a reload, says "Service offline" and that the browser may have been
-removed. The service gives a suspended browser no answer, so the page cannot know it.
+The sentence: the service gives a browser that is out no answer, so a new tab or a reload cannot know why it gets no connection. It said
+that the browser may have been removed. Now it says "removed or suspended", the same for both.
 
 Not tried: Safari, a phone and a screen reader.
 

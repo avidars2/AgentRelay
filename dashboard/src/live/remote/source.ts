@@ -64,7 +64,7 @@ export const remoteText = {
   updating: "Updating. What you see can be two minutes old.",
   lost: "The connection to the computer was lost. Connecting again.",
   offline: "No connection to the computer. It may be off or without a network, the relay may not answer, or this " +
-    `browser was removed at the computer. ${again}`,
+    `browser was removed or suspended at the computer. ${again}`,
   slow: "Five times in a row the view did not arrive in time. The connection may be too slow, or the relay holds " +
     "the view back. This page has stopped trying. Choose Try now.",
   mismatch: `This page and the workspace service do not match. Reload the page. ${again}`,

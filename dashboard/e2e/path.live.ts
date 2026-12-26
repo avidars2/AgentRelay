@@ -411,6 +411,14 @@ test("a sign-out in one tab puts the view of the other one away, and goes throug
   await expect(page.getByText("Practice workspace")).toHaveCount(0);
 });
 
+// The service does not answer a browser that is out, whatever the reason, so the page can only name both.
+async function isTurnedAway(page: Page) {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Service offline", { timeout: 30_000 });
+  await expect(page.getByText("or this browser was removed or suspended at the computer.")).toBeVisible();
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+  for (const name of ["Your password", "The link from the machine"]) await expect(page.getByLabel(name)).toHaveCount(0);
+}
+
 // Invented here, for the practice workspace of this test only.
 const madeUp = { right: "Kelp lantern, nine maps", wrong: "Kelp lantern, ten maps" } as const;
 
@@ -460,12 +468,12 @@ test("five wrong passwords suspend only this browser, and it comes back only at 
     expect((await programs.tell("view")).frozen).toBe(true);
   });
 
-  await test.step("another tab of it gets no further, and hears no reason from the service", async () => {
+  await test.step("a new tab of it and a reload get no further, and cannot tell why", async () => {
     const tab = await tablets.open();
-    await expect(tab.getByRole("heading", { level: 1 })).toHaveText("Service offline", { timeout: 30_000 });
-    await expect(tab.getByText("Practice workspace")).toHaveCount(0);
-    await expect(tab.getByLabel("Your password")).toHaveCount(0);
+    await isTurnedAway(tab);
     await tab.close();
+    await page.reload();
+    await isTurnedAway(page);
     expect(await tablet()).toMatchObject({ state: "suspended", tries: 5 });
   });
 
@@ -473,9 +481,20 @@ test("five wrong passwords suspend only this browser, and it comes back only at 
     await machine.settings();
     await through(machine.page, "Let The tablet back in", "Let back in");
     await expect.poll(async () => (await tablet()).state).toBe("active");
-    await button(page, "Try again").click();
+    await button(page, "Try now").click();
     await expect(field).toBeVisible({ timeout: 30_000 });
     await typed(madeUp.right);
     await expect(connection(page)).toHaveText("Connected");
   });
+});
+
+test("a new tab of a removed browser and a reload hear the same as one that is suspended", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const { page } = await addPhone({ programs, machine, phone });
+  await machine.settings();
+  await through(machine.page, "Remove The phone", "Remove this browser");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("This browser was removed");
+  await isTurnedAway(await phone.open());
+  await page.reload();
+  await isTurnedAway(page);
 });
