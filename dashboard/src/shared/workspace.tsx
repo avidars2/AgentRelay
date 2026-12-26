@@ -9,11 +9,12 @@ import {
 import { createActions, type Actions, type Notice, type Settled } from "./actions";
 import { coverOf } from "./cover";
 import { elsewhere } from "./elsewhere";
-import { inOwnWords, isUpdating, mayFromAfar, onlyTakes, waitForView, type May } from "./from-afar";
+import { inOwnWords, isUpdating, mayFromAfar, onlyTakes, waitForAccount, waitForView, type May } from "./from-afar";
 import { operatorAt } from "./own";
 import { plainText, readable } from "./plain-text";
 import { settleDrafts } from "./role-prompt-drafts";
 import { isPreview, type PreviewSource } from "./preview";
+import { pageOf } from "./remote-page";
 import { proverOf, type Method, type Prepared, type Touched, type Unready } from "./proof";
 
 export type Selection = {
@@ -35,6 +36,8 @@ export type Workspace = {
   // views, also while disconnected or after a sleep, so it never says how old
   // the data is. Null before the first moment online.
   currentAt: number | null;
+  // The machine has said on this connection that he is signed in. Without a remote page always so.
+  signedIn: boolean;
   // Up to when this view tells what happened: now while online, else currentAt.
   asOf: number;
   source: WorkspaceSource;
@@ -89,6 +92,7 @@ export type Workspace = {
   ownerOf(id: string | null): string;
 };
 
+const unwatched = () => () => {};
 const Context = createContext<Workspace | null>(null);
 const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null };
 const noFilters: TaskFilters = {
@@ -140,6 +144,7 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   const [own] = useState(createActions);
   const actions = given ?? own;
   const { notices, settled, busy } = useSyncExternalStore(actions.subscribe, actions.state);
+  const page = pageOf(source), signedIn = useSyncExternalStore(page?.watch ?? unwatched, () => page?.stops().freeze ?? true);
   const scenario = preview?.scenario ?? null;
   // What every section, dialog and notice shows. nameOf reads the names as they were given.
   const shown = useMemo(() => readable(view), [view]);
@@ -213,11 +218,11 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
     return actions.prove(async () => cover ? cover.send(intent, seen.policyVersion) : { status: "untouched", message: "This action needs a touch of its own now." },
       intent, () => latest.current.now, () => updateDrafts(all => settleDrafts(all, intent)));
   }, [source, actions]);
-  const can = useCallback((kind: IntentKind, always?: boolean, body?: IntentBody | null): Capability => connection.state === "online" || (isUpdating(shown, connection) && body && onlyTakes(body))
+  const can = useCallback((kind: IntentKind, always?: boolean, body?: IntentBody | null): Capability => connection.state === "online" || (isUpdating(shown, connection) && signedIn && body && onlyTakes(body))
     ? always ? { available: true } : capability(shown, kind)
-    : { available: false, reason: isUpdating(shown, connection) ? waitForView : "Not connected to the workspace service. Nothing can be confirmed." }, [connection, shown]);
+    : { available: false, reason: isUpdating(shown, connection) ? signedIn ? waitForView : waitForAccount : "Not connected to the workspace service. Nothing can be confirmed." }, [connection, shown, signedIn]);
   const value = useMemo<Workspace>(() => ({
-    view: shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss: actions.dismiss, tell: actions.tell,
+    view: shown, connection, signedIn, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss: actions.dismiss, tell: actions.tell,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -254,6 +259,6 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
       : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
       : agentName(view.agents.find(item => item.id === id)?.name)
         ?? view.machines.find(item => item.id === id)?.name ?? id)
-  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, prepare, sendCovered, restart, actions, can]);
+  }), [view, shown, connection, signedIn, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, prepare, sendCovered, restart, actions, can]);
   return <Context value={value}>{children}</Context>;
 }

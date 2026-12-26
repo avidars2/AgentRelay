@@ -3413,14 +3413,19 @@ around, and step 6e with it.
 - A "Revoke all" that got no answer is kept for its ten minutes as before. It is sent only while this browser is signed in. On the page of
   the sign-in it says that it goes out right after the sign-in, and "Stop sending it" is there. The sign-in stands in front of it now,
   because the old order would have hidden the way in. After a sign-in on the same connection it waits for the first view, because the
-  tries of the sign-in count among the 32 texts before that one.
+  tries of the sign-in count among the 32 texts before that one. When no view comes for 8 seconds, the page makes a new connection and
+  sends it there at once.
 - "Sign out" puts the view away with the press. The page says "Signing out" and claims nothing more until the machine has answered. Without an
-  answer it says that nobody here knows, also when no new connection comes through. When the machine says that this browser is still signed in,
-  the page offers "Sign out" once more, or to go on with a new view. Before, the old view could stay for minutes.
+  answer it says that nobody here knows, also when no new connection comes through. Before, the old view could stay for minutes.
+- A sign-out that got lost is not forgotten. A mark in the storage of the address is set with the press. As long as it is there, the page shows
+  no view and sends the sign-out again on each connection that is signed in, also after a reload and after access was switched off and on. It
+  goes with the confirmation or when the machine says that this browser is not signed in, so a later sign-in stays. Without an answer for 20
+  seconds the page makes a new connection.
 - A signed-in page has both stops before its first view. "Freeze all" goes with the lowest versions, and the dialog says that the page does
   not know whether everything is frozen already. A lost answer is retried there with the same identity.
 - With an old view after a reconnect the page says from when it is. Only a freeze, a pause, a rejection and the end of a working
-  session can be sent. Without a connection nothing can.
+  session can be sent, and only after this connection has said that he is signed in. The source refuses every action before that, whatever
+  a button offers. Without a connection nothing can be sent.
 - After a goodbye the page ignores every view until the source reports something else. The source drops a view that comes
   without a sign-in, so a page that is drawn anew finds none either.
 - After a new sign-in an action without an answer has a general sentence. The service's text from before could name something that a stricter

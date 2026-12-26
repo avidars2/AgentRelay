@@ -89,8 +89,10 @@ export function ShellBar() {
 
 // Says that everything below is from before, for as long as that is so.
 function Stale() {
-  const { view, connection, currentAt } = useWorkspace();
+  const { view, connection, currentAt, signedIn } = useWorkspace();
   if (connection.state === "online") return null;
+  if (isUpdating(view, connection) && !signedIn) return <p className="stale"><strong>Updating.</strong> What you see is
+    from {currentAt === null ? "before" : clock(currentAt)}. Actions wait until the machine has confirmed that you are signed in.</p>;
   if (isUpdating(view, connection)) return <p className="stale"><strong>Updating.</strong> What you see is
     from {currentAt === null ? "before" : clock(currentAt)}. You can already freeze all work, pause an agent, reject a request and revoke a working
     session. Everything else waits for the view of now.</p>;

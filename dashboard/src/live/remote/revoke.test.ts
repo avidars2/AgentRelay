@@ -19,11 +19,13 @@ function kit({ store = new Map<string, string>(), at = start, epoch = 4 as numbe
     },
     random: bytes => bytes.fill(++drawn)
   };
-  const revoke = openRevoke(() => epoch, outside);
+  let renewed = 0;
+  const revoke = openRevoke(() => epoch, () => { renewed++; }, outside);
   if (begin) revoke.start(begin);
   let lines = 0;
   return {
     revoke, store, waiting, wakes,
+    get renewed() { return renewed; },
     get step() { return revoke.state()?.step ?? null; },
     get kept() { return JSON.parse(store.get(revokePlace) ?? "null") as Record<string, unknown> | null; },
     // seals: whether a text gets its number at once.
@@ -308,4 +310,28 @@ test("without a sign-in it is kept and not sent, and it goes on the same connect
   old.revoke.account(never.line, true);
   old.revoke.viewed();
   expect([old.step, never.sent]).toEqual(["over", []]);
+});
+
+test("one that waits for the first view after a sign-in asks once for another connection, and never while that view is there", async () => {
+  const k = kit(), one = k.connect(true, false);
+  const turn = () => Promise.resolve();
+  k.revoke.ask(false);
+  k.revoke.account(one.line, true);
+  k.pass(revokeTiming.viewMs - 500);
+  await turn();
+  expect([k.renewed, one.sent.length]).toEqual([0, 0]);
+  k.pass(1_000);
+  await turn();
+  k.pass(30_000);
+  await turn();
+  expect([k.renewed, one.sent.length]).toEqual([1, 0]);
+  k.revoke.connection(false);
+  expect(k.connect().sent).toHaveLength(1);
+  const seen = kit(), two = seen.connect(true, false);
+  seen.revoke.ask(false);
+  seen.revoke.account(two.line, true);
+  seen.revoke.viewed();
+  seen.pass(30_000);
+  await turn();
+  expect([seen.renewed, two.sent.length]).toEqual([0, 1]);
 });
