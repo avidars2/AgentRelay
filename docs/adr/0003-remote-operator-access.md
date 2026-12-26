@@ -10,8 +10,8 @@ put AR12 before AR11, and on 25 December he allowed items 11.1 and 11.2 to start
 before the AR12 gate. Later that day he accepted AR12 for macOS and opened AR11.
 He allowed 11.3, 11.4 and 11.5 to be designed and built on the branch `epic/ar11`.
 Any deployment, any spending and a merge into main need him. His review of this
-record is still to come. He has since answered most of the [open points](#open), in a
-[record of their own](0004-remote-browser-moves.md), and the others wait for him.
+record is still to come. He has since answered most of the [open points](#open), many of
+them in a [later record](0004-remote-browser-moves.md). What is left waits for him.
 
 This is what `epic/ar11` holds on 26 December 2026. Items 11.1 and 11.2 are merged
 there, and so are these parts of the next three:
@@ -23,9 +23,12 @@ there, and so are these parts of the next three:
   is not measured yet.
 - **11.4.** The stored state, the passkey and password proofs, the sign-in and the
   service's side of an enrolment. The screens, the page's side and the joining to the
-  channel are missing, so no browser can be enrolled yet. This item rests on the
-  orchestrator's recommendations for points 7, 9, 10, A and B, each an assumption that
-  he confirms or changes later. What he changes is redone.
+  channel are missing, so no browser can be enrolled yet. The step for removing a browser
+  and for the revoke is in review and not merged. This item was built on the
+  orchestrator's recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
+  owner confirmed A and B and that access returns only at the machine. Point 10 he decided
+  more loosely, so the proofs are to be redone for it. Parts of points 7 and 9 are still
+  assumptions.
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The page is not built, nor is the full
   view that the owner chose afterwards.
@@ -42,7 +45,9 @@ does the operator's browser. The relay forwards sealed frames between them. A
 browser is enrolled once at the machine and proves its own key at each visit.
 From there the operator sees everything and does the everyday work. Approving a
 request, resuming after a freeze or a pause and extending a working session need
-a passkey or a password each time. Other raising of authority stays at the
+a passkey or a password. One such proof is to cover most actions for five minutes, by a
+[later decision](0004-remote-browser-moves.md#16-after-one-proof-most-actions-need-no-other-for-five-minutes).
+Other raising of authority stays at the
 machine. Remote access is off by default, and the local dashboard works without
 it.
 
@@ -104,6 +109,9 @@ machine. It asks for one proof at most every 30 days and for each approval.
 - **Short wording.** Decision 3, step 5 of the brief and #50 ask for a proof for
   resuming and for extending too.
 - **Turned down.** The brief names no alternative.
+- **Changed by the owner, 26 December 2026.** One proof covers most actions for five
+  minutes, and only some approvals keep a proof of their own, see
+  [decision 16 of the later record](0004-remote-browser-moves.md#16-after-one-proof-most-actions-need-no-other-for-five-minutes).
 
 ### 5. The proof is a passkey or a password
 
@@ -117,8 +125,8 @@ says where the password is set that it is weaker. A passkey stays the default.
   why a password is weaker: a false page or a key logger can take it, and it
   does not tie a proof to one approval.
 - **Turned down.** The brief names no alternative.
-- **Not said.** Whether the password also counts in a browser that has a passkey,
-  see [point 10](#open).
+- **Added by the owner, 26 December 2026.** The password also counts in a browser that
+  has a passkey, see [point 10](#open).
 
 ### 6. One button revokes all remote access
 
@@ -134,8 +142,16 @@ machine.
   for suspending browsers instead of forgetting them, or for letting the
   password bring access back.
 - **Turned down.** The brief names no alternative.
-- **Not said.** What returns at the machine, and what a password that may be known
-  to others still does, see [point 9](#open).
+- **Changed by the owner, 26 December 2026.** Access returns only at the machine, where
+  the operator chooses each browser that comes back. The password does not bring it back.
+  One-time keys are to become a second way, see [point 9](#open).
+- **Confirmed by the owner, 26 December 2026.** Three things that the step for removal and
+  revoke took the strict way. That step is in review and not merged. A changed page
+  address, relay address or way of deploying removes every remote browser. "Start over"
+  from damaged data also removes the password. When the machine cannot confirm that a
+  revoke or a sign-out reached the disk, it says "not saved".
+- **Not said.** What wrong passwords do while access is revoked, and whether the password
+  stays as it is, see [point 9](#open).
 
 ### 7. A working session lasts up to seven days and never renews itself
 
@@ -228,6 +244,7 @@ can:
 - ask for a passkey touch as if for a sign-in and use it to approve, resume or
   extend. The proof names its action to the service, but the prompt of the device
   does not show it to the operator;
+- once it is built, use the five minutes after a proof for every action that they cover;
 - show "Revoke all remote access" as done when it was not;
 - enrol a key of its own. The page's code makes the browser's key and draws the
   fingerprint that the operator compares. While a browser is enrolled, it can send
@@ -238,9 +255,9 @@ can:
   repaired. It ends when that browser is removed at the machine.
 
 What holds is the remote role, because the service at home enforces it. Revoking
-at the machine holds too, as long as the password was not taken. With the
-password, access returns in a browser that was enrolled before, see
-[decision 6](#6-one-button-revokes-all-remote-access). The brief says of the
+at the machine holds too, because a taken password no longer brings access back, see
+[decision 6](#6-one-button-revokes-all-remote-access). The design of the one-time keys
+has to keep it so. The brief says of the
 first two ways that enrolment at the machine, the remote role and "Revoke all
 remote access" hold as before. That was true only of the remote role, and it is
 [corrected](#corrected-in-the-brief) there.
@@ -323,20 +340,22 @@ revoking and forgetting a machine and a changed key to the life cycle of trust.
 ## Open
 
 The owner's answers are in the [later record](0004-remote-browser-moves.md). They settle
-points 1, 4, 5, 6 and 11 and nearly all of points 2 and 3. Points 7 to 10, A and B
-wait for him, and point 12 is for the design of 11.3. Each says which issue it has to be
-answered before.
+points 1, 4, 5, 6 and 11 and nearly all of points 2 and 3. On 26 December 2026 he also
+answered points 10, A and B and parts of points 7 and 9, which stand here. Point 8 and the
+rest of 2, 3, 7 and 9 wait for him, and point 12 is for the design of 11.3. Each says which
+issue it has to be answered before.
 
 1. **Approvals after an extension.** *Answered by
    [decision 10](0004-remote-browser-moves.md#10-approvals-will-stay-valid-when-a-running-working-session-is-extended).*
    They will stay valid when a working session that is still running is extended. This is
    a later change in the task service, and until then each extension ends them.
-2. **Actions that came with AR12.** *Answered but for two, by decisions
-   [3](0004-remote-browser-moves.md#3-letting-stopped-agents-go-on-has-its-own-button-and-costs-one-proof) and
-   [7](0004-remote-browser-moves.md#7-turning-a-limit-down-is-free).* Turning a limit down is
-   free, and letting stopped agents go on costs one proof. The rest stays at the machine.
-   Still open are marking a trusted machine as the operator's own computer and taking that
-   back (`own` and `disown`), and confirming a message that looks like a secret.
+2. **Actions that came with AR12.** *Answered but for one, by decisions
+   [3](0004-remote-browser-moves.md#3-letting-stopped-agents-go-on-has-its-own-button-and-costs-one-proof),
+   [7](0004-remote-browser-moves.md#7-turning-a-limit-down-is-free) and
+   [21](0004-remote-browser-moves.md#21-sending-a-message-that-looks-like-a-secret-costs-one-proof).* Turning a limit
+   down is free. Letting stopped agents go on costs one proof, and so does sending a message
+   that looks like a secret. The rest stays at the machine. Still open is marking a trusted
+   machine as the operator's own computer and taking that back (`own` and `disown`).
    Options for each: it raises authority, so it stays at the machine; it does not, and
    is free; it does not, and still stays at the machine. Allowing one that raises
    authority with a proof would change decision 3. Until he answers, both are possible only
@@ -374,8 +393,12 @@ answered before.
    - trust no server with the page. None of the three ways gives that, so it would
      change decision 2, and the page would have to reach the browser in another way.
 
-   *Before #49*, and for the last option before #48. **Assumed in 11.4 until he answers:**
-   the first two of the three things are accepted, and access returns only at the machine.
+   *Before #49*, and for the last option before #48.
+
+   *Answered in part by the owner, 26 December 2026.* Access returns only at the machine, as
+   item 11.4 assumed, so a taken password no longer undoes a revoke. One-time keys are to
+   become a second way, see point 9. **Assumed in 11.4 until he answers:** the first two of
+   the three things are accepted.
 8. **The rest of #51.** Where are the lasting key for `tasks.js client` and
    `coordinate.js join` and the guest's life and turns of decision 12 built? The
    owner moved #51 to AR12, and only the connector has its key. Options, for both
@@ -392,16 +415,24 @@ answered before.
    - Does the password stay as it is after a revoke, or must a new one be set at the
      machine before it brings access back? The second would change decision 6.
 
-   **Assumed in 11.4 until he answers:** the operator chooses each browser that comes back.
-   With the assumption of point 7 no password brings access back.
-10. **The password in a browser with a passkey** (new). Decision 5 says "a passkey,
-    or a password". Does a password that was set also count in a browser that has a
-    passkey? If so, whoever knows it needs no passkey there. Options: it counts in
-    every enrolled browser, it counts only in browsers without a passkey, or the
-    operator chooses for each browser. If it does not count there, it is also open
-    whether it still brings access back in such a browser. If not, that would
-    change decision 6. *Before #49.* **Assumed in 11.4 until he answers:** it counts only in
-    browsers without a passkey.
+   *The first is answered by the owner, 26 December 2026.* Access returns only at the
+   machine, where the operator chooses each browser that comes back, as item 11.4 assumed.
+
+   The other two are still open. **Assumed in 11.4 until he answers:** no password is checked
+   while access is revoked, so such tries do not count. The password stays as it is. It
+   brings no access back.
+
+   *Decided in principle by the owner, 26 December 2026.* He also wants one-time keys. They
+   are made at the machine, each works once, and a key lets back in only the enrolled browser
+   it is typed into. This is a way back from afar, which item 11.4 had ruled out. Nothing of
+   it is designed. A design note and a security review come first, and the details return to
+   him. The design has to show how a revoke still holds against a
+   [taken-over page](#what-a-taken-over-page-can-do), which could take a key as it is typed.
+10. **The password in a browser with a passkey** (new). *Answered by the owner,
+    26 December 2026.* A password that was set counts in every enrolled browser, also in one
+    with a passkey. So whoever knows it needs no passkey there. This is looser than item
+    11.4 assumed, and the proofs are to be redone for it. Turned down: only in browsers without a
+    passkey, and a choice for each browser.
 11. **Extending a running session of tier C** (new). *Answered by
     [decision 9](0004-remote-browser-moves.md#9-one-proof-extends-a-running-working-session-of-tier-c).*
     One proof is enough, without the extra question.
@@ -417,13 +448,12 @@ answered before.
 
 Two more points came up while 11.2 was built, in
 [a comment on #47](https://github.com/avidars2/AgentRelay/issues/47#issuecomment-8061153393).
-They wait for the owner too.
+The owner answered both on 26 December 2026, as item 11.4 had assumed.
 
-- **A. Places for sign-ins.** Do remote browsers count toward the limit of sign-ins at the
-  machine? **Assumed in 11.4 until he answers:** they have a count of their own, so none of
-  them signs out the page at the machine.
-- **B. The link from the terminal.** May it be used through the relay? **Assumed in 11.4
-  until he answers:** no.
+- **A. Places for sign-ins.** Remote browsers have a count of their own, so none of them
+  signs out the page at the machine.
+- **B. The link from the terminal.** It does not work through the relay. A remote browser
+  gets in only when it was enrolled at the machine.
 
 ## Corrected in the brief
 

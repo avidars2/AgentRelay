@@ -4,7 +4,10 @@
 import "./no-store.js";
 import { assemble } from "../src/dashboard/assembly.js";
 import { loopback, memoryCredentials } from "./ar4-devices-kit.js";
+import { journalWith } from "./store-journal.js";
 
+// What is killed here has the journal of the product.
+journalWith(() => {});
 const [stateDirectory, assets, now] = process.argv.slice(2);
 if (!stateDirectory || !assets || !now) throw Error("State directory, page and time required");
 await assemble({
