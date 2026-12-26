@@ -3,6 +3,7 @@ import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field, TaskChip } from "../../components/ui";
 import { workKinds, type Capability, type Intent, type NewTask, type TaskView, type Work, type WorkspaceView } from "../../contracts";
 import { asWritten, plainText } from "../../shared/plain-text";
+import { runs } from "../../shared/session-end";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { detailId } from "./parts";
 
@@ -30,7 +31,7 @@ const resourceName = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 const most = 8;
 
 const director = (view: WorkspaceView) => view.agents.find(agent => agent.role === "orchestrator" &&
-  agent.primary && !!agent.session && agent.session.expires > view.now);
+  agent.primary && !!agent.session && runs(agent.session.expires, view.now));
 // Only tasks under the same directing agent can be required, and only ones that can still be done.
 const requirable = (view: WorkspaceView) => {
   const by = director(view)?.id;

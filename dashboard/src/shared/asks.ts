@@ -1,6 +1,7 @@
 // What asks the operator, worked out from a view. Only explains and previews:
 // the task service decides, and the tests compare both.
 import type { Agent, TaskView, Tier, Work, WorkspaceView } from "../contracts";
+import { runs } from "./session-end";
 
 // The first tier that does this work without asking. Null: every tier asks.
 const freeFrom: Record<Work, Tier | null> = {
@@ -44,7 +45,7 @@ export function askedBefore(view: WorkspaceView, task: TaskView) {
 // as B at most, as in the task service.
 export const unknownBuilder = { role: "builder", tier: "B" } as const satisfies Party;
 export const builderAtSend = (view: WorkspaceView, builder: Agent | null | undefined): Party => !builder?.session ? unknownBuilder
-  : builder.session.expires > view.now ? builder : { role: builder.role, tier: strictest(builder.tier, "B") };
+  : runs(builder.session.expires, view.now) ? builder : { role: builder.role, tier: strictest(builder.tier, "B") };
 
 // Whether the work of a task asks once it moved to a new builder or to a new
 // orchestrator. What applied to the task before and between the old two counts too.

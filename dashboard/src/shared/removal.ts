@@ -2,12 +2,13 @@
 // transaction of the change, see src/dashboard/actions/remove.ts, which takes its words from
 // here. The page and the preview read the same rules from the view.
 import type { Agent, DenialCode, Role, TaskView, WorkspaceView } from "../contracts.js";
+import { runs as stillRuns, type End } from "./session-end.js";
 
 const several = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
 export const mostClosed = 50;
 export const closedNote = "Closed because its chat was removed from the list.";
 export const removal = {
-  runs: "Its working session still runs. Revoke it first.",
+  runs: (end: End) => end === null ? "It has a working session without an end. Revoke it first." : "Its working session still runs. Revoke it first.",
   primary: (role: Role) => `It holds the place of primary ${role}. Revoke its working session first, or make another chat the primary ${role}.`,
   connected: "This chat is connected now. Close it first, or revoke its working session.",
   none: "Nothing holds this chat on the list any more. There is nothing to remove.",
@@ -21,7 +22,7 @@ export const removal = {
 };
 
 const isOpen = (task: TaskView) => !["completed", "cancelled", "failed", "superseded"].includes(task.phase);
-const runs = (view: WorkspaceView, agent: Agent | undefined) => !!agent?.session && agent.session.expires > view.now;
+const runs = (view: WorkspaceView, agent: Agent | undefined) => !!agent?.session && stillRuns(agent.session.expires, view.now);
 // Only of an agent that still has a working session, also an ended one. After a revoke the
 // same chat is a client of its own.
 export const isConnected = (agent: Agent) => agent.session !== null && agent.state !== "offline" && agent.state !== "unknown";
@@ -34,7 +35,7 @@ export const stranded = (view: WorkspaceView, closing: TaskView[]) => view.tasks
 
 // Why this chat cannot be removed now, in the order of the service. Null when it can.
 export function removalBar(view: WorkspaceView, agent: Agent): [DenialCode, string] | null {
-  if (runs(view, agent)) return ["conflict", removal.runs];
+  if (runs(view, agent)) return ["conflict", removal.runs(agent.session!.expires)];
   if (agent.primary) return ["conflict", removal.primary(agent.role)];
   if (isConnected(agent)) return ["conflict", removal.connected];
   const tasks = heldTasks(view, agent.id);

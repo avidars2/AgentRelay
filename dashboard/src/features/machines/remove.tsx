@@ -2,6 +2,7 @@ import type { Agent, WorkspaceView } from "../../contracts";
 import { elsewhere } from "../../shared/elsewhere";
 import { onOwn } from "../../shared/own";
 import { heldTasks, removalBar, stranded } from "../../shared/removal";
+import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction } from "./gated";
 
@@ -41,7 +42,7 @@ function Impact({ seen, agent }: { seen: WorkspaceView; agent: Agent }) {
 // comes first. What stops it is said as text, because a greyed button tells it on hover only.
 export function RemoveChat({ agent }: { agent: Agent }) {
   const { view } = useWorkspace();
-  const over = !agent.session || agent.session.expires <= view.now;
+  const over = !agent.session || !runs(agent.session.expires, view.now);
   const bar = removalBar(view, agent);
   return <>
     <GatedAction kind="remove" label="Remove from the list" offered={over} triggerLabel={`Remove ${agent.name} from the list`}

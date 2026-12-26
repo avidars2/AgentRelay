@@ -1035,6 +1035,41 @@ another model led to one more round about words, two warnings on the page and so
 
 Next permitted step: the owner reads the role prompts and decides about the merge.
 
+## 2026-12-26 · A working session without an end
+
+Scope: a step of its own that the owner decided today. A working session had one of five lengths, 7 days at most. For a chat on
+a computer that stands next to him he wants one that goes on until he ends it.
+
+- **The choice.** "No end" stands beside the five lengths, when a working session starts and when it is extended. Eight hours stay
+  the default. The pages show "No end" in place of a time.
+- **Who can have it.** Chats of this computer, and chats of a computer that both sides have marked as the operator's own. A
+  chat of any other paired computer never can. When it is not known where a chat joined, the answer is no.
+- **Tier C.** A working session at tier C without an end needs a confirmation of its own, `noEndConfirmed`, beside the one of
+  tier C. It is asked at the start, at an extension and at a raise to tier C. The terminal can neither create such a
+  working session nor raise one to tier C.
+- **What ends it.** Revoke, a length that is chosen later, and for a chat of an own computer the end of the mark, of the trust or
+  of the pairing on this computer. The service checks this again at each start. "Freeze all" stops it from sending, as before.
+- **Removing the mark** ends the working sessions of that computer at once, and its dialog says how many end and how many of them have no end.
+- **Between own computers** the message about a chat says `noEnd` beside a `left` of 7 days. A computer with an older AgentRelay
+  reads the 7 days, counted again from each message. Tier C falls back to B on the other computer until it is confirmed there.
+- **When home goes silent.** Home alone ends a copy, and after the trust was removed there it cannot say so. So a copy without an end
+  ends here when home was not heard for 7 days, the longest time that every copy had before. It comes back by itself when home is
+  heard again and still keeps it. A new table, `dash_own_heard`, holds the time. The security review found this, and the
+  orchestrator chose the strict way.
+- **The store.** `task_grants.expires` may now be empty. The table is rebuilt once at the start, in one transaction. If that
+  fails the old table stays, and the page says why "No end" is not offered.
+- **Words.** The entry "Working session" in [CONTEXT.md](../CONTEXT.md) names the bounded length as the default and this as the
+  exception, in the words of the owner.
+
+Unchanged: the five lengths, tiers, role communication limits, wakes and chains. A chat that returns or replaces
+another starts at 8 hours.
+
+Not run: a try with real chats or with two real computers.
+
+The security review found no fault that had to be fixed and four that should be. They are fixed, with a test each.
+
+Next permitted step: a short check of the fixes, then the owner decides about the merge.
+
 ## 2026-12-26 · Remove an old chat from the list
 
 Scope: an action for the operator that takes a chat off the list of agents, and a page that says what keeps a chat there. The owner
@@ -1045,7 +1080,7 @@ asked for it, because his old chats stay with "Working session expired".
 - **What the action does.** In one transaction it closes every open task of the chat as replaced, ends the leftover working session and
   so lets the rule drop the chat. There is no new table and no migration. The history, the messages and the closed tasks stay, and what
   the chat left behind keeps its name, marked "no longer listed".
-- **What refuses.** A running or paused working session, the place of a primary, a connected chat, a task that runs or has an unknown
+- **What refuses.** A running or paused working session, also one without an end, the place of a primary, a connected chat, a task that runs or has an unknown
   outcome, a task shared with a chat whose working session runs, more than 50 open tasks, and anything that changed since the dialog
   opened. The service checks each of them again. The page shows the reason as text beside the grey button.
 - **A chat that connects again** is a new client. It gets no role, task or approval back.

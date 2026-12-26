@@ -57,7 +57,22 @@ test("while the working session runs there is no button, and Agents says what co
   const { workspace } = await open(view, <><SessionList agents={[agent(view, "moss")]} /><AgentDetail /></>);
   act(() => workspace().select({ agent: "moss" }));
   expect(screen.queryByRole("button", { name: label })).toBeNull();
-  expect(screen.getAllByText(`To remove it from the list: ${removal.runs}`)).toHaveLength(1);
+  expect(screen.getAllByText(`To remove it from the list: ${removal.runs(0)}`)).toHaveLength(1);
+});
+
+test("a working session without an end is never taken for one that is over", async () => {
+  const session = { expires: null, paused: false };
+  const view = old({ session });
+  const { workspace } = await open(view, <><SessionList agents={[agent(view, "moss")]} /><AgentDetail /></>);
+  act(() => workspace().select({ agent: "moss" }));
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  expect(screen.getByText("To remove it from the list: It has a working session without an end. Revoke it first.")).toBeVisible();
+  const reasons = screen.getAllByText(/It is on the list because/);
+  expect(reasons.at(-1)).toHaveTextContent("It is on the list because it has a working session without an end and it directs 1 open task.");
+  const bar = (next: WorkspaceView) => removalBar(next, agent(next, "moss"))?.[1];
+  expect(bar(old({ session: { expires: null, paused: true } }))).toBe(removal.runs(null));
+  // The other chat of a task counts as one that works, too.
+  expect(bar(old({}, [{ owner: "flint", phase: "accepted" }], { session }))).toBe(removal.shared);
 });
 
 test("a chat whose partner is over as well can be removed, also after its access was revoked", () => {

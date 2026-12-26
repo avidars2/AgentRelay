@@ -1266,11 +1266,15 @@ test("a chat that something still uses is not removed, and the refusal says what
     const { outcome } = run(state, body);
     return outcome.status === "denied" ? outcome.message : outcome.status;
   };
-  expect(why(start, remove(start, "flint"))).toBe(removal.runs);
+  expect(why(start, remove(start, "flint"))).toBe(removal.runs(0));
   expect(why(start, remove(start, "wren"))).toBe(removal.primary("reviewer"));
   expect(why(start, remove(start, "sable"))).toBe(removal.connected);
   let state = done(start, { kind: "revoke", agentId: "sable", ...rules(start) });
   expect(why(state, remove(state, "sable"))).toBe(removal.shared);
+  // One without an end runs as well, and nothing drops it from the list.
+  const own = seed("Your own computers");
+  expect(agent(own, "wren").session).toEqual({ expires: null, paused: false });
+  expect(why(own, remove(own, "wren"))).toBe(removal.runs(null));
   state = done(start, { kind: "revoke", agentId: "flint", ...rules(start) });
   expect(why(state, remove(state, "flint"))).toBe(removal.unsettled);
   // One task was not named, or one has another version by now.

@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import type { Claims as ShownClaims, Role } from "../../../dashboard/src/contracts.js";
+import { runs, type End } from "../../../dashboard/src/shared/session-end.js";
 import type { DeviceService } from "../devices/index.js";
 import { longestHoldMs, MessageRefused, none, TextRefused, type MessageService, type Timers } from "../messages/index.js";
 import { hasCredential } from "../messages/redact.js";
@@ -332,7 +333,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, ownTasks, s
     const claims = ownClaims();
     const now = clock();
     return grants.all().filter(row => isOwn(String(row.session))).map(row => {
-      const connected = Number(row.expires) > now && isConnected(String(row.fingerprint));
+      const connected = runs(row.expires as End, now) && isConnected(String(row.fingerprint));
       const said = connected ? claims.get(String(row.fingerprint)) : undefined;
       return { chat: chatName(String(row.session), machine), connected,
         claims: said ? { client: said.client, version: said.version, folder: said.folder === null ? null : folderOf(said.folder) } : null };
@@ -541,7 +542,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, ownTasks, s
         const session = ownSession(machine, to);
         if (!session) return "unknown_agent";
         // Stored, it would take none of the ten places, so nothing would limit them.
-        if (session.expires <= clock()) return "expired";
+        if (!runs(session.expires, clock())) return "expired";
         // Nor would one that fails at once because it is too old here.
         if (ageMs >= messages!.textWait().hours * 3_600_000) return "old";
         // One that fails or is taken back leaves its place free and stays stored.
@@ -666,7 +667,10 @@ export function createMachineChats({ db, devices, rules, kinds, own, ownTasks, s
     remotes.set(session, { machine, chat });
     kinds.settle(session, "remote");
     // Home can give a chat a new session at any time. That alone is no new count.
-    if (own.homeOf(session)) messages?.countOn(session, chatsOf(machine).filter(earlier => (rules.grantOf(earlier)?.expires ?? 0) <= clock()));
+    if (own.homeOf(session)) messages?.countOn(session, chatsOf(machine).filter(earlier => {
+      const grant = rules.grantOf(earlier);
+      return !grant || !runs(grant.expires, clock());
+    }));
     // Text for its role may have waited until this was known.
     emit({ type: "route", agent: session });
   }

@@ -4,6 +4,7 @@
 // its key, its limits and its counts, which a chat that comes back must not shed.
 import { roles } from "../../../dashboard/src/contracts.js";
 import { closedNote, mostClosed, removal } from "../../../dashboard/src/shared/removal.js";
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, command, need, refuse } from "./refusal.js";
 import type { Body, Step } from "./tasks.js";
@@ -24,7 +25,7 @@ export function remove({ tx, name }: Step, { agentId, tasks, failing: seen, poli
   // be connected as this agent or hold a primary place.
   const grant = tx.session(agentId);
   if (grant) {
-    need(grant.expires <= tx.now, "conflict", removal.runs);
+    need(!runs(grant.expires, tx.now), "conflict", removal.runs(grant.expires));
     // First, because closing the chat does not free the place.
     const place = roles.find(role => tx.holder(role) === agentId);
     if (place) refuse("conflict", removal.primary(place));
@@ -36,7 +37,10 @@ export function remove({ tx, name }: Step, { agentId, tasks, failing: seen, poli
   const named = new Map(tasks.map(item => [item.taskId, item.taskVersion]));
   need(named.size === open.length && open.every(task => named.get(task.id) === task.version), "stale", removal.changed);
   need(open.every(task => task.activeRevision === null), "conflict", removal.unsettled);
-  const isRunning = (session: string | null) => session !== null && session !== agentId && (tx.session(session)?.expires ?? 0) > tx.now;
+  const isRunning = (session: string | null) => {
+    const other = session === null || session === agentId ? null : tx.session(session);
+    return !!other && runs(other.expires, tx.now);
+  };
   need(!open.some(task => isRunning(task.origin) || isRunning(task.owner)), "conflict", removal.shared);
   need(failing <= seen, "stale", removal.fails(failing));
 

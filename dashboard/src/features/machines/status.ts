@@ -1,8 +1,9 @@
 // Four separate facts about a machine: discovered, paired, connected and
 // authorized. None of them implies another, so each has its own wording.
 import type { Agent, Machine, WorkSession, WorkspaceView } from "../../contracts";
-import { ago, isOpen, left, type Tone } from "../../shared/format";
+import { ago, isOpen, sessionLeft, type Tone } from "../../shared/format";
 import { isConnected } from "../../shared/removal";
+import { runs, timerEnd } from "../../shared/session-end";
 
 export type Status = { label: string; tone: Tone; detail: string };
 
@@ -78,7 +79,7 @@ export const closedOff = (view: WorkspaceView, machine: Machine) => trustStop(vi
 
 export type SessionState = "none" | "expired" | "paused" | "active";
 export const sessionState = (view: WorkspaceView, session: WorkSession | null): SessionState =>
-  !session ? "none" : session.expires <= view.now ? "expired" : session.paused ? "paused" : "active";
+  !session ? "none" : !runs(session.expires, view.now) ? "expired" : session.paused ? "paused" : "active";
 
 // The shortest preset. Less time than this is worth a look.
 const soon = 1_800_000;
@@ -86,8 +87,10 @@ export function sessionClock(view: WorkspaceView, session: WorkSession | null): 
   switch (sessionState(view, session)) {
     case "none": return { label: "No working session", tone: "neutral" };
     case "expired": return { label: `Working session expired ${ago(view, session!.expires)}`, tone: "warn" };
-    case "paused": return { label: `Paused, ${left(view, session!.expires)}`, tone: "warn" };
-    default: return { label: left(view, session!.expires), tone: session!.expires - view.now < soon ? "warn" : "ok" };
+    case "paused": return { label: `Paused, ${session!.expires === null ? "no end" : sessionLeft(view, session!.expires)}`, tone: "warn" };
+    // Neutral, so that one without an end stands out from those with a time.
+    default: return { label: sessionLeft(view, session!.expires), tone: session!.expires === null ? "neutral"
+      : timerEnd(session!.expires) - view.now < soon ? "warn" : "ok" };
   }
 }
 
@@ -108,7 +111,7 @@ export function whyListed(view: WorkspaceView, agent: Agent): string | null {
   const running = sessionState(view, agent.session) === "active" || sessionState(view, agent.session) === "paused";
   const owned = openTasksOf(view, agent).length, directed = directedTasksOf(view, agent).length;
   const parts = [
-    ...running ? ["its working session still runs"] : [],
+    ...running ? [agent.session!.expires === null ? "it has a working session without an end" : "its working session still runs"] : [],
     ...isConnected(agent) ? ["it is connected now"] : [],
     ...agent.primary ? [`it holds the place of primary ${agent.role}`] : [],
     ...owned ? [`it owns ${several(owned, "open task")}`] : [],
@@ -123,7 +126,7 @@ export function authorization(view: WorkspaceView, machine: Machine): Status {
   const parts = (["active", "paused", "expired"] as const)
     .map(state => [states.filter(item => item === state).length, state] as const)
     .filter(([count]) => count > 0);
-  const detail = "Each agent needs its own working session. It ends on time, whatever the connection.";
+  const detail = "Each agent needs its own working session. It ends by its time, unless it has no end, whatever the connection.";
   if (!parts.length) return { label: "No working session", tone: "neutral", detail };
   return { label: parts.map(([count, state]) => `${count} ${state}`).join(", "),
     tone: parts.every(([, state]) => state === "active") ? "ok" : "warn", detail };

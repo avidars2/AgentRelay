@@ -2,6 +2,7 @@ import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../
 import { certainlyHere } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { sameReaders, secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
+import { runs } from "../shared/session-end";
 import { refuseWakes, wakeChat } from "./chats";
 import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, isClosed, isReachable, primaryOf, reportReach, derive } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
@@ -136,7 +137,7 @@ export function leaveList(state: State) {
   const { view } = state;
   const holders = new Set(view.tasks.filter(task => !isClosed(task)).flatMap(task => [task.owner, task.origin]));
   const gone = view.agents.filter(agent => !holders.has(agent.id) &&
-    !(agent.session && (agent.session.expires > view.now || agent.primary || isReachable(view, agent))));
+    !(agent.session && (runs(agent.session.expires, view.now) || agent.primary || isReachable(view, agent))));
   if (!gone.length) return;
   const ids = new Set(gone.map(agent => agent.id));
   for (const message of view.messages) {

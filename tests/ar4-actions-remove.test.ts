@@ -132,6 +132,35 @@ test("a chat with a running or paused working session is refused", async t => {
   await keeps(f, () => remove(f, builderId), "conflict", /working session still runs/);
 });
 
+test("a working session without an end runs, for the chat itself and for the other one of a task", slow, async t => {
+  const f = await assembled(t);
+  const [fable, sable] = [await chat(f), await chat(f)];
+  const fableId = await f.start(fable, "Fable", "orchestrator");
+  const sableId = await f.start(sable, "Sable", "builder");
+  const id = await f.delivered();
+  sable.raw({ op: "accept", id, version: f.row(id).version, opId: "take" });
+  await until(() => f.row(id).phase === "accepted", "the task to be taken");
+  const moss = await f.start(await chat(f), "Moss", "builder");
+  confirmed(await f.submit({ kind: "role", agentId: moss, role: "builder", primary: true }));
+  const extend = async (agentId: string, durationMs: number | null) =>
+    confirmed(await f.submit({ kind: "session", agentId, confirmed: false, durationMs }));
+  await extend(sableId, null);
+  await sable.leave();
+  await fable.leave();
+  f.time.advance(hour);
+  await keeps(f, () => remove(f, sableId), "conflict", /^It has a working session without an end\. Revoke it first\.$/);
+  confirmed(await f.submit({ kind: "pause", agentId: sableId, paused: true }));
+  await keeps(f, () => remove(f, sableId), "conflict", /without an end\. Revoke it first/);
+  // Fable directs the task and is gone. Sable still counts as working on it, and the other way round.
+  confirmed(await f.submit({ kind: "revoke", agentId: fableId }));
+  await keeps(f, () => remove(f, fableId), "conflict", /Another chat with a running working session/);
+  assert.equal(f.agent("Sable").session!.expires, null);
+  confirmed(await f.submit({ kind: "revoke", agentId: sableId }));
+  assert.equal(f.agent("Sable").session, null);
+  confirmed(await remove(f, sableId));
+  assert.equal(f.agent("Sable"), undefined);
+});
+
 test("a connected chat is refused, also after its working session ended", async t => {
   const { f, builder, builderId, end } = await old(t);
   end();
