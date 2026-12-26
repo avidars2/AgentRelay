@@ -27,7 +27,10 @@ Only the service writes it. No frame, route or tool changes a line. The one acti
 reaches it clears it, and only the operator at the machine can do that.
 
 A chat can only learn of transfers that it sent or received on this computer. It gets the same answer for
-the transfer of another chat as for one that does not exist. It is not told what allowed a transfer.
+the transfer of another chat as for one that does not exist. It is not told what allowed a transfer, and it
+gets no digest. Until a transfer was offered to the other computer, its chat gets only the id, the state
+with its times, the receiver, why it ended, and its own words. So it cannot use a question to learn where a link leads or how
+much lies in a folder that it cannot read.
 
 **The record is no proof.** It is a table in the store of AgentRelay on this computer. Every program that
 runs as the same user can read and change it.
@@ -41,7 +44,8 @@ most 200,000 rows. After that a line has only the digest of its list. Lists of t
 run stay longest, and those of questions that came to nothing go first.
 
 A refused call has no line. AgentRelay counts refused calls for each chat and hour, and refused offers
-of other computers for each computer and hour.
+of other computers for each computer and hour. The count of refused calls is written at most once in five seconds
+for each chat, and the calls in between are added with the next write. When the service ends, those not yet written are lost.
 
 Clearing removes all lines that are over, and leaves one with the time and the number. What waits or
 runs stays. No limit starts again:

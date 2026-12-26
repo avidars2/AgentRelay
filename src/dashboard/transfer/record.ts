@@ -10,6 +10,7 @@ import {
   endedTransfer, shownPath, transferNotices, transferRefusals, transferStates, type NameParts, type TransferKind, type TransferNotice,
   type TransferRefusalCode, type TransferRow, type TransferState
 } from "../../../dashboard/src/shared/transfer.js";
+import { redact } from "../messages/redact.js";
 
 // The sending service makes the id at random. Two computers can have the same one, also on
 // purpose, so it means nothing without the machine that sends.
@@ -54,10 +55,18 @@ export type Line = TransferKey & {
   claimOfOther: (Claim & { at: number }) | null;
 };
 export type LineRow = { n: number; kind: "file" | "folder"; name: NameParts; bytes: number; path: string | null; digest: string | null };
-// For the chat itself: nothing on what allowed it, and the reason only for the one that wrote it.
-export type ChatLine = Omit<Line, "by" | "counted" | "seq">;
+// For the chat itself: nothing on what allowed it, no digest in any state, because that of a short
+// file lets others guess it, and the reason only for the one that wrote it. Until the transfer was offered, the
+// chat may not know what lies at the path that it named, so it gets nothing that the disk showed.
+export type ChatLine = Pick<Line, "machine" | "id" | "state" | "times" | "since" | "to" | "reason" | "wordsOfChat"> & Partial<
+  Pick<Line, "factsFrom" | "from" | "kind" | "path" | "files" | "bytes" | "rows" | "listKept"> & {
+    done: Omit<NonNullable<Line["done"]>, "digest"> | null; claimOfOther: Omit<NonNullable<Line["claimOfOther"]>, "digest"> | null }>;
+export type ChatRow = Omit<LineRow, "digest">;
 
 export const recordLimits = { lists: 200, rows: 200_000, page: 50, pageRows: 500 } as const;
+// Refused calls of one chat are written at most once in this time. Many cost nothing else, so
+// a chat in a loop would keep the service busy with the disk.
+export const refusedEvery = 5_000;
 const hour = 3_600_000;
 const next: Record<TransferState, readonly TransferState[]> = {
   asked: ["allowed", "refused", "cancelled"],
@@ -70,6 +79,7 @@ const next: Record<TransferState, readonly TransferState[]> = {
   checking: ["running", "arrived", "cancelled", "failed", "outcome_unknown"],
   arrived: [], refused: [], cancelled: [], failed: [], outcome_unknown: []
 };
+const wasOffered = ({ times }: Line) => times.offered !== undefined;
 const ended = JSON.stringify(endedTransfer);
 const isReason = (code: string): code is EndReason => code !== "allowed" && (Object.hasOwn(transferNotices, code) || Object.hasOwn(transferRefusals, code));
 
@@ -131,17 +141,22 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   const refusedOne = (who: string, what: "call" | "offer", at: number) => {
     db.prepare("INSERT INTO dash_transfer_record_refused VALUES (?,?,?,1) ON CONFLICT DO UPDATE SET count=count+1").run(who, what, Math.floor(at / hour));
   };
+  // Refused calls that are not written yet, for each chat and hour. The end of the service forgets
+  // them. What is lost is a few of a number that no limit reads.
+  const waiting = new Map<string, { last: number; hours: Record<number, number> }>();
   const refusedIn = (who: string, what: "call" | "offer", at: number) =>
+    (what === "call" ? waiting.get(who)?.hours[Math.floor(at / hour)] ?? 0 : 0) +
     Number(db.prepare("SELECT count FROM dash_transfer_record_refused WHERE who=? AND what=? AND hour=?").get(who, what, Math.floor(at / hour))?.count ?? 0);
 
   return {
     // False when this machine used the id before. Nothing is changed then.
     add({ machine, id, from, to, kind, state, by, path, files, bytes, digest, words }: NewLine, at: number): boolean {
       inStep();
+      if (machine === to.machine) throw Error("No transfer within one computer");
       if ((state === "allowed") !== (by !== null) || (state === "offered") === (machine === here())) throw Error("No start for a line of the record");
       return Number(db.prepare(`INSERT OR IGNORE INTO dash_transfer_record
         (machine,id,from_chat,to_chat,to_machine,kind,allowed_by,state,times,since,path,files,bytes,digest,chat_words) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(machine, id, from, to.chat, to.machine, kind, by, state, JSON.stringify({ [state]: at }), at, path, files, bytes, hex.parse(digest), words).changes) === 1;
+        .run(machine, id, from, to.chat, to.machine, kind, by, state, JSON.stringify({ [state]: at }), at, path, files, bytes, hex.parse(digest), words && redact(words)).changes) === 1;
     },
     // False when there is no such line, or this state does not follow on the one it has. Only the
     // first time that it runs is counted, in this same write (B8).
@@ -183,7 +198,21 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     // Refused calls and refused offers, counted for each hour of the clock and not written one by
     // one. A chat that this service does not know counts under no name, so nobody can fill the
     // table with made-up ones. An offer counts for its machine, because the chat there is a claim.
-    refusedCall(chat: string, at: number) { refusedOne(db.prepare("SELECT 1 FROM task_grants WHERE session=?").get(chat) ? chat : "", "call", at); },
+    // It never throws: the chat gets its refusal also when the store cannot be written.
+    refusedCall(chat: string, at: number) {
+      try {
+        const who = db.prepare("SELECT 1 FROM task_grants WHERE session=?").get(chat) ? chat : "", now = Math.floor(at / hour);
+        const mine = waiting.get(who) ?? { last: -Infinity, hours: {} };
+        waiting.set(who, mine);
+        mine.hours[now] = (mine.hours[now] ?? 0) + 1;
+        if (Math.abs(at - mine.last) < refusedEvery) return;
+        // Also when it fails, so that a store in trouble is not asked at each call.
+        mine.last = at;
+        db.prepare(`INSERT INTO dash_transfer_record_refused SELECT ?, 'call', key, value FROM json_each(?) WHERE true
+          ON CONFLICT DO UPDATE SET count=count+excluded.count`).run(who, JSON.stringify(mine.hours));
+        mine.hours = {};
+      } catch { /* It is counted with the next one. */ }
+    },
     refusedOffer(machine: string, at: number) { refusedOne(machine, "offer", at); },
     refusedCalls: (chat: string, at: number) => refusedIn(chat, "call", at),
     refusedOffers: (machine: string, at: number) => refusedIn(machine, "offer", at),
@@ -216,15 +245,21 @@ export function openRecord(db: DatabaseSync, here: () => string) {
 
     // What a chat may know (M53). chat has to come from its connection and never from what it sent.
     // Null: there is none, or it is not its own. The answer is the same, so it tells nothing.
-    ofChat(chat: string, key: TransferKey, from = 0, limit: number = recordLimits.pageRows): { line: ChatLine; rows: LineRow[] } | null {
+    ofChat(chat: string, key: TransferKey, from = 0, limit: number = recordLimits.pageRows): { line: ChatLine; rows: ChatRow[] } | null {
       const row = db.prepare(`SELECT * FROM dash_transfer_record WHERE machine=:machine AND id=:id AND ${mine}`).get({ machine: key.machine, id: key.id, here: here(), chat });
-      return row ? { line: forChat(chat, line(row)), rows: listOf(Number(row.seq), from, limit) } : null;
+      if (!row) return null;
+      const all = line(row);
+      return { line: forChat(chat, all), rows: wasOffered(all) ? listOf(Number(row.seq), from, limit).map(({ digest: _, ...rest }) => rest) : [] };
     },
     lastOfChat: (chat: string, limit: number = recordLimits.page): ChatLine[] =>
       db.prepare(`SELECT * FROM dash_transfer_record WHERE ${mine} ORDER BY seq DESC LIMIT :limit`).all({ here: here(), chat, limit: sizeOf(limit, recordLimits.page) }).map(row => forChat(chat, line(row)))
   };
-  function forChat(chat: string, { by: _, counted: __, seq: ___, ...all }: Line): ChatLine {
-    return { ...all, wordsOfChat: all.from.chat === chat && all.from.machine === here() ? all.wordsOfChat : null };
+  // Fields are named one by one, so a new one of the record does not reach a chat by itself.
+  function forChat(chat: string, all: Line): ChatLine {
+    const { machine, id, state, times, since, to, reason, factsFrom, from, kind, path, files, bytes, rows, listKept, done, claimOfOther: claim } = all;
+    const always = { machine, id, state, times, since, to, reason, wordsOfChat: from.chat === chat && from.machine === here() ? all.wordsOfChat : null };
+    return wasOffered(all) ? { ...always, factsFrom, from, kind, path, files, bytes, rows, listKept, done: done && { files: done.files, bytes: done.bytes },
+      claimOfOther: claim && { state: claim.state, files: claim.files, bytes: claim.bytes, at: claim.at } } : always;
   }
 }
 export type TransferRecord = ReturnType<typeof openRecord>;

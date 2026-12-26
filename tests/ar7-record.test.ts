@@ -1,19 +1,19 @@
 // The record of transfers (AR7, slice 5a): the table alone, fed by the desk, and in the assembled service.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { paths, proofHeader } from "../dashboard/src/live/contracts/wire.js";
-import { endedTransfer, transferStates, type TransferRow, type TransferState } from "../dashboard/src/shared/transfer.js";
+import { askRefusals, endedTransfer, transferStates, type TransferRow, type TransferState } from "../dashboard/src/shared/transfer.js";
 import { listDigest } from "../src/dashboard/transfer/contract.js";
-import { openRecord, recordLimits, type NewLine, type TransferRecord } from "../src/dashboard/transfer/record.js";
+import { openRecord, recordLimits, refusedEvery, type NewLine, type TransferRecord } from "../src/dashboard/transfer/record.js";
 import { TaskService } from "../src/task-service.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { call, json } from "./ar4-host-support.js";
 import { minute, world } from "./ar7-desk-kit.js";
-import { ownFolder } from "./ar7-kit.js";
+import { madeUpToken, ownFolder } from "./ar7-kit.js";
 import { sending } from "./ar7-service-kit.js";
 
 const long = { timeout: 120_000 }, hour = 60 * minute, digest = listDigest([]), here = "studio", there = "laptop";
@@ -41,7 +41,11 @@ function store(t: TestContext) {
     walk(n: number, states: TransferState[], at = n, machine = here) {
       for (const state of states) assert.equal(step(it => it.move(key(n, machine), state, at++, state === "allowed" ? { by: "once" } : {})), true, state);
     },
-    line: (n: number, machine = here) => record.page().find(line => line.id === id(n) && line.machine === machine),
+    // Also one that is not on the first page.
+    line(n: number, machine = here) {
+      const row = db.prepare("SELECT seq FROM dash_transfer_record WHERE machine=? AND id=?").get(machine, id(n));
+      return row && record.page(Number(row.seq) + 1, 1)[0];
+    },
     count: (table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n),
     restart() { db.close(); db = new DatabaseSync(file); record = openRecord(db, () => here); }
   };
@@ -161,8 +165,8 @@ test("only the lists of the last 200 transfers are kept, and questions that came
   assert.equal(f.count("dash_transfer_record_files"), 400);
   // The line and its digest stay.
   assert.equal(f.count("dash_transfer_record"), 361);
-  const first = f.record.ofChat(f.chat, key(1))!;
-  assert.deepEqual([first.line.state, first.line.listKept, first.line.rows, first.line.digest, first.rows], ["arrived", false, 2, listDigest(names(2)), []]);
+  const first = f.line(1)!;
+  assert.deepEqual([first.state, first.listKept, first.rows, first.digest, f.record.rows(key(1))], ["arrived", false, 2, listDigest(names(2)), []]);
 });
 
 test("at most 200,000 rows of lists are kept", long, t => {
@@ -203,6 +207,7 @@ test("a chat learns of its own transfers only", t => {
   // A chat elsewhere that has the same session number as one here.
   f.add(4, { machine: there, from: f.chat, to: { chat: "other", machine: here }, state: "offered", path: "/received/0002", words: null });
   f.add(5, { from: "other", to: { chat: f.chat, machine: there }, path: "/secret/of-other" });
+  f.walk(1, ["allowed", "offered"]);
   assert.deepEqual(f.record.lastOfChat(f.chat).map(line => line.id), [id(3), id(1)]);
   for (const foreign of [key(2), key(4, there), key(5), key(3), key(1, there), key(99)]) assert.equal(f.record.ofChat(f.chat, foreign), null);
   const [got, own] = [f.record.ofChat(f.chat, key(3, there))!, f.record.ofChat(f.chat, key(1))!];
@@ -213,10 +218,123 @@ test("a chat learns of its own transfers only", t => {
   assert.deepEqual(f.record.lastOfChat("other").map(line => line.id), [id(5), id(4), id(2)]);
 });
 
+test("a chat gets no digest in any state, and nothing that the disk showed before the transfer was offered", t => {
+  const f = store(t), content = "c".repeat(64), before = ["id", "machine", "reason", "since", "state", "times", "to", "wordsOfChat"];
+  f.add(1, { digest: listDigest(names(1)) });
+  f.step(it => it.list(key(1), names(1), ["/work/river.png"]));
+  const looks = () => {
+    const one = f.record.ofChat(f.chat, key(1))!, [last] = f.record.lastOfChat(f.chat);
+    assert.deepEqual(last, one.line);
+    assert.ok(!/[0-9a-f]{64}|digest/.test(JSON.stringify(one)));
+    return one;
+  };
+  for (const state of ["asked", "allowed"] as const) {
+    if (state === "allowed") f.walk(1, [state]);
+    const { line, rows } = looks();
+    assert.deepEqual([line.state, Object.keys(line).sort(), rows], [state, before, []]);
+  }
+  for (const state of ["offered", "running", "checking"] as const) { f.walk(1, [state]); looks(); }
+  f.step(it => { it.fileDone(key(1), 0, content); it.claim(key(1), { state: "arrived", files: 1, bytes: 5, digest: content }, 9);
+    it.move(key(1), "arrived", 9, { done: { files: 1, bytes: 5, digest: content } }); });
+  const { line, rows } = looks();
+  assert.deepEqual([line.path, line.files, line.bytes, line.done, line.claimOfOther], ["/work/river.png", 1, 5, { files: 1, bytes: 5 }, { state: "arrived", files: 1, bytes: 5, at: 9 }]);
+  assert.deepEqual(rows, [{ n: 0, kind: "file", name: ["f0"], bytes: 1, path: "/work/river.png" }]);
+  // The operator has them.
+  assert.deepEqual([f.line(1)!.done!.digest, f.record.rows(key(1))[0]!.digest], [content, content]);
+});
+
+test("a refused question about a link tells the chat nothing of what the link leads to", long, async t => {
+  const f = world(t), link = join(f.home, "work", "short");
+  for (const name of ["one", "two", "three"]) f.put(`users/me/work/hidden/${name}.txt`, "12345");
+  symlinkSync(join(f.home, "work", "hidden"), link);
+  const asked = await f.ask(f.sable, { kind: "folder", path: link }, f.heron, "Heron needs it.");
+  assert.ok(asked.ok, JSON.stringify(asked));
+  const [line] = f.desk.record.page();
+  assert.deepEqual([line!.path, line!.files, line!.bytes], [join(f.home, "work", "hidden"), 3, 15]);
+  const reads = () => [f.desk.record.ofChat(f.sable, line!), f.desk.record.lastOfChat(f.sable)[0]];
+  const hidden = () => {
+    for (const field of ["path", "files", "bytes", "digest", "kind"]) assert.ok(!JSON.stringify(reads()).includes(`"${field}":`), field);
+    assert.ok(!JSON.stringify(reads()).includes("hidden") && !JSON.stringify(reads()).includes(line!.digest));
+    assert.deepEqual(f.desk.record.ofChat(f.sable, line!)!.rows, []);
+  };
+  hidden();
+  f.refuse(asked.id);
+  hidden();
+  assert.deepEqual(f.desk.record.ofChat(f.sable, line!)!.line, { machine: "studio", id: asked.id, state: "refused", times: { asked: f.now, refused: f.now }, since: f.now,
+    to: { chat: f.heron, machine: "laptop" }, reason: "refused", wordsOfChat: "Heron needs it." });
+});
+
+test("what is written for one machine leaves the line of another with the same id", t => {
+  const f = store(t), content = "c".repeat(64), claim = { state: "arrived" as const, files: 1, bytes: 1, digest: null };
+  f.add(1);
+  f.add(1, { machine: there, from: "heron", to: { chat: f.chat, machine: here }, state: "offered", path: null, words: null });
+  for (const machine of [here, there]) f.step(it => it.list(key(1, machine), names(1)));
+  const all = (machine: string) => [f.line(1, machine), f.record.rows(key(1, machine))];
+  for (const [mine, other] of [[here, there], [there, here]] as const) {
+    let before = all(other);
+    f.step(it => it.fileDone(key(1, mine), 0, content));
+    assert.equal(f.record.rows(key(1, mine))[0]!.digest, content);
+    assert.deepEqual(all(other), before, "fileDone");
+    before = all(other);
+    f.step(it => it.claim(key(1, mine), claim, 7));
+    assert.deepEqual(f.line(1, mine)!.claimOfOther, { ...claim, at: 7 });
+    assert.deepEqual(all(other), before, "claim");
+  }
+});
+
+test("a loop of refused calls writes a bounded number of times, and a failing store changes no refusal", long, async t => {
+  const f = world(t), kept = () => Number(f.db.prepare("SELECT coalesce(sum(count),0) AS n FROM dash_transfer_record_refused").get()!.n);
+  const writes = () => Number(f.db.prepare("SELECT total_changes() AS n").get()!.n);
+  const wrong = async () => { const answer = await f.ask(f.sable, { kind: "nonsense" }); return answer.ok ? null : answer; };
+  assert.equal(refusedEvery, 5_000);
+  const before = writes(), first = await wrong();
+  for (let n = 1; n < 1_000; n++) assert.deepEqual(await wrong(), first);
+  assert.deepEqual([writes() - before, kept()], [1, 1]);
+  f.pass(refusedEvery - 1);
+  await wrong();
+  assert.equal(kept(), 1);
+  // The next one after the time brings all that waited.
+  f.pass(1);
+  await wrong();
+  assert.deepEqual([writes() - before, kept()], [2, 1_002]);
+  // Another connection holds the store, so the write fails.
+  const other = new DatabaseSync(f.db.location()!);
+  t.after(() => other.close());
+  f.pass(refusedEvery);
+  other.exec("BEGIN IMMEDIATE");
+  const answer = await wrong();
+  other.exec("ROLLBACK");
+  assert.deepEqual([answer, answer!.words, kept()], [first, askRefusals.invalid, 1_002]);
+  // It is not lost.
+  f.pass(refusedEvery);
+  await wrong();
+  assert.equal(kept(), 1_004);
+});
+
+test("refused calls that wait to be written keep their hour and are read with the others", t => {
+  const f = store(t);
+  for (const at of [hour - 3, hour - 2, hour - 1, hour, hour + 1]) f.record.refusedCall(f.chat, at);
+  const read = () => [0, hour].map(at => f.record.refusedCalls(f.chat, at));
+  assert.deepEqual([f.count("dash_transfer_record_refused"), read()], [1, [3, 2]]);
+  f.record.refusedCall(f.chat, hour + refusedEvery);
+  assert.deepEqual([f.count("dash_transfer_record_refused"), read()], [2, [3, 3]]);
+  f.restart();
+  assert.deepEqual(read(), [3, 3]);
+});
+
+test("the reason of a chat is masked by the record itself, and a line within one computer is refused", t => {
+  const f = store(t);
+  f.add(1, { words: `Take ${madeUpToken} with you` });
+  assert.equal(f.line(1)!.wordsOfChat, "Take [redacted] with you");
+  assert.throws(() => f.add(2, { to: { chat: "other", machine: here } }), /within one computer/);
+  assert.equal(f.line(2), undefined);
+});
+
 test("paths and names are given so that nothing in them is hidden", t => {
   const f = store(t);
   f.add(1, { path: "/work/a\u202egnp.exe" });
   f.step(it => it.list(key(1), [{ kind: "file", parts: ["d\u200b", "a\u202e"], bytes: 1 }], ["/work/\u202e"]));
+  f.walk(1, ["allowed", "offered"]);
   assert.deepEqual([f.line(1)!.path, f.record.ofChat(f.chat, key(1))!.line.path], ["/work/a\\u{202e}gnp.exe", "/work/a\\u{202e}gnp.exe"]);
   assert.deepEqual(f.record.rows(key(1)).map(row => [row.name, row.path]), [[["d\\u{200b}", "a\\u{202e}"], "/work/\\u{202e}"]]);
 });
@@ -295,7 +413,10 @@ test("each request of a chat has one line from the question to its end", long, a
   assert.deepEqual(lines().at(-1), ["cancelled", "folder", "changed"]);
   // A refused call has no line. It is counted, for a chat that this service knows.
   const before = lines().length;
-  for (const path of [join(f.home, ".ssh", "id_made_up"), "not full"]) assert.equal((await f.ask(f.sable, path)).ok, false);
+  for (const path of [join(f.home, ".ssh", "id_made_up"), "not full"]) {
+    assert.equal((await f.ask(f.sable, path)).ok, false);
+    f.pass(refusedEvery);
+  }
   assert.equal((await f.ask("nobody", put("one"))).ok, false);
   assert.equal(lines().length, before);
   // Three: also what Moss asked after it was told to stop.
