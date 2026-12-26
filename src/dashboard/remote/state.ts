@@ -666,6 +666,9 @@ export class RemoteState {
     if (!wanted) return no(this.#unsound ? "damaged" : "not_set_up");
     if (typeof wanted === "string") return no(wanted);
     if (this.#unsound) {
+      // One read that failed at the start looks like damage, and then nobody here knows what is
+      // stored. Only numbers that are none now may be written over.
+      if (this.#records.look() !== "damaged") return no("database");
       const failed = this.#renumber();
       if (failed) return failed;
     } else if (keySet || given) {
