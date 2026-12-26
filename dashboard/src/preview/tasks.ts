@@ -3,7 +3,7 @@
 // can show a state that the real rules would not allow.
 import { limits } from "../live/contracts/wire";
 import type { Agent, HistoryEntry, NewTask, TaskView } from "../contracts";
-import { assignmentTier, effectiveTier, strictest } from "../shared/asks";
+import { assignmentTier, builderAtSend, effectiveTier, strictest, unknownBuilder } from "../shared/asks";
 import {
   activeAgent, activeLimit, assignUnder, derive, findAgent, holderOf, isClosed, isOutOfUsage,
   mayVerify, needsApproval, primaryOf, requiredCheck, workUnder, type Checker
@@ -91,11 +91,12 @@ const granted = (view: State["view"], id: string | null) => {
 };
 function handOver(state: State, task: TaskView, sending = false) {
   const { view } = state;
-  const sender = granted(view, task.origin), builder = granted(view, task.owner ?? holderOf(state, "builder"));
+  const sender = granted(view, task.origin);
   task.under = {
     assign: strictest(assignUnder(task), sender ? assignmentTier(view, sender) : "C"),
     work: strictest(sending && task.under ? task.under.work ?? "C" : workUnder(task),
-      sender && builder ? effectiveTier(view, sender, builder) : "B")
+      sender ? effectiveTier(view, sender, task.owner ? granted(view, task.owner) ?? unknownBuilder
+        : builderAtSend(view, granted(view, holderOf(state, "builder")))) : "B")
   };
 }
 function keepPair({ view }: State, task: TaskView) {
@@ -107,17 +108,23 @@ function keepPair({ view }: State, task: TaskView) {
   };
 }
 
-// Before a change of tiers: every task that asks now goes on asking after it.
-export function keepQuestions(state: State) {
+// Runs a change of tiers. Every task that asked before it goes on asking after it.
+export function keepQuestions(state: State, change: () => void) {
   const { view } = state;
-  for (const task of view.tasks) {
-    if (!["created", "delivered", "accepted"].includes(task.phase)) continue;
-    const starting = task.phase === "accepted";
+  const tierOf = (task: TaskView) => {
     const sender = granted(view, task.origin), builder = granted(view, task.owner);
-    if (!sender || (starting && (!builder || ["spend", "upload"].includes(task.work)))) continue;
-    const tier = starting ? effectiveTier(view, sender, builder!) : assignmentTier(view, sender);
-    const what = starting ? task.work : "assign";
-    if (needsApproval(starting ? workUnder(task) : assignUnder(task), what) || !needsApproval(tier, what)) continue;
+    return !sender ? null : task.phase !== "accepted" ? assignmentTier(view, sender) : builder && effectiveTier(view, sender, builder);
+  };
+  const asking = view.tasks.flatMap(task => {
+    if (!["created", "delivered", "accepted"].includes(task.phase)) return [];
+    const starting = task.phase === "accepted", tier = tierOf(task);
+    if (!tier || tier >= (starting ? workUnder(task) : assignUnder(task)) || (starting && ["spend", "upload"].includes(task.work))) return [];
+    return needsApproval(tier, starting ? task.work : "assign") ? [{ task, starting, tier }] : [];
+  });
+  change();
+  for (const { task, starting, tier } of asking) {
+    const left = tierOf(task);
+    if (left && left <= tier) continue;
     task.under = starting ? { assign: assignUnder(task), work: tier } : { assign: tier, work: task.under?.work ?? null };
     task.version++;
     task.changedAt = view.now;

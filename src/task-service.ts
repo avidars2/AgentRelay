@@ -271,18 +271,19 @@ export class TaskService {
     return needsApproval(strictest(tier, assignUnder(job)), "assign");
   }
 
-  // Takes in the tiers that apply to a task as it is handed over. Without a
-  // known builder it counts as B. Otherwise revoking the builder, sending and
-  // starting a new session at C would be a way around the question.
-  private handOver(next: Job, sending = false) {
+  // Takes in the tiers that apply to a task as it is handed over. While nobody
+  // owns it, a builder without a running working session counts as B at most.
+  // Otherwise a task that is sent then would never ask a later one at C.
+  private handOver(next: Job, now: number, sending = false) {
     const sender = this.auth.stored(next.origin);
     const session = next.owner ?? this.auth.holder("builder");
-    const builder = session ? this.auth.stored(session) : null;
-    const work = sender && builder ? this.auth.effective(sender, builder) : "B";
+    const known = session ? this.auth.stored(session) : null;
+    const builder = known && (next.owner || known.expires > now) ? known
+      : { role: known?.role ?? "builder" as const, tier: strictest(known?.tier ?? "B", "B") };
     const before = sending && next.under ? next.under.work ?? "C" : workUnder(next);
     next.under = {
       assign: strictest(assignUnder(next), sender ? this.auth.effective(sender, offered) : "C"),
-      work: strictest(before, work)
+      work: strictest(before, sender ? this.auth.effective(sender, builder) : "B")
     };
   }
 
@@ -298,36 +299,48 @@ export class TaskService {
     };
   }
 
-  // Before a change of tiers. Every task that asks now goes on asking after it.
-  // A hold, a used approval or an ended session only hides the question, so
-  // none of them counts here.
-  private keepQuestions(now: number) {
+  // The tier between the two of a task by what is stored now, also after a
+  // working session ended. Null without one of them.
+  private storedTiers() {
     const sessions = new Map<string, Principal | null>();
     const stored = (id: string) => {
       if (!sessions.has(id)) sessions.set(id, this.auth.stored(id));
       return sessions.get(id)!;
     };
     const tiers = new Map<string, Tier>();
-    const between = (sender: Principal, builder: Pick<Principal, "role" | "tier">) => {
+    return (job: Job) => {
+      const owner = gateOwner(job);
+      const sender = stored(job.origin), builder = owner ? stored(owner) : offered;
+      if (!sender || !builder) return null;
       const pair = `${sender.role} ${sender.tier} ${builder.role} ${builder.tier}`;
       if (!tiers.has(pair)) tiers.set(pair, this.auth.effective(sender, builder));
       return tiers.get(pair)!;
     };
-    for (const [id, snapshot] of this.journal.unstarted()) {
-      const job = snapshot as Job;
-      const owner = gateOwner(job);
-      const sender = stored(job.origin), builder = owner ? stored(owner) : offered;
-      if (!sender || !builder || (owner && ["spend", "upload"].includes(job.work))) continue;
-      const tier = between(sender, builder);
-      const what = owner ? job.work : "assign";
-      // It asks without this change too, or it does not ask now.
-      if (needsApproval(owner ? workUnder(job) : assignUnder(job), what) || !needsApproval(tier, what)) continue;
+  }
+
+  // Runs a change of tiers. A task that asked before it, and has a looser tier
+  // or none after it, takes in the tier that asked. A hold, a used approval or
+  // an ended session only hides the question, so none of them counts here.
+  private keepQuestions<T>(change: () => T, now: number) {
+    const before = this.storedTiers();
+    const asking = this.journal.unstarted().flatMap(([id, snapshot]) => {
+      const job = snapshot as Job, owner = gateOwner(job), tier = before(job);
+      const floor = owner ? workUnder(job) : assignUnder(job);
+      if (!tier || tier >= floor || (owner && ["spend", "upload"].includes(job.work))) return [];
+      return needsApproval(tier, owner ? job.work : "assign") ? [{ id, job, owner, tier }] : [];
+    });
+    const result = change();
+    const after = this.storedTiers();
+    for (const { id, job, owner, tier } of asking) {
+      const left = after(job);
+      if (left && left <= tier) continue;
       this.journal.record(id, "keep", {
         ...job, version: job.version + 1, changedAt: now,
         under: owner ? { assign: assignUnder(job), work: tier } : { assign: tier, work: job.under?.work ?? null },
         actor: "operator", action: "keep", policy: this.auth.policy().version, evidence: undefined
       } as Job);
     }
+    return result;
   }
 
   private pending(job: Job, now: number, policyVersion: number) {
@@ -357,29 +370,29 @@ export class TaskService {
   }
 
   private run(actor: Actor, command: OperatorCommand, now: number): Record<string, unknown> {
-    if (["tier", "route", "role", "revoke", "grant"].includes(command.op)) this.keepQuestions(now);
     switch (command.op) {
       case "status":
         return actor
           ? { ...actor, primary: this.auth.isPrimary(actor), ...this.auth.policy() }
           : { sessions: this.auth.sessions(now), ...this.auth.policy() };
       case "primary": return this.auth.primary(command.session, now);
-      case "role": return this.auth.assign(command.session, command.role, command.primary, now);
+      case "role": return this.keepQuestions(() => this.auth.assign(command.session, command.role, command.primary, now), now);
       case "freeze": return this.auth.freeze(command.enabled);
-      case "grant": return this.auth.grant(command, now);
+      case "grant": return this.keepQuestions(() => this.auth.grant(command, now), now);
       case "revoke": {
-        const policy = this.auth.update(command.session);
+        const policy = this.keepQuestions(() => this.auth.update(command.session), now);
         // A deleted grant never returns, so its owner can never report.
         return { ...policy, interrupted: this.interruptRunning(command.session, "operator", now) };
       }
       case "tier": {
         const before = this.auth.stored(command.session)?.tier;
-        return { ...this.auth.update(command.session, command.tier), raised: !!before && command.tier > before };
+        const policy = this.keepQuestions(() => this.auth.update(command.session, command.tier), now);
+        return { ...policy, raised: !!before && command.tier > before };
       }
       case "route": {
         const before = this.auth.limit(command.from, command.to);
-        const policy = this.auth.route(command.from, command.to, command.tier);
-        return { ...policy, raised: !!before && (command.tier === null || command.tier > before) };
+        const policy = this.keepQuestions(() => this.auth.route(command.from, command.to, command.tier), now);
+        return { ...policy, raised: !!before && (command.tier ?? "C") > before };
       }
       case "list": {
         const rows = this.journal.page(command.after ?? 0, 8);
@@ -496,7 +509,7 @@ export class TaskService {
           requireRule(task.assignmentApproved === policy.version, "approval_required");
         }
         move({ kind: "deliver" });
-        this.handOver(next, true);
+        this.handOver(next, now, true);
         break;
       }
       case "accept": {
@@ -507,7 +520,7 @@ export class TaskService {
           requireRule(task.assignmentApproved === policy.version, "approval_required");
         }
         move({ kind: "accept", session: actor.session });
-        this.handOver(next);
+        this.handOver(next, now);
         break;
       }
       case "start": {
@@ -565,7 +578,7 @@ export class TaskService {
         delete next.report;
         delete next.approval;
         delete next.assignmentApproved;
-        if (task.phase !== "created") this.handOver(next);
+        if (task.phase !== "created") this.handOver(next, now);
         break;
       case "block":
       case "conflict":
@@ -591,7 +604,7 @@ export class TaskService {
         if (task.owner) requireRule(this.auth.distinct(successor.session, task.owner));
         this.keepPair(next, task);
         next.origin = successor.session;
-        if (task.phase !== "created") this.handOver(next);
+        if (task.phase !== "created") this.handOver(next, now);
         delete next.assignmentApproved;
         delete next.approval;
         break;
@@ -603,7 +616,7 @@ export class TaskService {
         requireRule(this.auth.distinct(task.origin, target.session));
         this.keepPair(next, task);
         next.owner = target.session;
-        this.handOver(next);
+        this.handOver(next, now);
         next.phase = "correction";
         delete next.approval;
         break;

@@ -48,6 +48,27 @@ const rows: Record<string, [Tier, Tier, (f: Board) => void, string?, ("deliver" 
   "made at C, lowered, raised": ["C", "C", f => { f.make(); f.tier("iris", "A"); f.tier("iris", "C"); }, "iris", "deliver"],
   "sent at C, lowered, raised": ["C", "C", f => { f.make(); f.go("iris", "deliver"); f.tier("iris", "A"); f.tier("iris", "C"); }, "flint", "accept"],
   "accepted at C, lowered, raised": ["C", "C", f => { f.taken(); f.tier("flint", "B"); f.tier("flint", "C"); }],
+  "sent after the session of the builder ended": ["C", "C", f => {
+    const { session } = f.agent("flint");
+    const { expires } = session!;
+    session!.expires = f.view.now;
+    f.make();
+    f.go("iris", "deliver");
+    session!.expires = expires;
+    f.go("flint", "accept");
+  }],
+  "accepted at C, lowered, corrected, raised": ["C", "C", f => { f.taken(); f.tier("flint", "B"); f.go("iris", "correct"); f.tier("flint", "C"); f.go("flint", "acknowledge"); }],
+  "sent at B, corrected, its assignment kept, sent again at C": ["C", "B", f => {
+    f.make();
+    f.go("iris", "deliver");
+    f.go("iris", "correct");
+    f.tier("flint", "C");
+    f.tier("iris", "A");
+    f.tier("iris", "C");
+    f.go("operator", "approve");
+    f.go("iris", "deliver");
+    f.go("flint", "accept");
+  }],
   "accepted at C, a limit set and removed": ["C", "C", f => { f.taken(); f.limit("B"); f.limit(null); }],
   "accepted at C, lowered, handed on": ["C", "C", f => { f.taken(); f.tier("flint", "B"); f.go("operator", "handoff", { target: "moss" }); f.go("moss", "acknowledge"); }, "moss"],
   "approved while lowered, started, raised, nothing happened": ["C", "C", f => {
@@ -86,6 +107,13 @@ test("work that never asked goes on, and a kept question is told in the history"
   expect(f.state.history.at(-2)).toMatchObject({ action: "keep", summary: "The question about “Publish it” stays open. Its push work still needs your approval before it starts." });
   expect(askedBefore(f.view, f.task())).not.toBeNull();
   expect(f.tier("flint", "B")).not.toContain(still);
+  // A stricter tier ends no question, so it writes nothing.
+  const { version } = f.task();
+  f.tier("flint", "A");
+  f.tier("iris", "B");
+  expect(f.task().version).toBe(version);
+  f.tier("iris", "C");
+  f.tier("flint", "B");
   expect(askedBefore(f.view, f.task())).toBeNull();
   f.limit("B");
   expect(f.limit(null)).toContain(still);
@@ -117,4 +145,51 @@ test("a push sent at B asks a builder at C too, also while its own builder is st
   const free = board("C", "B");
   free.taken("edit");
   expect(moveText(free.view, free.task(), free.agent("moss"))).toBe("Moss may start this edit work without asking you.");
+});
+
+// Sable directs from now on. What was read before is compared with what then happens.
+test("what the dialog for replacing an orchestrator says is what happens, for tasks nobody accepted and for accepted ones", () => {
+  const tiers = ["A", "B", "C"] as const;
+  for (const sender of tiers) for (const taker of tiers) for (const next of tiers) for (const work of ["push", "edit"] as const) for (const phase of ["created", "delivered", "accepted"] as const) {
+    const f = board(sender, taker);
+    const sable = f.agent("sable");
+    sable.role = "orchestrator";
+    sable.tier = next;
+    sable.session = { expires: f.view.now + 3_600_000, paused: false };
+    f.make(work);
+    const steps = [["iris", "deliver"], ["flint", "accept"]] as const;
+    const pass = (list: readonly (readonly [string, "deliver" | "accept"])[]) => {
+      let asked = false;
+      for (const [actor, op] of list) {
+        if (f.task().pending === "assignment_approval") { asked = true; f.go("operator", "approve"); }
+        f.go(actor === "iris" ? f.task().origin! : actor, op);
+      }
+      return asked;
+    };
+    const done = ["created", "delivered", "accepted"].indexOf(phase);
+    pass(steps.slice(0, done));
+    const said = moveText(structuredClone(f.view), structuredClone(f.task()), structuredClone(sable))!;
+    f.go("operator", "transferOrigin", { target: "sable" });
+    const assigning = pass(steps.slice(done));
+    const works = f.task().pending === "work_approval";
+    const at = [sender, taker, next, work, phase, said].join(" ");
+    expect(said.startsWith("Its assignment needs your approval first."), at).toBe(assigning);
+    if (said.includes("is decided when the task is sent.")) expect(phase, at).toBe("created");
+    else expect(said.includes("The builder needs your approval before"), at).toBe(works);
+  }
+});
+
+test("the dialog leaves a task alone whose attempt goes on, and one never sent without a builder is decided at the send", () => {
+  const f = board("C", "C");
+  f.agent("sable").role = "orchestrator";
+  f.make();
+  f.agent("flint").primary = false;
+  expect(moveText(f.view, f.task(), f.agent("sable"))).toMatch(/^(Its assignment needs your approval first\. )?Whether the builder needs your approval to start this push work is decided when the task is sent\.$/);
+  f.agent("flint").primary = true;
+  f.go("iris", "deliver");
+  f.go("flint", "accept");
+  f.go("flint", "start");
+  f.go("flint", "report");
+  expect(f.task().phase).toBe("verification");
+  expect(moveText(f.view, f.task(), f.agent("sable"))).toBeNull();
 });

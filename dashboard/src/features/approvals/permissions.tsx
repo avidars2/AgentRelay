@@ -237,7 +237,7 @@ function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChang
         : theirs(seen, change).filter(rule => rule.tier !== "A").map(({ machine, tier }) => <li key={machine}>
         {nameOf(machine)} has a limit of its own for this direction, tier {tier}. {change.tier === null ? "It still lets messages pass between its chats and the chats here."
           : "Tier A here stops those messages too, because the stricter one counts."}</li>)}
-      {now && (change.tier === null || change.tier > now) && <li>{stillAsks}</li>}
+      {now && (change.tier ?? "C") > now && <li>{stillAsks}</li>}
       <li>{approvalsEnd}</li>
     </ul>
     <Outdated seen={seen} />

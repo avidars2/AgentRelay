@@ -652,7 +652,7 @@ test("a finding that no longer fits after a review of the latest state is not se
   expect(confirm()).toHaveAttribute("aria-disabled", "true");
 });
 
-test("handing over a push that was sent at tier B says that a builder at tier C still needs an approval", async () => {
+test("handing over a merge that was sent at tier B says that a builder at tier C still needs an approval", async () => {
   const { user, source } = await openPreview("Normal day");
   const seen = await source.snapshot();
   const task = seen.tasks.find(item => item.title === "Merge the seam fix")!;
@@ -670,7 +670,16 @@ test("handing over a push that was sent at tier B says that a builder at tier C 
   await user.click(card("Merge the seam fix"));
   await user.click(within(detail("Merge the seam fix")).getByRole("button", { name: "Hand off" }));
   await user.selectOptions(within(dialog()).getByLabelText(/^New owner/), "moss");
+  // Its own builder is at B, so today's tiers ask as well. Raised, only the earlier one does.
   expect(within(dialog()).getByText("Moss needs your approval before it starts this merge work.")).toBeVisible();
+  await user.click(within(dialog()).getByRole("button", { name: "Keep as is" }));
+  const reason = "A stricter tier applied to this task before (tier B), so it still asks you.";
+  expect(detail("Merge the seam fix")).not.toHaveTextContent(reason);
+  await act(async () => {
+    const now = await source.snapshot();
+    await source.submit({ kind: "tier", agentId: task.owner!, tier: "C", confirmed: true, policyVersion: now.policyVersion, operationId: "raise-owner", expectedVersion: now.version });
+  });
+  expect(detail("Merge the seam fix")).toHaveTextContent(reason);
 });
 
 test("a hand-off target that left the list is not sent", async () => {

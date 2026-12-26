@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { approvalId } from "../src/dashboard/actions/index.js";
 import { TaskService } from "../src/task-service.js";
-import { confirmed, evidence, keys, refused, workspace } from "./ar4-actions-fixture.js";
+import { confirmed, evidence, keys, refused, sessionDouble, workspace } from "./ar4-actions-fixture.js";
 import { studio, taskOf } from "./ar4-state-fixture.js";
 import { disposable } from "./helpers.js";
 
@@ -16,7 +16,7 @@ const id = "job";
 
 function board(t: TestContext, sender: Tier, taker: Tier) {
   const path = join(disposable(t), "tasks.sqlite");
-  let db = new DatabaseSync(path), service = new TaskService(db, () => 1_000), counter = 0;
+  let db = new DatabaseSync(path), now = 1_000, service = new TaskService(db, () => now), counter = 0;
   t.after(() => db.close());
   const operator = (input: unknown) => service.operator(input);
   const grant = (fingerprint: string, role: string, tier: Tier) => String(operator({ op: "grant", fingerprint, role, tier }).session);
@@ -26,7 +26,7 @@ function board(t: TestContext, sender: Tier, taker: Tier) {
     const command = { op, id, version: read().job.version, opId: `op-${++counter}`, ...extra };
     return key ? service.request(key, command) : operator(command);
   };
-  const make = (work = "push") => service.request(lead, { op: "create", id, work, instruction: "Publish it", opId: `op-${++counter}` });
+  const make = (work = "push", key = lead) => service.request(key, { op: "create", id, work, instruction: "Publish it", opId: `op-${++counter}` });
   const send = (work?: string) => { make(work); call(lead, "deliver"); };
   return {
     origin, owner, operator, grant, read, call, make, send,
@@ -44,12 +44,14 @@ function board(t: TestContext, sender: Tier, taker: Tier) {
       assert.equal(read().pending, null);
       assert.equal(call(key, "start").execute, true);
     },
+    // Every working session of this board ends. What is granted after it runs.
+    expire() { now += 9 * 3_600_000; },
     history: () => db.prepare("SELECT action, snapshot FROM task_history ORDER BY version").all()
       .map(row => ({ action: String(row.action), snapshot: String(row.snapshot) })),
     restart() {
       db.close();
       db = new DatabaseSync(path);
-      service = new TaskService(db, () => 1_000);
+      service = new TaskService(db, () => now);
       service.recover();
     }
   };
@@ -83,6 +85,34 @@ const rows: Record<string, [Tier, Tier, (f: Board) => void, string?, string?]> =
     f.operator({ op: "revoke", session: f.owner });
     f.send();
     f.operator({ op: "primary", session: f.grant(builder, "builder", "C") });
+    f.call(builder, "accept");
+  }],
+  "sent after the session of the builder ended, and a new one at C": ["C", "C", f => {
+    f.expire();
+    const next = f.grant(chief, "orchestrator", "C");
+    f.make("push", chief);
+    f.call(chief, "deliver");
+    assert.equal(f.read().pending, null);
+    f.grant(builder, "builder", "C");
+    f.call(builder, "accept");
+    assert.ok(next);
+  }],
+  "an edit sent after the session of a builder at A ended": ["C", "A", f => {
+    f.expire();
+    f.grant(chief, "orchestrator", "C");
+    f.make("edit", chief);
+    f.call(chief, "deliver");
+    f.grant(builder, "builder", "C");
+    f.call(builder, "accept");
+  }],
+  "an edit sent at A while no builder is known": ["A", "C", f => {
+    f.operator({ op: "revoke", session: f.owner });
+    f.make("edit");
+    f.call("", "approve", { evidence });
+    f.call(lead, "deliver");
+    f.tier(f.origin, "C");
+    f.grant(builder, "builder", "C");
+    f.call("", "approve", { evidence });
     f.call(builder, "accept");
   }],
   "an edit sent at A": ["C", "A", f => { f.taken("edit"); f.asks(); f.tier(f.owner, "C"); }],
@@ -119,7 +149,57 @@ const rows: Record<string, [Tier, Tier, (f: Board) => void, string?, string?]> =
     f.move("transferOrigin", next);
   }],
 
+  "accepted at C, lowered, corrected, raised": ["C", "C", f => {
+    f.taken();
+    f.tier(f.owner, "B");
+    f.call(lead, "correct", { instruction: "Again" });
+    f.tier(f.owner, "C");
+    f.call(builder, "acknowledge");
+  }],
+  "accepted at C, lowered, a conflict resolved, raised": ["C", "C", f => {
+    f.taken();
+    f.tier(f.owner, "B");
+    f.call(builder, "conflict", { evidence });
+    f.tier(f.owner, "C");
+    f.call("", "resolve", { evidence });
+  }],
+  "sent at B, corrected, the question of the assignment kept, sent again at C": ["C", "B", f => {
+    f.send();
+    f.call(lead, "correct", { instruction: "Again" });
+    f.tier(f.owner, "C");
+    f.tier(f.origin, "A");
+    f.tier(f.origin, "C");
+    assert.deepEqual(f.read().job.under, { assign: "A", work: "B" });
+    f.call("", "approve", { evidence });
+    f.call(lead, "deliver");
+    f.call(builder, "accept");
+  }],
+  "accepted at C, lowered, raised, restarted": ["C", "C", f => { f.taken(); f.tier(f.owner, "B"); f.tier(f.owner, "C"); f.restart(); }],
+  "accepted at C, lowered, the sender revoked and replaced": ["C", "C", f => {
+    f.taken();
+    f.tier(f.origin, "B");
+    f.operator({ op: "revoke", session: f.origin });
+    f.move("transferOrigin", f.grant(chief, "orchestrator", "C"));
+  }],
+
   // The question is hidden for a while and open all the same.
+  "the sender was lowered, both sessions ended, and both chats got new ones at C": ["C", "C", f => {
+    f.taken();
+    f.tier(f.origin, "B");
+    f.expire();
+    f.move("transferOrigin", f.grant(lead, "orchestrator", "C"));
+    f.move("handoff", f.grant(builder, "builder", "C"));
+    f.call(builder, "acknowledge");
+  }],
+  "the session ended, lowered, raised, a new one and a handoff": ["C", "C", f => {
+    f.taken();
+    f.expire();
+    f.tier(f.owner, "B");
+    f.tier(f.owner, "C");
+    f.move("transferOrigin", f.grant(chief, "orchestrator", "C"));
+    f.move("handoff", f.grant(builder, "builder", "C"));
+    f.call(builder, "acknowledge");
+  }],
   "sent under a limit that goes while a correction waits": ["C", "C", f => {
     f.limit("B");
     f.taken();
@@ -167,10 +247,67 @@ for (const [name, [sender, taker, run, key, op]] of Object.entries(rows)) {
   });
 }
 
+test("a raise keeps the questions of many tasks, and touches no other", t => {
+  const s = studio(t);
+  for (const session of [s.origin, s.builder]) s.operator({ op: "tier", session, tier: "C" });
+  const waiting = Array.from({ length: 30 }, (_, at) => `push-${at}`);
+  for (const name of waiting) s.accepted(name, "push");
+  s.accepted("edit", "edit");
+  const seen = () => { s.state.invalidate(); return new Map(s.state.snapshot().tasks.map(task => [task.id, [task.version, task.pending]])); };
+  s.operator({ op: "tier", session: s.builder, tier: "B" });
+  const asked = seen();
+  // None of these can end a question.
+  s.grant(keys.second, "builder", { tier: "C" });
+  s.operator({ op: "route", from: "orchestrator", to: "reviewer", tier: "C" });
+  s.operator({ op: "route", from: "orchestrator", to: "builder", tier: "B" });
+  s.operator({ op: "tier", session: s.reviewer, tier: "C" });
+  s.operator({ op: "role", session: s.reviewer, role: "reviewer", primary: false });
+  assert.deepEqual(seen(), asked);
+  s.operator({ op: "route", from: "orchestrator", to: "builder", tier: null });
+  assert.deepEqual(seen(), asked);
+  s.operator({ op: "tier", session: s.builder, tier: "C" });
+  const after = seen();
+  for (const name of waiting) assert.deepEqual(after.get(name), [4, "work_approval"]);
+  assert.deepEqual(after.get("edit"), [3, null]);
+});
+
+test("a start or a cancel with the version from before a raise is refused, and the task asks", t => {
+  const f = board(t, "C", "C");
+  f.taken();
+  f.tier(f.owner, "B");
+  const { version } = f.read().job;
+  f.tier(f.owner, "C");
+  for (const [key, op] of [[builder, "start"], [lead, "cancel"]] as const) assert.throws(() => f.call(key, op, { version }), /stale_version/);
+  f.asks();
+});
+
+test("each step takes in the tiers of its moment", t => {
+  const f = board(t, "C", "C");
+  f.send();
+  assert.deepEqual(f.read().job.under, { assign: "C", work: "C" });
+  f.tier(f.owner, "B");
+  f.call(builder, "accept");
+  assert.deepEqual(f.read().job.under, { assign: "C", work: "B" });
+});
+
+test("a push that asked at B shows tier A after A applied to it", t => {
+  const s = studio(t);
+  s.accepted("first", "push");
+  s.operator({ op: "tier", session: s.builder, tier: "A" });
+  for (const session of [s.origin, s.builder]) s.operator({ op: "tier", session, tier: "C" });
+  assert.deepEqual(s.state.snapshot().approvals.map(item => [item.taskId, item.tier]), [["first", "A"]]);
+});
+
 test("a task asks once for each start, also after nothing happened and after a correction", t => {
   const f = board(t, "C", "C");
   f.taken();
   f.tier(f.owner, "B");
+  f.call("", "approve", { evidence });
+  f.starts();
+  // Nothing changed in between.
+  f.call(builder, "interrupt");
+  f.call("", "reconcile", { outcome: "no_effect", evidence });
+  f.asks();
   f.call("", "approve", { evidence });
   f.starts();
   // The answer was for that start, so the raise lets no later one go.
@@ -188,6 +325,13 @@ test("a task asks once for each start, also after nothing happened and after a c
 });
 
 test("what an earlier tier asked frees nothing, and work that never asked goes on without a question", t => {
+  for (const [work, tier] of [["push", "B"], ["merge", "A"], ["edit", "A"]] as const) {
+    const f = board(t, "C", "C");
+    f.taken(work);
+    f.tier(f.owner, tier);
+    f.tier(f.owner, "C");
+    f.asks();
+  }
   for (const work of ["push", "merge", "edit"]) {
     const f = board(t, "C", "C");
     f.taken(work);
@@ -279,6 +423,9 @@ test("in the dashboard a raise says that waiting tasks still ask, and an approva
   assert.equal(confirmed(await limit("B")).summary, "The role communication limit from orchestrator to builder is tier B now.");
   assert.equal(confirmed(await limit("C")).summary, `The role communication limit from orchestrator to builder is tier C now. ${still}`);
   assert.equal(confirmed(await limit("C")).summary, "The role communication limit from orchestrator to builder is tier C now.");
+  // A limit of tier C holds nothing back, so taking it away raises nothing.
+  assert.equal(confirmed(await limit(null)).summary, "There is no role communication limit from orchestrator to builder now.");
+  confirmed(await limit("B"));
   assert.equal(confirmed(await limit(null)).summary, `There is no role communication limit from orchestrator to builder now. ${still}`);
 
   assert.throws(() => f.agent(keys.builder, "start", first), /approval_required/);
@@ -299,6 +446,24 @@ test("in the dashboard a raise says that waiting tasks still ask, and an approva
   assert.equal(f.agent(keys.spare, "start", fresh).execute, true);
 });
 
+test("in the dashboard a push sent after the builder's working session ended asks the next one at tier C", async t => {
+  const { sessions } = sessionDouble(() => f.db, { again: keys.builder });
+  const f = workspace(t, { sessions });
+  const act = async (body: object) => confirmed(await f.submit({ ...body, policyVersion: f.policy() }));
+  for (const agentId of [f.lead, f.builder]) await act({ kind: "tier", agentId, tier: "C", confirmed: true });
+  f.advance(7_000_000);
+  await act({ kind: "session", agentId: f.lead, durationMs: 7_200_000, confirmed: false });
+  f.advance(300_000);
+  const id = await f.create({ work: "push" });
+  confirmed(await f.act("deliver", id));
+  await act({ kind: "grant", clientId: "again", name: "Again", role: "builder", tier: "C", confirmed: true, durationMs: 7_200_000 });
+  f.agent(keys.builder, "accept", id);
+  assert.equal(f.read(id).pending, "work_approval");
+  assert.throws(() => f.agent(keys.builder, "start", id), /approval_required/);
+  confirmed(await f.act("decide", id, { approvalId: approvalId(id, f.version(id)), approved: true, note: evidence, policyVersion: f.policy() }));
+  assert.equal(f.agent(keys.builder, "start", id).execute, true);
+});
+
 test("a builder replaced after its tier was lowered leaves an open question open", async t => {
   const f = workspace(t);
   const set = async (agentId: string, tier: string) =>
@@ -313,8 +478,7 @@ test("a builder replaced after its tier was lowered leaves an open question open
   assert.throws(() => f.agent(keys.spare, "start", id), /approval_required/);
   // The request from before does not answer this one.
   const reply = await f.act("decide", id, { approvalId: old, approved: true, note: evidence, policyVersion: f.policy() });
-  assert.equal(reply.status, "denied");
-  refused(reply, (reply as Extract<typeof reply, { status: "denied" }>).code);
+  refused(reply, "unknown_target");
   assert.throws(() => f.agent(keys.spare, "start", id), /approval_required/);
 });
 
@@ -335,7 +499,7 @@ test("the view carries the stored tiers of open tasks, the request shows the str
   s.operator({ op: "tier", session: s.builder, tier: "C" });
   view = look();
   assert.deepEqual([taskOf(view, "third").under, taskOf(view, "third").version, taskOf(view, "third").pending], [{ assign: "C", work: "B" }, 4, "work_approval"]);
-  assert.deepEqual(view.approvals.map(item => [item.taskId, item.tier, item.taskVersion]), [["first", "B", 3], ["second", "C", 3], ["third", "B", 4]]);
+  assert.deepEqual(view.approvals.map(item => [item.taskId, item.tier, item.taskVersion]), [["first", "B", 3], ["second", "B", 4], ["third", "B", 4]]);
   const [kept] = s.state.history({ taskId: "third", limit: 1 }).entries;
   assert.deepEqual([kept!.action, kept!.actor, kept!.summary, kept!.evidence],
     ["keep", "operator", "The question about “third” stays open. Its push work still needs your approval before it starts.", null]);

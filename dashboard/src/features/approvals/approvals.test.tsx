@@ -411,6 +411,14 @@ test("a raise says that waiting tasks still ask, and the request then says why",
   expect((await screen.findAllByText(/A stricter tier applied to this task before \(tier B\), so it still asks you\./))[0]).toBeVisible();
 });
 
+test("removing a limit of tier C raises nothing, so its dialog names no waiting tasks", async () => {
+  const { user, elsewhere } = await open("Normal day");
+  await elsewhere(view => ({ kind: "route", from: "orchestrator", to: "builder", tier: "C", policyVersion: view.policyVersion }));
+  await user.click(screen.getByRole("button", { name: "Remove the limit from orchestrator to builder" }));
+  expect(dialog().getByRole("button", { name: "Remove limit" })).toBeVisible();
+  expect(dialog().queryByText(/still asks\.$/)).toBeNull();
+});
+
 test("tiers show what they ask, B is the default, and raising to C needs a second acknowledgment", async () => {
   const { user, sent } = await open("Approvals pending");
   expect(main().getByText("Tier B · Delegated (default)")).toBeVisible();

@@ -959,12 +959,17 @@ keeps its question and that new tasks follow the new tier.
 - **The rule.** Each task records the strictest tiers that applied to it: one for its assignment
   and one for its work. A check uses the stricter of these and today's. They are set when the
   task is created and sent, and can only become stricter: at the acceptance, an approval, a
-  correction, a handoff or a new orchestrator. A push that is sent while no builder is known
-  counts as sent at tier B.
+  correction, a handoff or a new orchestrator. While nobody owns the task, a builder without a
+  running working session counts as tier B, or as tier A if that is the tier it had. So a push
+  that is sent then asks once, also if a builder at tier C takes it later. A builder whose
+  session runs counts with its own tier, also while its chat is closed.
 - **A question that is open at a change stays open.** Before a tier, role communication limit,
-  role or working session changes, each task whose question would end takes in the tier that
-  asks. That is a new version of the task with an entry of its own in the history. It also holds
-  for a task that is on hold, and for one whose working session has ended.
+  role or working session changes, each task that asks is compared with the same task after the
+  change. If its tier would be looser or unknown, the task takes in the tier that asks. That is
+  a new version of the task with an entry of its own in the history. A further lowering, a
+  stricter limit or a new session of another agent writes nothing. A hold, or an ended working
+  session of the builder or the orchestrator, only hides the question of an accepted task, so
+  that question is kept too.
 - **Once for each start.** An approval counts for one start, as before. A task that asked
   because of a stricter tier asks again before another start, also at tier C.
 - **What the pages say.** The task and the request say why they still ask. The dialogs for a tier
@@ -978,3 +983,7 @@ keeps its question and that new tasks follow the new tier.
   Nothing new crosses to the other one.
 - **Not closed here.** A new push for a builder at tier C starts without a question, as that
   tier says. So does a corrected instruction for a task that was sent there.
+- **Known limits.** Two tasks that were accepted at tier C start without a question after a
+  lowering and a raise. One had a correction that waited to be taken on all that time. The other
+  had lost its orchestrator before the lowering, because its working session was revoked. In both
+  no request was ever shown.
