@@ -1038,6 +1038,8 @@ On the branch `epic/ar7`, after the checks. [The rules](ar7/approved-folders.md)
 - **After the review.** A question shows every named file, and more than 50 are no question. A refusal holds
   also after a higher tier or an approval of the folder. The limits are asked before the disk. Removing an
   entry is only for the machine, because it can take a secret check away.
+- **Two gaps closed after that.** A link that leads out of an approved folder gives one answer whatever is there, and
+  AgentRelay does not look. A file that was shown as outside keeps its secret check after the yes.
 - **Not run.** A real transfer, Windows, and a browser.
 - **Next.** The received folder.
 

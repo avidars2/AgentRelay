@@ -95,10 +95,19 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
 
   // What the disk shows of a request, and which approved folders of this chat cover it. It
   // opens no file. step: asked before each child process that is started for a chat.
-  async function examine(chat: Chat, what: TransferAsk, step: () => void): Promise<{ ok: true; found: Found } | TransferRefusal> {
+  // unapproved: for each place, whether the operator saw it as outside when he said yes.
+  async function examine(chat: Chat, what: TransferAsk, step: () => void, unapproved: readonly boolean[] = []): Promise<{ ok: true; found: Found } | TransferRefusal> {
     step();
-    const first = await disk.look(what);
-    if (!first.ok) return first;
+    // A link in an approved folder that leads out gets one answer. What lies there is not looked at.
+    const first = await disk.look(what, undefined, folders.all().filter(entry => lends(entry, chat)).map(entry => entry.path));
+    if (!first.ok) {
+      // It can be the approved folder itself that is a link now, and the page has to say so.
+      if (first.code === "leads_out") for (const path of new Set((what.kind === "files" ? what.paths : [what.path]).flatMap(path => folders.around(chat, path)).map(entry => entry.path))) {
+        step();
+        await works(path);
+      }
+      return first;
+    }
     const { seen } = first, near = seen.map(({ real }) => folders.around(chat, real)), device = new Map<string, bigint>();
     // Also one that holds what was typed only: it leads elsewhere now, and the page has to say so.
     const typed = seen.flatMap(({ given }) => folders.around(chat, given));
@@ -116,7 +125,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     }
     // The check is off only where each entry of this chat that holds the file has it off, also one that does not
     // work now. For a folder those in it count too. For a file outside it is on (M24).
-    const secrets = seen.map((one, at) => "outside" in stands[at]! || checked(chat, one.real));
+    // It stays on for a file that was outside when he said yes: the question did not say that a check is off.
+    const secrets = seen.map((one, at) => "outside" in stands[at]! || unapproved[at] === true || checked(chat, one.real));
     let rows: SeenRow[], leftOut = 0;
     if (what.kind === "folder") {
       step();
@@ -261,7 +271,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     const free = () => ![row.session, row.to.session].some(session => people.held(session)) && port.ready(row.to);
     if (!free()) return "waiting";
     const chat = people.chat(row.session)!, paths = row.places.map(place => place.real);
-    const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {});
+    const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {},
+      row.state === "allowed" ? row.places.map(place => place.outside !== null) : []);
     // A place that did not answer in time, or no free child process, can be better later, while the yes holds.
     if (!result.ok && ["slow", "busy", "stopped", "failed"].includes(result.code)) return "waiting";
     const answer = tasks.batch(tx => {
@@ -327,21 +338,27 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         const strays = paths.some(path => !folders.around(chat, path).length);
         // Before the disk is asked. What the disk shows of a place outside is told only to a chat that may still
         // ask about it, so one that may not gets the same answer whatever lies there.
-        if (strays || people.limit(session, id!) === "A") {
+        // linked: a link in an approved folder leads out. Then it is a place outside too, which the text did not show.
+        const usual = (linked: boolean): Asked | null => {
           const now = clock(), full = requests.full(session, now);
-          const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : paths.length > askLimits.shown ? no("too_large")
-            : full ? no(full) : strays && requests.failedTooOften(session, now) ? no("too_many_asked") : null;
+          const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : !linked && paths.length > askLimits.shown ? no("too_large")
+            : full ? no(full) : !linked && strays && requests.failedTooOften(session, now) ? no("too_many_asked") : null;
           // The same wish once more is the same question, also when no new one may be asked.
           const known = bar && questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.kind === what.data.kind &&
             old.places.length === paths.length && old.places.every((place, at) => place.given === paths[at]));
           if (known) return { ok: true, id: known.id, state: known.state === "allowed" ? "waiting" : "asked" };
-          if (bar) return bar;
-        }
+          return bar;
+        };
+        const before = strays || people.limit(session, id!) === "A" ? usual(false) : null;
+        if (before) return before;
         const result = await examine(chat, what.data, step);
         // Not when the service itself had no time for the look.
         if (!result.ok && strays && !["busy", "stopped", "failed"].includes(result.code)) {
           try { requests.failedLook(session, clock()); } catch { return no("busy"); }
         }
+        // One that may not ask gets its usual answer here too.
+        const instead = !result.ok && result.code === "leads_out" ? usual(true) : null;
+        if (instead) return instead;
         // The code and the fixed words, and which of its own paths it is. No name: the chat may not know what lies there.
         if (!result.ok) return { ok: false, code: result.code, words: result.words, ...result.at !== undefined && { at: result.at } };
         const { found } = result, { places: named, print, size, modified, leftOut } = found;

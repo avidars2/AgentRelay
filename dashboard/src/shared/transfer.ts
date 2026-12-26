@@ -37,6 +37,7 @@ export const endedTransfer: readonly TransferState[] = ["arrived", "refused", "c
 export const transferRefusals = {
   path: "This is not a full path that AgentRelay takes. It needs the full path of a file or folder on a drive of this computer, without . or .. in it.",
   closed: "This place, or a place in it, is closed to AgentRelay. Examples are folders with keys, a .git folder, the data of programs and folders of the system.",
+  leads_out: "This path goes through a link out of its approved folder. AgentRelay does not follow it. Name the real path of the file or folder.",
   missing: "There is no file or folder with this path.",
   unreadable: "AgentRelay cannot read this file or folder.",
   not_plain: "This is neither a plain file nor a folder.",

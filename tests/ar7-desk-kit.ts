@@ -64,6 +64,8 @@ export function world(t: TestContext) {
   const file1 = (path: string) => ({ kind: "file" as const, path });
   return {
     ...made, sable, moss, iris, heron, wren, roles, readers, held, primary, control, offers, sent, told, swapped,
+    // What slice 4 does with a transfer that was made.
+    read: reader.read,
     get desk() { return desk; }, get db() { return db; }, get looks() { return looks; }, get now() { return now; },
     pass(ms: number) { now += ms; desk.review(); },
     ask: (from: string, what: string | object, to = heron, reason: string | null = null) =>

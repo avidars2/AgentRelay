@@ -97,10 +97,14 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     if (number(lookHere("", full)) !== mark) throw changed();
   }
 
+  const within = (folders: readonly string[], path: string) => folders.some(folder => folder === path || holds(folder, path, system));
   // Where a path leads, one step at a time. It stops at the first closed place, by its text
   // before the disk is asked, so the answer is the same whether something is there. On
   // Windows it also stops before a link to a network path is followed.
-  function trail(given: string): { real: string; mark: string } | TransferRefusalCode {
+  // approved: with them, no link leads out of these folders. That is decided by the text of the way that is left,
+  // before anything there is looked at, so the answer is the same whether something is there.
+  function trail(given: string, approved: readonly string[] | null): { real: string; mark: string } | TransferRefusalCode {
+    const leadsOut = (path: string) => approved !== null && links > 0 && !within(approved, path);
     const parts = (path: string) => path.split(windows ? /[\\/]/ : "/").filter(Boolean);
     const todo = parts(given.slice(parse(given).root.length));
     // here: the number of the folder it stands in. last: what it looked at there and did not enter.
@@ -130,25 +134,29 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
         continue;
       }
       const next = join(at, name), back = todo.indexOf("..");
-      if (closedText(join(next, ...back < 0 ? todo : todo.slice(0, back)))) return "closed";
+      const way = join(next, ...back < 0 ? todo : todo.slice(0, back));
+      if (leadsOut(way)) return "leads_out";
+      if (closedText(way)) return "closed";
       if (badPath(next, system)) return "path";
       const stats = lookHere(name, next), mark = number(stats);
       if (closedNumber(here, name, mark)) return "closed";
       if (!stats.isSymbolicLink()) { at = next; last = { name, mark, folder: stats.isDirectory() }; continue; }
       if (++links > 40) return "unreadable";
-      const target = readlinkSync("./" + name), { root } = parse(target);
+      const target = readlinkSync("./" + name), { root } = parse(target), rest = parts(target.slice(root.length)), up = rest.indexOf("..");
+      // Before a drive is asked for, because that tells whether it is there.
+      if (root && leadsOut(join(root, ...up < 0 ? [...rest, ...todo] : rest.slice(0, up)))) return "leads_out";
       if (windows && root && !/^[a-z]:[\\/]$/i.test(root)) return "not_local";
-      todo.unshift(...parts(target.slice(root.length)));
+      todo.unshift(...rest);
       const no = root ? begin(root) : null;
       if (no) return no;
     }
     hooks.resolved?.();
     const folder = standing();
-    if (!last) return { real: folder, mark: here };
+    if (!last) return leadsOut(folder) ? "leads_out" : { real: folder, mark: here };
     // As the disk writes it. Its folder has to be the one that this process stands in.
     const { name, mark } = last, path = attempt(() => real("./" + name));
     if (path === undefined || path !== join(folder, basename(path))) throw changed();
-    return { real: path, mark };
+    return leadsOut(path) ? "leads_out" : { real: path, mark };
   }
   // Each folder of a real path and the path itself. Each has to be where the path says, so a
   // link on the way shows. It ends in the folder that holds the last one.
@@ -182,12 +190,13 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   }
 
   // The facts about one path. It opens nothing, because the operator may not have said yes yet.
-  function see(given: string): Seen | TransferRefusal {
+  // approved: a path in one of these folders may not lead out of them by a link.
+  function see(given: string, approved: readonly string[] = []): Seen | TransferRefusal {
     if (!guard) return refusal("no_guard");
     if (badPath(given, system)) return refusal("path");
     if (closedText(given)) return refusal("closed");
     try {
-      const end = trail(given);
+      const end = trail(given, within(approved, given) ? approved : null);
       if (typeof end === "string") return refusal(end);
       let seen: ReturnType<typeof found>;
       // It was there a moment ago. An answer that tells more would tell about another place.
