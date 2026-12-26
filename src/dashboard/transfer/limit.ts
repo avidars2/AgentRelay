@@ -8,6 +8,7 @@ import type { StoppedTransfer, TransferLimit } from "../../../dashboard/src/cont
 import { transferLimitBounds } from "../../../dashboard/src/shared/transfer.js";
 import { keptRows } from "./kept.js";
 
+// Each computer has its own places, so the other one cannot fill those of this one.
 const mostStopped = 50;
 
 export function openTransferLimit(db: DatabaseSync) {
@@ -35,16 +36,17 @@ export function openTransferLimit(db: DatabaseSync) {
       inStep();
       return change("UPDATE dash_transfer_limit SET count=count+1 WHERE count<most") === 1;
     },
-    // The count stays. Whoever a lower limit stopped here may go on, so that is no news any more.
+    // The count stays. Once there is room again, whoever the lower limit stopped here may go on, so that is no news any more.
     set(most: number) {
       if (!Number.isSafeInteger(most) || most < 1 || most > transferLimitBounds.most) throw Error("No limit of transfers");
-      if (most > now().most) change("DELETE FROM dash_transfer_stopped WHERE place='here'");
+      const was = now();
+      if (most > was.most && most > was.count) change("DELETE FROM dash_transfer_stopped WHERE place='here'");
       change("UPDATE dash_transfer_limit SET most=?", most);
     },
     // Remembers whom the limit stopped, each pair once. True when that is news.
     stop({ at, where, machine, from, to, kind }: StoppedTransfer): boolean {
-      return change(`INSERT OR IGNORE INTO dash_transfer_stopped SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM dash_transfer_stopped)<${mostStopped}`,
-        at, where, machine, from ?? "", to ?? "", kind) === 1;
+      return change(`INSERT OR IGNORE INTO dash_transfer_stopped SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM dash_transfer_stopped WHERE place=?)<${mostStopped}`,
+        at, where, machine, from ?? "", to ?? "", kind, where) === 1;
     },
     // The view freezes what it gets, so each time it is a new one.
     view: (): TransferLimit => structuredClone(shown.get()),

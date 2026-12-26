@@ -15,7 +15,7 @@ import type { Body, Step } from "./tasks.js";
 
 export const noReceiving = "Receiving files is not connected to this workspace service.";
 export type ReceivingControls = {
-  folder: ReceivedDesk["actions"]; from: Pick<Receives, "bar" | "boundTo" | "switchOn" | "switchOff">; limit: Pick<TransferLimits, "set" | "view">;
+  folder: ReceivedDesk["actions"]; from: Pick<Receives, "bar" | "boundTo" | "startOn" | "switchOn" | "switchOff">; limit: Pick<TransferLimits, "set" | "view">;
   // The name of a paired computer, or null.
   nameOf(machine: string): string | null;
 };
@@ -34,28 +34,35 @@ function sure<T>(answer: T | Denied): T {
   return answer as T;
 }
 const otherFolder = "The received folder is another one than the one that you saw. Look at it and decide again.";
+const leftThere = "A received transfer without a final name is not kept any more. Something with its name is still in the received folder, because it could not be deleted or AgentRelay did not make it. Its files may lie there or somewhere else.";
 const GB = (bytes: number) => `${Math.round(bytes / 100_000_000) / 10} GB`;
 
+// Always possible, also from a view that is out of date and for a computer that is gone. It needs no disk, so the
+// actions that wait for one never hold it up.
+export const isOff = (intent: Ours): intent is Extract<Ours, { kind: "receive_from" }> => intent.kind === "receive_from" && !intent.enabled;
+export function switchOff(machineId: string, { from, nameOf }: Pick<ReceivingControls, "from" | "nameOf">): Committed {
+  const was = from.switchOff(machineId), name = nameOf(machineId) ?? "that computer";
+  return { target: machineId, result: { was }, summary: was ? `This computer takes no files from ${name} any more.` : `This computer took no files from ${name} already.` };
+}
+
 // Does what needs the disk, and gives the database step. fresh: refuses rules that are out of date.
-export async function prepareReceiving(intent: Ours, { folder, from, limit, nameOf }: ReceivingControls, fresh: (seen: number) => void): Promise<(step: Step) => Committed> {
+export async function prepareReceiving(intent: Ours, controls: ReceivingControls, fresh: (seen: number) => void): Promise<(step: Step) => Committed> {
+  const { folder, from, limit, nameOf } = controls;
   const done = (summary: string, result: Committed["result"] = {}, target: string | null = null) => () => ({ target, result, summary });
   switch (intent.kind) {
     case "receive_from": {
-      const { machineId, enabled, path, policyVersion } = intent;
-      // Always possible, also from a view that is out of date and for a computer that is gone.
-      if (!enabled) return () => {
-        const was = from.switchOff(machineId), name = nameOf(machineId) ?? "that computer";
-        return { target: machineId, result: { was }, summary: was ? `This computer takes no files from ${name} any more.` : `This computer took no files from ${name} already.` };
-      };
+      const { machineId, path, policyVersion } = intent;
+      if (isOff(intent)) return () => switchOff(machineId, controls);
       fresh(policyVersion);
       const may = () => { const bar = from.bar(machineId); if (bar) refuse("unavailable", bars[bar]); };
       may();
       need(path !== null, "invalid", "Name the received folder that you saw.");
       need(path === folder.shown(), "stale", otherFolder);
-      const bound = from.boundTo(machineId);
-      sure(await folder.ready(path));
+      const bound = from.boundTo(machineId), start = from.startOn(machineId);
+      try { sure(await folder.ready(path)); } finally { start.over(); }
       return ({ tx }) => {
         checkPolicy(tx, policyVersion);
+        need(start.isWanted(), "stale", "You switched this off while the folder was being tested, so it stays off.");
         may();
         need(from.boundTo(machineId) === bound, "stale", "The marks or the key of that computer changed meanwhile. Look at it and decide again.");
         need(path === folder.shown(), "stale", otherFolder);
@@ -80,9 +87,11 @@ export async function prepareReceiving(intent: Ours, { folder, from, limit, name
     case "received_name":
       fresh(intent.policyVersion);
       return done(sure(await folder.name(intent.partId)) ? "A received transfer has its final name now." : "A received transfer is getting its final name. The page shows when it has it.");
-    case "received_delete":
+    case "received_delete": {
       fresh(intent.policyVersion);
-      return done(sure(await folder.remove(intent.partId)) ? "Deleted a received transfer that had no final name." : "A received transfer that had no final name is being deleted.");
+      const removed = sure(await folder.remove(intent.partId));
+      return done(removed === "left" ? leftThere : removed ? "Deleted a received transfer that had no final name." : "A received transfer that had no final name is being deleted.");
+    }
     case "transfer_limit": return ({ tx }) => {
       checkPolicy(tx, intent.policyVersion);
       need(intent.limit <= transferLimitBounds.most, "invalid", `Choose at most ${transferLimitBounds.most.toLocaleString("en-US")} transfers.`);

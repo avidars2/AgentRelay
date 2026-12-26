@@ -1,7 +1,7 @@
 // Receiving (AR7, slice 5b): the switch for each computer, the received folder and its actions.
 // The home, its Downloads and everything in them are folders of the test.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -22,7 +22,7 @@ import { marked } from "./ar12-own-liar-kit.js";
 import { settle } from "./ar12-text-kit.js";
 import { denied } from "./ar7-desk-kit.js";
 import { file, honest, mac, need, offer, service } from "./ar7-received-kit.js";
-import { lookers, receiving, receivingActions } from "./ar7-receiving-kit.js";
+import { lookers, receiving, receivingActions, unnamedPart } from "./ar7-receiving-kit.js";
 
 const slow = { timeout: 120_000 };
 const uuid = "00000000-0000-4000-8000-000000000000";
@@ -145,6 +145,12 @@ test("the switch is bound to the key and to both marks, also when nothing swept 
     on();
   }
   assert.deepEqual([f.it.switchOff("studio"), f.it.switchOff("studio"), f.it.isOn("studio")], [true, false, false]);
+  // While pairing is off nothing is taken, and the switch is as it was after that.
+  on();
+  f.facts.available = false;
+  assert.deepEqual([f.it.isOn("studio"), f.it.sweep(), f.it.view()], [false, false, [{ machine: "studio", on: false, changedAt: null, bar: "pairing" }]]);
+  f.facts.available = true;
+  assert.deepEqual([f.it.isOn("studio"), f.it.view()[0]!.on, f.it.switchOff("studio")], [true, true, true]);
   // What is undone is not shown.
   assert.throws(() => f.inStep(() => { f.it.switchOn("studio", 6); assert.equal(f.it.view()[0]!.on, true); throw Error("undone"); }), /undone/);
   assert.deepEqual([f.it.view()[0]!.on, f.it.isOn("studio")], [false, false]);
@@ -183,7 +189,7 @@ test("the switch is refused for another folder, old rules and a folder that cann
 test("what changes while the folder is tested undoes the switch", async t => {
   const f = switches(t), changes: [string, () => void][] = [
     ["a new mark", () => { f.facts.marks = { mine: "1", theirs: "9" }; }], ["a mark less", () => { f.facts.marks = null; }], ["a new key", () => { f.facts.key = "key-9"; }], ["the link", () => { f.facts.counts = false; }],
-    ["the rules", () => { policy.version = 2; }], ["the folder", () => { shown = "/elsewhere"; }], ["nothing", () => {}]
+    ["the rules", () => { policy.version = 2; }], ["the folder", () => { shown = "/elsewhere"; }], ["an off", () => { f.it.switchOff("studio"); }], ["nothing", () => {}]
   ];
   let shown = "/place", policy = { version: 1, frozen: false };
   for (const [what, change] of changes) {
@@ -421,4 +427,145 @@ test("on Windows the view says that the check did not pass there, and proposes n
     places: { system: "win32", home: "C:\\Users\\me" }, clock: () => 1, accepted: () => null, changed() {} });
   const { state, problem, proposed } = it.view();
   assert.deepEqual([state, problem!.code, proposed, it.actions.shown()], ["blocked", "unchecked", null, null]);
+});
+
+test("an off wins over an on that still waits for the folder", slow, async t => {
+  const f = await receiving(t), { away, hostId } = f, hang = f.at("wait"), isOn = () => away.app.receives.isOn(hostId);
+  // The first time, and then with a folder that is chosen already.
+  for (const what of ["the first on", "a chosen folder"]) {
+    writeFileSync(hang, "");
+    const on = f.flip(true);
+    await settle(300);
+    // The answer is the same as when it was on, because something would have switched it on.
+    assert.match(confirmed(await f.flip(false)).summary, /takes no files from Studio any more/, what);
+    rmSync(hang);
+    assert.match(refused(await on, "stale").message, /You switched this off while/, what);
+    assert.deepEqual([isOn(), f.from().on, f.received().path], [false, false, f.place], what);
+    assert.match(confirmed(await f.flip(false)).summary, /took no files from Studio already/);
+    await f.quiet();
+  }
+  // One that begins after the off counts.
+  writeFileSync(hang, "");
+  const [old, off, fresh] = [f.flip(true), settle(100).then(() => f.flip(false)), settle(200).then(() => f.flip(true))];
+  await settle(400);
+  rmSync(hang);
+  confirmed(await off);
+  refused(await old, "stale");
+  confirmed(await fresh);
+  assert.equal(isOn(), true);
+  await f.quiet();
+});
+
+test("an off is done at once while as many actions as possible wait for the folder", slow, async t => {
+  const f = await receiving(t), { away, hostId } = f, hang = f.at("wait");
+  await f.on();
+  writeFileSync(hang, "");
+  let over = 0;
+  const all = Array.from({ length: 32 }, () => away.submit({ kind: "received_check" }).finally(() => { over++; }));
+  await settle(300);
+  refused(await away.submit({ kind: "received_check" }), "failed");
+  confirmed(await f.flip(false));
+  assert.deepEqual([away.app.receives.isOn(hostId), over], [false, 0]);
+  rmSync(hang);
+  for (const outcome of await Promise.all(all)) confirmed(outcome);
+  assert.equal(away.app.receives.isOn(hostId), false);
+});
+
+test("choosing, deleting and the free space are refused with rules that are out of date", slow, async t => {
+  const f = await receiving(t), { away } = f, other = join(f.home, "Downloads", "Other"), old = 1;
+  await f.on();
+  const partId = await unnamedPart(f);
+  await away.restart();
+  await until(() => f.received().unnamed.length === 1 && !f.received().testing, "the transfer without a name");
+  confirmed(await away.submit({ kind: "received_look", path: other }));
+  const look = f.received().look!, { reserve } = f.received();
+  assert.notEqual(away.view().policyVersion, old);
+  for (const body of [{ kind: "received_choose", lookId: look.id, path: other, filled: false, endRunning: true }, { kind: "received_delete", partId }, { kind: "received_name", partId }, { kind: "received_reserve", bytes: 5_000_000_000 }])
+    refused(await away.submit({ ...body, policyVersion: old }), "stale");
+  await settle(200);
+  assert.deepEqual([f.received().path, f.received().look!.id, f.received().unnamed.map(({ id }) => id), f.received().reserve, existsSync(other)], [f.place, look.id, [partId], reserve, false]);
+  confirmed(await away.submit({ kind: "received_delete", partId }));
+});
+
+test("an approved folder and the received folder never lie in each other, whichever comes first", slow, async t => {
+  const f = await receiving(t), { away } = f, music = join(f.home, "work", "game"), inIt = join(music, "In");
+  await f.on();
+  assert.match(refused(await away.submit({ kind: "folder_look", path: f.downloads }), "conflict").message, /around it\. What arrives there could then be sent on without you/);
+  confirmed(await away.submit({ kind: "folder_look", path: music }));
+  confirmed(await away.submit({ kind: "folder_add", lookId: away.view().folderLook!.id, path: music, users: { kind: "every" } }));
+  confirmed(await away.submit({ kind: "received_look", path: inIt }));
+  const look = f.received().look!;
+  assert.deepEqual(look.near, ["approved"]);
+  assert.equal(refused(await away.submit({ kind: "received_choose", lookId: look.id, path: inIt, filled: true, endRunning: true }), "unavailable").message, receivedRefusals.approved);
+  assert.deepEqual([f.received().path, existsSync(inIt)], [f.place, false]);
+});
+
+test("a refused choice of another folder ends no transfer, and a look counts once", slow, async t => {
+  const f = desk(t), next = join(f.home, "Received"), choose = (id: string, filled: boolean) => f.actions.choose(id, next, filled, true);
+  await f.use();
+  const open = await f.part([file(9, "Rock.txt")], false);
+  f.put(join(next, "own.txt"));
+  const look = await f.looked(next);
+  assert.equal(words(await choose(look.id, false)), receivedRefusals.filled);
+  assert.deepEqual([f.view().path, f.received.parts().map(({ id }) => id), f.view().look!.id], [f.place, [open], look.id]);
+  const both = await Promise.all([choose(look.id, true), choose(look.id, true)]);
+  assert.deepEqual([both[0], denied(both[1]), f.view().path, f.received.parts()], [null, "stale", next, []]);
+  await f.quiet();
+});
+
+test("when the other folder does not answer in time a running transfer goes on, and nothing is deleted after the answer", slow, async t => {
+  const f = desk(t), next = join(f.home, "Received"), rows = [file(9, "Rock.txt")];
+  await f.use();
+  const id = await f.part(rows, false), look = await f.looked(next);
+  let go = () => {}, begun = () => {};
+  const may = new Promise<void>(done => { go = done; }), started = new Promise<void>(done => { begun = done; });
+  const writing = f.received.write(id, rows, async function* () { yield Buffer.from("x"); begun(); await may; yield Buffer.alloc(8); });
+  await started;
+  writeFileSync(f.at("wait"), "");
+  assert.match(words(await f.actions.choose(look.id, next, false, true)), mac ? /then choose the folder again/ : /Try again later/);
+  rmSync(f.at("wait"));
+  go();
+  need(await writing);
+  await settle(1_000);
+  assert.deepEqual([f.view().path, f.received.parts().map(part => [part.id, part.state]), readdirSync(f.place), f.view().look!.id], [f.place, [[id, "full"]], [`.incoming-${id}`], look.id]);
+});
+
+test("the first on does not replace a folder that he has just chosen", slow, async t => {
+  const f = desk(t), next = join(f.home, "Received"), look = await f.looked(next);
+  const [chosen, first] = await Promise.all([f.actions.choose(look.id, next, false, false), f.actions.ready(f.place)]);
+  assert.deepEqual([chosen, denied(first), f.view().path, existsSync(f.place)], [null, "stale", next, false]);
+  assert.match(words(first), /changed meanwhile/);
+  await f.quiet();
+});
+
+test("a test says so when another folder was chosen during it", slow, async t => {
+  const f = desk(t);
+  await f.use();
+  writeFileSync(f.at("wait"), "");
+  const said = f.actions.check();
+  await settle(200);
+  f.db.prepare("UPDATE dash_received SET path=?").run(join(f.home, "Elsewhere"));
+  rmSync(f.at("wait"));
+  assert.match((await said as { words: string }).words, /changed while it was tested/);
+});
+
+test("deleting a transfer whose folder was swapped for a link says that something is left", slow, async t => {
+  const f = desk(t);
+  await f.use();
+  const id = await f.part(), at = join(f.place, `.incoming-${id}`), kept = f.at("aside");
+  renameSync(at, kept);
+  symlinkSync(kept, at);
+  assert.equal(await f.actions.remove(id), "left");
+  assert.deepEqual([f.view().unnamed, readdirSync(kept)], [[], ["Rock.txt"]]);
+  await f.quiet();
+  const controls = { folder: { remove: async () => "left" } } as unknown as ReceivingControls;
+  const step = await prepareReceiving({ kind: "received_delete", operationId: "o", expectedVersion: 1, partId: id, policyVersion: 1 }, controls, () => {});
+  assert.match(step({} as Step).summary, /is not kept any more\. Something with its name is still in the received folder/);
+});
+
+test("a home that cannot be shown as it is gives no folder to propose", () => {
+  const view = (home: string) => createReceivedDesk({ received: { setting: () => ({ path: null, reserve: 1 }), shown: () => ({ path: null, reserve: 1, unnamed: [] }) } as unknown as ReceivedDeskOptions["received"],
+    places: { system: "darwin", home }, clock: () => 1, accepted: () => null, changed() {} });
+  assert.equal(view("/Users/me").view().proposed, "/Users/me/Downloads/AgentRelay");
+  for (const home of ["/Users/m\u202ee", `/Users/${"m".repeat(1_024)}`]) assert.deepEqual([view(home).view().proposed, view(home).actions.shown()], [null, null]);
 });

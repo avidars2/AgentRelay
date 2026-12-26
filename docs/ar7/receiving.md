@@ -18,13 +18,18 @@ that place. The path that the page proposes is only a text.
 
 An action waits eight seconds for the folder. macOS can hold it up with a question on the screen.
 Then receiving stays off, and he answers macOS and switches it on again. What the folder says later changes nothing.
+When the first try is refused after the folder was made, or the service ends in that moment, the empty folder stays. It also stays
+chosen as the received folder, with receiving off. If he chose another folder at the same moment, the first try is refused.
 
 The switch belongs to the key and the two marks of that moment. It is off as soon as one of them is
 gone or is another one, and a new mark or key does not switch it on again. This is compared at each use, so it
 also holds when the service did not run meanwhile. It stays on while the link is down, during a freeze, after a new
 start, and when the folder has a problem later. Then the folder stops the transfers and not the switch.
 
-He can switch it off at any time, also from a page that is out of date.
+He can switch it off at any time, also from a page that is out of date. That waits for no folder and for no other action. It also
+wins over a try to switch it on that still waits for the folder. That try is then refused.
+
+While pairing is off, nothing is taken, and the page shows the switch as off. After that it is as it was before.
 
 ## The folder on the page
 
@@ -34,7 +39,10 @@ What lies there is counted for at most 200 transfers and ten seconds. Then the p
 
 Another folder is chosen in two steps, like an approved folder. The first shows where the path really
 leads. The second names that look, which is good for ten minutes. What arrived stays in the old folder. A folder with
-something in it needs a yes. So does a running transfer, which ends and loses its part.
+something in it needs a yes. So does a running transfer, which ends and loses its part. That is the last step. If the
+new folder is refused or does not answer in time, no transfer ends for it. The look counts for one choice, and after a refusal it can be used again.
+
+The received folder and an approved folder never lie in each other. Whichever comes second is refused, and the page says why.
 
 A transfer that came whole and got no final name can get it later or be deleted. While one is there, no other
 folder can be chosen. To give the name, its files are compared with the list in the record. Once that list is gone, the
@@ -59,7 +67,11 @@ What the operator does for chains of messages starts this count again too: a mes
 here, resuming an agent or everything, "Let them go on", and the start of "Let them work until". A message that he writes on his
 other computer does so as well, within its number for an hour and only when somebody was stopped here.
 Nothing else does. His answer to a question does not, nor does a new limit, a cleared record, a new start of the service,
-or anything of a chat. A higher limit takes those off the list that this computer stopped. The count stays.
+or anything of a chat. The count stays when he sets another limit. A higher one takes those off the list that this computer stopped,
+once it is above the count. Before that nobody can go on.
+
+The list has 50 places for those that this computer stopped, and 50 for those that other computers stopped. What starts the count again here
+empties the whole list, but it does not change the limit on another computer. The answer to "Let them go on" says so.
 
 ## From another device
 
@@ -90,3 +102,7 @@ What bounds such a computer:
 - A folder on a drive that is slow for good can never be switched on, because each try ends after eight seconds.
 - If the operator deletes a transfer or gives it its name and that takes longer than eight seconds, the action
   says that it goes on. The page shows the end of it. If it fails after that, the transfer stays on the page without a further word.
+- If the folder of a deleted transfer was swapped for something else, the action says that something is left. If it was only moved away, the action
+  says that it was deleted.
+- This computer does not hear when the limit on another computer starts again. So it cannot keep what that one stopped on the list
+  until it can go on.

@@ -228,6 +228,9 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     // Whether it was counted for the limit already. Null: there is no such line.
     wasCounted(key: TransferKey): boolean | null { const row = find(key); return row ? row.counted !== null : null; },
 
+    // Whether the line can go to this state now.
+    mayMove(key: TransferKey, state: TransferState): boolean { const row = find(key); return row !== undefined && next[row.state as TransferState].includes(state); },
+
     // Only for the operator at the machine (M55). What waits or runs stays. The limit counts
     // in a table of its own, so it does not start again.
     clear(at: number): number {

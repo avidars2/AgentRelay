@@ -55,7 +55,7 @@ test("the count is one stored number, and only the last free place is given once
   assert.deepEqual([f.limit.view().count, f.limit.view().limit, f.limit.isEmpty(), f.limit.reset()], [0, 3, true, false]);
 });
 
-test("it is remembered whom the limit stopped, each pair once, at most 50, and until the operator lets them go on", t => {
+test("it is remembered whom the limit stopped, each pair once, at most 50 on each side, and until the operator lets them go on", t => {
   const { limit } = store(t);
   assert.deepEqual([limit.stop(who(2)), limit.stop(who(1)), limit.stop({ ...who(9), from: "sable1" })], [true, true, false]);
   assert.deepEqual(limit.view().stopped, [who(1), who(2)]);
@@ -72,7 +72,8 @@ test("it is remembered whom the limit stopped, each pair once, at most 50, and u
   limit.set(51);
   assert.deepEqual([limit.view().stopped, limit.isStopped(), limit.isEmpty()], [[there], false, false]);
   for (let n = 10; n < 80; n++) limit.stop(who(n));
-  assert.equal(limit.view().stopped.length, 50);
+  // 50 of this computer, and the one of the other computer.
+  assert.equal(limit.view().stopped.length, 51);
   assert.equal(limit.reset(), true);
   assert.deepEqual([limit.view().stopped, limit.isEmpty()], [[], true]);
 });
@@ -142,7 +143,7 @@ test("what waits when the limit is reached: a yes stays, one without a question 
   f.limit.set(1);
   f.tasks.batch(() => f.limit.count());
   f.pass(1);
-  assert.deepEqual(f.told, [[f.sable, transferNotices.allowed], [f.sable, transferNotices.limit]]);
+  assert.deepEqual(f.told, [[f.sable, transferNotices.allowed], [f.sable, transferNotices.own_limit]]);
   assert.deepEqual(f.limit.view().stopped.map(({ from, kind }) => [from, kind]), [[f.sable, "file"]]);
   assert.equal(f.db.prepare("SELECT state FROM dash_transfer_requests WHERE id=?").get(clear)!.state, "ended");
   const no = await f.allow(two);
@@ -258,6 +259,26 @@ test("an answer to a question starts nothing again", long, async t => {
   assert.deepEqual(host.view().transferQuestions!.map(({ id, state }) => [id, state]), [[asked.id, "asked"]]);
 });
 
+test("letting them go on says what it does to transfers, and only when a limit stopped some", long, async t => {
+  const f = await atLimit(t), { host } = f, goOn = async () => confirmed(await host.submit({ kind: "chain_resume" })).summary, chains = "Agents may go on writing to each other. All chains start again.";
+  const mine = " The count of transfers starts again too, and those that the limit of this computer stopped can be asked for again.";
+  const theirs = " The limit of transfers on another computer is not changed. What it stopped only leaves this list.";
+  const there = async () => {
+    f.db.prepare("INSERT INTO dash_transfer_stopped VALUES (1,'there',?,'','',NULL)").run(f.hostId);
+    // The service reads its store again after a start.
+    await host.restart();
+  };
+  assert.equal(await goOn(), chains);
+  await f.fill();
+  assert.equal(await goOn(), chains + mine);
+  await there();
+  assert.equal(await goOn(), chains + theirs);
+  await f.fill();
+  await there();
+  assert.equal(await goOn(), chains + mine + theirs);
+  assert.deepEqual(f.shown(), [0, 0]);
+});
+
 test("the count and those that it stopped are there after a start of the service", long, async t => {
   const f = await atLimit(t);
   await f.fill();
@@ -315,4 +336,39 @@ test("a chat names a message of the operator, and the page shows it only when it
   assert.deepEqual(await sable.reads(), ["Send Iris the picture"]);
   assert.deepEqual(await asks(message), { message, sender: "operator" });
   for (const wrong of ["message-999", "x", "'; DROP TABLE"]) assert.equal(await asks(wrong), null);
+});
+
+test("the other computer cannot fill the places of those that this one stopped", t => {
+  const { limit } = store(t), there = (n: number) => who(n, { where: "there", machine: `m${n}`, from: null, to: null, kind: null });
+  for (let n = 0; n < 60; n++) limit.stop(there(n));
+  assert.deepEqual([limit.view().stopped.length, limit.isStopped(), limit.stop(there(99))], [50, false, false]);
+  assert.deepEqual([limit.stop(who(100)), limit.isStopped(), limit.view().stopped.length], [true, true, 51]);
+  for (let n = 101; n < 160; n++) limit.stop(who(n));
+  assert.equal(limit.view().stopped.filter(({ where }) => where === "here").length, 50);
+});
+
+test("a higher limit that is still reached lets nobody go on", t => {
+  const f = store(t), { limit } = f;
+  for (let n = 0; n < 4; n++) f.count();
+  limit.set(2);
+  limit.stop(who(1));
+  for (const most of [3, 4]) {
+    limit.set(most);
+    assert.deepEqual([limit.isFull(), limit.isStopped(), limit.view().stopped], [true, true, [who(1)]], String(most));
+  }
+  limit.set(5);
+  assert.deepEqual([limit.isFull(), limit.isStopped(), limit.view().stopped, limit.view().count], [false, false, [], 4]);
+});
+
+test("at a full limit a line that cannot run is unknown, and not held up by the limit", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  const id = idOf(await f.ask(f.sable, rock(f)));
+  f.limit.set(1);
+  f.tasks.batch(() => f.limit.count());
+  assert.equal(run(f, id), "unknown");
+  offered(f, id);
+  assert.equal(run(f, id), "limit");
+  f.tasks.batch(() => { other(f.db).move({ machine: "studio", id }, "cancelled", f.now); });
+  assert.equal(run(f, id), "unknown");
 });

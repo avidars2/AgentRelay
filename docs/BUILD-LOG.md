@@ -1254,4 +1254,7 @@ On the branch `feat/ar7-5b-state`. No transfer runs yet and no chat can ask for 
 - **Record.** The page at the machine reads it in pages. A line has a name and says who said its state.
 - **Cost.** A message between two chats takes 60 statements and one that ends a wait 93, as before. The new rows are kept in memory for the view.
 - **Not run.** A second real computer, the question of macOS for Downloads, a slow or an outside drive, and Windows.
+- **After the review.** Switching off wins over a try to switch on that still waits, and waits for nothing itself. Choosing another
+  folder checks everything first and ends running transfers last, in one step with the new place. An approved folder that holds the
+  received folder or lies in it is refused; before, that was only a warning. Each side has its own 50 places on the list of stopped transfers.
 - **Next.** Part c joins these rules with the talk between the computers. Until then nothing can start.

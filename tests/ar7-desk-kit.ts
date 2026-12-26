@@ -32,7 +32,7 @@ export function world(t: TestContext) {
   const roles = new Map<string, Role>([[sable, "builder"], [moss, "builder"], [iris, "reviewer"]]);
   const readers = new Map<string, { role: Role; key: string; machine: string }>([[heron, { role: "reviewer", key: "k1", machine: "laptop" }], [wren, { role: "reviewer", key: "k2", machine: "laptop" }]]);
   const held = new Map<string, "paused" | "frozen" | "other">(), primary = new Map<Role, string>([["reviewer", heron]]);
-  const control = { tier: "B" as Tier | null, takes: true, ready: true, tells: true };
+  const control = { tier: "B" as Tier | null, takes: true, ready: true, tells: true, received: null as string | null };
   const offers: TransferSize[] = [], sent: DecidedTransfer[] = [], told: [string, string][] = [];
   const reader = createReader({ places: made.places });
   // Which chat got which message, and from whom.
@@ -63,7 +63,7 @@ export function world(t: TestContext) {
     port: { offer: async (_, size) => { offers.push(size); return control.takes; }, ready: () => control.ready, make(transfer) { assert.ok(db.isTransaction); sent.push(transfer); } },
     tell: (id, _, words) => { if (control.tells) told.push([id, words]); return control.tells; },
     limit, heard: (session, message) => handed.get(message)?.to === session ? handed.get(message)!.sender : null,
-    changed() { news.count++; }
+    received: () => control.received, changed() { news.count++; }
   });
   let desk = createDesk(options());
   t.after(() => { desk.close(); db.close(); });

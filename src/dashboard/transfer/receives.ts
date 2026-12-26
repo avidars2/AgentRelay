@@ -30,6 +30,9 @@ export function createReceives({ db, devices, own }: ReceivesOptions) {
     const marks = own.marks(row.machine);
     return marks !== null && marks.mine === row.mine && marks.theirs === row.theirs && keyOf(row.machine, list) === row.fingerprint;
   }
+  // For each computer how often receiving from it was switched off in this run, also when it was off already, and how
+  // many actions wait for the folder to switch it on. An "off" wins over every "on" that began before it.
+  const offs = new Map<string, number>(), trying = new Map<string, number>();
   function bar(machine: string): ReceivesFrom["bar"] {
     if (!devices.capability().available || keyOf(machine) === null) return "pairing";
     return !own.marks(machine) ? "not_own" : own.counts(machine) ? null : "not_connected";
@@ -38,19 +41,31 @@ export function createReceives({ db, devices, own }: ReceivesOptions) {
     // Whether files of this computer are taken now. For each moment of a transfer.
     isOn(machine: string): boolean {
       const row = db.prepare("SELECT * FROM dash_receives WHERE machine=?").get(machine) as Row | undefined;
-      return row !== undefined && holds(row);
+      return row !== undefined && devices.capability().available && holds(row);
     },
     bar,
     // What the switch would be bound to. Null: it cannot be switched on.
     boundTo: (machine: string): string | null => bar(machine) === null ? JSON.stringify([keyOf(machine), own.marks(machine)]) : null,
+    // Before the wait for the folder. isWanted: nobody switched it off since then. over: the wait ended.
+    startOn(machine: string): { isWanted(): boolean; over(): void } {
+      const began = offs.get(machine) ?? 0;
+      trying.set(machine, (trying.get(machine) ?? 0) + 1);
+      return {
+        isWanted: () => (offs.get(machine) ?? 0) === began,
+        over() { const left = trying.get(machine)! - 1; if (left) trying.set(machine, left); else trying.delete(machine); }
+      };
+    },
     // For the action of the operator, in its step and after the folder passed its test.
     switchOn(machine: string, at: number) {
       const marks = own.marks(machine), key = keyOf(machine);
       if (!db.isTransaction || bar(machine) !== null || !marks || key === null) throw Error("Receiving cannot be switched on");
       change("INSERT OR REPLACE INTO dash_receives VALUES (?,?,?,?,?)", machine, key, marks.mine, marks.theirs, at);
     },
-    // False when it was off already.
-    switchOff: (machine: string): boolean => change("DELETE FROM dash_receives WHERE machine=?", machine) === 1,
+    // False when it was off already and nothing was about to switch it on. It needs no disk and waits for nothing.
+    switchOff(machine: string): boolean {
+      offs.set(machine, (offs.get(machine) ?? 0) + 1);
+      return change("DELETE FROM dash_receives WHERE machine=?", machine) === 1 || trying.has(machine);
+    },
     // After each change of marks and machines. A row that does not hold any more is over for good.
     sweep(): boolean {
       const all = shown.get();
@@ -60,7 +75,7 @@ export function createReceives({ db, devices, own }: ReceivesOptions) {
       return over.length > 0;
     },
     view(): ReceivesFrom[] {
-      const list = devices.list(), on = new Map(shown.get().filter(row => holds(row, list)).map(row => [row.machine, row.changed]));
+      const list = devices.list(), { available } = devices.capability(), on = new Map(!available ? [] : shown.get().filter(row => holds(row, list)).map(row => [row.machine, row.changed]));
       return list.filter(item => !item.host && item.trust === "paired").map(({ id }) => ({ machine: id, on: on.has(id), changedAt: on.get(id) ?? null, bar: on.has(id) ? null : bar(id) }));
     }
   };

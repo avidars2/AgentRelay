@@ -33,7 +33,15 @@ export function openReceivedStore(db: DatabaseSync) {
     setting,
     // The place and all transfers, for the view alone.
     shown: shown.get,
-    setPath: (path: string) => { change("UPDATE dash_received SET path=?", path); },
+    // Another place, or the same one again. With another one the transfers of the old place are not known any more. One step.
+    choose(path: string) {
+      const same = setting().path === path;
+      db.exec("SAVEPOINT received_choose");
+      try {
+        if (!same) change("DELETE FROM dash_received_parts");
+        change("UPDATE dash_received SET path=?", path);
+      } catch (error) { db.exec("ROLLBACK TO received_choose"); throw error; } finally { db.exec("RELEASE received_choose"); shown.drop(); }
+    },
     setReserve: (bytes: number) => { change("UPDATE dash_received SET reserve=?", bytes); },
     // A new one each time, also when the name was not used in the end.
     nextNumber: () => Number(db.prepare("UPDATE dash_received SET number=number+1 RETURNING number").get()!.number),

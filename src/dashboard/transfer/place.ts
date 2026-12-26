@@ -15,6 +15,10 @@ export const isPartId = (name: string) => transferIdShape.safeParse(name).succes
 // The id of a part by the name of its folder, or null.
 export const partIdOf = (name: string) => name.startsWith(incoming) && isPartId(name.slice(incoming.length)) ? name.slice(incoming.length) : null;
 
+// The test file, which is written and removed again in one step. A child that was ended in that moment leaves it there.
+export const testFile = (id: string) => `${incoming}test-${id}`;
+export const isTestFile = (name: string) => name.startsWith(testFile("")) && isPartId(name.slice(testFile("").length));
+
 // The folders that may not lie in, around or at the received one. chats: where chats said that they work.
 export type Nearby = { approved: string[]; chats: string[] };
 // there: the folder exists. filled: something is in it.

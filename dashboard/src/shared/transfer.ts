@@ -98,6 +98,7 @@ export const addBars = {
   name: "The path of the folder has characters that cannot be seen or is too long.",
   wide: "This folder usually holds more than one project. Add a folder in the list of approved folders instead.",
   closed: "This folder holds a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.",
+  received: "It is the received folder, or lies in it or around it. What arrives there could then be sent on without you.",
   unknown: "AgentRelay could not look at all of this folder."
 } as const;
 export type AddBar = keyof typeof addBars;
@@ -147,7 +148,7 @@ export const transferNotices = {
   late: "This transfer ended, because it was not answered or did not start in time.",
   over: "This transfer ended with a working session, a pause or the link between the two computers.",
   rules: "This transfer ended, because the rules of the operator do not allow it any more.",
-  limit: "This transfer ended before it started, because the limit of transfers in a row was reached. The operator has to let the agents go on.",
+  own_limit: "This transfer ended before it started, because the limit of transfers in a row was reached. The operator has to let the agents go on.",
   changed: "This transfer ended, because something in it changed before it started. Ask again if it still applies."
 } as const;
 export type TransferNotice = keyof typeof transferNotices;

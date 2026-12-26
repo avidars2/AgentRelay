@@ -7,7 +7,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, rea
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { receivedLimits, receivedRefusal, receivedTold } from "../dashboard/src/shared/received.js";
-import { transferLimits } from "../dashboard/src/shared/transfer.js";
+import { transferLimits, type TransferRow } from "../dashboard/src/shared/transfer.js";
 import { markPart } from "../src/dashboard/transfer/arrival-mark.js";
 import { markArrivals } from "../src/dashboard/transfer/place.js";
 import type { Source } from "../src/dashboard/transfer/received.js";
@@ -752,4 +752,128 @@ test("a .git folder arrives with its folder, is marked by this computer, and no 
   assert.deepEqual(names(place), ["0001 x"]);
   for (const row of rows) assert.equal(lstatSync(join(path, ...row.parts)).mode & 0o777, row.kind === "file" ? 0o600 : 0o700, row.parts.join("/"));
   assert.ok(!("git" in need(await received.accept(offer([folder("git"), file(1, "git", "x")], { kind: "folder", first: "y" })))));
+});
+
+// A source that sends one byte and then waits until it may end, whatever the signal says.
+function stuck(rows: TransferRow[]) {
+  let go = () => {}, begun = () => {};
+  const may = new Promise<void>(done => { go = done; }), started = new Promise<void>(done => { begun = done; });
+  const source: Source = async function* ({ parts, bytes }) { yield content(parts, 1); begun(); await may; yield content(parts, bytes - 1); };
+  return { rows, source, started, go };
+}
+
+test("a refused move ends no transfer, also not one that writes", slow, async t => {
+  const chats: string[] = [], { received, place, home, put } = await ready(t, { nearby: () => ({ approved: [], chats }) }), next = join(home, "work", "In");
+  const f = stuck([file(9, "a")]), { id } = need(await received.accept(offer(f.rows))), paused = need(await received.accept(offer([file(1, "b")])));
+  const writing = received.write(id, f.rows, f.source), move = (filled = false) => received.choose(next, filled, { running: true });
+  await f.started;
+  assert.equal(code(await received.choose(next, false, { running: false })), "running");
+  put(join(next, "own.txt"));
+  assert.equal(code(await move()), "filled");
+  chats.push(next);
+  assert.equal(code(await move(true)), "chats");
+  chats.pop();
+  put(join(home, "work", "package.json"));
+  assert.equal(code(await move(true)), "project");
+  assert.deepEqual([received.setting().path, received.parts().map(part => part.id).sort()], [place, [id, paused.id].sort()]);
+  f.go();
+  need(await writing);
+  // Now it has no name, and nothing else ends for it.
+  rmSync(join(home, "work", "package.json"));
+  assert.equal(code(await move(true)), "unnamed");
+  assert.deepEqual([received.parts().length, parts(place).length], [2, 2]);
+  need(await received.finish(id, f.rows));
+  assert.equal(code(await move(true)), "ok");
+  assert.deepEqual([received.parts(), parts(place), names(place)], [[], [], ["0001 a"]]);
+});
+
+test("a move that is given up while the other folder is tested stops no transfer", slow, async t => {
+  const { received, place, home, at } = await ready(t), next = join(home, "work", "In"), f = stuck([file(9, "a")]), { id } = need(await received.accept(offer(f.rows)));
+  const writing = received.write(id, f.rows, f.source), stop = new AbortController();
+  await f.started;
+  writeFileSync(at("wait"), "");
+  const given = received.choose(next, false, { running: true, signal: stop.signal });
+  await new Promise(done => setTimeout(done, 300));
+  stop.abort();
+  assert.equal(code(await given), "stopped");
+  rmSync(at("wait"));
+  f.go();
+  need(await writing);
+  assert.deepEqual([received.setting().path, parts(place)], [place, [id]]);
+  need(await received.finish(id, f.rows));
+});
+
+test("what came whole or was approved while the new folder was tested holds the move back", slow, async t => {
+  let asked = () => {};
+  const approved: string[] = [], { received, place, home } = await ready(t, { nearby: () => { asked(); return { approved: [...approved], chats: [] }; } }), next = join(home, "work", "In");
+  const f = stuck([file(9, "a")]), { id } = need(await received.accept(offer(f.rows))), writing = received.write(id, f.rows, f.source);
+  await f.started;
+  asked = f.go;
+  assert.equal(code(await received.choose(next, false, { running: true })), "unnamed");
+  need(await writing);
+  assert.equal(received.parts()[0]!.state, "full");
+  need(await received.finish(id, f.rows));
+  // The first question is that of the look.
+  asked = () => { asked = () => { approved.push(join(next, "deep")); }; };
+  assert.equal(code(await received.choose(next, false, { running: true })), "approved");
+  assert.deepEqual([received.setting().path, received.parts().length], [place, 1]);
+});
+
+test("a move is one step in the store", slow, async t => {
+  const { received, place, home, db } = await ready(t), rows = [file(1, "a")], next = join(home, "work", "In"), done = need(await received.accept(offer(rows)));
+  need(await received.write(done.id, rows, honest));
+  need(await received.finish(done.id, rows));
+  const open = need(await received.accept(offer(rows)));
+  db.exec("CREATE TRIGGER broken BEFORE UPDATE OF path ON dash_received BEGIN SELECT RAISE(ABORT, 'no'); END");
+  await assert.rejects(received.choose(next, false, { running: true }), /no/);
+  assert.deepEqual([received.setting().path, received.shown().path, received.parts().map(({ id }) => id).sort(), db.isTransaction], [place, place, [done.id, open.id].sort(), false]);
+  db.exec("DROP TRIGGER broken");
+  need(await received.choose(next, false, { running: true }));
+  assert.deepEqual([received.setting().path, received.parts(), parts(place)], [next, [], []]);
+});
+
+test("the cleaning of the old folder stops when it is chosen again, and takes nothing new", slow, async t => {
+  // Each round removes for a moment only, so others get their turn in between.
+  const { received, place, home } = await ready(t, { limits: { erase: 1 } }), next = join(home, "work", "In");
+  need(received.setReserve(5_000_000_000));
+  const many = [...Array.from({ length: 3_000 }, (_, at) => folder("n" + String(at).padStart(5, "0"))), file(1, "x")];
+  const old = need(await received.accept(offer(many, { kind: "folder", first: "Rock" })));
+  need(await received.choose(next, false, { running: true, behind: true }));
+  need(await received.choose(place, true, { behind: true }));
+  const fresh = need(await received.accept(offer([file(1, "a")])));
+  assert.ok(parts(place).includes(old.id), "the old part was gone before the folder was chosen again");
+  await new Promise(done => setTimeout(done, 1_500));
+  assert.ok(parts(place).includes(fresh.id));
+  need(await received.write(fresh.id, [file(1, "a")], honest));
+  need(await received.clean());
+  assert.deepEqual([parts(place), received.parts().map(({ id }) => id)], [[fresh.id], [fresh.id]]);
+});
+
+test("the cleaning after a broken offer leaves the transfers of another folder alone", slow, async t => {
+  const { received, place, home } = await ready(t, { limits: { erase: 1 } }), next = join(home, "work", "In");
+  need(received.setReserve(5_000_000_000));
+  const many = Array.from({ length: 6_000 }, (_, at) => folder("n" + String(at).padStart(5, "0"))), going = received.accept(offer([...many, file(1, "x")], { kind: "folder", first: "Rock" }));
+  const made = () => parts(place).filter(id => id.length === 36).reduce((sum, id) => sum + readdirSync(inPart(place, id)).length, 0);
+  while (made() < 3_000) await new Promise(done => setTimeout(done, 1));
+  need(await received.choose(next, false, { running: true, behind: true }));
+  const fresh = need(await received.accept(offer([file(1, "a")])));
+  assert.equal(code(await going), "stopped");
+  assert.deepEqual([received.parts().map(({ id }) => id), parts(next)], [[fresh.id], [fresh.id]]);
+});
+
+test("the first choice gives way to a folder that was chosen meanwhile", slow, async t => {
+  const { received, place, home } = service(t), next = join(home, "work", "In");
+  const [chosen, first] = await Promise.all([received.choose(next), received.choose(place, false, { first: true })]);
+  assert.deepEqual([code(chosen), code(first), received.setting().path, existsSync(place)], ["ok", "changed", next, false]);
+  assert.equal(code(await received.choose(next, false, { first: true })), "ok");
+});
+
+test("a finished transfer that somebody removed counts for nothing in the weight", slow, async t => {
+  const { received, place, time } = await ready(t), rows = [file(3, "a")];
+  for (let at = 0; at < 3; at++) { time.now += 1_000; const { id } = need(await received.accept(offer(rows))); need(await received.write(id, rows, honest)); need(await received.finish(id, rows)); }
+  rmSync(join(place, "0001 a"), { recursive: true });
+  assert.deepEqual(await received.weighAll(200, 10_000), { ok: true, transfers: 2, bytes: 6, oldest: time.now - 1_000, whole: true });
+  renameSync(join(place, "0002 a"), join(place, "0002 b"));
+  mkdirSync(join(place, "0002 a"));
+  assert.deepEqual(await received.weighAll(200, 10_000), { ok: true, transfers: 1, bytes: 3, oldest: time.now, whole: true });
 });

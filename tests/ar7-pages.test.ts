@@ -159,3 +159,16 @@ test("the pages go from the desk to the host and nowhere else", () => {
   assert.deepEqual(all.filter(file => /recordPages\(|\.pages\b/.test(text(file))).sort(), [join("dashboard", "assembly.ts"), join("dashboard", "transfer", "desk.ts"), join("dashboard", "transfer", "pages.ts")]);
   assert.equal(text(join("dashboard", "assembly.ts")).match(/\.pages\b/g)!.length, 1);
 });
+
+test("two computers can use one id, and each has its own files", t => {
+  const f = store(t), rows = (name: string) => [{ kind: "file" as const, parts: [name], bytes: 5 }], far = { machine: "laptop", id: id(1) };
+  f.add(1);
+  f.step(() => {
+    f.record.add({ ...far, from: "heron", to: { chat: "sable", machine: "studio" }, kind: "files", state: "offered", by: null, path: null, files: 1, bytes: 5, digest: listDigest([]), words: null }, 2);
+    f.record.list(key(1), rows("mine.txt"), null, [{ parts: ["way"], reason: "link" }]);
+    f.record.list(far, rows("theirs.txt"));
+  });
+  const [mine, theirs] = [f.pages.files(key(1)), f.pages.files(far)];
+  assert.deepEqual([mine.rows.map(row => row.name), theirs.rows.map(row => row.name)], [[["mine.txt"]], [["theirs.txt"]]]);
+  assert.deepEqual([mine.line!.machine, theirs.line!.machine, mine.left?.length ?? 0, theirs.left?.length ?? 0], ["studio", "laptop", 1, 0]);
+});

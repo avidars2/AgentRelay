@@ -7,7 +7,7 @@ import { receivedRefusal, receivedRefusals, type ReceivedRefusal, type ReceivedS
 import { shownPath, type TransferRow } from "../../../dashboard/src/shared/transfer.js";
 import type { TransferKey } from "../../../dashboard/src/shared/transfer-record.js";
 import type { Denied } from "./desk.js";
-import { downloadsBelow, standardPlace } from "./place.js";
+import { downloadsBelow, partFolder, standardPlace } from "./place.js";
 import type { Places } from "./places.js";
 import { passedOnWindows } from "./reader.js";
 import type { Received } from "./received.js";
@@ -37,7 +37,12 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
 
   const chosen = () => received.setting().path;
   // Only a text. Windows says where Downloads is, and is asked once receiving works there.
-  const proposed = (path = chosen()) => path !== null || system === "win32" ? null : standardPlace(downloadsBelow(home), system);
+  // The page can show it only when nothing in it has to be written in another way.
+  const isShown = (path: string) => shownPath(path) === path && path.length <= 1_024;
+  function proposed(path = chosen()) {
+    const place = path !== null || system === "win32" ? null : standardPlace(downloadsBelow(home), system);
+    return place !== null && isShown(place) ? place : null;
+  }
   const told = () => { if (!closed) changed(); };
 
   // Whether the work is over in time. Without an answer it is stopped, when it can be.
@@ -83,9 +88,12 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
   const refresh = async () => { follow(await test().catch(() => null)); };
 
   // Makes and tests a new place. It is stored only when that worked in time.
-  async function choose(path: string, filled: boolean, end = Date.now() + most.answer): Promise<Denied | null> {
-    const stop = new AbortController(), said = await inTime(received.choose(path, filled, { signal: stop.signal, behind: true }), stop, end);
-    if (said === late || !said.ok && slow(said)) return noAnswer(asksOnScreen);
+  const meanwhile = deny("stale", "The received folder changed meanwhile. Look at it and decide again.");
+  async function choose(path: string, filled: boolean, again: string, how: { first: true } | { running: boolean }): Promise<Denied | null> {
+    const stop = new AbortController(), said = await inTime(received.choose(path, filled, { signal: stop.signal, behind: true, ...how }), stop);
+    if (said === late || !said.ok && slow(said)) return noAnswer(again);
+    // Two at once: he chose a folder while the first one was to be made.
+    if (!said.ok && "first" in how && said.code === "changed" && chosen() !== null) return meanwhile;
     if (!said.ok) return words(said);
     look = null;
     holds = null;
@@ -100,10 +108,10 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
     shown: () => chosen() ?? proposed(),
     // Whether the shown folder can be used. Without a chosen one it is made now. Null: yes.
     async ready(path: string): Promise<Denied | null> {
-      if (chosen() === null) return choose(path, false);
+      if (chosen() === null) return choose(path, false, asksOnScreen, { first: true });
       const stop = new AbortController(), said = await inTime(test(stop.signal), stop);
       if (said === late) return noAnswer(asksOnScreen);
-      if (!said) return deny("stale", "The received folder changed meanwhile. Look at it and decide again.");
+      if (!said) return meanwhile;
       if (said.problem && slow(said.problem)) return noAnswer(asksOnScreen);
       follow(said);
       // Too little space stops each transfer on its own, and he can make room later.
@@ -114,27 +122,28 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
       if (found === late || !found.ok && slow(found)) return noAnswer("macOS may be asking on this screen. Answer it, then look again.");
       if (!found.ok) return words(found);
       const { real, there, filled, cloud, near } = found;
-      if (shownPath(real) !== real || real.length > 1_024) return deny("invalid", "The real path of this folder is too long, or has characters that cannot be seen or that look like a slash. Choose another one.");
+      if (!isShown(real)) return deny("invalid", "The real path of this folder is too long, or has characters that cannot be seen or that look like a slash. Choose another one.");
       return () => { look = { id: randomUUID(), given: shownPath(path), path: real, there, filled, cloud, near, at: clock() }; };
     },
-    // The second step of a move. What arrived stays in the old folder.
+    // The second step of a move. What arrived stays in the old folder. A look counts once, and a refusal gives it back.
     async choose(lookId: string, path: string, filled: boolean, endRunning: boolean): Promise<Denied | null> {
       if (look?.id !== lookId || clock() - look.at > most.look) return deny("stale", "This look at the folder is too old. Look at the folder again.");
       if (look.path !== path) return deny("stale", "This path leads to another place than the one that you saw. Look at it again.");
-      const end = Date.now() + most.answer, open = path === chosen() ? [] : received.parts().filter(({ state }) => state === "open");
-      if (open.length && !endRunning) return words(receivedRefusal("running"));
-      for (const { id } of open) {
-        const ended = await inTime(received.drop(id), undefined, end);
-        if (ended === late) return noAnswer("macOS may be asking on this screen. Answer it, then choose the folder again.");
-        if (!ended.ok && ended.code !== "unknown") return words(ended);
-      }
-      return choose(path, filled, end);
+      const used = look;
+      look = null;
+      let done = false;
+      try {
+        const bar = await choose(path, filled, "macOS may be asking on this screen. Answer it, then choose the folder again.", { running: endRunning });
+        done = bar === null;
+        return bar;
+      } finally { if (!done) look ??= used; }
     },
     // What became of the test, in a sentence. Null: it still runs.
     async check(): Promise<Denied | { words: string } | null> {
       if (chosen() === null) return deny("unavailable", receivedRefusals.off);
       const work = test().then(state => { follow(state); return state; }), said = await inTime(work);
-      return said === late ? null : { words: said?.problem ? `The received folder was tested. ${said.problem.words}` : "The received folder was tested. It works." };
+      if (said === null) return { words: "The received folder changed while it was tested. Test it again." };
+      return said === late ? null : { words: said.problem ? `The received folder was tested. ${said.problem.words}` : "The received folder was tested. It works." };
     },
     setReserve(bytes: number): Denied | null {
       const said = received.setReserve(bytes);
@@ -149,11 +158,11 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
       const work = received.finish(partId, rows).finally(() => { void refresh(); }), said = await inTime(work);
       return said === late ? false : said.ok || words(said);
     },
-    // Deletes it. true: all is gone. false: it still deletes.
-    async remove(partId: string): Promise<Denied | boolean> {
+    // Deletes it. true: all is gone. false: it still deletes. left: something with the name of its folder is still there.
+    async remove(partId: string): Promise<Denied | boolean | "left"> {
       if (!received.unnamed().some(({ id }) => id === partId)) return deny("unknown_target", "This transfer does not wait for a name any more.");
       const work = received.drop(partId).finally(() => { void refresh(); }), said = await inTime(work);
-      return said === late ? false : said.ok || words(said);
+      return said === late ? false : !said.ok ? words(said) : said.strange.includes(partFolder(partId)) ? "left" : true;
     }
   };
   return {

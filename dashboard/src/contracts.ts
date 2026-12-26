@@ -518,7 +518,7 @@ export type TransferLimit = {
   limit: number;
   most: number;
   count: number;
-  // Those that the limit stopped since it started again, oldest first, at most 50.
+  // Those that the limit stopped since it started again, oldest first, at most 50 for each place in where.
   stopped: StoppedTransfer[];
 };
 // Another number after each change of the record of transfers, and never because of progress alone. So

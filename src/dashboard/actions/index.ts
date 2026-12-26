@@ -14,7 +14,7 @@ import { openLedger, type Committed, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
-import { isAboutReceiving, noReceiving, prepareReceiving, type ReceivingControls } from "./receiving.js";
+import { isAboutReceiving, isOff, noReceiving, prepareReceiving, switchOff, type ReceivingControls } from "./receiving.js";
 import { checkPolicy, command, explain, need, nothingChanged, refusalOf, refuse } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
@@ -222,7 +222,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       }
       // The same holds for these.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
-      case "chain_resume": return chainResume(step, intent);
+      case "chain_resume": return chainResume(step, intent, receiving?.limit.view().stopped);
       case "unattended": return unattended(step, intent, messages!.letWork!);
       case "write_limit": return writeLimit(step, intent, messages!.setTextLimit!);
       case "text_wait": return textWait(step, intent, messages as Required<Messaging>);
@@ -414,6 +414,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       const outcome = await first.answer;
       return outcome.status === "confirmed" ? { ...outcome, duplicate: true } : outcome;
     }
+    if (isAboutReceiving(intent) && isOff(intent)) return local(intent, request, () => switchOff(intent.machineId, receiving!));
     if (waiting.size >= waitingLimit) {
       return denied("failed", "Too many actions wait for an answer. Nothing was sent. Try again in a moment.");
     }

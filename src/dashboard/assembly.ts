@@ -251,6 +251,7 @@ export async function assemble(options: AssemblyOptions) {
           return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
         }
       },
+      received: () => folder.setting().path,
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(() => desk.close());
@@ -259,9 +260,9 @@ export async function assemble(options: AssemblyOptions) {
     // Where chats work now, and where they said before that they do. The wakes keep those.
     const workedIn = db.prepare("SELECT folder FROM dash_wake_folders");
     const chatFolders = () => [...new Set([...calls?.workplaces() ?? [], ...workedIn.all()].map(({ folder }) => String(folder)))];
+    const folder = createReceived({ db, places, clock, nearby: () => ({ approved: desk.view().approvedFolders.map(({ path }) => path), chats: chatFolders() }), ...options.files?.received });
     const received = createReceivedDesk({
-      received: createReceived({ db, places, clock, nearby: () => ({ approved: desk.view().approvedFolders.map(({ path }) => path), chats: chatFolders() }), ...options.files?.received }),
-      places, clock, accepted: desk.accepted, changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
+      received: folder, places, clock, accepted: desk.accepted, changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(() => received.close());
 
