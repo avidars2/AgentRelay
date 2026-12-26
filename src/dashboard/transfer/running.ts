@@ -182,7 +182,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     working.get(nameOf(row))?.stop.abort();
     void drop(row);
     if (row.asking) ways().asked();
-    const tell = () => { hushed.delete(wordOf(row)); if (isOpen()) say(row.other); };
+    const tell = () => { hushed.delete(wordOf(row)); if (isOpen()) { say(row.other); plan(); } };
     if (over && !over.aborted) over.addEventListener("abort", tell, { once: true }); else tell();
     changed();
     pump();
@@ -682,7 +682,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
           machine: row.machine, id: row.id, direction: row.out ? "out" : "in", from: { chat: row.from, machine: row.machine }, to: { chat: row.to, machine: row.out ? row.other : machine() },
           kind: row.offered.kind, name: shownPath(row.offered.first), state: row.state, files: { done: whole ? row.offered.files : done.files, all: row.offered.files },
           bytes: { done: whole ? row.offered.bytes : done.bytes, all: row.offered.bytes }, carried: row.carried + (mine?.bytes ?? 0), offeredAt: row.offeredAt, movedAt: row.over ?? row.moved,
-          nextTry: row.state === "paused" && row.nextTry ? row.nextTry : null, reason: row.reason, space: row.space, saidBy: row.saidBy
+          nextTry: row.state === "paused" && row.nextTry ? row.nextTry : null, reason: row.reason, space: row.space, saidBy: row.saidBy,
+          ...row.out && !row.opened && row.over === null && { endsAt: row.made + most.start }, ...row.out && row.state === "paused" && row.nextTry === null && { needsLink: true as const }
         };
       });
     },

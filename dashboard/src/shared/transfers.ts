@@ -1,7 +1,7 @@
 // Transfers that wait, run or are over (AR7), in words. The names of chats and computers may stand
 // in a sentence. The name of a file never does, because a chat or another computer chose it.
 import type { WorkspaceView } from "../contracts";
-import type { Tone } from "./format";
+import { clockOn, type Tone } from "./format";
 import { endWords, type TransferEnd, type TransferProgress } from "./progress";
 import type { TransferLine } from "./transfer-record";
 import { fileCount, sizeText } from "./questions";
@@ -64,22 +64,28 @@ function whyPaused(view: WorkspaceView, transfer: AnyTransfer, space: TransferPr
 }
 
 export const partGoes = "After seven days without progress the part is deleted.";
+export const nextLink = "It goes on with the next link between the two computers.";
 const noReason = "The workspace service gave no reason.";
 // What stands below the state. stopped: it ran already, so "asked" means that it needs a new yes.
-export function stateNotes(view: WorkspaceView, transfer: AnyTransfer & { space?: TransferProgress["space"] }, nameOf: NameOf, stopped: boolean): string[] {
-  const { state, direction, reason, saidBy, space = null } = transfer, other = machineName(view, transfer, nameOf);
+export function stateNotes(view: WorkspaceView, transfer: AnyTransfer & Partial<Pick<TransferProgress, "space" | "endsAt" | "needsLink">>, nameOf: NameOf, stopped: boolean): string[] {
+  const { state, direction, reason, saidBy, space = null, endsAt, needsLink } = transfer, other = machineName(view, transfer, nameOf);
   const why = reason && reasonWords(reason, space, other);
   switch (state) {
     case "asked": return [stopped ? "It stopped, because your rules became stricter. It goes on after your yes under Approvals." : "Your answer to it is still open under Approvals."];
     case "allowed": return [`It starts when ${other} is ready.`];
-    case "offered": case "running": case "checking": return [];
-    case "paused": return [whyPaused(view, transfer, space, nameOf), partGoes];
+    // It never ran, or it only has to get its final name. Usually nothing keeps it back. The computer that gives the name can be held itself.
+    case "offered": case "checking": return !reason || onlyEnds(reason) ? [] : [state === "checking" && reason === "held" && direction === "in" ? "This computer or one of the two chats is stopped for now." : why!,
+      ...reason === "limit_here" && endsAt !== undefined ? [`If it has not started by ${clockOn(view, endsAt)}, it ends.`] : []];
+    case "running": return [];
+    case "paused": return [whyPaused(view, transfer, space, nameOf), ...needsLink ? [nextLink] : [], partGoes];
     // The sending computer knows of an arrival only what the other one reports.
     case "arrived": return direction === "in" ? [] : [saidBy === "other_computer" ? `${other} says that everything arrived.` : `${other} did not confirm this.`];
     // Many reasons end one here that nobody cancelled. The other computer is always named.
     case "cancelled": return [...saidBy === "other_computer" ? [`It was cancelled on ${other}.`] : saidBy && (!reason || reason === "stopped") ? ["It was cancelled on this computer."] : [],
       ...why && !(saidBy && reason === "stopped") ? [why] : saidBy ? [] : [noReason]];
-    case "refused": case "failed": return [why ?? noReason];
+    case "refused": return [why ?? noReason];
+    // The word that it is over comes without a reason.
+    case "failed": return [why ?? (saidBy === "other_computer" ? `It ended on ${other}, and no reason came with that.` : noReason)];
     case "outcome_unknown": return [`Nobody can tell whether it arrived. Look into the received folder${direction === "out" ? ` on ${other}` : ""} before ${direction === "out" ? "you send it again" : "it is sent again"}.`];
   }
 }

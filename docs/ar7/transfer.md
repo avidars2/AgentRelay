@@ -120,6 +120,8 @@ before it gives the final name. When everything went, only a freeze still counts
 - **The tier falls to A.** A transfer that went without a question stops between two pieces and becomes one. A yes goes on with the
   same files, and it stays one transfer with one count. If the files changed, the yes comes to nothing. A no ends it. So does a chat
   that may not ask any more. When the operator had said yes before, nothing is asked again.
+- **He refuses a file while a folder that holds it already runs.** The refusal does not stop that folder, because it was allowed before. He can cancel the transfer
+  of the folder on the page Files.
 
 ## The limit of transfers in a row
 
@@ -127,8 +129,8 @@ Each computer counts a transfer once, when it runs there for the first time. [Ho
 
 - **It ran before.** Then the limit never stops it, not after a break and not after a tier fell to A. His yes to such a question works also while
   the limit is reached, because this transfer was counted already. A yes to one that never ran is refused then.
-- **It never ran.** Another transfer can take the last place between the yes and the start. Then nothing goes out. The page says that the limit is reached and
-  whom it stopped, and the transfer starts once the chats may go on. If that takes ten minutes, it ends like every yes that nothing started on.
+- **It never ran.** Another transfer can take the last place between the yes and the start. Then nothing goes out. The page says that the limit is reached,
+  whom it stopped and when the transfer ends by itself. It starts once the chats may go on. If that takes ten minutes, it ends like every yes that nothing started on.
 - **The other computer reached its limit.** A new offer ends. If it had taken the transfer and could not begin, the transfer waits. The
   sender asks again at least every five minutes and hears `limit` before a piece goes. The page of the sender names that computer.
 
@@ -140,7 +142,8 @@ complete. A file of 50 GB begins again from its start. Going on inside a file co
 - The first new try comes after about ten seconds, and the time between two grows to five minutes. After three in a row without
   one new complete file, only a new link begins another. A large file that breaks off again and again is such a case. Tries that end
   because the other computer is away, or says that it is stopped before anything goes, do not count. If it takes the transfer first and
-  then says that it is stopped, that is a try. So it cannot have the same file read every five minutes without an end. Asking how a transfer ended goes on every five minutes.
+  then says that it is stopped, that is a try. So it cannot have the same file read every five minutes without an end. After the
+  third such try the page says that the transfer goes on with the next link. Asking how a transfer ended goes on every five minutes.
 - Less than 64 MB in five minutes pauses a transfer and puts it behind the others that wait.
 - After seven days without a byte it ends on each computer by itself. A yes on which nothing went out ends after ten minutes.
 - The store never says that something runs without work. After a crash every transfer without work is paused. When all files had gone,

@@ -1275,6 +1275,8 @@ side come first. [How it works](ar7/transfer.md) is on the page of the first par
   that the limit keeps back says so on the page. Giving a name and deleting go through this part, so deleting ends the transfer on both computers.
 - **Found in tests under load.** A word that a transfer is over got lost while a link came up, in 3 of 72 runs. An unanswered one goes again every five
   minutes now. A computer that takes a transfer and then says each time that it is stopped gets the same file at most three times on one link.
+- **After the check of that join.** A word that waited for the end of a connection goes again every five minutes too. The page says what keeps a
+  transfer back that has not started and when it ends by itself. When no try is planned, it says that the transfer goes on with the next link.
 - **Next.** The rules of the receiving side. Then the program can connect this, and the first real transfer can be tried.
 
 ## 2026-12-26 · AR7, fifth piece, part b: receiving, the received folder and the limit

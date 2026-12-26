@@ -282,6 +282,8 @@ test("a computer that says after each first piece that it is stopped gets that f
   }
   const first = () => one.read.filter(name => name === "f0").length, read = first();
   assert.deepEqual([one.one().reason, one.one().nextTry, read], ["held", null, 3]);
+  // So the page does not promise another try.
+  assert.equal(one.one().needsLink, true);
   for (let n = 0; n < 5; n++) { one.pass(5 * minute); one.review(); }
   await new Promise(soon => setTimeout(soon, 100));
   assert.deepEqual([first(), one.running.talk.channels().length], [read, 0]);
@@ -464,6 +466,24 @@ test("the word that a transfer is over says whether it failed, and ends also one
   await talking.closed;
   await nothing(one);
   assert.equal(one.stored(offer.id), null);
+});
+
+test("a word that waited for the end of a connection goes again after five minutes, and nothing else has to happen for that", long, async t => {
+  const { one, other } = await meet(t), { talking, id } = await offered(other);
+  let words = 0;
+  const listen = async () => { for (;;) { const said = await other.told(); if (said.op === "files_over" && said.id === id) words++; } };
+  listen().catch(() => {});
+  talking.say(end("aaaa"));
+  await talking.closed;
+  await nothing(one);
+  await until(() => words === 1, "the word after the connection");
+  await new Promise(soon => setTimeout(soon, 100));
+  one.pass(5 * minute - 1);
+  await new Promise(soon => setTimeout(soon, 100));
+  assert.deepEqual([words, one.toTell()], [1, [id]]);
+  one.pass(1);
+  await until(() => words === 2, "the word once more");
+  assert.deepEqual([one.stored(id)!.state, one.stored(id)!.reason], ["failed", "protocol"]);
 });
 
 test("one that came whole gets its name also when the sender comes back and says that it failed", long, async t => {

@@ -872,6 +872,8 @@ test("the limit of the sending computer keeps a new transfer back: nothing goes,
   a.running.port.make = transfer => { make(transfer); a.limit.set(1); a.limit.count(); };
   const { id } = await ask();
   await waits(a, id, () => a.one().reason === "limit_here", "the reason");
+  // When it ends by itself is told to the page. A test above has that end.
+  assert.equal(a.one().endsAt, Number(a.stored(id)!.made) + 10 * minute);
   for (let n = 0; n < 5; n++) { a.pass(minute); a.review(); }
   assert.deepEqual([a.one().state, a.stored(id)!.opened, a.line(id).counted, a.read, b.view(), a.limit.view().count], ["offered", 0, null, [], [], 1]);
   assert.deepEqual(a.limit.view().stopped.map(({ at: _, ...one }) => one), [{ where: "here", machine: b.id, from: a.sable, to: a.peer.chat, kind: "folder" }]);
