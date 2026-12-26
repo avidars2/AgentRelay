@@ -32,10 +32,11 @@ afterEach(() => {
   cleanup();
   for (const end of ends.splice(0)) end();
   Reflect.deleteProperty(navigator, "wakeLock");
+  sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
-type Wire = { sent: { type: string; password?: string }[]; options: Parameters<Outside["open"]>[0] };
+type Wire = { sent: { type: string; password?: string; ref?: string; value?: string; policyVersion?: number; body?: string }[]; options: Parameters<Outside["open"]>[0] };
 type Enrolling = { sent: Record<string, unknown>[]; left: boolean; options: Parameters<EnrolOutside["open"]>[0] };
 const part = (...data: number[]) => Uint8Array.from(data).buffer;
 const tags = () => ({ querySelectorAll: (name: string) => [{ getAttribute: () => name.includes("agentrelay-relay") ? "wss://agents.example.com" : workspace }] }) as never;
@@ -45,7 +46,8 @@ const opening = () => {
   return socket;
 };
 
-function open({ needs = "passkey" as "passkey" | "password", added = true, hash = "", write = async () => true, passkeys = true } = {}) {
+function open({ needs = "passkey" as "passkey" | "password", added = true, hash = "", write = async () => true, passkeys = true, scenario = "Normal day" as "Normal day" | "Approvals pending",
+  minding = { reloaded: () => false } as Parameters<typeof openRemotePage>[4] } = {}) {
   const wires: Wire[] = [], runs: Enrolling[] = [], prompts: { touch(): void; refuse(): void }[] = [], made: { yes(): void; no(): void }[] = [];
   const address = { origin, hostname: "agents.example.com", hash, pathname: "/", search: "" };
   const written: object[] = [], reload = vi.fn();
@@ -96,9 +98,9 @@ function open({ needs = "passkey" as "passkey" | "password", added = true, hash 
       return { heard: -1, ending: null, receive() {}, look() {}, closed() {}, leave() { run.left = true; },
         say(text: string) { run.sent.push(JSON.parse(text)); return { seen: 0, number: 0, drop: () => false }; } } as never;
     }
-  });
+  }, minding);
   ends.push(() => source.close());
-  const view = { ...plainSent.view(fixture("Normal day")), name: "River Studio", mode: "live" as const };
+  const view = { ...plainSent.view(fixture(scenario)), name: "River Studio", mode: "live" as const };
   let refs = 0, epoch = 0;
   const kit = {
     source, view, wires, runs, prompts, made, address, written, reload,
@@ -111,16 +113,16 @@ function open({ needs = "passkey" as "passkey" | "password", added = true, hash 
       await waitFor(() => expect(wires).toHaveLength(count), { timeout: 6_000 });
       await act(async () => { kit.wire.options.onOpen(new Uint8Array(32).fill(count)); });
     },
-    account: (state: "signed_in" | "locked", why: string | null = null) => kit.say({ type: "account", now: 1_000, epoch: ++epoch, state,
-      expires: state === "signed_in" ? 9_000_000 : null, why: state === "locked" ? why ?? "expired" : null, needs, window: null }),
+    account: (state: "signed_in" | "locked", why: string | null = null, window: object | null = null) => kit.say({ type: "account", now: view.now, epoch: ++epoch, state,
+      expires: state === "signed_in" ? view.now + 9_000_000 : null, why: state === "locked" ? why ?? "expired" : null, needs, window }),
     snapshot: () => kit.say({ type: "snapshot", protocol: protocolVersion, now: view.now, view }),
     async signedIn(count = 1) { await kit.connect(count); await kit.account("signed_in"); await kit.snapshot(); },
     // Answers the page's request for a proof.
-    async request() {
+    async request(minutes = 0) {
       const asked = () => wires.flatMap(wire => wire.sent).filter(({ type }) => type === "prove_begin").length;
       await waitFor(() => expect(asked()).toBe(refs + 1));
       await kit.say({ type: "prove_with", ref: `r-${++refs}`, nonce: Buffer.alloc(32, refs).toString("base64url"), expires: 5_000, method: needs,
-        credential: needs === "passkey" ? "CQ" : null, minutes: 0 });
+        credential: needs === "passkey" ? "CQ" : null, minutes });
     },
     get proofs() { return wires.flatMap(wire => wire.sent).filter(({ type }) => type === "prove"); },
     goTo: (next: string) => act(async () => { address.hash = next; moved(); })
@@ -463,3 +465,110 @@ test("the screen is kept on at the fingerprint, again after the page was hidden,
   await act(async () => { hold!(); });
   expect(locks[0]!.release).toHaveBeenCalledTimes(1);
 }, 30_000);
+
+// --- The minutes after a proof ---
+
+const value = "D".repeat(42) + "A";
+const ended = (kit: Kit) => kit.wires.flatMap(wire => wire.sent).filter(({ type }) => type === "end_window").length;
+const strip = () => screen.queryByRole("group", { name: "Time of your last proof" });
+const timeOf = (kit: Kit, count = 0) => ({ until: kit.view.now + 300_000, count });
+const yes = /^(Approve|Confirm result)$/;
+async function ask(which: RegExp) {
+  await user.click(await screen.findByRole("button", { name: which }));
+  await user.click(button(yes));
+  fireEvent.change(within(await screen.findByRole("dialog")).getByRole("textbox"), { target: { value: "Seen" } });
+}
+const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: yes });
+// A proof with its minutes, in the order of the service.
+async function prove(kit: Kit) {
+  await ask(/Start merge work/);
+  await kit.request(5);
+  await waitFor(() => expect(confirm()).not.toHaveAttribute("aria-disabled", "true"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("After it, most actions need no touch here for up to 5 minutes.");
+  await user.click(confirm());
+  await act(async () => { kit.prompts.at(-1)!.touch(); });
+  await kit.say({ type: "window", value, until: kit.view.now + 300_000 });
+  await kit.account("signed_in", null, timeOf(kit));
+  await kit.say({ type: "outcome", ref: "r-1", status: 200, body: { status: "confirmed", duplicate: false, version: 2, summary: "Approved." } });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+const minutes = (minding: Parameters<typeof openRemotePage>[4] = {}) => {
+  location.hash = "#/A/approvals";
+  return open({ scenario: "Approvals pending", minding: { reloaded: () => false, ...minding } });
+};
+
+test("a proof covers the next action, which goes without a touch, and the time is the one of the service", async () => {
+  const told: unknown[] = [], scopes: string[] = [];
+  const kit = minutes({ tabs(scope) { scopes.push(scope); return { tell: what => { told.push(what); }, hear() {}, close() {} }; } });
+  await kit.signedIn();
+  expect(strip()).toBeNull();
+  await prove(kit);
+  // The clock of this browser is years away from the one in the frames.
+  expect(Math.abs(Date.now() - kit.view.now)).toBeGreaterThan(3_600_000);
+  expect(strip()).toHaveTextContent(/^No touch for most actions until \d\d:\d\d\. [45] min left\./);
+  expect([scopes, told]).toEqual([[workspace], [{ value }]]);
+  await ask(/Start build work/);
+  expect(screen.getByRole("dialog")).toHaveTextContent("No touch is needed.");
+  await user.click(confirm());
+  const sent = kit.wire.sent.at(-1)!;
+  expect(sent).toMatchObject({ type: "covered", value, policyVersion: kit.view.policyVersion });
+  expect(kit.prompts).toHaveLength(1);
+  await kit.account("signed_in", null, timeOf(kit, 1));
+  await kit.say({ type: "outcome", ref: sent.ref, status: 200, body: { status: "confirmed", duplicate: false, version: 3, summary: "Approved." } });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(strip()).toHaveTextContent("1 action so far.");
+  expect(everywhere(kit)).not.toContain(value);
+});
+
+test("an end counts only at an account without a time, and is asked for again after a lost connection", async () => {
+  const kit = minutes();
+  await kit.signedIn();
+  await prove(kit);
+  await user.click(button("End now"));
+  await waitFor(() => expect(ended(kit)).toBe(1));
+  // One that was on its way already.
+  await kit.account("signed_in", null, timeOf(kit, 1));
+  expect(strip()).toHaveTextContent("Ending the time of your last proof.");
+  await act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+  expect(strip()).toHaveTextContent("The end is not confirmed.");
+  await kit.connect(2);
+  await kit.account("signed_in", null, timeOf(kit, 1));
+  expect(ended(kit)).toBe(1);
+  await kit.snapshot();
+  await waitFor(() => expect(ended(kit)).toBe(2));
+  await kit.account("signed_in");
+  expect(strip()).toBeNull();
+});
+
+test("an end without any answer is told as not confirmed after its time", async () => {
+  const waits: (() => void)[] = [];
+  const kit = minutes({ timers: { set(run, ms) { expect(ms).toBe(20_000); waits.push(run); return waits.length; }, clear() {} } });
+  await kit.signedIn();
+  await prove(kit);
+  await user.click(button("End now"));
+  expect(strip()).toHaveTextContent("Ending the time of your last proof.");
+  await act(async () => { waits[0]!(); });
+  expect(strip()).toHaveTextContent("The end is not confirmed.");
+});
+
+test("a page that was loaded again ends the time as soon as its first view is there", async () => {
+  const kit = minutes({ reloaded: () => true });
+  await kit.connect(1);
+  await kit.account("signed_in", null, timeOf(kit));
+  expect(ended(kit)).toBe(0);
+  await kit.snapshot();
+  await waitFor(() => expect(ended(kit)).toBe(1));
+  await kit.account("signed_in");
+  expect(strip()).toBeNull();
+});
+
+test.each<ByeReason>(["expired", "signed_out"])("after %s the page has no value any more, also when the time still runs", async reason => {
+  const kit = minutes();
+  await kit.signedIn();
+  await prove(kit);
+  await kit.bye(reason);
+  await kit.connect(2);
+  await kit.account("signed_in", null, timeOf(kit));
+  await kit.snapshot();
+  await waitFor(() => expect(strip()).toHaveTextContent("This page asks for a touch."));
+});

@@ -6,9 +6,11 @@ import type { Connection, Intent, Outcome } from "../../contracts.js";
 import { ageMs, earlyTexts, type WindowFrame } from "../contracts/channel.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
 import { limits } from "../contracts/wire.js";
+import type { Cover } from "../../shared/cover.js";
 import type { RemotePage } from "../../shared/remote-page.js";
 import { openEnrol, type EnrolOutside } from "./enrol.js";
 import { bytesOf, readRecord } from "./keys.js";
+import { joinMinutes, type MinutesOutside } from "./minutes.js";
 import { joinPage } from "./page.js";
 import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Attempts } from "./proof.js";
 import { openRemote, remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener, type Outside, type RemoteSource, type RemoteStore } from "./source.js";
@@ -626,14 +628,19 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
 
 // The source of a remote page with its account and its screens. A dialog proves through it what it shows.
 export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {}, outside: Partial<AccountOutside> = {},
-  enrolling: Partial<EnrolOutside> = {}): RemoteSource & Pick<Account, "proof"> & { readonly page: RemotePage } {
+  enrolling: Partial<EnrolOutside> = {}, minding: Partial<MinutesOutside> = {}): RemoteSource & Pick<Account, "proof"> & { readonly page: RemotePage; readonly cover: Cover } {
   // Before anything else, because it takes a one-time link out of the address.
   const enrol = openEnrol(enrolling);
   const read = given.record ?? (timers => readRecord(indexedDB, timers));
   let browser: string | null = null;
-  const account = openAccount({ browser: () => browser, forget: () => store.clear() }, outside);
+  const account = openAccount({ browser: () => browser, forget() { store.clear(); minutes.forget(); }, opened: frame => minutes.opened(frame) }, outside);
+  const minutes = joinMinutes({ sendEnd: () => account.endWindow(), send: (...action) => source.covered(...action) }, minding);
   let joined: ReturnType<typeof joinPage> | null = null;
-  const listener: AccountListener = { ...account.listener, goodbye(reason) {
+  const listener: AccountListener = { ...account.listener, frame(frame, line) {
+    // First the account, which ends the connection at a wrong one.
+    account.listener.frame(frame, line);
+    if (frame.type === "account") minutes.account(frame.window as { until: number; count: number } | null);
+  }, goodbye(reason) {
     const next = account.listener.goodbye(reason);
     joined?.goodbye(reason);
     return next;
@@ -641,17 +648,20 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
   const source = openRemote(store, listener, { ...given, async record(timers) {
     const found = await read(timers);
     browser = typeof found === "string" ? null : found.browser;
+    if (typeof found !== "string") minutes.start(found.workspace);
     return found;
   } });
   // The first watcher, so the account knows of an end before any screen does.
   source.watchConnection(account.connection);
+  source.watchConnection(next => { minutes.connection(next.state === "online", next.state === "online" || "connected" in next && next.connected === true); });
   joined = joinPage(source, account, enrol, now => now.state !== "error" ? null
     : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null);
   const { page, watchConnection, close } = joined;
-  return { ...source, proof: account.proof, page, watchConnection, signOut: async () => await page.signOut() === null,
+  return { ...source, proof: account.proof, cover: minutes.cover, page, watchConnection, signOut: async () => await page.signOut() === null,
     close() {
       close();
       enrol.close();
+      minutes.close();
       source.close();
       account.close();
     } };
