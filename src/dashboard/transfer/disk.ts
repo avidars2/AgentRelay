@@ -123,7 +123,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       if (last && !last.folder) return "missing";
       if (last) { enter(last.name, at, last.mark); here = last.mark; last = null; }
       if (name === "..") {
-        process.chdir("..");
+        goTo("..");
         // From the system, because the folder can have been moved to another place meanwhile.
         at = standing();
         here = number(lookHere("", at));
@@ -281,18 +281,20 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     if (!top.ok) return top;
     if (top.kind !== "folder") return refusal("kind");
     if (all.some(one => tooWide(top.real, one, top.volume))) return refusal("closed");
-    const found: Survey = { ok: true, real: top.real, volume: top.volume, files: 0, bytes: 0n, whole: true, closed: [], moreClosed: 0 };
+    const found: Survey = { ok: true, real: top.real, mark: `${top.print.device}:${top.print.file}`, volume: top.volume, files: 0, bytes: 0n, whole: true, closed: [], moreClosed: 0 };
     const todo: { path: string; parts: NameParts; mark: string }[] = [{ path: top.real, parts: [], mark: `${top.print.device}:${top.print.file}` }];
     let count = 0;
     for (let here = todo.pop(); here; here = todo.pop()) {
       const folder = here, sizes: bigint[] = [], closed: NameParts[] = [], folders: typeof todo = [];
-      let over: true | null | undefined;
+      let over: true | null | undefined, drive = false;
       try {
         over = standIn(folder.path, folder.mark, (name, stand) => {
           if (++count > most || Date.now() > end) return true;
           const path = join(folder.path, name), parts = [...folder.parts, name], stats = closedText(path) ? null : stand(), mark = stats && number(stats);
           if (!stats || closedNumber(folder.mark, name, mark!) || homeNumbers.has(mark!) || homesNumbers.has(mark!)) closed.push(parts);
-          else if (stats.isDirectory() && stats.dev === top.print.device) folders.push({ path, parts, mark: mark! });
+          // Another drive in it is not looked at, so this was not all of the folder.
+          else if (stats.isDirectory() && stats.dev !== top.print.device) drive = true;
+          else if (stats.isDirectory()) folders.push({ path, parts, mark: mark! });
           else if (stats.isFile()) sizes.push(stats.size);
           return undefined;
         });
@@ -303,6 +305,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
         found.whole = false;
         continue;
       }
+      if (drive) found.whole = false;
       found.files += sizes.length;
       found.bytes += sizes.reduce((sum, size) => sum + size, 0n);
       const room = 20 - found.closed.length;

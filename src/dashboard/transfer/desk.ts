@@ -19,7 +19,7 @@ import { askShape, refusal, transferPrint, type DecidedFile, type Seen, type See
 import { namedRows, standing, type Standing } from "./decide.js";
 import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
-import { broad, holds, type Places } from "./places.js";
+import { broad, touches, type Places } from "./places.js";
 import type { Reader as Disk } from "./reader.js";
 import { openRequests, questionBytes, shownQuestion, type Place, type Reader, type RequestFacts, type StoredRequest } from "./requests.js";
 import { inName } from "./secrets.js";
@@ -77,7 +77,7 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system), gate = createGate(clock);
   // What the last look at each approved folder showed. In memory, because only a new look counts.
   const looks = new Map<string, { state: NonNullable<ApprovedFolder["state"]>; at: number }>();
-  let look: (FolderLook & { typed: string }) | null = null;
+  let look: (FolderLook & { typed: string; mark: string }) | null = null;
   let timer: unknown, closed = false, swept = -Infinity;
 
   // Whether the stored path of an entry still leads to itself (M22). It is never followed.
@@ -113,14 +113,15 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     }
     // The check is off only where each entry of this chat that holds the file has it off, also one that does not
     // work now. For a folder those in it count too. For a file outside it is on (M24).
-    const within = (one: Seen) => folders.all().filter(entry => lends(entry, chat) && one.kind === "folder" && holds(one.real, entry.path, system));
-    const secrets = seen.map((one, at) => "outside" in stands[at]! || [...near[at]!, ...within(one)].some(entry => entry.secrets));
+    const secrets = seen.map((one, at) => "outside" in stands[at]! || checked(chat, one.real));
     let rows: SeenRow[], leftOut = 0;
     if (what.kind === "folder") {
       step();
       const listed = await disk.list(seen[0]!.real, secrets[0]!);
       if (!listed.ok) return listed;
       ({ rows, leftOut } = listed);
+      // Another drive can have come to this place since the look.
+      if (rows.some(row => row.kind === "file" && row.print.device !== seen[0]!.print.device)) return refusal("other_device");
     } else {
       const at = seen.findIndex((one, index) => secrets[index] && inName(basename(one.real)).length > 0);
       if (at >= 0) return refusal("secret", { names: [[basename(seen[at]!.real)]], secrets: inName(basename(seen[at]!.real)), ...what.kind === "files" && { at } });
@@ -140,6 +141,10 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
         : seen.map((one, at) => ({ real: one.real, print: one.print, within: inside[at]?.[0]!.real ?? null, secrets: secrets[at]! }))
     } };
   }
+
+  // Whether an entry of this chat with the check on holds a place or lies in it. Compared as loosely as a
+  // disk could, because this only forbids: a folder whose name got another spelling keeps its check.
+  const checked = (chat: Chat, path: string) => folders.all().some(entry => entry.secrets && lends(entry, chat) && touches(entry.path, path, system));
 
   // The folder that can be approved together with the yes (M28). A chat chooses the file, so it
   // is the real folder of the file and nothing above it.
@@ -180,6 +185,8 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     for (const row of requests.live()) {
       const notice = barred(row);
       if (notice) { moved = requests.move(row, { state: "ended", at: now, notice }) || moved; continue; }
+      // What he refused does not go out by a wish that waited beside it.
+      if (row.state === "clear" && requests.refused(row.session, row.places)) { moved = requests.move(row, { state: "ended", at: now, notice: "rules" }) || moved; continue; }
       const under = strictest(row.under, people.limit(row.session, row.to.session)!);
       // A yes names exactly this transfer, so a lower tier takes nothing from it. What went
       // without a question asks now. Raising a tier answers nothing.
@@ -193,7 +200,13 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     return moved;
   }
   const questions = () => requests.live().filter(row => row.asked !== null && row.state !== "clear");
-  const fits = (row: StoredRequest) => questionBytes([...questions(), { ...row, asked: row.asked ?? 0 }]) <= askLimits.questionBytes;
+  // He sees each file that he says yes to, so nothing of a question is cut. One chat has a third of
+  // the room, so it takes none from the others.
+  function fits(row: StoredRequest) {
+    const all = [...questions(), { ...row, asked: row.asked ?? 0 }];
+    return row.places.length <= askLimits.shown && questionBytes(all) <= askLimits.questionBytes &&
+      questionBytes(all.filter(one => one.session === row.session)) <= askLimits.chatBytes;
+  }
 
   function follow() {
     if (closed || !db.isOpen) return;
@@ -262,9 +275,14 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     return answer !== "again" ? answer : tries > 1 ? start(id, tries - 1) : "waiting";
   }
   // Whether the switch of the secret check would come out the same with the list of now.
-  const sameList = (then: Chat, now: Chat, { files, places: named }: Found) => then.role === now.role && (files.every(file => file.secrets) ||
-    !named.some(({ real }) => folders.all().some(entry => lends(entry, now) && entry.secrets && (entry.path === real || holds(entry.path, real, system) || holds(real, entry.path, system)))));
+  const sameList = (then: Chat, now: Chat, { files, places: named }: Found) =>
+    then.role === now.role && (files.every(file => file.secrets) || !named.some(({ real }) => checked(now, real)));
 
+  // Cut after the cleaning, because one hidden character becomes several, and never within its number.
+  const shortReason = (reason: string) => {
+    const all = [...shownPath(redact(reason).replace(/\s+/g, " "))];
+    return all.length <= askLimits.reason ? all.join("") : all.slice(0, askLimits.reason - 1).join("").replace(/\\u?\{?[0-9a-f]*$/, "") + "…";
+  };
   // The wish of a chat. Only for the tool of the connector (slice 7), which no frame leads to yet.
   async function ask(session: string, input: { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null }): Promise<Asked> {
     const what = askShape.safeParse(input.what), reason = input.reason?.trim() || null;
@@ -283,11 +301,29 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
       return await gate(session, async step => {
         review();
         const chat = people.chat(session)!, { key, machine } = people.reader(id!)!, to = { session: id!, key, machine };
+        const paths = what.data.kind === "files" ? what.data.paths : [what.data.path];
+        const strays = paths.some(path => !folders.around(chat, path).length);
+        // Before the disk is asked. What the disk shows of a place outside is told only to a chat that may still
+        // ask about it, so one that may not gets the same answer whatever lies there.
+        if (strays || people.limit(session, id!) === "A") {
+          const now = clock(), full = requests.full(session, now);
+          const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : paths.length > askLimits.shown ? no("too_large")
+            : full ? no(full) : strays && requests.failedTooOften(session, now) ? no("too_many_asked") : null;
+          // The same wish once more is the same question, also when no new one may be asked.
+          const known = bar && questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.kind === what.data.kind &&
+            old.places.length === paths.length && old.places.every((place, at) => place.given === paths[at]));
+          if (known) return { ok: true, id: known.id, state: known.state === "allowed" ? "waiting" : "asked" };
+          if (bar) return bar;
+        }
         const result = await examine(chat, what.data, step);
+        // Not when the service itself had no time for the look.
+        if (!result.ok && strays && !["busy", "stopped", "failed"].includes(result.code)) {
+          try { requests.failedLook(session, clock()); } catch { return no("busy"); }
+        }
         // The code and the fixed words, and which of its own paths it is. No name: the chat may not know what lies there.
         if (!result.ok) return { ok: false, code: result.code, words: result.words, ...result.at !== undefined && { at: result.at } };
         const { found } = result, { places: named, print, size, modified, leftOut } = found;
-        const facts = { to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, reason: reason && shownPath(redact(reason).replace(/\s+/g, " ")) };
+        const facts = { to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, reason: reason && shortReason(reason) };
         const row = (more: Pick<StoredRequest, "state" | "under" | "asked" | "ends"> & Pick<RequestFacts, "add" | "noAdd">): StoredRequest =>
           ({ ...facts, ...more, id: randomUUID(), session, version: 1 });
         const outside = named.some(place => place.outside);
@@ -295,9 +331,11 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
         const twin = () => questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.print === print &&
           old.places.length === named.length && old.places.every((place, at) => place.real === named[at]!.real));
         const bars = (now: number): Refused | null => {
-          if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : null;
-          if (requests.silent(session)) return no("silenced");
+          if (asks() && requests.silent(session)) return no("silenced");
+          // Also where nobody would be asked: a refusal is not undone by a higher tier or an approved folder.
           if (requests.refused(session, named)) return no("refused_before");
+          if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : null;
+          if (named.length > askLimits.shown) return no("too_large");
           const full = requests.full(session, now);
           return full && no(full);
         };
@@ -336,7 +374,8 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
   const seenEntry = (id: string, version: number) => { const entry = folders.get(id); return !entry ? gone : entry.version !== version ? stale : entry; };
   const words = (found: TransferRefusal) => deny("unavailable", found.words);
   const elsewhere = deny("stale", "This path leads to another place than the one that you saw. Look at it again.");
-  const unseenName = deny("invalid", "The real path of this folder is too long, or has characters that cannot be seen. Rename the folder first.");
+  const replaced = deny("stale", "Another folder is at this path now than the one that you saw. Look at it again.");
+  const unseenName = deny("invalid", "The real path of this folder is too long, or has characters that cannot be seen or that look like a slash. Rename the folder first.");
 
   // For the actions of the page alone (M31). What looks at the disk runs before the commit, and
   // the rest runs in it. An answer that is a Denied changed nothing.
@@ -346,7 +385,7 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
       if (!found.ok) return words(found);
       if (!storable(found.real)) return unseenName;
       return () => {
-        look = { id: randomUUID(), typed: path, given: shownPath(path), path: found.real, files: found.files, bytes: Number(found.bytes), whole: found.whole,
+        look = { id: randomUUID(), typed: path, mark: found.mark, given: shownPath(path), path: found.real, files: found.files, bytes: Number(found.bytes), whole: found.whole,
           closed: found.closed.map(parts => shownPath(parts.join(system === "win32" ? "\\" : "/"))).map(name => name.slice(0, 512)), moreClosed: found.moreClosed, at: clock() };
       };
     },
@@ -355,11 +394,14 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
       if (!look || look.id !== lookId || clock() - look.at > lookHolds) return deny("stale", "This look at the folder is too old. Look at the folder again.");
       if (look.path !== path) return elsewhere;
       const found = await disk.look({ kind: "folder", path: look.typed });
-      return !found.ok ? words(found) : found.seen[0]!.real !== path || found.seen[0]!.volume ? elsewhere : null;
+      if (!found.ok) return words(found);
+      const [{ real, volume, print }] = found.seen as [Seen];
+      return real !== path || volume ? elsewhere : `${print.device}:${print.file}` !== look?.mark ? replaced : null;
     },
     add(lookId: string, path: string, users: FolderUsers, now: number): Denied | string {
       if (look?.id !== lookId || look.path !== path) return elsewhere;
-      return usersBar(users) ?? added(path, users, now);
+      const done = usersBar(users) ?? added(path, users, now);
+      return done === knownOff ? known : done;
     },
     setUsers(id: string, version: number, users: FolderUsers, now: number): Denied | null {
       const entry = seenEntry(id, version);
@@ -394,7 +436,8 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
         if (row.add?.path !== add) return elsewhere;
         if (chat.role !== row.role) return deny("stale", "The role of this chat changed after it asked. Allow only this transfer, or add the folder in the list.");
         const entry = added(add, { kind: "named", roles: [row.role], agents: [] }, now);
-        // It can be on the list already and not have worked when the chat asked.
+        // It can be on the list already and not have worked when the chat asked. With its check
+        // off this yes would say something about the check that is not true.
         if (typeof entry !== "string" && entry !== known) return entry;
       }
       requests.move(row, { state: "allowed", at: now, ends: now + askLimits.holds, notice: "allowed" });
@@ -416,9 +459,11 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
   };
   const full = deny("capacity", "The list of approved folders is full. Remove one first.");
   const known = deny("conflict", "This folder is in the list for the same users already.");
+  const knownOff = deny("conflict", "This folder is in the list for this role already, with its secret check off. Allow only this transfer, or look at that entry first.");
   function added(path: string, users: FolderUsers, now: number): Denied | string {
     const id = folders.add(path, users, now);
     if (id === "known") return known;
+    if (id === "known_unchecked") return knownOff;
     if (id === "full") return full;
     looks.set(id, { state: "works", at: now });
     look = null;
@@ -429,7 +474,7 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     ask, begin, review, actions,
     // For the view. It reads no disk.
     view: (): { approvedFolders: ApprovedFolder[]; folderLook: FolderLook | null; transferQuestions: TransferQuestion[] } => {
-      const { typed: _, ...shown } = look ?? { typed: "" };
+      const { typed: _, mark: __, ...shown } = look ?? { typed: "", mark: "" };
       return { approvedFolders: folders.all().map(entry => ({ ...entry, state: looks.get(entry.id)?.state ?? null, lookedAt: looks.get(entry.id)?.at ?? null })),
         folderLook: look ? shown as FolderLook : null, transferQuestions: questions().map(row => shownQuestion(row)) };
     },

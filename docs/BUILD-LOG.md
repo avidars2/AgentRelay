@@ -1035,5 +1035,8 @@ On the branch `epic/ar7`, after the checks. [The rules](ar7/approved-folders.md)
 - **Strict choices that the owner still has to confirm.** A refusal cannot be taken back while the
   working session lasts. A folder with characters that cannot be seen is not added. When the short look at a folder does not
   get through all of it, the folder is not offered with the yes.
+- **After the review.** A question shows every named file, and more than 50 are no question. A refusal holds
+  also after a higher tier or an approval of the folder. The limits are asked before the disk. Removing an
+  entry is only for the machine, because it can take a secret check away.
 - **Not run.** A real transfer, Windows, and a browser.
 - **Next.** The received folder.

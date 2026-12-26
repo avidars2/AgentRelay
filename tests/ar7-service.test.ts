@@ -10,6 +10,7 @@ import { assembled } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { call, json } from "./ar4-host-support.js";
 import { unmark } from "./ar12-own-kit.js";
+import { across } from "./ar12-machines-kit.js";
 import { folderActions, madeUp, sending } from "./ar7-service-kit.js";
 
 const long = { timeout: 120_000 };
@@ -111,4 +112,11 @@ test("approved folders are kept over a start of the service and looked at again"
   assert.equal(f.view().folderLook, null);
   assert.deepEqual(f.view().transferQuestions, []);
   refused(await f.submit({ kind: "folder_add", lookId: "00000000-0000-4000-8000-000000000000", path: made.game, users: { kind: "named", roles: [], agents: [] } }), "invalid");
+});
+
+test("a chat on a paired computer without both marks is no reader", long, async t => {
+  const { host, sable, irisThere } = await across(t), path = join(madeUp(t).game, "rock.txt");
+  assert.ok(host.agent("Iris"));
+  const asked = await host.app.files.ask(sable.id, { what: { kind: "file", path }, to: { kind: "agent", id: irisThere }, reason: null });
+  assert.equal(asked.ok ? "ok" : asked.code, "receiver");
 });

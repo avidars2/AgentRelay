@@ -40,9 +40,10 @@ export function openFolders(db: DatabaseSync, system: System) {
     // The entries for this chat that hold a path by its text, or are it.
     around: (chat: Chat, path: string) => all().filter(item => lends(item, chat) && (item.path === path || holds(item.path, path, system))),
     // One path can have several entries for different users. Two that say the same are one too many.
-    add(path: string, users: FolderUsers, at: number): string | "known" | "full" {
+    add(path: string, users: FolderUsers, at: number): string | "known" | "known_unchecked" | "full" {
       const rows = all();
-      if (rows.some(item => item.path === path && sameUsers(item.users, users))) return "known";
+      const same = rows.find(item => item.path === path && sameUsers(item.users, users));
+      if (same) return same.secrets ? "known" : "known_unchecked";
       const id = randomUUID();
       none = false;
       if (!fits([...rows, { id, version: 1, path, users, secrets: true, addedAt: at, changedAt: at, usedAt: at }])) return "full";

@@ -9,7 +9,7 @@ import type { TestContext } from "node:test";
 import type { FolderUsers, Role, Tier } from "../dashboard/src/contracts.js";
 import type { TransferSize } from "../dashboard/src/shared/transfer.js";
 import { createDesk, type DecidedTransfer, type Denied, type DeskOptions } from "../src/dashboard/transfer/desk.js";
-import { createReader } from "../src/dashboard/transfer/reader.js";
+import { createReader, type Reader } from "../src/dashboard/transfer/reader.js";
 import { TaskService } from "../src/task-service.js";
 import { computer, ownFolder } from "./ar7-kit.js";
 
@@ -35,11 +35,18 @@ export function world(t: TestContext) {
   const offers: TransferSize[] = [], sent: DecidedTransfer[] = [], told: [string, string][] = [];
   const reader = createReader({ places: made.places });
   let looks = 0;
+  // Another answer than the disk gave, for what cannot be made in a folder of a test.
+  type Look = Awaited<ReturnType<Reader["look"]>>;
+  type List = Awaited<ReturnType<Reader["list"]>>;
+  const swapped: { look: ((answer: Look, what: Parameters<Reader["look"]>[0]) => Promise<Look>) | null; list: ((answer: List) => List) | null } = { look: null, list: null };
   const counted = <A extends unknown[], R>(work: (...given: A) => R) => (...given: A) => { looks++; return work(...given); };
   const options = (): DeskOptions => ({
     db, tasks, clock: () => now, places: made.places,
     // No function that opens a file is handed over, and none is asked for.
-    disk: new Proxy({ look: counted(reader.look), list: counted(reader.list), survey: counted(reader.survey) }, {
+    disk: new Proxy({
+      look: counted(async (...given: Parameters<Reader["look"]>) => { const answer = await reader.look(...given); return swapped.look?.(answer, given[0]) ?? answer; }),
+      list: counted(async (...given: Parameters<Reader["list"]>) => { const answer = await reader.list(...given); return swapped.list?.(answer) ?? answer; }),
+       survey: counted(reader.survey) }, {
       get(target, name) { assert.ok(name in target, `the desk asked for ${String(name)}`); return target[name as keyof typeof target]; } }),
     people: {
       chat: id => roles.has(id) ? { session: id, role: roles.get(id)! } : null,
@@ -56,7 +63,7 @@ export function world(t: TestContext) {
   t.after(() => { desk.close(); db.close(); });
   const file1 = (path: string) => ({ kind: "file" as const, path });
   return {
-    ...made, sable, moss, iris, heron, wren, roles, readers, held, primary, control, offers, sent, told,
+    ...made, sable, moss, iris, heron, wren, roles, readers, held, primary, control, offers, sent, told, swapped,
     get desk() { return desk; }, get db() { return db; }, get looks() { return looks; }, get now() { return now; },
     pass(ms: number) { now += ms; desk.review(); },
     ask: (from: string, what: string | object, to = heron, reason: string | null = null) =>
