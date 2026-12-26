@@ -20,12 +20,15 @@ export function shortLockWait(t: Pick<TestContext, "after">) {
 }
 const { exec, prepare } = DatabaseSync.prototype;
 // Before the first statement, because a change of the journal inside a transaction does nothing.
+// The lock wait comes first, because the change of the journal can meet a lock too. If it fails,
+// so does the statement, and the next one tries again.
 function quicken(db: DatabaseSync) {
   if (seen.has(db)) return;
+  if (db.location() !== null) {
+    if (lockWait !== undefined) exec.call(db, `PRAGMA busy_timeout=${lockWait}`);
+    exec.call(db, "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF");
+  }
   seen.add(db);
-  if (db.location() === null) return;
-  exec.call(db, "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF");
-  if (lockWait !== undefined) exec.call(db, `PRAGMA busy_timeout=${lockWait}`);
 }
 DatabaseSync.prototype.exec = function (sql) {
   quicken(this);

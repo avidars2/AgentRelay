@@ -884,21 +884,24 @@ Several tests of AR12 failed now and then on a busy Mac or on GitHub's Linux run
 and passed when run alone. Avi allowed a fix that changes tests only.
 
 - **Most of the time went to the disk.** SQLite makes, syncs and deletes a journal file for
-  every commit. With other agents at work a commit took 11 ms on average, and two of the
-  tests make about 2,300 writes. Tests that run the assembled service in their own process,
-  and those of the view, now keep the journal in memory. The store is still a file. Tests
-  that kill a service run it in another process, with the journal of the product.
+  every commit. With other agents at work a commit took 11 ms on average, and two of the tests
+  make about 2,300 writes. Tests that run the assembled service in their own process, and those
+  of the view, now keep the journal in memory, and syncing is off for their databases. The store
+  is still a file. Tests that kill a service run it in another process, with the journal of the
+  product.
 - **A failure of the kind seen on the Linux runner had another cause.** A test moved
   both clocks three hours while a state was still unconfirmed. Its repeats used up what the
   other computer reads in a minute, and its clock then stood still. The time now passes at
   once there, and in four tests with the same steps.
 - **Waits.** The common wait of the tests now ends only when this process also had its turns in
-  that time, and at the latest after four times that time, or after 20 seconds if that is longer.
-  Two tests let time pass after a fixed 100 or 200 ms, whether or not the service had the call.
-  They now follow the call. The test of the live page waits until the page has loaded its parts. A
-  test of the Neon guest gave it two real seconds to live, and its provider could take longer to
-  start. That test now ends the time itself. One wait for a program got 20 seconds, where it had
-  5, and a search on the page got 10, where it had 1 or 3.
+  that time, and for the usual 5 seconds it ends after 20 at the latest. Two tests let time pass
+  after a fixed 100 or 200 ms, whether or not the service had the call. One now follows the
+  call. The other, about the role prompt, lets time go on until the answer comes. Two tests of a
+  locked store wait 50 ms for the lock, where the product waits 3 seconds. The test of the live
+  page waits until the page has loaded its parts. A test of the Neon guest gave it two real
+  seconds to live, and its provider could take longer to start. That test now ends the time
+  itself. One wait for a program got 20 seconds, where it had 5, and a search on the page got
+  10, where it had 1 or 3.
 - **Two full root suites side by side, on one Mac.** Before, they took 335 seconds with 2
   failed tests each, and in a second round, with more running beside them, 896 seconds with
   19 and 22. After, three rounds in a row took 63 to 68 seconds, and every test passed in

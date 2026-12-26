@@ -366,12 +366,15 @@ test("a text that came between two calls of listen ends the next one at once", {
   // The listen measures its 300 ms in real time, and the wait in the service ends by the clock
   // of the test. So that time passes when the service has planned the end of a wait, and again
   // when the listen asks for the rest of its time. On a busy machine all 300 ms can be over
-  // before the service had a wait. Then nobody listened, and the call is made again.
+  // before the service had a wait. Then nobody listened, and the call is made again. A listen
+  // that never waits does the same, so there is an end to that.
   const { timers } = f.time, { set } = timers;
   let planned = 0, waits = 0;
   timers.set = (run, ms) => { if (ms > 0 && ms <= 300) planned = ms; return set(run, ms); };
   const empty = async () => {
-    for (waits = 0; !waits;) {
+    waits = 0;
+    for (let tries = 0; !waits; tries++) {
+      assert.ok(tries < 20, "the service got no wait in 20 calls of listen");
       planned = 0;
       let over = false;
       const open = own.call("listen").finally(() => { over = true; });

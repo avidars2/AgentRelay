@@ -450,9 +450,15 @@ test("a guest stops trying after its waits, comes back when told to, and ends af
   const lifetimeMs = hour + 1;
   const ends = new Map<unknown, () => void>();
   const { setTimeout: set, clearTimeout: clear } = globalThis;
+  let planned = 0;
+  // Or a guest that does not clear its timer would keep this process for an hour.
+  t.after(() => { for (const timer of ends.keys()) clear(timer as NodeJS.Timeout); });
   t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
     const timer = set(run, ms);
-    if (ms === lifetimeMs) ends.set(timer, run);
+    if (ms === lifetimeMs) {
+      ends.set(timer, run);
+      planned++;
+    }
     return timer;
   }) as typeof setTimeout);
   t.mock.method(globalThis, "clearTimeout", ((timer?: NodeJS.Timeout) => {
@@ -468,6 +474,7 @@ test("a guest stops trying after its waits, comes back when told to, and ends af
   await neon.registered(2);
   assert.equal(neon.seen("time_over").length, 0);
   assert.equal(ends.size, 1, "a guest that came back still has the one end of its time");
+  assert.equal(planned, 1, "its time does not start again when it comes back");
   for (const end of ends.values()) end();
   await within(neon.done, "the end of its time");
   assert.equal(neon.seen("time_over").length, 1);
