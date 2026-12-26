@@ -2,7 +2,7 @@
 // one-time link, the operator signs in, or access has ended. The source says which screen it is, and
 // shell/remote-gate.tsx draws it. The page of a relay gets it from its account and its enrolment
 // (#49), the preview has a double. Types only, so neither side loads the other.
-import type { WorkspaceSource } from "../contracts";
+import type { WorkspaceSource } from "../contracts.js";
 
 export type BadLink = "damaged" | "version" | "elsewhere";
 // What the service says in a sealed enrol_refused.

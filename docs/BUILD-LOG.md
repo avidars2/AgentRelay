@@ -2846,6 +2846,11 @@ Scope: what the page of a remote browser shows instead of the workspace, for
 Two tests expected the heading "Connection problem" in a browser without an entry. It is now "This browser has not been added yet".
 No other expectation changed.
 
+Checks: both typechecks pass, 2,374 of 2,374 root tests, 1,431 of 1,431 unit tests of the dashboard, 130 of 130 browser checks of
+the small run, 10 of 10 of the remote page and 9 of 9 of its screens, in the four designs at 360 and 1280 pixels. Of 30 planted
+faults 28 were caught at once. One showed a missing test, which was added and then caught it. One did nothing where it was
+planted, and a right one in its place was caught.
+
 Not run: a prompt of a real browser, a real wake lock, a password manager, Safari, a phone and a real relay.
 
 Next permitted step: the review of this step.
