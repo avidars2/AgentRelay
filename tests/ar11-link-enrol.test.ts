@@ -287,6 +287,59 @@ test("everything but a page refuses an enrolment without a word", async () => {
   assert.deepEqual([quick.link.news(), told.read(), short.closes], [["data 1", "data 1", "data 1", "close 1"], ["no"], 1]);
 });
 
+// The very buffer that enrol.ts holds. meet() copies from it, and that copy is watched.
+function heldKey(enrolments: Enrolments, link: { digest: Uint8Array; psk: Uint8Array }): Uint8Array {
+  const { from } = Uint8Array, sources: Uint8Array[] = [];
+  Uint8Array.from = ((source: Uint8Array) => { sources.push(source); return from.call(Uint8Array, source); }) as typeof Uint8Array.from;
+  try { enrolments.meet(link.digest)?.psk.fill(0); } finally { Uint8Array.from = from; }
+  const [held] = sources.filter(source => source instanceof Uint8Array && Buffer.compare(source, link.psk) === 0);
+  assert.ok(held, "the key is held while the link is open");
+  return held;
+}
+
+test("the shared key that the enrolments hold is overwritten in every way in which one ends", async t => {
+  type Joined = Awaited<ReturnType<typeof joined>>;
+  type At = { it: Joined; link: ReturnType<Joined["start"]>; page: ReturnType<Rig["enter"]>; confirm(typed?: string): Promise<unknown>; repeat(): void };
+  const ways: Record<string, (at: At) => unknown> = {
+    added: ({ confirm }) => confirm(),
+    cancelled: ({ it, link }) => it.enrolments.cancel(link.id),
+    another: ({ it }) => { it.start(); },
+    unwatched: ({ it, page }) => { for (let i = 0; i < 10; i++) { it.pass(10 * second); if (!page.over) page.report(); } },
+    over: ({ it, link, page }) => { for (let i = 0; i < 31; i++) { it.enrolments.show(link.id); it.pass(10 * second); if (!page.over) page.report(); } },
+    left: ({ page }) => page.say({ type: "enrol_cancel" }),
+    used_twice: ({ it, link }) => { it.rig.enter(link.visitor("thief")); },
+    refused: ({ page }) => page.say({ type: "enrol_proof" }),
+    wrong_fingerprint: async ({ confirm }) => { for (let i = 0; i < 3; i++) await confirm("0000-0000"); },
+    not_added: ({ it, confirm }) => { it.kit.of.failing.add("store"); return confirm(); },
+    revoked: ({ it }) => { it.kit.of.state.revoke(); },
+    locked: ({ it }) => { it.kit.of.state.lock(); },
+    off: ({ it }) => { it.kit.of.state.turnOff(); },
+    changed: ({ it }) => it.kit.of.state.removePassword(),
+    stopped: ({ it }) => it.enrolments.stop(),
+    "stopped by a repeated key": ({ repeat }) => repeat(),
+    "stopped by the end of the link": ({ it }) => { it.enrolments.stop(); void it.rig.remote.stop(); }
+  };
+  for (const [name, end] of Object.entries(ways)) {
+    let key = newEphemeral(), fixed = false;
+    const it = await joined(t, { seams: { ephemeral: () => fixed ? key : key = newEphemeral() } }), link = it.start(), who = link.visitor("tablet");
+    const held = heldKey(it.enrolments, link), page = it.rig.enter(who);
+    page.say(password);
+    const groups = it.kit.phone(link.link, { key: publicOf(who.key) }).groups(false);
+    assert.deepEqual([it.why(link.id), Buffer.compare(held, link.psk)], ["confirm", 0], name);
+    await end({ it, link, page, confirm: (typed = groups.slice(3).join("-")) => it.enrolments.confirm(link.id, typed, "Tablet"),
+      repeat() { fixed = true; it.rig.open(people[0]).first(); } });
+    await turn();
+    assert.deepEqual([it.why(link.id), wiped(held)], [name.split(" ")[0], true], name);
+  }
+  // Without a browser too: a lost link and an unfinished handshake end no enrolment, so the key stays until one does.
+  const it = await joined(t), link = it.start(), held = heldKey(it.enrolments, link);
+  it.rig.open(link.visitor("tablet")).first();
+  it.rig.link.closed();
+  assert.equal(wiped(held), false);
+  it.enrolments.cancel(link.id);
+  assert.equal(wiped(held), true);
+});
+
 test("a repeated key of the generator ends the enrolment too, whichever kind of handshake had it", async t => {
   for (const kind of ["browser", "link"] as const) {
     let made = newEphemeral(), fixed = false;

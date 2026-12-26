@@ -901,7 +901,7 @@ costs it no more than this:
 | --- | --- | --- |
 | Handshakes that are not finished, for one digest | 4 | The new `open` is answered with `close` |
 | `open` for one digest | 8 at once, one more each second. A new link begins with 8 | The same |
-| `open` that names an unknown digest, or a link that is not open any more, or is refused by the two rows above | 200 in 10 seconds | The link ends |
+| `open` that names an unknown digest, or a link that is not open yet or not any more, or is refused by the two rows above | 200 in 10 seconds | The link ends |
 | `data` and `closed` for a browser that has ended | 89,120 in 10 seconds, twice what an honest relay can bring about | The link ends |
 | A number that does not follow the last one, or one that was never told | none | The link ends |
 | One message of the relay | 33,818 bytes, in at most 64 fragments | The link ends |
@@ -921,7 +921,8 @@ from the last one of this link.
 An enrolment has the bounds of every digest: 4 handshakes that are not finished, 8 `open` at once and one
 more each second. An unfinished one takes no place from anybody. The list names one enrolment at most. When
 one ends, its digest stays in the list until its last message is out, or for 2,000 ms. A new link opens only
-then, and until then its knock is unknown. Its end is not a `bye`: a page that is too slow, or that is gone
+then, and until then its knock is unknown. The new list can also have to wait for the goodbye of a browser that
+was removed shortly before, so together it can take almost 4,000 ms. Its end is not a `bye`: a page that is too slow, or that is gone
 from the list, is cut without a word. Nothing in the shipped program makes a link yet.
 
 When the service ends a browser, what that browser had sent already still comes. The relay lets a browser

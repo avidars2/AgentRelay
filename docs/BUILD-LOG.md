@@ -2698,4 +2698,8 @@ were completed. Of the other two one makes no difference, and one showed a needl
 Not run: a browser, Safari and Firefox, Windows, and the enrolments of the product through the real relay. Through the
 real relay the enrolments were a stand-in, and the page's end was the product's.
 
-Next permitted step: the review of this step, then 7c.
+After the security review, which found no fault in the program: a test now holds that `enrol.ts` overwrites its own
+copy of the shared key in each of 17 ways to end an enrolment. Without the overwrite it fails. Two sentences in
+`docs/ar11/channel.md` are more exact.
+
+Next permitted step: the merge of this step, then 7c.
