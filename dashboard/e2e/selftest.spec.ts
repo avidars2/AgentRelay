@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { contrast, cut, sideways, walk } from "./support/audit";
-import { open, watch } from "./support/cells";
+import { afar, open, watch } from "./support/cells";
 import { crawl } from "./support/dead";
 
 // The other files are only worth something if their checks can fail. This puts one fault of each kind in a page.
@@ -64,4 +64,14 @@ test("the control check starts each time from the page at the machine", { tag: "
   await expect(afar).toHaveCount(1);
   await crawl(page, "B", "Settings", "Normal day", { depth: 1, frame: false, done: new Set() });
   await expect(afar).toHaveCount(0);
+});
+
+test("the control check of a remote browser starts each time from its page", async ({ page }) => {
+  await open(page, "B", "Settings", "Normal day", "remote");
+  await page.getByRole("button", { name: "Simulate" }).click();
+  await page.getByRole("menuitem", { name: /^Show the page at the machine/ }).click();
+  await expect(afar(page)).toHaveCount(0);
+  const { dead } = await crawl(page, "B", "Settings", "Normal day", { depth: 1, frame: false, done: new Set(), role: "remote" });
+  await expect(afar(page)).toHaveCount(1);
+  expect(dead).toEqual([]);
 });

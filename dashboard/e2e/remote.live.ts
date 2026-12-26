@@ -1,11 +1,16 @@
 // #48, step 6. The built page as a relay serves it, in Chromium, with the relay's own policy.
 // Relay and service are a double on loopback. See remote.config.ts for how to run it.
-import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { remoteText } from "../src/live/remote/source";
-import { notAddedText } from "../src/shell/remote-words";
-import { knock, sealedFiles, serve, workspace, type Served, type Text } from "./support/remote-kit";
+import { sections, variations } from "../src/contracts";
+import { fixture } from "../src/fixtures";
+import { plainSent } from "../src/shared/remote-view";
+import { earlyText, endedWords, lockedWords, notAddedText, stopsAfterSignIn, stopsAgain } from "../src/shell/remote-words";
+import { contrast, cut, isFree, sideways } from "./support/audit";
+import { goTo } from "./support/cells";
+import { knock, sealedFiles, serve, workspace, type Served, type Tab, type Text } from "./support/remote-kit";
 
 type Watched = { problems: string[]; console: string[] };
 const test = base.extend<{ start: (options?: Parameters<typeof serve>[0]) => Promise<Served>; watched: Watched }>({
@@ -262,3 +267,248 @@ test("“Revoke all” from the menu lasts through a cut and a reload, and is do
   expect(watched.problems.filter(problem => problem !== "policy style-src-elem inline")).toEqual([]);
   watched.problems.length = 0;
 });
+
+// --- What the page does without a view of now (#50) ---
+
+const phone = { width: 390, height: 844 }, desk = { width: 1280, height: 800 };
+const day = 86_400_000, stops = ["Freeze all", "Revoke all"];
+// The account as the service tells it, first on each connection. Only then the page knows whether he is signed in.
+const account = (served: Served, tab: Tab, more: object = {}) =>
+  served.say(tab, { type: "account", now: Date.now(), epoch: 5, state: "signed_in", expires: Date.now() + day, why: null, needs: "passkey", window: null, ...more });
+const locked = { state: "locked", expires: null, why: "no_proof" };
+// The next connection of the page. Nothing is said on it yet.
+async function next(served: Served, count: number) {
+  await expect.poll(() => served.tabs.length, { timeout: 15_000 }).toBe(count);
+  return served.tabs.at(-1)!;
+}
+// The page gets the view that a remote browser gets, not the one of the machine.
+async function begin(start: (options?: Parameters<typeof serve>[0]) => Promise<Served>, context: BrowserContext, address = "/", options: Parameters<typeof serve>[0] = {}) {
+  const served = await start({ ...options, first: false });
+  served.change(plainSent.view({ ...fixture("Normal day"), mode: "live", name: "River Studio" }));
+  await served.enrol(context);
+  const page = await context.newPage();
+  await page.goto(served.origin + address);
+  return { served, page, tab: await next(served, 1) };
+}
+const intents = (tab: Tab) => tab.texts.filter(({ type }) => type === "intent").map(({ body }) => JSON.parse(body) as { kind: string; enabled?: boolean });
+// The dialogs and menus of the library each add a style that the policy stops. Nothing else may be stopped.
+function onlyStyles(watched: Watched) {
+  expect(watched.problems.filter(problem => problem !== "policy style-src-elem inline")).toEqual([]);
+  watched.problems.length = 0;
+}
+const isWhole = async (page: Page, dialog: Locator) => {
+  const { x, y, width, height } = (await dialog.boundingBox())!, { width: right, height: bottom } = page.viewportSize()!;
+  expect([x >= 0, y >= 0, x + width <= right, y + height <= bottom]).toEqual([true, true, true, true]);
+};
+const button = (place: Page | Locator, name: string) => place.getByRole("button", { name, exact: true });
+
+for (const size of [desk, phone]) test(`“Freeze all” is there before the first view at ${size.width}, but only once this connection has said that he is signed in`, async ({ start, context, watched }) => {
+  const { served, page, tab } = await begin(start, context, "/", { onText(tab, text) {
+    if (text.type === "intent") served.say(tab, { type: "reply", id: text.id, status: 200, body: { status: "confirmed", duplicate: false, version: 9, summary: "All work is frozen." } });
+  } });
+  await page.setViewportSize(size);
+  await expect(page.getByText("Connected. Waiting for the view.")).toBeVisible();
+  // Not signed in as far as this page knows, so it has no stop, not even one that is off.
+  await expect(page.getByText(earlyText.later)).toBeVisible();
+  for (const name of stops) await expect(button(page, name)).toHaveCount(0);
+  account(served, tab);
+  await expect(page.getByText(earlyText.offer)).toBeVisible();
+  for (const name of stops) await isFree(button(page, name));
+  await button(page, "Freeze all").click();
+  const dialog = page.getByRole("dialog", { name: "Freeze all" });
+  await isWhole(page, dialog);
+  await expect(button(dialog, "Keep as is")).toBeFocused();
+  expect(intents(tab)).toEqual([]);
+  await button(dialog, "Freeze all").click();
+  await expect(dialog.getByText(earlyText.frozen)).toBeVisible();
+  expect(intents(tab)).toEqual([expect.objectContaining({ kind: "freeze", enabled: true })]);
+  await button(dialog, "Close").click();
+  // No view has come, and none is shown.
+  await expect(page.getByText("River Studio")).toHaveCount(0);
+  onlyStyles(watched);
+});
+
+test("a browser that is not signed in has no stop, before a view and after one", async ({ start, context, watched }) => {
+  const { served, page, tab } = await begin(start, context), title = page.getByRole("heading", { level: 1 });
+  account(served, tab, locked);
+  await expect(title).toHaveText(lockedWords({ why: "no_proof", needs: "passkey" }).title);
+  await expect(page.getByText(stopsAfterSignIn)).toBeVisible();
+  for (const name of stops) await expect(button(page, name)).toHaveCount(0);
+  // Signed in, with a view. Then the sign-in runs out, and what stood there goes with both stops.
+  account(served, tab);
+  served.snapshot(tab);
+  await expect(status(page)).toHaveText("Connected");
+  await expect(button(page, "Freeze all").first()).toBeVisible();
+  account(served, tab, { ...locked, why: "expired" });
+  await expect(title).toHaveText("Your sign-in has ended");
+  await expect(page.getByText("River Studio")).toHaveCount(0);
+  await expect(page.getByText(stopsAfterSignIn)).toBeVisible();
+  for (const name of stops) await expect(button(page, name)).toHaveCount(0);
+  expect(tab.texts.filter(({ type }) => type === "intent" || type === "revoke_all")).toEqual([]);
+  onlyStyles(watched);
+});
+
+for (const size of [desk, phone]) test(`an old view says from when it is at ${size.width}, and only what takes something away can be sent`, async ({ start, context, watched }) => {
+  const { served, page, tab } = await begin(start, context, "/#/A/agents");
+  await page.setViewportSize(size);
+  account(served, tab);
+  served.snapshot(tab);
+  await expect(status(page)).toHaveText("Connected");
+  const bar = page.locator(".stale"), freeze = button(page, "Freeze all").first();
+  await expect(bar).toHaveCount(0);
+  served.cut();
+  // The time of the invented day, as the page read it with the view.
+  await expect(bar).toContainText("Old data. The workspace below is as it was at 08:30.");
+  const at = "08:30";
+  const again = await next(served, 2);
+  await expect(bar).toContainText(`Updating. What you see is from ${at}. Actions wait until the machine has confirmed that you are signed in.`);
+  await expect(freeze).toHaveAttribute("aria-disabled", "true");
+  await expect(freeze).toHaveAccessibleDescription("Wait until the machine has confirmed that you are signed in.");
+  account(served, again);
+  await expect(bar).toContainText(`Updating. What you see is from ${at}. You can already freeze all work`);
+  await expect(freeze).not.toHaveAttribute("aria-disabled", "true");
+  await page.evaluate(() => scrollTo(0, 0));
+  await isFree(freeze);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  expect([await cut(page), (await contrast(page)).failing]).toEqual([[], []]);
+  await freeze.click();
+  await button(page.getByRole("dialog"), "Freeze all").click();
+  await expect.poll(() => intents(again)).toEqual([expect.objectContaining({ kind: "freeze", enabled: true })]);
+  await page.keyboard.press("Escape");
+  await goTo(page, "Tasks");
+  const task = button(page, "New task");
+  await expect(task).toHaveAttribute("aria-disabled", "true");
+  await expect(task).toHaveAccessibleDescription("Wait until the view is up to date.");
+  served.snapshot(again);
+  await expect(task).not.toHaveAttribute("aria-disabled", "true");
+  await expect(bar).toHaveCount(0);
+  await expect(status(page)).toHaveText("Connected");
+  onlyStyles(watched);
+});
+
+test("each goodbye has its screen without a view and without a stop, and only some let the page come back by itself", async ({ start, context, watched }) => {
+  // The first group waits for the operator. After the second the page connects again and hears how it stands.
+  const ends = [...(["locked", "revoked", "removed", "off", "idle"] as const).map(reason => ({ reason, title: endedWords[reason].title, text: endedWords[reason].text[0]!, stays: true })),
+    { reason: "expired", title: "Your session has ended", text: stopsAfterSignIn, stays: false }, { reason: "signed_out", title: "You are signed out", text: stopsAfterSignIn, stays: false },
+    { reason: "view_changed", title: "The view was changed", text: stopsAgain, stays: false }] as const;
+  for (const { reason, title, text, stays } of ends) await test.step(reason, async () => {
+    const { served, page, tab } = await begin(start, context), heading = page.getByRole("heading", { level: 1 });
+    await page.setViewportSize(phone);
+    account(served, tab);
+    served.snapshot(tab);
+    await expect(status(page)).toHaveText("Connected");
+    tab.end.goodbye(reason);
+    await expect(heading).toHaveText(title);
+    await expect(page.getByText(text)).toBeVisible();
+    await expect(page.getByText("River Studio")).toHaveCount(0);
+    await expect(status(page)).toHaveCount(0);
+    for (const name of stops) await expect(button(page, name)).toHaveCount(0);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    if (stays) {
+      // Longer than the first wait for a new attempt.
+      await page.waitForTimeout(2_000);
+      expect(served.tabs).toHaveLength(1);
+      const { again } = endedWords[reason];
+      if (again) {
+        await button(page, again).click();
+        await next(served, 2);
+      } else await expect(page.getByLabel("The link from the machine")).toBeVisible();
+    } else {
+      const back = await next(served, 2);
+      // A view before the account brings nothing back.
+      served.snapshot(back);
+      await expect(heading).toHaveText(title);
+      await expect(page.getByText("River Studio")).toHaveCount(0);
+      // The account comes after it on the same line. So once the page shows that it has the account, it has read that view too.
+      account(served, back);
+      await expect(page.getByText(earlyText.offer)).toBeVisible();
+      await expect(page.getByText("River Studio")).toHaveCount(0);
+      served.snapshot(back);
+      await expect(status(page)).toHaveText("Connected");
+    }
+    await page.close();
+  });
+  onlyStyles(watched);
+});
+
+test("after a goodbye that says nothing about the sign-in the old view stays, and says so", async ({ start, context, watched }) => {
+  for (const [reason, text] of [["shutdown", "AgentRelay was stopped at the computer."], ["slow", "This page was too slow for the updates of the workspace."],
+    ["tabs", "Too many tabs of this browser are open."], ["busy", "The computer is busy with other pages."]] as const) await test.step(reason, async () => {
+    const { served, page, tab } = await begin(start, context);
+    account(served, tab);
+    served.snapshot(tab);
+    await expect(status(page)).toHaveText("Connected");
+    tab.end.goodbye(reason);
+    await expect(status(page)).toContainText(text);
+    await expect(page.locator(".stale")).toContainText("Old data.");
+    await expect(page.getByText(/^River Studio/)).toBeVisible();
+    await expect(button(page, "Freeze all").first()).toHaveAttribute("aria-disabled", "true");
+    await page.close();
+  });
+  onlyStyles(watched);
+});
+
+for (const size of [desk, phone]) test(`“End now” at ${size.width} asks the machine for the end of the minutes, and only its answer takes them away`, async ({ start, context, watched }) => {
+  const { served, page, tab } = await begin(start, context);
+  await page.setViewportSize(size);
+  account(served, tab, { window: { until: Date.now() + 240_000, count: 2 } });
+  served.snapshot(tab);
+  const strip = page.getByRole("group", { name: "Time of your last proof" }), end = button(strip, "End now");
+  // This page has no value for it. Another tab got it with its proof.
+  await expect(strip).toContainText("This page asks for a touch. Another tab may need none until");
+  await expect(strip).toContainText("2 actions so far.");
+  for (const section of sections) {
+    await goTo(page, section);
+    await page.evaluate(() => scrollTo(0, 0));
+    await isFree(end);
+    await isFree(button(page, "Freeze all").first());
+    expect(await sideways(page), section).toBeLessThanOrEqual(0);
+  }
+  const asked = () => tab.texts.filter(({ type }) => type as string === "end_window").length;
+  expect(asked()).toBe(0);
+  await end.click();
+  await expect.poll(asked).toBe(1);
+  await expect(strip).toContainText("Ending the time of your last proof.");
+  await expect(end).toHaveAttribute("aria-disabled", "true");
+  account(served, tab);
+  await expect(strip).toHaveCount(0);
+  // It tells the other tabs that it is over, once.
+  expect(watched.problems).toEqual(["a message to other tabs"]);
+  watched.problems.length = 0;
+});
+
+// Design D is wider than a phone, so there it is looked at on the desk only.
+for (const design of variations) for (const size of design === "D" ? [desk] : [desk, phone]) {
+  // Overview of A cuts off its second and third column on a phone. That is work of its own.
+  const cuts = design === "A" && size === phone ? "Overview" : null;
+  test(`${design} at ${size.width}: every page${cuts ? ` but ${cuts}` : ""} fits, a dialog and the menu are drawn whole without the styles that the policy stops`, async ({ start, context, watched }) => {
+    const { served, page, tab } = await begin(start, context, `/#/${design}/overview`);
+    await page.setViewportSize(size);
+    account(served, tab);
+    served.snapshot(tab);
+    await expect(page.locator(".frame")).toHaveAttribute("data-design", design);
+    for (const section of sections) {
+      await goTo(page, section);
+      expect(await sideways(page), section).toBeLessThanOrEqual(0);
+      if (section !== cuts) expect(await cut(page), section).toEqual([]);
+    }
+    const freeze = button(page, "Freeze all").first(), dialog = page.getByRole("dialog");
+    await freeze.focus();
+    await page.keyboard.press("Enter");
+    await isWhole(page, dialog);
+    expect(await dialog.evaluate(item => [getComputedStyle(item).position, getComputedStyle(document.body).overflow, item.contains(document.activeElement)])).toEqual(["fixed", "hidden", true]);
+    for (const name of ["Keep as is", "Freeze all"]) await isFree(button(dialog, name));
+    expect([await cut(page), (await contrast(page)).failing]).toEqual([[], []]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(freeze).toBeFocused();
+    await button(page, "This browser").click();
+    for (const name of [/^Sign out/, /^Revoke all/]) await isFree(page.getByRole("menuitem", { name }));
+    await page.getByRole("menuitem", { name: /^Revoke all/ }).click();
+    await isWhole(page, dialog);
+    await expect(button(dialog, "Keep as is")).toBeFocused();
+    await page.keyboard.press("Escape");
+    expect(tab.texts.filter(({ type }) => type as string === "revoke_all")).toEqual([]);
+    onlyStyles(watched);
+  });
+}

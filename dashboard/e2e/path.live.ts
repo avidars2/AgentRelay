@@ -112,13 +112,10 @@ test("after a restart of the service remote access is back by itself, and after 
 });
 
 // From the link in the dialog to the browser that is in. Every step is a click or typed.
-async function addPhone({ programs, machine, phone }: Pick<Kit, "programs" | "machine" | "phone">, name = "The phone") {
+async function add<Made>({ programs, machine, phone }: Pick<Kit, "programs" | "machine"> & { phone: Pick<Kit["phone"], "open"> }, name: string, prove: (page: Page) => Promise<Made>) {
   const link = await machine.newLink(), dialog = machine.page.getByRole("dialog");
   const page = await phone.open(new URL(link).hash);
-  const passkey = await passkeyOf(page);
-  await button(page, "Add this browser").click();
-  await button(page, "Make a passkey for this browser").click();
-  await button(page, "Use it once to check").click();
+  const made = await prove(page);
   const shown = page.getByRole("group", { name: "Five groups to compare" });
   await expect(shown).toBeVisible();
   const groups = (await shown.innerText()).trim().split(/\s+/);
@@ -131,10 +128,20 @@ async function addPhone({ programs, machine, phone }: Pick<Kit, "programs" | "ma
   await button(dialog, "Add").click();
   await expect(dialog.getByRole("alert")).toHaveText(`${name} is added.`);
   await button(dialog, "Close").click();
-  // The passkey that was just used counts as the sign-in.
-  await expect(connection(page)).toHaveText("Connected");
   expect(new URL(link).origin).toBe(programs.at.page);
-  return { page, passkey, link };
+  return { page, link, made };
+}
+async function addPhone(kit: Parameters<typeof add>[0], name = "The phone") {
+  const { made: passkey, ...more } = await add(kit, name, async page => {
+    const passkey = await passkeyOf(page);
+    await button(page, "Add this browser").click();
+    await button(page, "Make a passkey for this browser").click();
+    await button(page, "Use it once to check").click();
+    return passkey;
+  });
+  // The passkey that was just used counts as the sign-in. A password is typed for the first time after this.
+  await expect(connection(more.page)).toHaveText("Connected");
+  return { ...more, passkey };
 }
 const signIn = (page: Page) => button(page, "Sign in with your passkey").click();
 async function signOut(page: Page) {
@@ -402,4 +409,108 @@ test("a sign-out in one tab puts the view of the other one away, and goes throug
   await expect(page.getByRole("heading", { name: "You are signed out" })).toBeVisible({ timeout: 90_000 });
   expect(relay.dropped).toBeGreaterThan(0);
   await expect(page.getByText("Practice workspace")).toHaveCount(0);
+});
+
+// Nobody answers a browser that is out or whose computer lets nobody in, so the page can only name every reason.
+async function isTurnedAway(page: Page) {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Service offline", { timeout: 30_000 });
+  await expect(page.getByText("or this browser was removed or suspended at the computer.")).toBeVisible();
+  await expect(page.getByText("remote access may be switched off there,")).toBeVisible();
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+  for (const name of ["Your password", "The link from the machine"]) await expect(page.getByLabel(name)).toHaveCount(0);
+}
+
+// Invented here, for the practice workspace of this test only.
+const madeUp = { right: "Kelp lantern, nine maps", wrong: "Kelp lantern, ten maps" } as const;
+
+test("five wrong passwords suspend only this browser, and it comes back only at the machine", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  await through(machine.page, "Set a password", "Save", async dialog => {
+    for (const name of ["Password", "The same again"]) await dialog.getByLabel(name, { exact: true }).fill(madeUp.right);
+  });
+  const { page: other } = await addPhone({ programs, machine, phone });
+  const tablets = await phone.another();
+  const { page } = await add({ programs, machine, phone: tablets }, "The tablet", async page => {
+    await button(page, "Add this browser").click();
+    await page.getByRole("button", { name: /^Use the password/ }).click();
+  });
+  const field = page.getByLabel("Your password"), title = page.getByRole("heading", { level: 1 });
+  const typed = async (password: string) => { await field.fill(password); await button(page, "Sign in").click(); };
+  const tablet = async () => (await machine.read()).browsers.find(({ name }) => name === "The tablet")!;
+  await expect(title).toHaveText("Sign in");
+  // Each new connection of the other browser from here on. It has to keep the one that it has.
+  let again = 0;
+  other.on("websocket", () => { again++; });
+
+  await test.step("a wrong one is told, and the right one still counts after four", async () => {
+    for (let wrong = 1; wrong <= 4; wrong++) {
+      await typed(madeUp.wrong);
+      await expect.poll(async () => (await tablet()).tries).toBe(wrong);
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(field).toHaveValue("");
+    }
+    await typed(madeUp.right);
+    await expect(connection(page)).toHaveText("Connected");
+    expect(await tablet()).toMatchObject({ state: "active", tries: 0 });
+    await signOut(page);
+    await expect(title).toHaveText("You are signed out");
+  });
+
+  await test.step("the fifth suspends it, and the other browser goes on", async () => {
+    for (let wrong = 1; wrong <= 5; wrong++) {
+      await expect(field).toBeVisible();
+      await typed(madeUp.wrong);
+      await expect.poll(async () => (await tablet()).tries).toBe(wrong);
+    }
+    await expect(title).toHaveText("This browser is suspended");
+    await expect(field).toHaveCount(0);
+    for (const stop of ["Freeze all", "Revoke all"]) await expect(button(page, stop)).toHaveCount(0);
+    expect((await machine.read()).browsers.map(({ name, state }) => [name, state])).toEqual([["The phone", "active"], ["The tablet", "suspended"]]);
+    // It has its view, and an action from it still counts.
+    await expect(connection(other)).toHaveText("Connected");
+    await through(other, "Freeze all", "Freeze all");
+    expect((await programs.tell("view")).frozen).toBe(true);
+    expect(again).toBe(0);
+  });
+
+  await test.step("a new tab of it and a reload get no further, and cannot tell why", async () => {
+    const tab = await tablets.open();
+    await isTurnedAway(tab);
+    await tab.close();
+    await page.reload();
+    await isTurnedAway(page);
+    expect(await tablet()).toMatchObject({ state: "suspended", tries: 5 });
+  });
+
+  await test.step("Let back in at the machine, then the right password", async () => {
+    await machine.settings();
+    await through(machine.page, "Let The tablet back in", "Let back in");
+    await expect.poll(async () => (await tablet()).state).toBe("active");
+    await button(page, "Try now").click();
+    await expect(field).toBeVisible({ timeout: 30_000 });
+    await typed(madeUp.right);
+    await expect(connection(page)).toHaveText("Connected");
+  });
+});
+
+test("a new tab of a removed browser and a reload hear the same as one that is suspended", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const { page } = await addPhone({ programs, machine, phone });
+  await machine.settings();
+  await through(machine.page, "Remove The phone", "Remove this browser");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("This browser was removed");
+  await isTurnedAway(await phone.open());
+  await page.reload();
+  await isTurnedAway(page);
+});
+
+test("a new tab and a reload while remote access is switched off hear the same too", async ({ machine, programs, phone }) => {
+  await machine.setUpAndTurnOn();
+  const { page } = await addPhone({ programs, machine, phone });
+  await machine.settings();
+  await machine.turnOff();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Remote access is switched off");
+  await isTurnedAway(await phone.open());
+  await page.reload();
+  await isTurnedAway(page);
 });
