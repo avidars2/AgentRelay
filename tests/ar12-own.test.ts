@@ -141,13 +141,16 @@ test("with clocks that differ by hours the end of a session here is judged by th
   const { host, away } = pair;
   away.time.advance(5 * hour);
   await meanwhile([host, away], () => host.machine(pair.awayId)!.connected && away.machine(pair.hostId)!.connected, "the link");
+  const from = host.time.clock();
   await joins(away, "Iris", "reviewer");
   confirmed(await mark(host, pair.awayId));
   confirmed(await mark(away, pair.hostId));
   // The jump may drop the link only now, so the clocks go on during the wait.
   await meanwhile([host, away], () => ownOf(host, pair.awayId).counts && ownOf(away, pair.hostId).counts && host.agent("Iris"), "the chat");
   const { session } = host.agent("Iris");
-  assert.ok(Math.abs(session!.expires - host.time.clock() - 2 * hour) < minute, "two hours by the clock here");
+  // Two hours from some moment of that wait. How long the wait took is up to the machine.
+  assert.ok(session!.expires > from + 2 * hour - minute, "two hours by the clock here");
+  assert.ok(session!.expires < host.time.clock() + 2 * hour + minute, "and no longer");
   assert.ok(away.agent("Iris").session!.expires - session!.expires > 4 * hour, "another time of day there");
   host.time.advance(2 * hour + minute);
   assert.ok(away.agent("Iris").session!.expires > away.time.clock() + hour);
