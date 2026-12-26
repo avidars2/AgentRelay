@@ -34,7 +34,9 @@ async function open(view = own(), { design = "A", section = "approvals" } = {}) 
   };
   sources.push(source);
   render(<App source={source} />);
-  await screen.findByRole("main");
+  // While the workspace opens there is a main too, and on the overview a heading.
+  if (section === "approvals") await screen.findByRole("heading", { level: 1, name: "Approvals" });
+  await waitFor(() => expect(screen.queryByText("Opening the workspace")).toBeNull());
   return { sent, user: userEvent.setup(), answer: (next: typeof reply) => { reply = next; },
     push: (change: (view: WorkspaceView) => void) => act(async () => {
       now = structuredClone(now); now.version++; change(now);
@@ -320,9 +322,14 @@ test("at the limit of transfers nothing can be allowed and everything can be ref
   expect(sent).toEqual([]);
   expect(dialog()).toHaveTextContent("The limit of transfers in a row is reached. Let them go on first. The button for it is under Agents.");
   await press(user, "Keep as is", dialog());
+  // In the open, not only at the button.
+  const line = within(detail()).getByText(/Until then you can only refuse/);
+  expect(line).toHaveTextContent("The limit of transfers in a row is reached. Let them go on first.");
   await press(user, "Refuse");
   await press(user, "Refuse", dialog());
   expect(sent.map(item => item.kind)).toEqual(["transfer_refuse"]);
+  await user.click(within(line).getByRole("button", { name: "Open Agents" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Agents" })).toBeVisible();
 });
 
 test("a question that changed under an open dialog says so and keeps the version that was read", async () => {

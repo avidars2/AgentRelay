@@ -95,7 +95,7 @@ test("what another computer stopped has no button here, because it would not hel
   show(view => { view.chains!.ended = []; set(view, { stopped: [stop(view, { where: "there" })] }); });
   expect(panel().getByText("A limit stopped transfers between your computers.")).toBeVisible();
   expect(panel().queryByRole("button", { name: "Let them go on" })).toBeNull();
-  expect(panel().getByText(/What another computer stopped leaves this list when you write to an agent here/)).toBeVisible();
+  expect(panel().queryByText(/can ask again/)).toBeNull();
 });
 
 test("a full count that stopped nobody yet has the button too, because it refuses a yes", async () => {
@@ -105,6 +105,24 @@ test("a full count that stopped nobody yet has the button too, because it refuse
   expect(panel().queryByRole("list", { name: "Transfers that a limit stopped" })).toBeNull();
   await user.click(panel().getByRole("button", { name: "Let them go on" }));
   expect(screen.getByRole("dialog", { name: "Let agents go on" })).toBeVisible();
+});
+
+test.each(["here", "there", "both"] as const)("stopped %s: what helps is said only of this computer, and the dialog leaves the other limit alone", async which => {
+  const { user } = show(view => set(view, { count: which === "there" ? 37 : 100, stopped: [...which !== "there" ? [stop(view)] : [], ...which !== "here" ? [stop(view, { where: "there" })] : []] }));
+  const own = "Those that the limit of this computer stopped can ask again when you write to an agent here, when you resume an agent or the workspace, or with this button.";
+  const box = panel().getByText("A limit stopped transfers between your computers.").parentElement!;
+  if (which === "there") expect(box).toHaveTextContent(/^A limit stopped transfers between your computers\.$/); else expect(box).toHaveTextContent(own);
+  // Stopped messages keep the button there in each case.
+  await user.click(panel().getByRole("button", { name: "Let them go on" }));
+  const other = "The limit on another computer is not changed by this. Write to an agent there, or go there.";
+  if (which === "here") expect(screen.getByRole("dialog")).not.toHaveTextContent("another computer"); else expect(screen.getByRole("dialog")).toHaveTextContent(other);
+});
+
+test("a service that reports no chains still shows the limit and whom it stopped", () => {
+  show(view => { delete view.chains; set(view, { count: 100, stopped: [stop(view)] }); });
+  expect(panel().getByText("100 of 100 transfers in a row")).toBeVisible();
+  expect(panel().getByText(/^A folder from Sable to Heron/)).toBeVisible();
+  expect(panel().getByRole("button", { name: "Let them go on" })).toBeVisible();
 });
 
 test("the top of the page leads to the list", async () => {
@@ -134,11 +152,28 @@ test.each([["20", "37 transfers are counted already"], ["37", "37 transfers are 
   expect(dialog).not.toHaveTextContent("can ask again");
 });
 
-test.each(["", "0", "1001", "2.5", "100"])("%j is not sent", async typed => {
+test("a higher number that is still not above the count promises nothing", async () => {
+  const { user } = show(view => set(view, { limit: 50, count: 100, stopped: [stop(view)] }));
+  const dialog = await change(user, "80");
+  expect(within(dialog).getByRole("status")).toHaveTextContent("100 transfers are counted already.");
+  expect(dialog).not.toHaveTextContent("can ask again");
+});
+
+test("the comma of the hint can be typed", async () => {
+  const { user, submit } = show();
+  const dialog = await change(user, "1,000");
+  expect(within(dialog).queryByRole("status")).toBeNull();
+  await save(user, dialog);
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "transfer_limit", limit: 1_000 });
+});
+
+const range = "Choose a whole number from 1 to 1,000.";
+test.each([["", null], ["0", range], ["1001", range], ["12,345", range], ["1,00", range], ["2.5", range], ["100", "That is the number now."]])("%j is not sent, and a word says why", async (typed, word) => {
   const { user, submit } = show();
   await user.click(panel().getByRole("button", { name: "Change the limit of transfers" }));
   const dialog = screen.getByRole("dialog");
   if (typed) await user.type(within(dialog).getByLabelText(/^Most transfers in a row/), typed);
+  if (word) expect(within(dialog).getByRole("status")).toHaveTextContent(word); else expect(within(dialog).queryByRole("status")).toBeNull();
   await save(user, dialog);
   expect(submit).not.toHaveBeenCalled();
 });

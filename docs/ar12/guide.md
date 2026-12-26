@@ -274,7 +274,7 @@ read its inbox. The button does not help there.
 ### A limit stopped transfers
 
 A transfer sends files from a chat on one of your computers to a chat on another one. Each computer counts the transfers of its own
-chats, sent and received together, and starts no other one at its limit until you take part. *So far only the
+chats, sent and received together. At its limit it starts no new one until you take part. *So far only the
 pages exist, with invented data. Sending and receiving are still being built.*
 
 A new workspace stops after 100 transfers in a row, and you can set 1 to 1,000. The number stands under Agents, "Waking and chains",

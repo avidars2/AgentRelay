@@ -13,7 +13,7 @@ import { CodexPrograms, WakeProgram } from "./codex-program";
 import { OwnRestarts } from "./own";
 import { Gone, Outdated, TooHigh } from "./parts";
 import { TextWait } from "./text-wait";
-import { limitReached } from "../../shared/transfer-limit";
+import { goThere, limitReached } from "../../shared/transfer-limit";
 import { StoppedTransfers, TransferLimitRow } from "./transfer-limit";
 import { Unattended, WorkNote } from "./unattended";
 import {
@@ -190,6 +190,7 @@ export function EndedChains({ open = true }: { open?: boolean }) {
   const { ended = [], copiesFull = [] } = chains ?? {}, stopped = transferLimit?.stopped ?? [];
   // What another computer stopped goes on only from there.
   const here = stopped.some(row => row.where === "here");
+  const there = (seen: WorkspaceView) => seen.transferLimit?.stopped.some(row => row.where === "there");
   // A full count also refuses a yes of the operator, before it stopped any chat.
   const full = limitReached(transferLimit);
   const lead = view.agents.find(agent => agent.role === "orchestrator" && agent.primary)?.name ?? "the primary orchestrator";
@@ -199,8 +200,8 @@ export function EndedChains({ open = true }: { open?: boolean }) {
       {ended.length > 0 && chains && <><p><strong>A limit stopped messages of agents.</strong> They go on when you write to an agent, when you resume an
         agent or the workspace, or with this button.</p>
       <StoppedList rows={ended} why={row => whyEnded(row, chains)} open={open} /></>}
-      {stopped.length > 0 && <><p><strong>A limit stopped transfers between your computers.</strong>{here && ` The chats can ask again when you write to an agent, when you
-        resume an agent or the workspace, or with this button.`}</p>
+      {stopped.length > 0 && <><p><strong>A limit stopped transfers between your computers.</strong>{here && ` Those that the limit of this computer stopped can ask again
+        when you write to an agent here, when you resume an agent or the workspace, or with this button.`}</p>
       <StoppedTransfers rows={stopped} /></>}
       {full && !here && <p><strong>The limit of transfers in a row is reached.</strong> No other one starts until you write to an agent, resume an
         agent or the workspace, or press this button.</p>}
@@ -209,6 +210,7 @@ export function EndedChains({ open = true }: { open?: boolean }) {
           <p>Every agent may write again where a role communication limit allows it. All chains and counts of the whole workspace start at 0.</p>
           <p>A message that was refused was not stored, so it is not sent now. The agent has to write it again.</p>
           {seen.transferLimit && <p>The count of transfers starts at 0 too. A transfer that was stopped was not kept, so the chat has to ask for it again.</p>}
+          {there(seen) && <p>The limit on another computer is not changed by this. {goThere}</p>}
           <Outdated seen={seen} />
         </>}
         body={seen => ({ kind: "chain_resume", policyVersion: seen.policyVersion })} />}

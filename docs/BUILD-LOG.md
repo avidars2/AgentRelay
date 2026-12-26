@@ -1176,8 +1176,10 @@ The service side is in the fifth piece.
   knows no name and no size. "Let them go on" now covers messages and transfers, and is offered only where it helps.
 - **The bell** rings once for each computer whose limit stopped something. It leads to Agents, and the top of that page leads on to the
   list. A full count that stopped nobody does not ring, but the page shows it with the button, because it refuses his yes.
-- **Questions.** At the limit a yes is not offered and the reason names the way out. Refusing still works.
+- **Questions.** At the limit a yes is not offered. The page says why and leads to Agents. Refusing still works.
 - **Working without him.** The dialog says that this limit holds in that time too.
+- **After the review.** When both computers stopped something, the page says what the button helps with, and the dialog says that the
+  limit on the other computer is not changed. The number can be typed with its comma, and one that is not taken gets a word.
 - **Preview.** The scenario "Your own computers" has a count. The menu Simulate reaches the limit here or on the other computer.
 - **Not run.** Anything with the service, two real computers, and Windows.
 - **Next.** The pages for receiving and for transfers are joined on Files.
