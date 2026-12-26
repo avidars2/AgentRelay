@@ -344,6 +344,29 @@ test("the tasks of an agent that left the orchestrator role can be moved from it
   expect((await view()).tasks.find(task => task.id === "save-review")!.origin).toBe("rowan");
 });
 
+test("replacing a builder and handing over one task say whether the new builder may start without an approval", async () => {
+  const { user, source } = await open();
+  const set = (body: { kind: "tier"; agentId: string } | { kind: "route" }, at: number) => act(async () => {
+    const { version, policyVersion } = await source.snapshot();
+    const shared = { policyVersion, operationId: `rule-${at}`, expectedVersion: version };
+    await source.submit(body.kind === "tier" ? { ...body, ...shared, tier: "C", confirmed: true }
+      : { ...body, ...shared, from: "orchestrator", to: "builder", tier: null });
+  });
+  await set({ kind: "tier", agentId: "iris" }, 1);
+  await set({ kind: "tier", agentId: "moss" }, 2);
+  await set({ kind: "route" }, 3);
+  const asks = "Moss needs your approval before it starts this merge work.";
+  const dialog = within(await choose(user, "Flint", "Replace Flint"));
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "moss");
+  expect(dialog.queryByText(asks)).toBeNull();
+  await user.click(dialog.getByRole("checkbox", { name: /^Merge the seam fix/ }));
+  expect(dialog.getByText(asks)).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Keep as is" }));
+  const single = within(await choose(user, "Moss", "Hand a task to Moss"));
+  await user.selectOptions(single.getByLabelText("Task"), "seam-merge");
+  expect(preview().getByText(`A work approval given earlier ends. ${asks}`)).toBeVisible();
+});
+
 test("a role change says before it happens that tier C ends", async () => {
   const { user, source, agent } = await open();
   await change(source, { kind: "tier", agentId: "moss", tier: "C", confirmed: true });

@@ -111,11 +111,11 @@ const build: SetupStep = {
   snippets: [{ label: "Build", into: "In a terminal, in the checkout",
     text: "npm ci\nnpm run build\nnode -p process.execPath" }]
 };
-const run: SetupStep = {
+const run = (dashboard: string): SetupStep => ({
   text: "Keep the dashboard of your workspace running. Without it, every tool of the connector answers that the service " +
     "is not running.",
-  snippets: [{ label: "Dashboard", into: "In a terminal, in the checkout", text: "npm run dashboard" }]
-};
+  snippets: [{ label: "Dashboard", into: "In a terminal, in the checkout", text: dashboard }]
+});
 // The service runs from a build that holds the connector, so nothing is built.
 const ready: SetupStep = {
   text: "There is nothing to build: the paths below are those of the Node and the checkout that this dashboard runs from. " +
@@ -180,6 +180,9 @@ const allow = (reads: string, lasting: string): SetupStep[] => [
 export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupClient, Setup> {
   const known = !!runsFrom;
   const { node, checkout } = runsFrom ?? { node: "<node>", checkout: "<checkout>" };
+  const windows = node.includes("\\");
+  // As the service says it, see startLine() there. Without its paths nobody knows the system.
+  const dashboard = windows ? "node dist/src/dashboard.js" : "npm run dashboard";
   const prepare = known ? ready : build;
   const program = `${checkout}/dist/src/connector/main.js`;
   const quoted = `"${node}" "${program}"`;
@@ -190,7 +193,10 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
   // Whoever fills in placeholders may be on Windows too.
   const perhapsWindows = !known || `${node}${checkout}`.includes("\\");
   const slashes = perhapsWindows ? " In a path on Windows, / and \\ count as the same." : "";
-  const windows = perhapsWindows ? " In PowerShell, put & and a space in front of it." : "";
+  const inPowerShell = perhapsWindows ? " In PowerShell, put & and a space in front of it." : "";
+  // Git Bash takes one of two backslashes away, and Node takes both kinds of slash. A path
+  // on a share stays as it is.
+  const inChat = /^[a-z]:\\/i.test(checkout) ? checkout.replaceAll("\\", "/") : checkout;
   const forClaude = json({ mcpServers: { agentrelay: { type: "stdio", ...server } } });
   // A string of JSON is a string of TOML too, also with the backslashes of Windows.
   const forCodex = `[mcp_servers.agentrelay]\ncommand = ${JSON.stringify(node)}\nargs = [${JSON.stringify(program)}]`;
@@ -203,9 +209,9 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
         "If the folder holds AgentRelay from an earlier setup, the chat asks you first, unless only the plugin is there and up to date. After your yes it installs or updates the " +
           `plugin, and takes the server agentrelay out of .mcp.json, also when that entry is correct. ${twoConnectors} To compare, the chat also reads ` +
           ".claude/skills/agentrelay there and the folder plugins/agentrelay in the checkout. Claude Code may ask you for that.",
-        addPlugin(node, program, checkout, slashes, windows),
+        addPlugin(node, program, inChat, slashes, inPowerShell),
         "reload this window, or start Claude Code again in a terminal, and trust the folder if it asks"),
-      once: [prepare, run, {
+      once: [prepare, run(dashboard), {
         text: "To have the chat woken, add the plugin to the folder that you open. It brings the connector. Replace <folder> " +
           "with the full path of that folder. Then reload the window and trust the folder. The plugin holds paths of your " +
           "computer, so do not commit it. After an update of AgentRelay, run the command again.",
@@ -237,7 +243,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
         differs,
         addTo(".codex/config.toml", "TOML", "mcp_servers", "a table", forCodex, slashes, ", with its own parts such as [mcp_servers.agentrelay.env]"),
         "open a new chat in this folder, and trust the folder if Codex asks"),
-      once: [prepare, run, {
+      once: [prepare, run(dashboard), {
         text: "Add the connector for all your folders, or for one folder only. Codex reads the file of a folder only when " +
           "it trusts that folder." + beside,
         snippets: [
@@ -252,7 +258,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
           "Codex”. It shows which program is used, and why one is not. Only to use another one, start the dashboard with " +
           "its full path. On Windows name the .exe.",
         snippets: [{ label: "Dashboard with another Codex program", into: "In a terminal, in the checkout",
-          text: 'npm run dashboard -- --codex "<absolute path>"' }]
+          text: `${dashboard}${windows ? "" : " --"} --codex "<absolute path>"` }]
       }, ...allow("inbox, status, acknowledge and wait", "When Codex asks, choose “Allow for this session” and not “Always allow”. That ends with the session, so a new chat asks again."), {
         text: "Codex can be set to review tool calls by itself instead of asking you. In a try with a real Codex chat that review refused " +
           "reply without asking anyone, because the answer would send something from the folder to another chat. Nothing was sent. AgentRelay " +
@@ -270,7 +276,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
         differs,
         addTo(".agents/mcp_config.json", "JSON", "mcpServers", "an object", forAntigravity, slashes),
         "open a new chat in this folder, or restart this one, and trust the folder if Antigravity asks"),
-      once: [prepare, run, {
+      once: [prepare, run(dashboard), {
         text: "Add the connector to the folder that you open. This client needs the marks of the tools, so there is no " +
           "command for it." + beside,
         snippets: [{ label: "For one folder", into: "In .agents/mcp_config.json in that folder",

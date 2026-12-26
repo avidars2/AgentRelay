@@ -7,7 +7,7 @@ import { chatKey, chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { freeze, joins, liar, meanwhile, token } from "./ar12-machines-kit.js";
+import { freeze, joins, liar, meanwhile, sleeps, token } from "./ar12-machines-kit.js";
 import { appears, mark, ownOf, unmark } from "./ar12-own-kit.js";
 import { grant, mallory, marked, open } from "./ar12-own-liar-kit.js";
 import { createOwnTasks } from "../src/dashboard/text/own-tasks.js";
@@ -300,8 +300,10 @@ test("work that this computer stopped while a start was on its way is not allowe
 
 test("a working session that ends while a start is on its way gives no work", slow, async t => {
   const { sable, f, line, other, sent, tell } = await home(t);
-  f.time.advance(2 * hour - 4_000);
-  await meanwhile([f], () => ownOf(f, other.id).counts, "the marks");
+  // From here to the end of the session the clock moves only where the test says so. In steps
+  // of its own it could pass the last four seconds before the start is on its way.
+  await sleeps([f], 2 * hour - 4_000);
+  await until(() => ownOf(f, other.id).counts, "the marks");
   for (let turns = 0; !(await computers(sable))[0]?.ready; turns++) {
     assert.ok(turns < 50, "Timed out waiting for the chat to be ready");
     await line.does({ work: [] });

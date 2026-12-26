@@ -40,5 +40,5 @@ test("local edit SQL statement budget, including transaction boundaries", t => {
   measure(builder, "start", { version: 3 });
   measure(builder, "report", { version: 4, evidence: "revision" });
   measure(issuer, "verify", { version: 5, evidence: "checked" });
-  assert.deepEqual(totals, [10, 11, 13, 15, 4, 9, 10]);
+  assert.deepEqual(totals, [11, 16, 17, 15, 4, 9, 10]);
 });

@@ -48,6 +48,8 @@ const sentences: Record<string, (task: string, job: Row["job"], crossed: boolean
     : `Asked to stop ${task}. Settle its outcome to finish.`,
   transferOrigin: task => `Another orchestrator now directs ${task}.`,
   handoff: task => `Handed ${task} to another builder.`,
+  keep: (task, job) => `The question about ${task} stays open. ` + (job.phase === "accepted"
+    ? `Its ${job.work} work still needs your approval before it starts.` : "Its assignment still needs your approval."),
   reconcile: (task, job) => job.hold === "partial" ? `${task} is partly done. It stays on hold.`
     : job.phase === "verification" ? `Found the result of ${task}. It still needs a check.`
     : job.phase === "cancelled" ? `Settled the outcome of ${task}. It is cancelled.`

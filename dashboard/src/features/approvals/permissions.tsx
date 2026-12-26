@@ -13,7 +13,7 @@ import { tierThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { RolePromptLink } from "../agents/role-prompts";
 import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
-import { approvalsEnd, Outdated, TierChoice } from "./parts";
+import { approvalsEnd, Outdated, stillAsks, TierChoice } from "./parts";
 
 const tierLine = (tier: Tier | null) => tier ? `Tier ${tier} · ${tierText[tier]}` : "No limit";
 const sameRoute = (from: Role, to: Role) => (rule: RouteRule) => rule.from === from && rule.to === to;
@@ -138,6 +138,7 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
         tier B or C allows it.</li>}
       {limits.map(rule => <li key={rule.from + rule.to}>
         Work from {rule.from} to {rule.to} stays limited to tier {rule.tier}.</li>)}
+      {change.tier > agent.tier && <li>{stillAsks}</li>}
       <li>{approvalsEnd}</li>
       <li>The restrictions of the client itself still apply.</li>
     </ul>
@@ -243,6 +244,7 @@ function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChang
         : theirs(seen, change).filter(rule => rule.tier !== "A").map(({ machine, tier }) => <li key={machine}>
         {nameOf(machine)} has a limit of its own for this direction, tier {tier}. {change.tier === null ? "It still lets messages pass between its chats and the chats here."
           : "Tier A here stops those messages too, because the stricter one counts."}</li>)}
+      {now && (change.tier ?? "C") > now && <li>{stillAsks}</li>}
       <li>{approvalsEnd}</li>
     </ul>
     <Outdated seen={seen} />
