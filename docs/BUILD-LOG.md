@@ -2796,3 +2796,9 @@ Not run: a browser, a real passkey, a real credential store, a relay on another 
 tests is in memory. The rule for a handoff to a chat on another computer was not tried in the joined service.
 
 Next permitted step: the security review of this step, then 7d.
+
+Runs, with the epic merged in: both typechecks, 2,377 of 2,377 root tests and 1,389 of 1,389 of the dashboard. 42
+planted faults: 38 were caught at once, three after their tests were completed, and one makes no difference because
+a second guard holds. Not run: a real browser, passkey, credential store or relay, and Windows.
+
+Next permitted step: the security review of this step.
