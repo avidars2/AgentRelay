@@ -32,7 +32,13 @@ function quicken(db: DatabaseSync) {
 }
 DatabaseSync.prototype.exec = function (sql) {
   quicken(this);
-  return exec.call(this, sql);
+  const done = exec.call(this, sql);
+  // The product chooses its journal when it opens a store. The one above counts here.
+  if (sql.includes("journal_mode")) {
+    seen.delete(this);
+    quicken(this);
+  }
+  return done;
 };
 DatabaseSync.prototype.prepare = function (...args) {
   quicken(this);
