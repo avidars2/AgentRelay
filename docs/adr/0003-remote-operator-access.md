@@ -23,10 +23,10 @@ there, and so are these parts of the next three:
   is not measured yet.
 - **11.4.** The stored state, the passkey and password proofs, the sign-in and the
   service's side of an enrolment. The screens, the page's side and the joining to the
-  channel are missing, so no browser can be enrolled yet. The step for removing a browser
-  and for the revoke was reviewed, went through a second round of fixes and is not merged
-  yet. This item was built on the
-  orchestrator's recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
+  channel are missing, so no browser can be enrolled yet. The service's side of
+  removing a browser, of the revoke and of the return is there too, after its review and
+  three rounds of fixes. This item was built on the orchestrator's
+  recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
   owner answered points 10, A and B as assumed. He also confirmed that the password
   brings no access back after a revoke, and he added one-time keys as a way back besides
   the machine, which are not built. Parts of points 7 and 9 are still assumptions.
@@ -157,9 +157,9 @@ machine.
   and "Revoke all and cancel my keys", see [point 9](#open). The one-time keys and the second
   button are not built.
 - **Confirmed by the owner, 26 December 2026.** Three things that the step for removal and
-  revoke took the strict way. That step is not merged yet. A changed page
-  address, relay address or way of deploying removes every remote browser. "Start over"
-  from damaged data also removes the password. When the machine cannot confirm that a
+  revoke took the strict way. A changed page address, relay address or way of
+  deploying removes every remote browser. "Start over" from damaged data also removes the
+  password. When the machine cannot confirm that a
   revoke or a sign-out reached the disk, it says "not saved".
 - **Confirmed by the owner, 26 December 2026.** After a changed page address or relay
   address, remote access is revoked and no longer only off. The operator then uses "Let back

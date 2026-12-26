@@ -29,7 +29,8 @@ export const minute = 60_000;
 // The key of an enrolled browser as its row has it.
 export const keyOf = (number: number) => number.toString(16).padStart(2, "0").repeat(32);
 
-export type Place = "permit" | "database" | "store";
+// "folder": its sync, after a deletion of the permit and after a commit.
+export type Place = "permit" | "database" | "store" | "folder";
 export type World = ReturnType<typeof world>;
 
 // One computer: its directory, its credential store and its clock. open() is a start of the
@@ -121,14 +122,23 @@ export function world(t: TestContext, home = temporaryHome()) {
 
   const guarded = <K extends keyof Files>(name: K): Files[K] =>
     ((...input: unknown[]) => { step("permit"); trace.push(name); return (fs[name] as (...all: unknown[]) => unknown)(...input); }) as unknown as Files[K];
+  const folders = new Set<number>();
   const files: Files = {
-    ftruncateSync: guarded("ftruncateSync"), fsyncSync: guarded("fsyncSync"), renameSync: guarded("renameSync"),
+    ftruncateSync: guarded("ftruncateSync"),
+    fsyncSync(file) {
+      const folder = folders.has(file);
+      step(folder ? "folder" : "permit");
+      trace.push(folder ? "folder" : "fsyncSync");
+      fs.fsyncSync(file);
+    }, renameSync: guarded("renameSync"),
     unlinkSync: guarded("unlinkSync"), writeFileSync: guarded("writeFileSync"),
-    readSync: fs.readSync, lstatSync: fs.lstatSync, fstatSync: fs.fstatSync, closeSync: fs.closeSync,
+    readSync: fs.readSync, lstatSync: fs.lstatSync, fstatSync: fs.fstatSync, closeSync(file) { folders.delete(file); fs.closeSync(file); },
     // Reading works also while the disk refuses every change.
     openSync: ((path: string, flags: string | number, mode?: number) => {
       if (flags !== "r" && ((Number(flags) & fs.constants.O_RDWR) || flags === "wx")) step("permit");
-      return fs.openSync(path, flags, mode);
+      const file = fs.openSync(path, flags, mode);
+      if (flags === "r") folders.add(file);
+      return file;
     }) as Files["openSync"]
   };
 
@@ -161,7 +171,7 @@ export function world(t: TestContext, home = temporaryHome()) {
         return typeof value === "function" ? value.bind(target) : value;
       } });
     },
-    open(own = self, more: { localPage?: boolean | undefined } = {}) {
+    open(own = self, more: { localPage?: boolean | undefined; platform?: string } = {}) {
       made.db = made.connect();
       return made.state = new RemoteState({ db: made.db, directory: home, self: own, credentials: store, files,
         clock: () => clock.now, slowHash, onLost: browser => { lost.push(browser); made.onLost?.(browser); }, onProven: browser => { made.onProven?.(browser); }, schedule(run, delayMs) {
