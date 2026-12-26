@@ -82,7 +82,8 @@ export const eventText: Record<RemoteAccessEvent["event"], string> = {
   returned: "Let back in:", wrong_password: wrong, unchecked_password: unchecked,
   link_used_twice: "Two browsers used the link of one enrolment, so nobody was added.",
   counter_went_back: "The passkey may have been copied, because its counter went back:",
-  session_not_ended: "The session could not be ended cleanly:", watcher_failed: "A part of the service missed a change of remote access."
+  session_not_ended: "The session could not be ended cleanly:", watcher_failed: "A part of the service missed a change of remote access.",
+  altered: "The stored entry was changed by something else, so it cannot get in:"
 };
 // The return itself has an entry too, and that one names no browser.
 export const openedAgain = "Access was opened again after a revoke or a lock.";

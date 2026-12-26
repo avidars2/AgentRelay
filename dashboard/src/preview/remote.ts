@@ -6,7 +6,7 @@ import type { SendRemote } from "../shared/remote-access";
 
 const day = 86_400_000, start = Date.UTC(2026, 0, 12, 9);
 const browser = (id: number, name: string, more: Partial<ManagedBrowser> = {}): ManagedBrowser => ({
-  id: String(id).padStart(32, "0"), name, method: "passkey", synchronised: true, state: "active",
+  id: String(id).padStart(32, "0"), name, method: "passkey", synchronised: true, state: "active", altered: false,
   enrolledAt: start - id * day, connectedAt: start, usedAt: start, removedAt: null, tries: 0, ...more
 });
 const event = (hours: number, what: RemoteAccessEvent["event"], browser: number | null = null): RemoteAccessEvent =>
@@ -52,7 +52,7 @@ const situations: Record<string, () => Situation> = {
     browser(4, "\u05d8\u05dc\u05e4\u05d5\u05df 4", { synchronised: false }), browser(5, "Old desk", { state: "suspended", method: "password", synchronised: false, tries: 3 }),
     browser(6, "Hall screen", { state: "suspended", method: "password", synchronised: false, tries: 1 }), browser(7, "Lost phone", { state: "removed", removedAt: start - day }), browser(8, "Borrowed laptop", { state: "removed", removedAt: start - 2 * day })],
   events: [...past(), event(23, "removed", 7), event(20, "wrong_password", 5), event(19, "unchecked_password", 5), event(18, "counter_went_back", 1), event(17, "link_used_twice"),
-    event(16, "session_not_ended", 6), event(15, "watcher_failed"), event(9, "locked"), event(8, "returned"), event(8, "returned", 1), event(7, "revoked"), event(6, "returned"), event(5, "removed", 99)] }),
+    event(16, "session_not_ended", 6), event(15, "watcher_failed"), event(14, "altered", 6), event(9, "locked"), event(8, "returned"), event(8, "returned", 1), event(7, "revoked"), event(6, "returned"), event(5, "removed", 99)] }),
   "On, and one browser is suspended": () => ({ browsers: [browser(1, "Pocket phone"), browser(6, "Hall screen", { state: "suspended" })] }),
   "Revoked, and one entry was changed": () => ended({ bad: { [String(2).padStart(32, "0")]: "altered" } }),
   "Revoked, and the key of one browser is missing": () => ended({ bad: { [String(1).padStart(32, "0")]: "no_pin" } }),
@@ -90,6 +90,11 @@ export function remoteDouble(isOnline: () => boolean) {
     if (now.events) now = { ...now, events: [...now.events, { at: start, event: what, browser }] };
   };
   const change = (browser: string, more: Partial<ManagedBrowser>) => { now = { ...now, browsers: now.browsers.map(row => row.id === browser ? { ...row, ...more } : row) }; };
+  // The service remembers it, and its log says it once.
+  const alter = (browser: string) => {
+    if (now.browsers.some(row => row.id === browser && !row.altered)) log("altered", browser);
+    change(browser, { altered: true });
+  };
   const no = (why: Extract<RemoteAnswer, { ok: false }>["why"], more: object = {}): RemoteAnswer => ({ ok: false, why, ...more });
   function act(wanted: RemoteRequest): RemoteAnswer {
     const ok = { ok: true } as RemoteAnswer, given = "addresses" in wanted ? wanted.addresses : undefined;
@@ -127,6 +132,11 @@ export function remoteDouble(isOnline: () => boolean) {
       case "off":
         now = { ...now, ...closed, password: { ...now.password, works: false }, damaged: null, mode: now.mode === "on" ? "off" : now.mode };
         return { ok: true, saved: true } as RemoteAnswer;
+      case "check": {
+        const here = now.browsers.filter(item => item.state === "suspended").map(({ id }) => id), bad = (id: string) => hidden.bad?.[id];
+        for (const id of here) if (bad(id) === "altered") alter(id);
+        return { ok: true, right: here.filter(id => !bad(id)), missing: here.filter(id => bad(id) === "no_pin") } as RemoteAnswer;
+      }
       case "delete_old": now = { ...now, undeleted: [], deleting: [] }; return ok;
       case "set_password":
         if ([...wanted.password].length < 12) return no("weak", { weak: "short" });
@@ -149,13 +159,14 @@ export function remoteDouble(isOnline: () => boolean) {
         const flaw = hidden.bad?.[row.id], { name } = wanted;
         if (!name || [...name].length > 40 || !/[\p{L}\p{N}]/u.test(name)) return no("name");
         if (now.browsers.some(item => item !== row && item.state !== "removed" && item.name.toLowerCase() === name.toLowerCase())) return no("name_taken");
+        if (flaw === "altered") alter(row.id);
         if (flaw) return no(flaw, { browser: row.id });
         change(row.id, { name });
         return ok;
       }
       case "remove": {
         if (!row) return no("not_now", { browser: wanted.browser });
-        change(row.id, { state: "removed", removedAt: start, tries: 0 });
+        change(row.id, { state: "removed", altered: false, removedAt: start, tries: 0 });
         log("removed", row.id);
         const { store = true, permit = "kept" } = hidden.removal ?? {};
         if (!store) now = { ...now, unsaved: true };
@@ -174,6 +185,7 @@ export function remoteDouble(isOnline: () => boolean) {
         for (const id of chosen) {
           const item = now.browsers.find(item => item.id === id), flaw = hidden.bad?.[id];
           if (item?.state !== "suspended") return no("not_now", { browser: id });
+          if (flaw === "altered") alter(id);
           if (flaw) return no(flaw, { browser: id });
           if (item.method === "password" && !now.password.set) return no("no_password", { browser: id });
         }

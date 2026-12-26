@@ -31,6 +31,9 @@ export type ManagedBrowser = {
   // An account may copy this passkey to other devices.
   synchronised: boolean;
   state: "active" | "suspended" | "removed";
+  // Its stored entry is not the one that was enrolled, so its name and its date can be made up. It can
+  // only be removed. False does not say that somebody looked. For the suspended ones "check" does.
+  altered: boolean;
   enrolledAt: number; connectedAt: number | null; usedAt: number | null; removedAt: number | null;
   // Wrong passwords since its last good proof.
   tries: number;
@@ -38,7 +41,7 @@ export type ManagedBrowser = {
 export type RemoteAccessEvent = {
   at: number;
   event: "enrolled" | "removed" | "revoked" | "locked" | "returned" | "wrong_password" | "link_used_twice" | "counter_went_back" |
-    "unchecked_password" | "session_not_ended" | "watcher_failed";
+    "unchecked_password" | "session_not_ended" | "watcher_failed" | "altered";
   browser: string | null;
 };
 export type OldRemoteEntry = "access" | "browser" | "password" | "service";
@@ -102,6 +105,9 @@ export type RemoteRequest =
   | { do: "start" }
   // One attempt to delete what the store did not. ok only when the store has confirmed all of it.
   | { do: "delete_old" }
+  // Holds each suspended browser against its key in the credential store. Ask before you show anybody
+  // whom the operator can let back in.
+  | { do: "check" }
   | { do: "set_password"; password: string }
   // An empty list opens access for nobody, so that a browser can be added.
   | { do: "let_back_in"; epoch: number; browsers: string[] }
@@ -128,6 +134,9 @@ type More = {
   // removed again. database and store: where. permit "destroyed": after a restart all have to
   // be let back in. "failed": it is still there, or access is off, and then it says nothing.
   remove: { saved: boolean; database: boolean; store: boolean; permit: "kept" | "destroyed" | "failed" };
+  // right: their entries are the enrolled ones. missing: no key, so they have to be added again. One in
+  // neither list is altered, which now says, or was not checked.
+  check: { right: string[]; missing: string[] };
   // The only answer that ever has the link, and only once.
   enrol: { enrolment: string; link: string; expires: number };
   enrol_show: { shown: ShownEnrolment };

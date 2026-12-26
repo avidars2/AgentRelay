@@ -55,8 +55,9 @@ function knownOf(value: unknown): Known | null {
     undeleted: [...value.undeleted], deleting: [...value.deleting],
     addresses: addresses && { page: addresses.page, relayAddress: addresses.relayAddress, way: addresses.way },
     password: { set: password.set, works: password.works },
-    browsers: value.browsers.map(({ id, name, method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
-      ({ id, name: plainLine(name, 80), method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries })),
+    browsers: value.browsers.map(({ id, name, method, synchronised, state, altered, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
+      // Only a clear no is one.
+      ({ id, name: plainLine(name, 80), method, synchronised, state, altered: altered !== false, enrolledAt, connectedAt, usedAt, removedAt, tries })),
     events: Array.isArray(value.events) ? value.events.filter(isEvent).map(({ at, event, browser }) => ({ at, event, browser })) : null
   };
 }

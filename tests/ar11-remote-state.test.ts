@@ -13,7 +13,7 @@ import { Permit, permitName } from "../src/dashboard/remote/permit.js";
 import { keptEvents, keptRemoved, RemoteRecords, type Browser } from "../src/dashboard/remote/records.js";
 import type { Removed } from "../src/dashboard/remote/state.js";
 import { entryNames, knockOf, pinSealHolds, pinSealOf, sealHolds, sealInput, sealOf } from "../src/dashboard/remote/secrets.js";
-import { addresses, id, keyOf, minute, names, ready, self, world, type Place, type World } from "./ar11-remote-kit.js";
+import { addresses, id, keyOf, minute, names, ready, self, loose, world, type Place, type World } from "./ar11-remote-kit.js";
 
 const both = [id(1), id(2)];
 const ok = { ok: true };
@@ -109,6 +109,9 @@ test("the seal of the pin covers the same without the epoch and the proof, and t
   for (const change of [{ id: id(2) }, { name: "x" }, { name: "Phone1", enrolledAt: 0 }, { enrolledAt: 2 }]) {
     assert.equal(pinSealHolds(pin, page, 3, { ...row, ...change }), false, JSON.stringify(change));
   }
+  // The same characters, cut at another place.
+  const cut = (name: string, enrolledAt: number) => pinSealOf(pin, page, 3, { ...row, name, enrolledAt });
+  assert.notEqual(cut("Phone", 12), cut("Phone1", 2));
   assert.equal(pinSealHolds(pin, page + ":444", 3, row), false);
   assert.equal(pinSealHolds(pin, page, 4, row), false);
   assert.equal(pinSealHolds(access, page, 3, row), false);
@@ -1504,6 +1507,161 @@ test("a name or a date that was edited puts its browser out at the next start, a
     closed(back);
     back.db.close();
   }
+});
+
+test("two rows with one id are damaged whatever their order, and nobody is let back in by either", async t => {
+  for (const date of ["enrolledAt+500", "enrolledAt-500", "enrolledAt"]) for (const way of ["revoked", "on"]) {
+    const of = await ready(t), what = `${way} ${date}`;
+    if (way === "revoked") await revoked(of);
+    loose(of, `name='My new phone', key='${"ab".repeat(32)}', enrolledAt=${date}`);
+    assert.deepEqual(await of.restart(), no("damaged"), what);
+    assert.deepEqual([of.state.damaged, of.state.open, of.state.browsers().map(row => row.id)], ["rows", false, [id(2)]], what);
+    for (const chosen of [[id(1)], [id(2)], []]) assert.deepEqual(await of.state.letBackIn(chosen), no("damaged"), what);
+    assert.deepEqual([await of.state.rename(id(1), "Mine"), await of.state.check()], [no("damaged"), no("damaged")], what);
+    assert.deepEqual(of.inside(), [], what);
+    // A revoke clears it. Neither of the two is there then, and the pin of that id goes.
+    of.state.revoke();
+    await of.idle();
+    assert.deepEqual([await of.restart(), of.state.damaged, of.state.browsers().map(row => row.id)], [ok, null, [id(2)]], what);
+    assert.equal(of.vault.has(names.pin(id(1))), false, what);
+    assert.deepEqual([await of.state.letBackIn([id(2)]), await of.restart(), of.inside()], [ok, ok, [id(2)]], what);
+    of.db.close();
+  }
+  // The same without its rules, and with no row twice, is no reason.
+  const same = await ready(t);
+  loose(same);
+  assert.deepEqual([await same.restart(), same.inside()], [ok, both]);
+});
+
+test("a method or a state that is none counts as damaged, and nothing throws", async t => {
+  for (const change of ["method=''", "method='other'", "method=x'70'", "method=NULL", "state=''", "state='other'", "state=NULL", "state=x'61'"]) for (const way of ["revoked", "on"]) {
+    const of = await ready(t);
+    if (way === "revoked") await revoked(of);
+    loose(of);
+    edit(change)(of);
+    assert.deepEqual(await of.restart(), no("damaged"), change);
+    assert.deepEqual([of.state.damaged, of.state.open, await of.state.rename(id(1), "Mine"), await of.state.letBackIn([])], ["rows", false, no("damaged"), no("damaged")], change);
+    of.state.revoke();
+    await of.idle();
+    assert.deepEqual([await of.state.letBackIn([id(2)]), of.inside()], [ok, [id(2)]], change);
+    of.db.close();
+  }
+});
+
+const alterations = (of: World) => of.state.log().filter(({ event }) => event === "altered");
+const marked = (of: World) => both.filter(browser => of.state.altered(browser));
+
+test("a check marks each suspended row that was edited, without letting anybody in, and the log says it once", async t => {
+  for (const change of ["name='New'", "enrolledAt=5", "key='ff'", "pinSeal=''"]) {
+    const of = await ready(t);
+    await revoked(of);
+    edit(change)(of);
+    await of.restart();
+    // The start reads no pin after a revoke.
+    assert.deepEqual([marked(of), alterations(of)], [[], []], change);
+    of.calls.length = 0;
+    const before = [of.self().epoch, of.self().mode, of.rows()];
+    for (let time = 0; time < 3; time++) assert.deepEqual(await of.state.check(), { ok: true, right: [id(2)], missing: [] }, change);
+    assert.deepEqual([marked(of), alterations(of)], [[id(1)], [{ at: of.clock.now, event: "altered", browser: id(1) }]], change);
+    assert.deepEqual(of.calls, Array.from({ length: 3 }, () => both.map(browser => `get ${names.pin(browser)}`)).flat());
+    closed(of);
+    assert.deepEqual([of.self().epoch, of.self().mode, of.rows()], before, change);
+    // A refused way back adds no second one, and after a restart it is found once more.
+    assert.deepEqual([await of.state.letBackIn(both), alterations(of).length], [altered(1), 1], change);
+    await of.restart();
+    await of.state.check();
+    assert.deepEqual([marked(of), alterations(of).length], [[id(1)], 2], change);
+    await of.state.remove(id(1));
+    assert.deepEqual(marked(of), [], change);
+    of.db.close();
+  }
+  const whole = await ready(t);
+  await revoked(whole);
+  const before = whole.dump();
+  assert.deepEqual([await whole.state.check(), marked(whole), whole.dump()], [{ ok: true, right: both, missing: [] }, [], before]);
+});
+
+test("every opening and every refused way back marks an edited row and logs it once", async t => {
+  const one = (of: World, what: string) => assert.deepEqual([marked(of), alterations(of).map(({ browser }) => browser)], [[id(1)], [id(1)]], what);
+  const start = await ready(t);
+  edit("name='New'")(start);
+  assert.deepEqual([await start.restart(), start.inside()], [ok, [id(2)]]);
+  one(start, "start");
+  assert.deepEqual([await start.state.letBackOne(id(1)), await start.state.rename(id(1), "Mine"), await start.state.check()], [altered(1), altered(1), { ok: true, right: [], missing: [] }]);
+  one(start, "afterwards");
+  const off = await ready(t, 2, false);
+  edit("enrolledAt=5")(off);
+  off.abandon();
+  off.open();
+  assert.deepEqual([await off.state.start(), marked(off)], [ok, []]);
+  assert.deepEqual([await off.state.turnOn(), off.inside()], [ok, [id(2)]]);
+  one(off, "turnOn");
+  for (const way of ["letBackIn", "rename"] as const) {
+    const back = await ready(t);
+    await revoked(back);
+    edit("name='New'")(back);
+    await back.restart();
+    assert.deepEqual(await (way === "rename" ? back.state.rename(id(1), "Mine") : back.state.letBackIn(both)), altered(1));
+    // A refused name writes nothing. The next write says it, at the latest at the stop.
+    assert.deepEqual([marked(back), alterations(back).length], [[id(1)], way === "rename" ? 0 : 1], way);
+    await back.state.stop();
+    one(back, way);
+  }
+});
+
+test("a check that cannot read the store says so and calls nobody right", async t => {
+  const of = await ready(t);
+  await revoked(of);
+  edit("name='New'")(of);
+  await of.restart();
+  of.failing.add("store");
+  of.calls.length = 0;
+  assert.deepEqual([await of.state.check(), of.calls.length], [no("store_locked"), 1]);
+  of.failing.clear();
+  of.hasStore = false;
+  assert.deepEqual([await of.state.check(), of.calls.length], [no("no_store"), 1]);
+  of.hasStore = true;
+  // What was found before the store stopped answering stays.
+  const held = of.hold(2), half = of.state.check();
+  await held.arrived;
+  held.release(true);
+  assert.deepEqual([await half, marked(of), alterations(of).length], [no("store_locked"), [id(1)], 1]);
+  of.vault.delete(names.pin(id(2)));
+  assert.deepEqual(await of.state.check(), { ok: true, right: [], missing: [id(2)] });
+  await of.state.stop();
+  assert.deepEqual(await of.state.check(), no("stopped"));
+  const none = world(t);
+  assert.deepEqual(await none.open().check(), no("not_set_up"));
+});
+
+test("a check says nothing of a browser that changed while it waited", async t => {
+  const of = await ready(t);
+  await revoked(of);
+  const first = of.hold(), late = of.state.check();
+  await first.arrived;
+  const removal = of.state.remove(id(1));
+  first.release();
+  assert.deepEqual([await late, marked(of), alterations(of)], [{ ok: true, right: [id(2)], missing: [] }, [], []]);
+  await removal;
+  await of.state.letBackIn([]);
+  const second = of.hold(), old = of.state.check();
+  await second.arrived;
+  of.state.revoke();
+  second.release();
+  assert.deepEqual(await old, no("changed"));
+  await of.idle();
+});
+
+test("without a store a new name says so and not that the pin is missing", async t => {
+  const of = await ready(t);
+  await revoked(of);
+  of.hasStore = false;
+  of.calls.length = 0;
+  assert.deepEqual([await of.state.rename(id(1), "Mine"), of.calls], [no("no_store"), []]);
+  // While the browser is in, its pin is here and no store is needed.
+  const on = await ready(t);
+  on.hasStore = false;
+  assert.deepEqual(await on.state.rename(id(1), "Mine"), ok);
 });
 
 test("a new name gets a new seal, with the pin that is here or the one from the store", async t => {

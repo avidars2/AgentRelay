@@ -35,10 +35,15 @@ there, and so are these parts of the next three:
   As built since then: the name of a browser and the date of its enrolment are under its
   second seal, because the operator chooses by them whom to let back in. An entry whose name
   or date was edited does not get in any more, like one with an edited key. A new name is
-  sealed again, and only over an entry that is whole. Two limits stay. Somebody with an old
-  copy of an entry from before a new name can bring the old name of that same browser back.
+  sealed again, and only over an entry that is whole. Two limits stay. Somebody
+  who has the old name of a browser with the seal that belonged to it can bring that name back.
+  No whole old entry is needed for that, and a revoke in between does not prevent it. So a lost
+  browser is to be removed and not only renamed.
   The last connection, the last use and the state of a browser are not sealed, because they
   change without the operator, so "Let back in" does not show them to choose by.
+  An entry that was changed is marked, and the log says so. That shows when access starts, and when
+  "Let back in" opens, because then each suspended entry is held against its key before anybody is
+  shown.
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The full view that the owner chose
   afterwards is there too, with the switch for the stricter one. The page at the machine

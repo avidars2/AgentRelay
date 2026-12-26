@@ -13,7 +13,7 @@ import type { Channel } from "../src/dashboard/host/channels.js";
 import { addressesOf } from "../src/dashboard/remote/address.js";
 import { createLocalRemote } from "../src/dashboard/remote/local.js";
 import type { Addresses } from "../src/dashboard/remote/records.js";
-import { addresses, id, names, ready, world, type World } from "./ar11-remote-kit.js";
+import { addresses, id, loose, names, ready, world, type World } from "./ar11-remote-kit.js";
 import { call, json, openTab, parked, signIn, start, turn } from "./ar4-host-support.js";
 import { plainDoor } from "./ar11-remote-plain.js";
 
@@ -65,7 +65,7 @@ async function bare(t: TestContext, of: World) {
 const enrolment = "0".repeat(32);
 const everything: { [K in RemoteDo]: RemoteAsk<K> } = {
   set_up: { do: "set_up", addresses: moved }, change_addresses: { do: "change_addresses", addresses: moved },
-  on: { do: "on" }, off: { do: "off" }, start: { do: "start" }, revoke: { do: "revoke" }, start_over: { do: "start_over" }, delete_old: { do: "delete_old" },
+  on: { do: "on" }, off: { do: "off" }, start: { do: "start" }, revoke: { do: "revoke" }, start_over: { do: "start_over" }, delete_old: { do: "delete_old" }, check: { do: "check" },
   set_password: { do: "set_password", password: newWords }, remove_password: { do: "remove_password" },
   let_back_in: { do: "let_back_in", epoch: 1, browsers: both }, let_back_one: { do: "let_back_one", epoch: 1, browser: id(1) },
   remove: { do: "remove", browser: id(1) }, rename: { do: "rename", browser: id(1), name: "Taken over" },
@@ -243,7 +243,7 @@ test("the list has no key, no seal and no passkey, and each browser is renamed, 
   setLink("refused");
   const seen = await at.read();
   assert.equal(seen.link, "refused");
-  assert.deepEqual(seen.browsers.map(row => Object.keys(row).sort()), both.map(() => ["connectedAt", "enrolledAt", "id", "method", "name", "removedAt", "state", "synchronised", "tries", "usedAt"]));
+  assert.deepEqual(seen.browsers.map(row => Object.keys(row).sort()), both.map(() => ["altered", "connectedAt", "enrolledAt", "id", "method", "name", "removedAt", "state", "synchronised", "tries", "usedAt"]));
   assert.deepEqual(seen.browsers.map(({ id, method, synchronised }) => [id, method, synchronised]), [[id(1), "passkey", true], [id(2), "password", false]]);
   const rows = of.state.browsers();
   for (const secret of [...of.vault.values(), ...rows.flatMap(row => [row.key, row.seal, row.pinSeal, row.passkey?.id, row.passkey?.key, row.passkey?.user])]) {
@@ -262,6 +262,39 @@ test("the list has no key, no seal and no passkey, and each browser is renamed, 
   await at.ask({ do: "set_password", password: newWords });
   assert.deepEqual(await at.answer({ do: "let_back_one", epoch: 1, browser: id(2) }), ok);
   assert.deepEqual(of.inside(), [id(2)]);
+});
+
+test("two rows with one id: the page is told that it is damaged, and lets back in nobody by the new name", async t => {
+  const { of, at } = await full(t);
+  await at.ask({ do: "revoke" });
+  loose(of, "name='My new phone', enrolledAt=enrolledAt+500");
+  await of.restart();
+  const seen = await at.read();
+  assert.deepEqual([seen.damaged, seen.open, seen.browsers.some(row => row.id === id(1))], ["rows", false, false]);
+  for (const browsers of [[id(1)], both, []]) {
+    const back = await at.ask({ do: "let_back_in", epoch: seen.epoch, browsers });
+    assert.deepEqual([back.answer, back.now.open, back.now.damaged], [no("damaged"), false, "rows"]);
+  }
+  assert.deepEqual([await at.answer({ do: "check" }), of.inside()], [no("damaged"), []]);
+});
+
+test("the check marks an edited entry in the list before anybody is chosen, and names nothing of the store", async t => {
+  const { of, at } = await full(t);
+  const { epoch } = (await at.ask({ do: "revoke" })).now;
+  of.db.exec(`UPDATE dash_remote_browsers SET name='Admin phone' WHERE id='${id(1)}'`);
+  await of.restart();
+  const marks = (now: RemoteAccess) => now.browsers.map(row => [row.name, row.altered]);
+  const other = (await at.read()).browsers[1]!.name;
+  assert.deepEqual(marks(await at.read()), [["Admin phone", false], [other, false]]);
+  const checked = await at.ask({ do: "check" });
+  assert.deepEqual([checked.answer, marks(checked.now), checked.now.open], [{ ok: true, right: [id(2)], missing: [] }, [["Admin phone", true], [other, false]], false]);
+  assert.deepEqual(marks(await at.read()), marks(checked.now));
+  assert.deepEqual(checked.now.events!.at(-1), { at: checked.now.events!.at(-1)!.at, event: "altered", browser: id(1) });
+  for (const secret of of.vault.values()) assert.ok(!JSON.stringify(checked).includes(secret));
+  await at.ask({ do: "check" });
+  assert.equal((await at.read()).events!.filter(({ event }) => event === "altered").length, 1);
+  assert.deepEqual(await at.answer({ do: "let_back_in", epoch, browsers: [id(1)] }), no("altered", { browser: id(1) }));
+  assert.equal((await at.ask({ do: "remove", browser: id(1) })).now.browsers.find(row => row.id === id(1))!.altered, false);
 });
 
 test("a return is for the revoke that the page has shown, and not for a later one", async t => {
@@ -765,7 +798,7 @@ test("only local.ts calls what checks nothing itself, and only the route of the 
     assert.deepEqual(calling(new RegExp(`\\b${name}\\b`)), [local], name);
   }
   // Words that other parts use too. Here the object is named.
-  for (const [name, more] of [["remove", []], ["rename", []], ["revoke", ["dashboard/remote/revoke.ts"]], ["lock", []]] as const) {
+  for (const [name, more] of [["check", []], ["remove", []], ["rename", []], ["revoke", ["dashboard/remote/revoke.ts"]], ["lock", []]] as const) {
     assert.deepEqual(calling(new RegExp(`\\bstate\\s*\\??\\.\\s*${name}\\b`)), name === "lock" ? [] : [local, ...more], name);
   }
   assert.deepEqual(calling(/\benrolments\s*\??\.\s*(start|show|confirm|cancel)\b/), [local]);

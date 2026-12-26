@@ -6,7 +6,7 @@ const now = (more: Partial<RemoteAccess> = {}): RemoteAccess => ({
   mode: "on", open: true, epoch: 1, damaged: null, unsaved: false, folderSyncs: true, undeleted: [], deleting: [], store: true,
   addresses: { page: "https://agents.example.com", relayAddress: "wss://agents.example.com", way: "alone" }, link: "connected", workspace: "id",
   password: { set: false, works: false }, mostBrowsers: 8, events: [],
-  browsers: [{ id: "1", name: "Phone", method: "passkey", synchronised: true, state: "active", enrolledAt: 1, connectedAt: null, usedAt: null, removedAt: null, tries: 0 }], ...more
+  browsers: [{ id: "1", name: "Phone", method: "passkey", synchronised: true, state: "active", altered: false, enrolledAt: 1, connectedAt: null, usedAt: null, removedAt: null, tries: 0 }], ...more
 });
 type Waiting = { wanted: RemoteRequest | undefined; answer(status: number, body: unknown): Promise<void> };
 function world() {
@@ -29,6 +29,16 @@ test("only the known fields go on, as copies", async () => {
   expect(kept.events).toEqual([{ at: 5, event: "enrolled", browser: "1" }]);
   for (const field of ["addresses", "password", "browsers", "undeleted", "deleting", "events"] as const) expect(kept[field], field).not.toBe(given[field]);
   expect(kept).not.toBe(given);
+});
+
+test("only a clear no says that an entry was not changed", async () => {
+  const [row] = now().browsers;
+  for (const [altered, is] of [[false, false], [true, true], [undefined, true], [null, true], ["false", true]]) {
+    const { calls, store } = world(), read = store.read();
+    await calls[0]!.answer(200, { ...now(), browsers: [{ ...row, altered }] });
+    await read;
+    expect(store.state().now!.browsers[0]!.altered, String(altered)).toBe(is);
+  }
 });
 
 test("of an event only the time, the kind and the browser go on, whatever else it carries", async () => {

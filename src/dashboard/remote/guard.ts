@@ -33,6 +33,8 @@ import type { Browser, Mode } from "./records.js";
 //     began before it, and not over what the operator does at the machine after it. Its
 //     repeat is bound to its epoch, that of a removal to its browser.
 // 17  A new name of a browser that is not in: the store, to read its pin. The old name stays.
+// 18  Looking whether the rows of suspended browsers were altered: the store, to read their pins.
+//     Only the log is written. What was found before stays.
 //
 // All of them are built in this folder.
 
