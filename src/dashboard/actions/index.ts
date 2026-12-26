@@ -112,6 +112,8 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   // a start reads the freeze, the waiting time and the holders of the roles anyway.
   // goesOn: it only starts the chains again, for this agent or for nobody in particular.
   const owed = new Map<string, Effect>();
+  // Whether the last stored freeze or resume came from a remote browser.
+  let lastFromAfar = false;
 
   function capabilities() {
     const yes: Capability = { available: true };
@@ -227,11 +229,13 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   // A freeze, the waiting time and a role then go by what is stored. Chains have nothing
   // stored to go by, so forgive() drops what a later action has overtaken.
   // A resume from a remote browser starts no chain again that a limit has stopped. A freeze
-  // from there says so too, because its repeat can turn out as a resume.
+  // from there says so too, because its repeat can turn out as a resume. The same for a
+  // repeat at the machine, when the last one that was stored came from there. Both are asked:
+  // a free repeat from there must never finish a resume of the machine that starts chains.
   function effectOf(intent: Local, primary: Done["primary"]): Effect | null {
     const fromAfar = intent.operationId.startsWith("relay:");
     switch (intent.kind) {
-      case "freeze": return { run: () => messages?.freeze(isFrozen.get()!.frozen !== 0, ...fromAfar ? [true] : []) };
+      case "freeze": return { run: () => messages?.freeze(isFrozen.get()!.frozen !== 0, ...fromAfar || lastFromAfar ? [true] : []) };
       // The operator takes part again: agents may write to each other from the start.
       case "chain_resume": return { run: () => messages!.letGoOn!(), goesOn: null };
       case "pause": return intent.paused || fromAfar ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
@@ -273,6 +277,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     // without the operator start all chains.
     if (intent.kind === "freeze" || (intent.kind === "unattended" && intent.hours !== null)) forgive();
     if (intent.kind === "revoke" || (intent.kind === "pause" && intent.paused)) forgive(intent.agentId);
+    if (intent.kind === "freeze") lastFromAfar = intent.operationId.startsWith("relay:");
     const summary = done.summary + follow(intent.operationId, effectOf(intent, done.primary));
     tell(() => options.invalidate());
     return confirmed(intent, summary, false);

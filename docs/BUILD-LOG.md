@@ -1732,3 +1732,34 @@ The page does not know yet that a role whose holder has ended counts as held by 
 message free, and the service refuses it. That line is in the part of the shared file that step 2 changes.
 
 Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 3: the fixes after the review
+
+Scope: the review of `ab3110f` and a second reading by another model, on the same branch.
+
+- Messages from a remote browser have places of their own: ten may wait for one agent, from all remote
+  browsers together. Before, they shared the 50 places of the machine. Whoever held the phone could fill
+  those without a proof, and then a message at the machine failed and woke nobody. Ten is the number that
+  the operator's other computers have, because this is also the operator away from the machine.
+- A freeze at the machine that the message service did not follow could start stopped chains when it was
+  repeated after a resume from a remote browser. Now the chains stay stopped when the last freeze or
+  resume came from there. They also stay stopped when the repeated action itself came from there, so
+  a free repeat never finishes a resume of the machine.
+- New tests use ids as the page makes them. They also cover an answer, a message that asks for a receipt,
+  one with a task, one to a role at a wake limit, a group of three and a repeat without a receipt.
+
+After a fault in the store, a resume at the machine can read "Resumed work" while the chains stay stopped,
+because a repeat from a remote browser finished it. The page still shows those chains. A message at the
+machine, a resume of one agent, a freeze and a resume, or "Let them go on" starts them.
+
+A message that the operator wrote at the machine keeps its power to lift limits while it waits, also when
+a resume from a remote browser lets it go. It is his own message, and that resume costs a proof.
+
+Checks: both typechecks pass and all 577 `ar11` tests. 29 files on messages, chains, limits, waking and
+other computers, run one at a time, pass with 612 of 612. In the run of the dashboard's unit tests 1,235
+of 1,236 passed. The one that failed, "a change arrives as a delta, and a gap is closed with a fresh view",
+did not find its text in time. Its file alone passes, 22 of 22, and no page has changed. 53 planted faults
+were each caught, one of them only after a test was corrected. Not run after these fixes: the full root
+suite. It follows once step 2 is merged. Also not run: a browser, a real passkey, the browser checks, Windows.
+
+Next permitted step: merge step 2 into this branch, then the full root suite.

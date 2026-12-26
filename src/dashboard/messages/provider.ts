@@ -473,19 +473,21 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // The operator, the agents and the copies for the orchestrator have places of
   // their own, so nobody can take the last place of another. One agent gets only
-  // a part of those for agents and for copies.
-  function isFull(agent: string, sender: string, copy: number, own = false) {
+  // a part of those for agents and for copies. What the operator writes away from this
+  // machine has places apart: ten from other computers of his, and ten from remote
+  // browsers, because there it is the same person, not at the machine.
+  function isFull(agent: string, sender: string, copy: number, away: "own" | "afar" | null = null) {
     const open = store.open(agent, sender);
-    if (own) return open.own >= bounds.own;
+    if (away) return open[away] >= bounds.own;
     if (copy) return open.copies >= bounds.waiting || open.senderCopies >= chains.limit("unread");
     if (sender === "operator") return open.operator >= bounds.waiting;
     return open.agents >= bounds.waiting || open.sender >= chains.limit("unread");
   }
 
-  function plan(agent: string, sender: string, role: Role | null, copy: number, own: boolean): Pick<DeliveryRow, "state" | "reason"> {
+  function plan(agent: string, sender: string, role: Role | null, copy: number, away: "own" | "afar" | null): Pick<DeliveryRow, "state" | "reason"> {
     // The service itself is the inbox of the operator.
     if (agent === "operator") return { state: "delivered", reason: null };
-    if (isFull(agent, sender, copy, own)) return { state: "failed", reason: copy ? reasons.crowdedCopy : reasons.crowded };
+    if (isFull(agent, sender, copy, away)) return { state: "failed", reason: copy ? reasons.crowdedCopy : reasons.crowded };
     // A text for a role goes to its primary, so only the route of that one counts.
     const refusal = (role === null || primary(role) === agent ? transport.refusal(agent) : null)
       ?? transport.senderRefusal(sender, agent);
@@ -503,12 +505,12 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     const copied = lead !== null && lead !== sender && !recipients.includes(lead)
       && recipients.some(agent => agent !== "operator");
     const role = message.to.kind === "role" ? message.to.role : null;
-    const own = originOf(operation) !== null;
+    const away = originOf(operation) !== null ? "own" : isFromAfar(operation) ? "afar" : null;
     const targets = [...recipients.map(agent => ({ agent, copy: 0 })), ...copied ? [{ agent: lead, copy: 1 }] : [],
       ...back === null ? [] : [{ agent: operatorAt(back), copy: 0 }]]
       .map(target => ({ ...target, ...recordOnly && target.agent !== "operator"
         ? { state: "withdrawn" as const, reason: reasons.recorded }
-        : plan(target.agent, sender, target.copy ? "orchestrator" : role, target.copy, own) }));
+        : plan(target.agent, sender, target.copy ? "orchestrator" : role, target.copy, away) }));
     return { message, operation, digest, targets, leads: lead === sender, depth, ageMs, confirmed };
   }
 
@@ -741,7 +743,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       const message = parse(posted, { operationId: id, sender: "operator", kind: "instruction", to: { kind: "agent", id: reader }, text,
         taskId: null, replyTo, ackRequested }, "The message");
       return take(message, () => {
-        if (isFull(reader, "operator", 0, true)) throw new TextRefused("reader_full", reasons.crowded);
+        if (isFull(reader, "operator", 0, "own")) throw new TextRefused("reader_full", reasons.crowded);
         return [reader];
       }, ownOperation(machine, id), { carried: { ageMs, heard: none, reported: 0 }, mayRestart });
     },
