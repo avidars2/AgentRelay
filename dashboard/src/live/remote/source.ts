@@ -10,7 +10,7 @@ import type { Clocks, Ending, Timers } from "../contracts/ends.js";
 import { limits, protocolVersion, type ClientFrame, type ReplyFrame, type RequestFrame, type ServerFrame } from "../contracts/wire.js";
 import { openBrowserEnd, type BrowserEnd, type Said } from "./channel.js";
 import { bytesOf, readRecord, type BrowserRecord, type Found } from "./keys.js";
-import { relayId } from "./proof.js";
+import { relayId, type Attempts } from "./proof.js";
 import type { Bytes } from "./seal.js";
 
 export const remoteTiming = {
@@ -179,6 +179,8 @@ export type AccountListener = {
   frame(frame: AccountFrame, line: AccountLine): void;
   // A sealed goodbye. "stay": the page connects again only when the operator asks for it.
   goodbye(reason: (typeof byeReasons)[number]): "again" | "stay";
+  // It sends actions too, so both sides know what may have happened.
+  readonly attempts?: Attempts;
 };
 // The answer to a covered action. outcome is as careful as that of submit(). refused: the service said this about
 // this attempt and did nothing, also where outcome is unknown because of an attempt before it.
@@ -292,10 +294,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
   let step = 0;
   let failures = 0;
   let slow = 0;
-  // Each operation with an attempt that is open or may have happened, by its name for the relay.
-  // marked: one may have happened, or a second one began. Only the service's own answer to the
-  // operation takes a marked one out.
-  const operations = new Map<string, { marked: boolean }>();
+  const operations: Attempts = listener?.attempts ?? new Map();
 
   const now = (): Moment => [clocks.wall(), clocks.steady()];
   // As in the channel: the larger of both clocks, and one without a number has gone too far.

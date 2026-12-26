@@ -510,6 +510,10 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
       return (agent, message) => (woken ??= own.woken()).has(message) || !store.fresh(agent, [message], ["refused"]).length;
     },
 
+    // As they are stored now. Null: nothing here wakes this agent.
+    settingOf: (agent: string) => kinds.of(agent) === "client" ? store.setting(agent) : null,
+    totalPerHour: () => store.total(clock()).perHour,
+
     // For the view.
     waking: (): Waking => ({ enabled: store.all(), perHour: wakeLimits.first, mostPerHour: wakeLimits.most, total: store.total(clock()),
       inboxHold: { minutes: store.hold(), least: holdLimits.least, most: holdLimits.most },

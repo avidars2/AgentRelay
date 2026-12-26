@@ -264,6 +264,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       case "pause": return intent.paused || fromAfar ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
       case "text_wait": return { run: () => messages!.followTextWait!() };
       case "remote_view": return { run: () => shown!.changed(), note: remoteViewNotFollowed };
+      case "remote_minutes": return { run: () => proofTime!.changed?.() };
       default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
     }
   }

@@ -6,9 +6,9 @@ import type { Connection, Intent, Outcome } from "../../contracts.js";
 import { ageMs, earlyTexts, type WindowFrame } from "../contracts/channel.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
 import { limits } from "../contracts/wire.js";
-import { bytesOf } from "./keys.js";
-import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf } from "./proof.js";
-import { remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener } from "./source.js";
+import { bytesOf, readRecord } from "./keys.js";
+import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Attempts } from "./proof.js";
+import { openRemote, remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener, type Outside, type RemoteSource, type RemoteStore } from "./source.js";
 
 export const accountTiming = {
   // The service lets a request live so long. It is counted from the moment in which the page asked, which is
@@ -173,7 +173,9 @@ type Given = { ref: string; key: string; line: AccountLine; at: Moment; challeng
 // The one text of this account that has no answer yet. A refusal names no request.
 type Open = { said: NonNullable<ReturnType<AccountLine["say"]>>; timer: unknown } & (
   | { kind: "begin"; ask: Ask; at: Moment }
-  | { kind: "prove"; text: string | null; ref: string; pressed: number; tell(result: Told): void }
+  // attempt: its action in the memory. first: it was not in there before. late: the operator has been told
+  // that nobody knows, so an answer that comes now does not reach him.
+  | { kind: "prove"; text: string | null; attempt: { marked: boolean }; first: boolean; late: boolean; ref: string; pressed: number; tell(result: Told): void }
   | { kind: "sign_out"; tell(result: SignedOut): void }
 );
 
@@ -213,8 +215,7 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
   let open: Open | null = null;
   let held: (SignInState & { now: Request<Told> | null; timer: unknown }) | null = null;
   let rounds = 0;
-  // Actions of which an attempt may have happened. Only the service's own answer takes one out.
-  const doubtful = new Set<string>();
+  const attempts: Attempts = new Map();
 
   const now = (): Moment => [clocks.wall(), clocks.steady()];
   // The larger of both clocks, and one without a number has gone too far.
@@ -296,14 +297,28 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
     }
     answered();
     if (was.kind === "begin") was.ask.step = "waiting";
+    else if (was.kind === "prove") neverLeft(was, "not_sent");
     else was.tell(untouched("not_sent"));
     ask();
   }
   // A proof left, and nobody knows what came of it.
-  function unanswered({ text, pressed, tell: say }: Open & { kind: "prove" }, why: Why, start: string) {
+  function unanswered(was: Open & { kind: "prove" }, why: Why, start: string) {
+    const { text, pressed, tell: say } = was;
     if (text === null) return say(untouched(why));
-    doubtful.add(operationOf(text));
+    was.late = was.attempt.marked = true;
     say({ status: "unknown", message: `${start} ${remoteText.until(timeOf(pressed + ageMs))}` });
+  }
+
+  function neverLeft({ text, attempt, first, tell: say }: Open & { kind: "prove" }, why: Why) {
+    if (text !== null && first && !attempt.marked) attempts.delete(operationOf(text));
+    say(untouched(why));
+  }
+  // What the service said about a proven action, and what is known of the action from then on.
+  function settle({ text, attempt, late: unheard, tell: say }: Open & { kind: "prove" }, outcome: Outcome) {
+    const operation = operationOf(text!);
+    if (outcome.status === "unknown") attempt.marked = true;
+    else if (!unheard && attempts.get(operation) === attempt) attempts.delete(operation);
+    say(outcome);
   }
 
   function onChallenge(frame: AccountFrame) {
@@ -387,7 +402,12 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
     const pressed = clocks.wall(), said = line.say(text);
     // Too much waits just now, or the connection is over. The source does not say which.
     if (!said) return say(untouched("not_sent"));
-    begin({ kind: "prove", text: mine.text, ref, pressed, said, timer: undefined, tell: say });
+    // From here on it may happen.
+    const operation = mine.text === null ? null : operationOf(mine.text), known = operation === null ? undefined : attempts.get(operation);
+    const attempt = known ?? { marked: false };
+    if (known) known.marked = true;
+    else if (operation !== null) attempts.set(operation, attempt);
+    begin({ kind: "prove", text: mine.text, attempt, first: !known, late: false, ref, pressed, said, timer: undefined, tell: say });
   }
 
   // --- The sign-in of the locked page ---
@@ -489,11 +509,10 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
     const { message } = fields(body);
     if (typeof message !== "string" || !open || open.kind === "sign_out") return wrong();
     const was = answered() as Exclude<Open, { kind: "sign_out" }>, text = was.kind === "begin" ? was.ask.text : was.text;
-    // It is about this attempt. An earlier one of the same action may still have happened.
-    const doubt = text !== null && doubtful.has(operationOf(text));
-    if (was.kind === "begin") answer(was.ask, { refused: doubt ? remoteText.uncertain : message });
+    // It is about this attempt. Another one of the same action may still have happened.
+    if (was.kind === "begin") answer(was.ask, { refused: text !== null && attempts.has(operationOf(text)) ? remoteText.uncertain : message });
     else if (text === null) was.tell({ status: "refused", message });
-    else was.tell(doubt ? { status: "unknown", message: remoteText.uncertain } : { status: "denied", code: "forbidden", message });
+    else settle(was, was.attempt.marked ? { status: "unknown", message: remoteText.uncertain } : { status: "denied", code: "forbidden", message });
     ask();
   }
   // As submit() of the source reads the answer to an action without a proof.
@@ -510,15 +529,9 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
   function onProven(frame: AccountFrame) {
     if (open?.kind !== "prove" || frame.ref !== open.ref || (frame.type === "proved") !== (open.text === null)) return wrong();
     if (frame.type === "outcome" && !Number.isInteger(frame.status)) return wrong();
-    const { text, tell: say } = answered() as Open & { kind: "prove" };
-    if (text === null) say({ status: "proved" });
-    else {
-      const operation = operationOf(text);
-      const outcome = outcomeOf(frame.status as number, frame.body, doubtful.has(operation));
-      if (outcome.status === "unknown") doubtful.add(operation);
-      else doubtful.delete(operation);
-      say(outcome);
-    }
+    const was = answered() as Open & { kind: "prove" };
+    if (was.text === null) was.tell({ status: "proved" });
+    else settle(was, outcomeOf(frame.status as number, frame.body, was.attempt.marked));
     ask();
   }
 
@@ -530,7 +543,7 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
     const was = answered();
     if (was?.kind === "sign_out") was.tell(reason ? untouched("ended") : { status: "not_confirmed", message: accountText.sign_out });
     if (was?.kind === "prove") {
-      if (was.said.number === null) was.tell(untouched(why));
+      if (was.said.number === null) neverLeft(was, why);
       else unanswered(was, why, remoteText.cut);
     }
     if (stay) {
@@ -547,15 +560,16 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
 
   return {
     listener: {
+      attempts,
       frame(frame, line) {
         // Nothing counts before the account of its own connection.
         if (frame.type !== "account" && here?.key !== hexOf(line.hash)) return wrong();
-        // The source does not hand on "window" yet, so its type does not name it.
-        switch (frame.type as string) {
+        switch (frame.type) {
           case "account": onAccount(frame, line); break;
           case "prove_with": onChallenge(frame); break;
           case "refused": onRefused(frame); break;
           case "proved": case "outcome": onProven(frame); break;
+          // Before the outcome of the proof that opened it. The source has looked at its form.
           case "window": {
             const { value, until } = frame;
             if (open?.kind !== "prove" || open.text === null || !bytesOf(value) || !isTime(until)) return wrong();
@@ -605,4 +619,19 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
       drop(current, "ended");
     }
   };
+}
+
+// The source of a remote page with its account, so that a dialog can prove what it shows.
+export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {}, outside: Partial<AccountOutside> = {}): RemoteSource & Pick<Account, "proof"> {
+  const read = given.record ?? (timers => readRecord(indexedDB, timers));
+  let browser: string | null = null;
+  const account = openAccount({ browser: () => browser, forget: () => store.clear() }, outside);
+  const source = openRemote(store, account.listener, { ...given, async record(timers) {
+    const found = await read(timers);
+    browser = typeof found === "string" ? null : found.browser;
+    return found;
+  } });
+  // The first watcher, so the account knows of an end before any screen does.
+  source.watchConnection(account.connection);
+  return { ...source, proof: account.proof, close() { source.close(); account.close(); } };
 }
