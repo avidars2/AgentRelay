@@ -2669,3 +2669,34 @@ The short check of the changes found nothing more. With main and the page of a r
 pass, 2,281 of 2,281 root tests and 1,328 of 1,328 unit tests of the dashboard. The browser checks were not run again.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 5b: "Remote access" in Settings
+
+Scope: the page at the machine for setting up, on and off, the link, the workspace id, the addresses and the
+password. The shipped program does not join the route, so its Settings say "Not part of this version yet" and send
+nothing. The preview shows 22 invented situations.
+
+- The page draws only what the service last said. When no answer comes it says that nobody knows what happened, and
+  looks again. It also looks every ten seconds while it is in sight.
+- One line above every page at the machine tells of damage, of an end that is not saved, of an old key that was not
+  deleted and of a relay that refuses. It can be closed. It comes back after a reload if the problem is still there.
+- New addresses name every browser that goes, and ask first. After that only "Let back in" opens access, so the page
+  offers no "Turn on".
+- A password is typed twice and read once. Its fields are empty after each try, and no state of the page holds it.
+- "Start over" takes new addresses where the stored ones are missing or would not be taken today. Before, such a state
+  had no way out. Good stored addresses are never replaced this way, and new ones are checked before the first write.
+- The local source has one new member for the route. It keeps the proof of the session inside. The source of a
+  remote browser does not have it.
+
+The list of browsers, "Revoke all", "Let back in" and "Add a browser" are only named places. Steps 5c and 5d build them.
+
+One test of Settings changed its expectation: without remote access the group used to be absent, and now it says that
+it is not part of this version. The control check of the browser tests now types into password fields. These are
+the first ones in the dashboard, and it had only clicked them.
+
+Checks: both typechecks, 2,320 of 2,320 root tests, 1,356 of 1,356 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 47 planted faults in a copy were each caught, 11 of them for "Start over".
+
+Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
+
+Next permitted step: the review of step 5b.

@@ -47,7 +47,7 @@ const list = (page: Page): Promise<Control[]> => page.evaluate(selector => {
       key: `${place?.className} ${item.tagName} ${type} ${name}`,
       frame: !!item.closest(".shell-bar, nav[aria-label=Sections], .skip, .cc-strip"),
       kind: item instanceof HTMLAnchorElement ? item.origin === location.origin ? "link" as const : "outside" as const : item.tagName === "SELECT" ? "choice" as const : type === "range" ? "range" as const : type === "time" ? "time" as const
-        : item.tagName === "TEXTAREA" || ["text", "search"].includes(type) ? "text" as const : "press" as const,
+        : item.tagName === "TEXTAREA" || ["text", "search", "password"].includes(type) ? "text" as const : "press" as const,
       off: off ? reason.find(Boolean) ?? "" : null,
       chosen: item.hasAttribute("aria-current") && item.getAttribute("aria-current") !== "false" ||
         item.getAttribute("aria-pressed") === "true" || item.getAttribute("aria-selected") === "true" ||
@@ -95,11 +95,13 @@ async function press(target: Locator) {
   }
 }
 
+// The same for every field, also for one of a password. It is nobody's.
+const madeUp = "canyon";
 async function use(page: Page, control: Control) {
   const target = page.locator(`[data-probe="${control.index}"]`);
   // The skip link is only drawn while the keyboard is on it.
   if (control.kind === "link") return target.press("Enter");
-  if (control.kind === "text") return target.fill("canyon");
+  if (control.kind === "text") return target.fill(madeUp);
   if (control.kind === "time") return target.fill("03:15");
   if (control.kind === "range") {
     await target.press("ArrowLeft");

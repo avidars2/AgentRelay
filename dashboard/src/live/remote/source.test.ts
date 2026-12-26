@@ -1245,3 +1245,8 @@ test("a retry that is too large says nothing about the attempt before it", async
   await page.answer(200, done);
   expect(first.outcome).toEqual(done);
 });
+
+test("a remote browser has no way to the route of remote access at the machine", async () => {
+  const page = await online();
+  expect("remoteAccess" in page.source).toBe(false);
+});

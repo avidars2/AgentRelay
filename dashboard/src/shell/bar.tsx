@@ -10,6 +10,7 @@ import { findDesign, globalControls } from "../shared/registry";
 import { useWorkspace } from "../shared/workspace";
 import { Boundary } from "./boundary";
 import { reloadPage } from "./reload";
+import { RemoteLine } from "./remote-line";
 
 const connectionText = {
   connecting: "Connecting", online: "Connected", reconnecting: "Reconnecting",
@@ -76,6 +77,7 @@ export function ShellBar() {
       {live && <Session source={live} />}
     </div>
     <Stale />
+    <RemoteLine />
   </header>;
 }
 
