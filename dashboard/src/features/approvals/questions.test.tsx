@@ -401,3 +401,40 @@ test.each(["A", "B", "C", "D"])("design %s leads from its overview to the questi
   expect(await screen.findByRole("article", { name: /river\.png/ })).toBeVisible();
   expect(screen.getByRole("button", { name: "Allow once" })).toBeVisible();
 });
+
+test("a folder with a .git folder or with links says so, in the details and in the dialog", async () => {
+  const view = own(), { user, push } = await open(view);
+  const git = "A .git folder, with the history of the repository. The check for passwords and keys does not see into all of its files.";
+  await user.click(row(/a folder/));
+  for (const text of [git, "2 links or .git files. The other computer is told their names."]) expect(detail()).toHaveTextContent(text);
+  await press(user, "Allow once");
+  for (const text of [git, "2 links or .git files."]) expect(dialog()).toHaveTextContent(text);
+  await user.keyboard("{Escape}");
+  await push(next => { const question = get(next, maps); question.notSent = 1; delete question.git; });
+  expect(detail()).toHaveTextContent("1 link or .git file. The other computer is told its name.");
+  expect(detail()).not.toHaveTextContent("Goes along");
+  await push(next => { delete get(next, maps).notSent; });
+  expect(detail()).not.toHaveTextContent(".git file");
+});
+
+test("a folder with a .git folder is never added with the answer", async () => {
+  const view = own(), text = "You cannot add its folder with this answer. It holds a .git folder. Add it in the list of approved folders if you still want it.";
+  Object.assign(get(view, maps), { tierA: false, outside: 1, add: null, noAdd: "closed" });
+  const { user, push } = await open(view);
+  await user.click(row(/a folder/));
+  expect(detail()).toHaveTextContent(text);
+  // Also when a service offered it.
+  await push(next => { Object.assign(get(next, maps), { add: { path: "/work/example-game/maps", files: 26 }, noAdd: null }); });
+  expect(within(detail()).queryByRole("button", { name: "Allow and add the folder" })).toBeNull();
+  expect(detail()).toHaveTextContent(text);
+  await push(next => { delete get(next, maps).git; });
+  expect(within(detail()).getByRole("button", { name: "Allow and add the folder" })).toBeVisible();
+});
+
+test("a single file beside a .git folder is not told that its folder holds only a closed place", async () => {
+  const view = own();
+  Object.assign(get(view, river), { add: null, noAdd: "closed" });
+  const { user } = await open(view);
+  await user.click(row(/a file/));
+  expect(detail()).toHaveTextContent("This folder holds a .git folder or a place that is closed to AgentRelay. Add it in the list of approved folders if you still want it.");
+});

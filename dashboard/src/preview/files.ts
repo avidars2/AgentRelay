@@ -9,10 +9,6 @@ import { need, type State } from "./types";
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 const off: Capability = { available: false, reason: "Sending files is not connected to this workspace service." };
 export const noFiles = { folder_look: off, folder_add: off, folder_users: off, folder_secrets: off, folder_remove: off, transfer_allow: off, transfer_refuse: off, transfer_cancel: off, record_clear: off };
-// The preview has no received folder and no limit of transfers.
-const noReceiving: Capability = { available: false, reason: "Receiving files is not connected to this workspace service." };
-export const notReceiving = { receive_from: noReceiving, received_look: noReceiving, received_choose: noReceiving, received_check: noReceiving, received_reserve: noReceiving,
-  received_name: noReceiving, received_delete: noReceiving, folder_check: noReceiving, transfer_limit: noReceiving };
 
 const minute = 60_000;
 export const filesAt = (now: number): Required<Pick<WorkspaceView, "approvedFolders" | "folderLook" | "transferQuestions">> => ({
@@ -27,7 +23,7 @@ export const filesAt = (now: number): Required<Pick<WorkspaceView, "approvedFold
     state: "moved", lookedAt: now - 9 * minute, addedAt: now - 20_000 * minute, changedAt: now - 20_000 * minute, usedAt: now - 12_000 * minute },
   { id: "folder-notes", version: 1, path: "/work/usb-notes", users: { kind: "named", roles: [], agents: ["iris"] }, secrets: true,
     state: "away", lookedAt: now - 9 * minute, addedAt: now - 400 * minute, changedAt: now - 400 * minute, usedAt: null }],
-  folderLook: { id: "look-website", given: "/work/website", path: "/work/website", files: 212, bytes: 48_300_000, whole: true, closed: ["deploy/.ssh"], moreClosed: 0, at: now - 2 * minute },
+  folderLook: { id: "look-website", given: "/work/website", path: "/work/website", files: 212, bytes: 48_300_000, whole: true, closed: [".git", "deploy/.ssh"], moreClosed: 0, at: now - 2 * minute },
   transferQuestions: [{ id: "question-river", version: 1, state: "asked", kind: "file",
     places: [{ path: "/work/game-art/river.png", given: null, outside: "place", bytes: 2_400_000, modifiedAt: now - 70 * minute }], more: 0, outside: 1, tierA: false,
     files: 1, bytes: 2_400_000, modifiedAt: now - 70 * minute, leftOut: 0, from: "sable", role: "builder", to: "heron", machine: "mobile",
@@ -42,7 +38,7 @@ export const filesAt = (now: number): Required<Pick<WorkspaceView, "approvedFold
   // In an approved folder. Tier A asks all the same.
   { id: "question-maps", version: 1, state: "asked", kind: "folder",
     places: [{ path: "/work/example-game/maps", given: null, outside: null, bytes: 48_300_000, modifiedAt: now - 35 * minute }], more: 0, outside: 0, tierA: true,
-    files: 26, bytes: 48_300_000, modifiedAt: now - 35 * minute, leftOut: 1, from: "sable", role: "builder", to: "heron", machine: "mobile",
+    files: 26, bytes: 48_300_000, modifiedAt: now - 35 * minute, leftOut: 1, notSent: 2, git: true, from: "sable", role: "builder", to: "heron", machine: "mobile",
     reason: "These are the maps for the review.", add: null, noAdd: "tier", askedAt: now - minute, ends: now + askLimits.waits - minute },
   { id: "question-plan", version: 2, state: "allowed", kind: "file",
     places: [{ path: "/work/plans/canyon.md", given: null, outside: "place", bytes: 9_300, modifiedAt: now - 200 * minute }], more: 0, outside: 1, tierA: false,

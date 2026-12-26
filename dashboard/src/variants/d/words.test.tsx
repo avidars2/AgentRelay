@@ -196,8 +196,9 @@ const rows: Record<keyof typeof words, Row> = {
   seeAgent: ["overview", /^See agent$/, "Button. The item leads to an agent.", section("Agents")],
   seeMachine: ["overview", /^See machine$/, "Button. The item leads to a machine.", section("Machines")],
   seeMessage: ["overview", /^See message$/, "Button. The item leads to a message.", section("Messages")],
-  seeTransfer: ["overview", /^See transfer$/, "Button. The item leads to a transfer on the page Files.", section("Files")],
-  openNamed: ["overview", /^(Open task|Review|See agent|See machine|See message|See transfer): .+$/, "Full name of such a button.", strip(always)],
+  seeTransfer: ["overview", /^See transfer$/, "Button. The item leads to a transfer on the page Files.", strip(item => !!item.target.selection.transfer)],
+  openFiles: ["overview", /^Open Files$/, "Button. The item leads to the page Files and to no transfer.", strip(item => item.target.section === "Files" && !item.target.selection.transfer)],
+  openNamed: ["overview", /^(Open task|Review|See agent|See machine|See message|See transfer|Open Files): .+$/, "Full name of such a button.", strip(always)],
   assigned: ["overview", /\d+ open tasks? (is|are) assigned to .+\./, "Open tasks in the view with that agent, or an agent on that machine, as owner.", strip((item, { view }) => /^(offline|session|unresponsive):/.test(item.key) && view.tasks.some(task => isOpen(task) && (item.target.selection.machine ? owner(view, task.owner)?.machine === item.target.selection.machine : task.owner === item.target.selection.agent)))],
   directs: ["overview", /It directs \d+ open tasks?\.$/, "Open tasks in the view with that agent as origin and another owner.", strip((item, { view }) => /^(session|unresponsive):/.test(item.key) && view.tasks.some(task => isOpen(task) && task.origin === item.target.selection.agent && task.owner !== item.target.selection.agent))],
   lastWorking: ["overview", /^Last reported as working$/, "The task is running without a hold or an alert, and its owner is not reported as working on a connected machine.", labelled(words.lastWorking)],
@@ -333,6 +334,7 @@ const cases: Case[] = [
   { name: "unreadable times, unknown ids", history: source => paged(source, page => ({ ...page, entries: page.entries.map((entry, index) =>
     index === 0 ? { ...entry, at: 1e20, taskId: "gone" } : index === 1 ? { ...entry, category: "task", taskId: null } : entry) })) },
   { name: "nobody", change: view => { Object.assign(view, { agents: [], messages: [], tasks: [], approvals: [], machines: [] }); } },
+  { name: "received folder away", change: view => { if (view.received) Object.assign(view.received, { state: "missing", free: null }); } },
   { name: "every state", change: view => {
     const [first, ...others] = view.agents;
     first!.state = "unresponsive";

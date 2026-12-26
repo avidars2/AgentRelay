@@ -1,3 +1,4 @@
+import type { FolderEvent } from "./received";
 import type { Claims, DenialCode, HistoryEntry, Role, Scenario, Tier, WorkspaceSource, WorkspaceView } from "../contracts";
 import type { Recorded } from "./transfers";
 
@@ -23,6 +24,9 @@ export interface PreviewSource extends WorkspaceSource {
   fillCopies(agentId: string): void;
   // Its chat is closed, and another conversation joins with the same name.
   comeBack(agentId: string): void;
+  // Something happens to the received folder.
+  changeReceived(event: FolderEvent): void;
+  readonly receivedEvents: Readonly<Record<FolderEvent, string>>;
   // What still waits for an action, so the shell can show that it is armed.
   readonly failure: "lost_reply" | "version_conflict" | null;
   // A transfer that is not over arrives, or breaks off.

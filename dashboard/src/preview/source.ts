@@ -4,6 +4,7 @@ import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOp
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { comeBack, presentOtherKey, setConnected } from "./people";
+import { changeReceived, folderEvents } from "./received";
 import { detailOf, endTransfer, recordPage } from "./transfers";
 import type { PreviewSource, State } from "./types";
 
@@ -77,6 +78,8 @@ export function previewSource(first: Scenario): PreviewSource {
     comeBack: agentId => happen(next => comeBack(next, agentId)),
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
     endTransfer: (machineId, id, arrives) => happen(next => endTransfer(next, machineId, id, arrives)),
+    changeReceived: event => happen(next => changeReceived(next, event)),
+    receivedEvents: folderEvents,
     failNext(next) { failure = next; },
     get failure() { return failure; },
     setService(next) {

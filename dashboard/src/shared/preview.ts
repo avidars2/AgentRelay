@@ -19,6 +19,9 @@ export interface PreviewSource extends WorkspaceSource {
   comeBack?(agentId: string): void;
   // A transfer that is not over arrives, or breaks off.
   endTransfer?(machineId: string, id: string, arrives: boolean): void;
+  // Something happens to the received folder, by the name that the source gives it.
+  changeReceived?(event: string): void;
+  readonly receivedEvents?: Readonly<Record<string, string>>;
   // Affects only the next submitted action.
   failNext(failure: "lost_reply" | "version_conflict" | null): void;
   // The failure that still waits for an action. Absent when a source cannot say.
