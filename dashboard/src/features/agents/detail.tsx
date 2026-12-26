@@ -14,6 +14,7 @@ import { HomeSession } from "./own";
 import { waitingCount } from "./reach";
 import { promptOf } from "./role-prompts";
 import { count, directedWork, findAgent, finishedWork, ownedWork, roleName } from "./model";
+import { TierOrigin } from "./parts";
 
 const finishedShown = 3;
 const stateNotes: Record<Agent["state"], string> = {
@@ -145,6 +146,7 @@ function Detail({ agent }: { agent: Agent }) {
     ["Reported usage", <Usage agent={agent} />],
     ["Permission tier", <span className="agent-stack">
       <span><TierBadge tier={agent.tier} /> {tierText[agent.tier]}</span>
+      <TierOrigin agent={agent} />
       <Button tone="quiet" onClick={() => go("Approvals", { agent: agent.id })}>Change tier in Approvals</Button>
     </span>],
     ["Working session", <span className="agent-stack">

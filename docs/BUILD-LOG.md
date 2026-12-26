@@ -2953,6 +2953,27 @@ and one makes no difference because a second guard holds.
 Next permitted step: the merge of this step, then 7d. The pages need words for `bad_address` and `broken` before step
 5b can be merged on top.
 
+## 2026-12-26 · AR11.5: what the view did not say yet
+
+Slice 4 of the page for a remote browser. Three facts are new in the view:
+
+- `waitingFromAfar`: how many messages that the operator wrote in remote browsers wait. The same condition counts them for the view and for
+  `chain_resume`. The view takes the number from a query that it makes anyway. Every page gets the number, and nothing of any message with it.
+- `named`: whether the name of an agent is stored. A session that was started from a terminal has only a label. The page said "a proof"
+  for a confirmed secret to such an agent, and the service said "only at the machine". Now both say the same.
+- `tierFromAfar`: whether the tier of now was last set from a remote browser. Only the page at the machine gets it, because a tier is raised
+  only there. It shows it beside the tier and in the dialog that raises one. A partial index on `dash_actions` finds the row.
+
+What cannot be read is `null`, and the page then says that it is not known. Who chose the last tier is read for each new view and not kept,
+which is one more statement (62 for a send, 97 for a wait that gets a text).
+
+"Let them go on" now stands beside the message box of a remote browser, with the number, and works there with a proof. The action names the
+number that the dialog shows. If the number moves meanwhile, the dialog stops and asks again with the new one. Without a known number the
+button stays off.
+
+After two reviews: a retry is compared by the number that it names itself, so it does not go out when another number waits now. A tier whose
+stored origin is damaged or missing is not known. The dialog says why messages can wait on, and what a freeze holds.
+
 ## 2026-12-26 · AR11.4 step 5b: words for a link that cannot come back
 
 Scope: the page for the two values of the link that the joining in step 7c gives, `bad_address` and `broken`, and the

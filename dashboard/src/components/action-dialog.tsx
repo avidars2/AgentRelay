@@ -48,7 +48,7 @@ type Props = {
   onStart?: (() => void) | undefined;
 } & (
   | { trigger: ReactNode; triggerTone?: "plain" | "primary" | "danger" | "quiet"; triggerLabel?: string;
-      triggerClass?: string; triggerTold?: "group" | "row"; open?: never; onOpenChange?: never }
+      triggerClass?: string; triggerTold?: "group" | "row" | "words" | undefined; open?: never; onOpenChange?: never }
   // Controlled, for drag and menus.
   | { open: boolean; onOpenChange: (open: boolean) => void; trigger?: never; triggerTone?: never;
       triggerLabel?: never; triggerClass?: never; triggerTold?: never }
@@ -131,6 +131,8 @@ function Form(props: Props & { close: () => void }) {
   const rule = body && may(body, { always: props.always, seen });
   const able = gateOf(can, props), gate: May = able.available && rule ? rule : able;
   const proof = gate.available ? gate.proof : undefined;
+  // Also when it is blocked, because what blocks it can be what changed.
+  const needs = can(props.kind, props.always).available ? rule?.available && rule.proof : undefined;
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
   // A lost answer must be checked and retried from the notice, which keeps
   // the operation identity. Sending again from here would be a new action.
@@ -138,7 +140,7 @@ function Form(props: Props & { close: () => void }) {
   // Why the touch sent nothing, or was not asked for.
   const [missed, setMissed] = useState<string>();
   // Something else holds now than what stands here. A touch for it would be in vain.
-  const overtaken = !!proof && !sending && !locked && (isOvertaken(body!, seen, view) || (outcome?.status === "denied" && saysChanged(outcome.message)));
+  const overtaken = !!needs && !sending && !locked && (isOvertaken(body!, seen, view) || (outcome?.status === "denied" && saysChanged(outcome.message)));
   // The last proof counts for it, as the service has said. What stands here is what he gets: when that
   // time ends while this is open, the dialog says so and the button waits for a request.
   const cover = useCover(), covered = gate.available && !!gate.covered && cover.active;
@@ -231,7 +233,7 @@ function Form(props: Props & { close: () => void }) {
       </fieldset>
       {isOnlyDown(seen, props.kind) && !isAtMachine(gate) && <p className="text-muted">From a remote browser this can only be turned down.</p>}
       {/* In words, because a touch screen shows no title of a button. */}
-      {view.remote && !locked && !gate.available && <p role="status" className="callout" data-tone="warn">{gate.reason}</p>}
+      {view.remote && !locked && !gate.available && !overtaken && <p role="status" className="callout" data-tone="warn">{gate.reason}</p>}
       {overtaken && !outcome && <div role="status" className="callout" data-tone="warn">
         {props.again ? <><strong>Something changed since you sent this.</strong> It may be that it was done. Look at the current state. The
           same request cannot be proved any more.</> : <><strong>Something changed while this was open.</strong> Look at
@@ -265,7 +267,7 @@ function Form(props: Props & { close: () => void }) {
     <div className="dialog-actions">
       <Button tone="quiet" onClick={props.close}>{locked || (sending && props.after) ? "Close" : props.leave ?? "Keep as is"}</Button>
       {!locked && <Button type="submit" told="group" tone={typeof tone === "function" ? tone(seen) : tone}
-        gate={!gate.available ? gate : !ready ? { available: false, reason: "Complete the required fields first." }
+        gate={!gate.available && !overtaken ? gate : !ready ? { available: false, reason: "Complete the required fields first." }
           : overtaken ? { available: false, reason: props.again ? "Something changed since you sent this." : "Something changed. Review the latest state first." }
           : proof && !covered && !sending && asked.refused !== null ? { available: false, reason: "This cannot be proved now." }
           : proof && !covered && !sending && !asked.ready ? { available: false, reason: "One moment. The request for your proof is on its way." }

@@ -210,7 +210,7 @@ test("agents that a limit stopped: the texts are those of a remote browser, and 
   expect(workspace().view.chains!.ended).toHaveLength(1);
   const go = button("Let them go on");
   expect(isOff(go)).toBe(true);
-  expect(reasonOf(go)).toHaveTextContent("This page does not know yet how many of your waiting messages it would let through.");
+  expect(reasonOf(go)).toHaveTextContent("This page does not know how many of your messages wait, so it cannot let them go on. Load the page again. If that does not help, go on at the machine.");
   expect(reasonOf(go)).not.toHaveClass("sr-only");
   expect(document.body).toHaveTextContent("They go on when you write to an agent or resume one at the machine. A message or a resume");
   // Neither a message nor a resume from here starts them again.

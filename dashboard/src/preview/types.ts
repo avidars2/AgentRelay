@@ -91,6 +91,8 @@ export type State = {
   copies: Record<string, number>;
   // Messages that the operator wrote in a remote browser. They pass no limit on wake-ups.
   afar: string[];
+  // Those of them that he let go on. They pass such a limit once.
+  letGo: string[];
   // Messages whose simulated answers are still to come.
   moving: string[];
   // Tasks the operator touched. Only these move by themselves, so a seed is still.
