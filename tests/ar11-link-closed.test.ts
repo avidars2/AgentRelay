@@ -9,10 +9,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
-import { cleanupChild, installedPackages } from "./helpers.js";
-import { call, place, signIn, within } from "./ar4-host-support.js";
+import { cleanupChild, installedPackages, noStore } from "./helpers.js";
+import { applicationData } from "../src/paths.js";
+import { call, json, place, signIn, within } from "./ar4-host-support.js";
 
 type Note = [what: string, detail: string];
 const preload = (log: string, more = "") => new URL(`./ar11-link-preload.js?log=${encodeURIComponent(log)}${more}`, import.meta.url).href;
@@ -33,10 +35,10 @@ function install(t: TestContext) {
 }
 
 // Starts it, uses it as a browser would, stops it, and gives what was written down.
-async function run(t: TestContext, { root, env }: ReturnType<typeof install>, args: string[], more: Record<string, string> = {}, deliberate = "") {
+async function run(t: TestContext, { root, env }: ReturnType<typeof install>, args: string[], more: Record<string, string> = {}, deliberate = "", secrets = "") {
   const log = join(root, `notes-${Math.random().toString(36).slice(2)}`);
   writeFileSync(log, "");
-  const child = spawn(process.execPath, ["--import", preload(log, deliberate && `&deliberate=${deliberate}`), join(root, "dist", "src", "dashboard.js"), ...args],
+  const child = spawn(process.execPath, ["--import", preload(log, (deliberate && `&deliberate=${deliberate}`) + (secrets && `&secrets=${encodeURIComponent(secrets)}`)), join(root, "dist", "src", "dashboard.js"), ...args],
     { cwd: root, env: { ...env, ...more }, stdio: ["ignore", "pipe", "pipe"] });
   cleanupChild(t, child);
   const exited = once(child, "exit");
@@ -55,10 +57,12 @@ async function run(t: TestContext, { root, env }: ReturnType<typeof install>, ar
   const page = await call(host, "/");
   const session = await signIn(host);
   const history = await call(host, paths.history, { headers: session.read });
+  // What the page at the machine would ask for remote access.
+  const remote = [await call(host, paths.remote, { headers: session.read }), await call(host, paths.remote, json({ do: "on" }, session.write))].map(reply => reply.status);
   if (deliberate) await new Promise(done => setTimeout(done, 300));
   child.kill("SIGTERM");
   const [code] = await within(exited, "the command to end", 15_000);
-  return { notes: notesOf(log), port: Number(port), up: page.status === 200 && page.text.includes('id="root"') && history.status === 200 && code === 0, complained };
+  return { notes: notesOf(log), port: Number(port), remote, up: page.status === 200 && page.text.includes('id="root"') && history.status === 200 && code === 0, complained };
 }
 type Ran = Awaited<ReturnType<typeof run>>;
 
@@ -127,6 +131,38 @@ test("the shipped program runs in every way without remote access", async t => {
   }
 });
 
+test("nothing that is stored turns it on: access that was on, with its browser and its secrets", async t => {
+  const place = install(t), stateDirectory = join(applicationData(process.platform, process.platform === "win32" ? { LOCALAPPDATA: join(place.env.HOME, "local") } : {}, place.env.HOME), "ar3");
+  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  // As the joined service leaves it when the operator had turned it on.
+  const secrets = join(place.root, "secrets.json");
+  const joined = (what: "make" | "again") => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...noStore(), join(import.meta.dirname, "ar11-joined-child.js"), what, stateDirectory, secrets], { env: place.env, encoding: "utf8", timeout: 60_000 });
+    assert.equal(status, 0, stderr);
+    return JSON.parse(stdout) as string[];
+  };
+  const listed = joined("make");
+  assert.equal(listed.length, 1);
+  const stored = () => {
+    const db = new DatabaseSync(join(stateDirectory, "tasks.sqlite"));
+    try { return ["dash_remote_self", "dash_remote_browsers", "dash_remote_log"].map(table => JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all())); } finally { db.close(); }
+  };
+  const before = stored(), permit = readFileSync(join(stateDirectory, "remote-access.permit"), "utf8");
+  assert.match(before[0]!, /"mode":"on"/);
+  // The two keys of the service, the secret of access and that of the browser, and what the computer has besides.
+  assert.ok((JSON.parse(readFileSync(secrets, "utf8")) as unknown[]).length >= 4);
+  for (const args of [[], ["--lan", "127.0.0.1"]]) {
+    const ran = await run(t, place, args, { LOCALAPPDATA: join(place.env.HOME, "local") }, "", secrets);
+    closed(ran);
+    assert.deepEqual(ran.remote, [404, 404]);
+    // For pairing the store is asked for the identity of the computer, and that is all.
+    if (!args.length) assert.deepEqual(ran.notes.filter(([what]) => what === "store"), []);
+    assert.deepEqual([stored(), readFileSync(join(stateDirectory, "remote-access.permit"), "utf8")], [before, permit]);
+  }
+  // It was good: the joined service comes back from the very same files.
+  assert.deepEqual(joined("again"), listed);
+});
+
 test("no variable of the environment turns it on", async t => {
   const place = install(t);
   const { root } = place;
@@ -176,4 +212,7 @@ test("the options of the program are those that the runs above have", () => {
   const [, options] = /parseArgs\(\{ options: \{([^]*?)\n    \} \}\)/.exec(text)!;
   assert.deepEqual([...options!.matchAll(/(\w+): \{ type/g)].map(([, name]) => name).sort(), ["codex", "demo", "help", "lan", "link", "port"]);
   assert.doesNotMatch(text, /\bremote|\brelay\b/i);
+  // The one option that would join it, and the second argument that only tests give.
+  assert.doesNotMatch(text, /remoteAccess|joinRemote|seams/);
+  assert.equal([...text.matchAll(/\bassemble\(/g)].length, 1);
 });

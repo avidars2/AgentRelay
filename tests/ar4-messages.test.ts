@@ -248,14 +248,20 @@ test("while a resume is half done nothing new leaves, and a freeze reaches the t
   const { freeze } = f.transport;
   // The transport goes on, and what comes after it fails.
   f.transport.freeze = enabled => { freeze(enabled); throw Error("broken"); };
+  assert.equal(f.provider.isFrozen(), true);
   assert.throws(() => f.provider.freeze(false), /broken/);
   f.transport.freeze = freeze;
-  assert.equal(f.freezes.at(-1), false);
+  assert.deepEqual([f.freezes.at(-1), f.provider.isFrozen()], [false, false]);
   f.emit({ type: "route", agent: "sable" });
   await f.provider.send(intent("flint", "New."), ["flint"]);
   assert.equal(f.taken.length, 0);
+  // A freeze that the transport did not take is none yet.
+  f.transport.freeze = () => { throw Error("broken"); };
+  assert.throws(() => f.provider.freeze(true), /broken/);
+  assert.equal(f.provider.isFrozen(), false);
+  f.transport.freeze = freeze;
   f.provider.freeze(true);
-  assert.equal(f.freezes.at(-1), true);
+  assert.deepEqual([f.freezes.at(-1), f.provider.isFrozen()], [true, true]);
 });
 
 test("a provider restarted while frozen holds dispatch until it is resumed", async t => {
