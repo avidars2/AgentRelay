@@ -17,6 +17,7 @@ import type { StateProvider } from "../../src/live/contracts/service";
 import { diff } from "../../src/live/contracts/wire";
 import { recordPlace } from "../../src/live/remote/keys";
 import { dist } from "./remote-kit";
+import { browserId } from "./remote-tab";
 
 const roomKey = Buffer.alloc(32, 5), serviceKey = Buffer.alloc(32, 7);
 export const knock = Buffer.alloc(32, 3).toString("base64url");
@@ -99,7 +100,7 @@ export async function serveRelay() {
       await context.route(blank, route => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>x</title>" }));
       const page = await context.newPage();
       await page.goto(blank);
-      const shown = await page.evaluate(async ({ place, servicePublic, workspace, knock }) => {
+      const shown = await page.evaluate(async ({ place, servicePublic, workspace, knock, browser }) => {
         const pair = await crypto.subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]) as CryptoKeyPair;
         const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
         await new Promise<void>((done, failed) => {
@@ -109,16 +110,16 @@ export async function serveRelay() {
           opening.onblocked = () => failed(new Error("The database is in use"));
           opening.onsuccess = () => {
             const writing = opening.result.transaction(place.store, "readwrite");
-            writing.objectStore(place.store).put({ privateKey: pair.privateKey, publicKey, servicePublic: new Uint8Array(servicePublic), workspace, knock }, place.key);
+            writing.objectStore(place.store).put({ privateKey: pair.privateKey, publicKey, servicePublic: new Uint8Array(servicePublic), workspace, knock, browser }, place.key);
             writing.onabort = () => failed(writing.error);
             writing.oncomplete = () => { opening.result.close(); done(); };
           };
         });
         return [...publicKey];
-      }, { place: recordPlace, servicePublic, workspace: remote.workspace, knock });
+      }, { place: recordPlace, servicePublic, workspace: remote.workspace, knock, browser: browserId });
       await page.close();
       const digest = createHash("sha256").update(Buffer.from(knock, "base64url")).digest();
-      remote.knocks([{ purpose: "browser", digest, key: Uint8Array.from(shown), browser: "browser" }]);
+      remote.knocks([{ purpose: "browser", digest, key: Uint8Array.from(shown), browser: browserId }]);
       return Buffer.from(shown).toString("hex");
     },
     async stop() {

@@ -69,11 +69,12 @@ test("a page without Web Crypto or a storage says so, and a storage that fails u
   expect(sockets).toEqual([]);
 });
 
-test("the id of a browser goes through the reader of the record, and a damaged one makes the record unreadable", async () => {
+test("the id of a browser goes through the reader of the record, and without a right one the record is unreadable", async () => {
   const id = "0123456789abcdef".repeat(2), record = await madeRecord();
   expect(checkRecord({ ...record, browser: id })?.browser).toBe(id);
-  expect(Object.keys(checkRecord(record)!)).not.toContain("browser");
-  for (const browser of ["", id.toUpperCase(), id.slice(1), `${id}0`, `${id}\n`, null, 7, [id]]) expect(checkRecord({ ...record, browser }), String(browser)).toBeNull();
+  const { browser: _, ...without } = record;
+  expect(checkRecord(without)).toBeNull();
+  for (const browser of ["", id.toUpperCase(), id.slice(1), `${id}0`, `${id}\n`, undefined, null, 7, [id]]) expect(checkRecord({ ...record, browser }), String(browser)).toBeNull();
 });
 
 // Comments on lines of their own may speak of anything.

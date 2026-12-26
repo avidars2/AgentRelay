@@ -4,7 +4,7 @@ import type { Timers } from "../contracts/ends.js";
 import { readMs, recordPlace, type StoredRecord } from "./keys.js";
 
 // What the record has beside the fields that keys.ts needs. credential is the id of the passkey.
-export type EnrolledRecord = StoredRecord & { browser: string; method: "passkey" | "password"; credential: string | null };
+export type EnrolledRecord = StoredRecord & { method: "passkey" | "password"; credential: string | null };
 
 // True only when the browser has said that all of it is written. Never fails, and tells no cause.
 function change(storage: IDBFactory, timers: Timers, work: (store: IDBObjectStore) => void): Promise<boolean> {

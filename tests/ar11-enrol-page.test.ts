@@ -8,6 +8,7 @@ import { inspect } from "node:util";
 import { deriveFrom, nameFrom, readBytes, readLink, textOf } from "../dashboard/src/live/remote/enrol-link.js";
 import { enrolTiming, type EnrolState } from "../dashboard/src/live/remote/enrol.js";
 import { readRecord } from "../dashboard/src/live/remote/keys.js";
+import { challengeOf } from "../dashboard/src/live/remote/proof.js";
 import { codeOf, enrolPage, lasting, linkFor, made, mostBytes, origin, storage, text43, type Met } from "./ar11-enrol-page-kit.js";
 import { hex, shown } from "./ar11-ends-kit.js";
 import { computer, enrolKit, publicKeys } from "./ar11-remote-enrol-kit.js";
@@ -709,8 +710,8 @@ test("the record that an enrolment wrote gives a passkey sign-in what it needs, 
   const found = await readRecord(page.store.factory, real);
   assert.ok(result.ok && typeof found === "object" && found.browser === result.browser);
   assert.equal(Buffer.from(found.knock, "base64url").toString("hex"), kit.of.state.knock(result.browser));
-  const row = kit.of.state.browser(found.browser!)!;
-  for (const [browser, answer] of [[found.browser!, "proved"], ["ab".repeat(16), "refused"]] as const) {
+  const row = kit.of.state.browser(found.browser)!;
+  for (const [browser, answer] of [[found.browser, "proved"], ["ab".repeat(16), "refused"]] as const) {
     const on = kit.tab(1, { browser: row.id, key: Buffer.from(found.keys.publicKey) });
     kit.ask(on);
     const asked = on.frames.findLast(frame => frame.type === "prove_with")!, expires = Buffer.alloc(8);
@@ -718,6 +719,9 @@ test("the record that an enrolment wrote gives a passkey sign-in what it needs, 
     expires.writeBigUInt64BE(BigInt(asked.expires));
     const challenge = createHash("sha256").update(Buffer.concat([Buffer.from("AgentRelay proof 1\0"), on.handshake, Buffer.from(browser, "hex"),
       Buffer.from(asked.nonce, "base64url"), expires, Buffer.from([1]), Buffer.alloc(32)])).digest();
+    // The account of the page works out the same from this record.
+    assert.deepEqual(Buffer.from(await challengeOf({ hash: Uint8Array.from(on.handshake), browser, nonce: Uint8Array.from(Buffer.from(asked.nonce, "base64url")),
+      expires: asked.expires, text: null }, crypto.subtle)), challenge);
     const before = on.frames.length;
     on.send({ type: "prove", ref: asked.ref, passkey: page.keys.own.get({ challenge, user: page.keys.own.user }) });
     await page.idle();
