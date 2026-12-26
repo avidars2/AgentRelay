@@ -29,6 +29,8 @@ export const oldStore = "The store of this workspace could not be changed for wo
 // Returns whether a grant can be stored without an end.
 export function openEnds(db: DatabaseSync) {
   if (!db.prepare("SELECT 1 FROM pragma_table_info('task_grants') WHERE name='expires' AND \"notnull\"=1").get()) return true;
+  // Never inside the work of somebody else, which a failure here would undo as well.
+  if (db.isTransaction) return false;
   try {
     db.exec("BEGIN IMMEDIATE");
     // They go with the table. rowid is the order in which the sessions began.
@@ -47,11 +49,21 @@ export function openEnds(db: DatabaseSync) {
   }
 }
 
+// The service has more than one Authority on the same store. Whether it takes no end is one
+// answer for all of them, and the last look at the table is the one that counts.
+const opened = new WeakMap<DatabaseSync, boolean>();
+// A time that can be stored. NaN would become NULL, which is no end, and Infinity one that
+// no query for NULL finds.
+function checkEnd(at: number) {
+  if (!Number.isSafeInteger(at) || at < 0) throw new Denied("invalid");
+  return at;
+}
+
 // Use grant IDs, never keys or role names, for ownership. A new pairing
 // cannot take over the prior session's accepted work or approvals.
 export class Authority {
   // False on an old store that could not be changed. See openEnds.
-  readonly takesNoEnd: boolean;
+  get takesNoEnd() { return opened.get(this.db) === true; }
 
   constructor(private readonly db: DatabaseSync) {
     db.exec(`
@@ -70,7 +82,7 @@ export class Authority {
       );
       INSERT OR IGNORE INTO task_policy VALUES (1,1,0);
     `);
-    this.takesNoEnd = openEnds(db);
+    opened.set(db, openEnds(db));
   }
 
   policy() {
@@ -91,6 +103,7 @@ export class Authority {
 
   grant(command: Grant, now: number) {
     const { role, fingerprint, tier, ttlMs, supporting } = command;
+    const expires = checkEnd(now + ttlMs);
     const prior = this.db.prepare(
       "SELECT expires FROM task_grants WHERE fingerprint=?"
     ).get(fingerprint);
@@ -98,7 +111,7 @@ export class Authority {
     if (prior) this.db.prepare("DELETE FROM task_grants WHERE fingerprint=?").run(fingerprint);
     const session = randomUUID();
     this.db.prepare("INSERT INTO task_grants VALUES (?,?,?,?,?)")
-      .run(session, fingerprint, role, tier, now + ttlMs);
+      .run(session, fingerprint, role, tier, expires);
     this.db.prepare("INSERT INTO task_principals VALUES (?,?)").run(session, fingerprint);
     const priorPrimary = this.db.prepare(
       "SELECT 1 FROM task_primaries JOIN task_grants USING(session) " +
@@ -108,13 +121,14 @@ export class Authority {
     const primary = !priorPrimary && !supporting;
     if (primary) this.primary(session, now);
     else this.changed();
-    return { session, role, tier, expires: now + ttlMs, primary };
+    return { session, role, tier, expires, primary };
   }
 
   // Sets the end of a session, also of one that has ended. null: no end. Only the
   // operator decides this. Nothing else about the grant changes.
   extend(session: string, expires: End) {
     if (expires === null && !this.takesNoEnd) throw new Denied("old_store");
+    if (expires !== null) checkEnd(expires);
     const { changes } = this.db.prepare("UPDATE task_grants SET expires=? WHERE session=?").run(expires, session);
     if (!changes) throw new Denied("unknown_grant");
     return this.changed();

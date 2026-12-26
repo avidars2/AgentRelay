@@ -101,6 +101,38 @@ test("when the table cannot be changed, it stays whole and no session without an
   assert.equal(new Authority(db).takesNoEnd, true);
 });
 
+test("each Authority on one store gives the same answer, and the work of a caller is never undone", () => {
+  const db = older();
+  db.exec("CREATE TABLE task_grants_new (n)");
+  const first = new Authority(db);
+  assert.equal(first.takesNoEnd, false);
+  db.exec("DROP TABLE task_grants_new");
+  const second = new Authority(db);
+  assert.deepEqual([first.takesNoEnd, second.takesNoEnd], [true, true]);
+  first.extend("zeta", null);
+  // Somebody has a transaction open.
+  const other = older();
+  other.exec("BEGIN; UPDATE task_grants SET tier='A' WHERE session='zeta'");
+  assert.equal(openEnds(other), false);
+  assert.equal(other.isTransaction, true);
+  other.exec("COMMIT");
+  assert.equal(other.prepare("SELECT tier FROM task_grants WHERE session='zeta'").get()!.tier, "A");
+  assert.equal(openEnds(other), true);
+});
+
+test("only null is no end: a number that is none is refused before it is stored", () => {
+  const db = new DatabaseSync(":memory:"), authority = new Authority(db);
+  const { session } = authority.grant({ op: "grant", fingerprint: key("a"), role: "builder", tier: "B", ttlMs: hour }, now);
+  const before = rowsOf(db);
+  for (const wrong of [NaN, Infinity, -Infinity, undefined, 1.5, -1, 2 ** 53] as number[]) {
+    assert.throws(() => authority.extend(session, wrong), { message: "invalid" }, String(wrong));
+    assert.throws(() => authority.grant({ op: "grant", fingerprint: key("b"), role: "builder", tier: "B", ttlMs: wrong - now }, now), { message: "invalid" }, String(wrong));
+  }
+  assert.deepEqual(rowsOf(db), before);
+  authority.extend(session, null);
+  assert.equal(authority.stored(session)!.expires, null);
+});
+
 test("a session without an end runs at any time, and only a new length ends it", () => {
   assert.deepEqual([null, 0, now, now + 1].map(end => runs(end, now)), [true, false, false, true]);
   assert.deepEqual([null, 5].map(timerEnd), [Infinity, 5]);

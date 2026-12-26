@@ -112,11 +112,101 @@ test("the word counts only beside the mark of this computer that holds now", slo
   await line.does({ grants: [grant(mallory)] });
   assert.equal(typeof endOf(f, "Mallory"), "number");
   // Its own mark is the right one, and the one of this computer is not.
-  for (const yours of [token(), null]) line.say({ yours, grants: [forever()] });
-  await settle(200);
-  assert.equal(typeof endOf(f, "Mallory"), "number");
+  for (const yours of [token(), null]) {
+    await line.does({ yours, grants: [forever()] });
+    assert.equal(typeof endOf(f, "Mallory"), "number");
+  }
   await line.does({ grants: [forever()] });
   assert.equal(endOf(f, "Mallory"), null);
+});
+
+test("an end from home counts at once, also when no change is free", slow, async t => {
+  const { f, line } = await marked(t);
+  await line.does({ grants: [forever()] });
+  const before = f.view().policyVersion;
+  for (let turn = 0; turn < 24; turn++) line.say({ grants: [forever({ role: turn % 2 ? "builder" : "reviewer" })] });
+  await until(() => f.view().policyVersion === before + 19, "every change of the minute");
+  line.say({ grants: [grant(mallory, { role: "reviewer" })] });
+  await until(() => typeof endOf(f, "Mallory") === "number", "the end");
+});
+
+const day = 24 * hour;
+// One that has ended is no agent on the page while its computer is away, as before.
+const isOver = (f: Service, name: string) => f.agent(name) === undefined;
+const lasts = (f: Service, ms: number) => { f.time.jump(ms); f.time.advance(0); };
+// The other computer goes without a word, as after he removed the trust there.
+async function gone(t: Parameters<typeof marked>[0], extra: object = {}) {
+  const found = await marked(t);
+  await found.line.does({ grants: [forever(extra)] });
+  return { ...found, async leaves() {
+    found.line.socket.destroy();
+    await until(() => !found.f.machine(found.other.id)!.connected, "the lost link");
+  } };
+}
+
+test("one from a computer that is silent for 7 days ends here, and comes back by itself", slow, async t => {
+  const { f, other, line, iris, leaves } = await gone(t, { tier: "C" });
+  confirmed(await extend(f, iris.id));
+  confirmed(await tier(f, "Mallory", { noEndConfirmed: true }));
+  const { id } = f.agent("Mallory");
+  await leaves();
+  lasts(f, 7 * day - minute);
+  assert.deepEqual([endOf(f, "Mallory"), f.agent("Mallory").state], [null, "offline"]);
+  lasts(f, 2 * minute);
+  assert.deepEqual([isOver(f, "Mallory"), f.app.sessions.mayTakeWork(id)], [true, false]);
+  assert.equal(endOf(f, "Iris"), null, "one of this computer has no other home");
+  // Its home speaks again. It is the same agent, and tier C is asked for again.
+  await f.restart();
+  const again = await open(f, other);
+  await until(() => again.heard()?.mark, "its mark");
+  for (let turn = 0; turn < 3; turn++) await again.inTime({ mark: line.mark, grants: [forever({ tier: "C" })] });
+  assert.deepEqual([f.agent("Mallory").id, endOf(f, "Mallory"), f.agent("Mallory").tier], [id, null, "B"]);
+});
+
+test("the silence counts over a restart, and the time without the service as well", slow, async t => {
+  const { f, leaves } = await gone(t);
+  await leaves();
+  lasts(f, 4 * day);
+  await f.restart();
+  assert.equal(endOf(f, "Mallory"), null);
+  lasts(f, 2 * day);
+  assert.equal(endOf(f, "Mallory"), null);
+  await f.restart(() => f.time.jump(2 * day));
+  assert.ok(isOver(f, "Mallory"));
+});
+
+test("a link that stays up keeps it, however little is said, and the seven days begin when it is lost", slow, async t => {
+  const { f, leaves } = await gone(t);
+  for (let turn = 0; turn < 10; turn++) {
+    lasts(f, day);
+    assert.equal(f.agent("Mallory").session!.expires, null, String(turn));
+  }
+  await leaves();
+  lasts(f, 6 * day);
+  assert.equal(endOf(f, "Mallory"), null);
+  lasts(f, day + minute);
+  assert.ok(isOver(f, "Mallory"));
+});
+
+test("a link on which home never says what holds does not keep it", slow, async t => {
+  const { f, other, leaves } = await gone(t);
+  await leaves();
+  await open(f, other);
+  lasts(f, 7 * day + minute);
+  assert.ok(isOver(f, "Mallory"));
+});
+
+test("when he removes the trust on the other computer, the one here ends after 7 days", slow, async t => {
+  const { host, away, hostId, awayId, sable, sableThere } = await own(t);
+  confirmed(await extend(host, sable.id));
+  await until(() => endOf(away, "Sable") === null, "no end there");
+  confirmed(await host.submit({ kind: "device", machineId: awayId, action: "revoke", fingerprint: null }));
+  await until(() => !away.machine(hostId)!.connected, "the lost link");
+  assert.equal(away.machine(hostId)!.trust, "paired");
+  lasts(away, 6 * day);
+  assert.equal(endOf(away, "Sable"), null);
+  lasts(away, day + minute);
+  assert.deepEqual([isOver(away, "Sable"), away.app.sessions.mayTakeWork(sableThere)], [true, false]);
 });
 
 test("an end that comes and goes makes twenty changes in a minute, and the end itself counts at once", slow, async t => {
@@ -137,7 +227,7 @@ const state = (item: object) => ({ op: "own_state", v: 1, rev: token(), seen: nu
 test("a frame that says both that it ended and that it has no end is refused, and so is any other word", () => {
   assert.equal(ownFrame.safeParse(state(forever())).success, true);
   assert.equal(ownFrame.safeParse(state(grant(mallory))).success, true);
-  for (const wrong of [{ left: 0 }, { left: null }, { left: week + 1 }, { noEnd: false }, { noEnd: null }, { noEnd: "yes" }]) {
+  for (const wrong of [{ left: 0 }, { left: 500 }, { left: week - 1 }, { left: null }, { left: week + 1 }, { noEnd: false }, { noEnd: null }, { noEnd: "yes" }]) {
     assert.equal(ownFrame.safeParse(state(forever(wrong))).success, false, JSON.stringify(wrong));
   }
 });

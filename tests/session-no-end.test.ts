@@ -16,6 +16,7 @@ import { until } from "./ar4-devices-kit.js";
 import { across, admits, joins, listed } from "./ar12-machines-kit.js";
 import { mark, markBoth, ownOf, unmark } from "./ar12-own-kit.js";
 import { chat, tell, type Service } from "./ar12-text-kit.js";
+import { codexHello, desk, wayOf } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000 };
 const years = 10 * 365 * 24 * hour;
@@ -342,4 +343,58 @@ test("what the sessions made of it is checked both ways", async t => {
   refused(await submit({ kind: "session", agentId: f.builder, durationMs: 604_800_000 }), "failed");
   assert.equal(f.stored(), before);
   confirmed(await submit({ kind: "session", agentId: f.builder, durationMs: null }));
+});
+
+test("a waiting listen sets one timer, for its own end, and not one after the other", slow, async t => {
+  const f = await assembled(t);
+  const rowan = await chat(f);
+  confirmed(await start(f, rowan.fingerprint));
+  await until(() => f.agent("Rowan").state === "waiting", "the chat");
+  // A timer of 0 ms would set itself again for the whole wait. So the test must stop it.
+  const { timers } = f.time, { set } = timers;
+  const waits: number[] = [];
+  timers.set = (run, ms) => {
+    if (waits.push(ms) > 20) throw Error("a timer that sets itself again and again");
+    return set(run, ms);
+  };
+  t.after(() => { timers.set = set; });
+  for (const handover of [false, true]) {
+    const open = rowan.start("wait", { ms: 40_000, handover });
+    // The answer to a later call says that this one waits.
+    await rowan.call("agents");
+    assert.equal(open.done, false);
+    assert.equal(waits.filter(ms => ms === 40_000).length, 1);
+    assert.equal(waits.filter(ms => ms < 1_000).length, 0, String(waits));
+    f.time.advance(39_000);
+    assert.equal(waits.filter(ms => ms < 1_000).length, 0, String(waits));
+    f.time.advance(1_000);
+    assert.equal((await open.answer()).end, "time");
+    waits.length = 0;
+  }
+});
+
+test("after a start Codex waits for a chat without an end for ten minutes, as for any other", { ...slow, skip: process.platform === "win32" }, async t => {
+  const { f, codex, join: joined } = await desk(t);
+  const sable = await joined("Sable", codexHello("sable"));
+  const iris = await joined("Iris", codexHello("iris"), "reviewer", { durationMs: null });
+  for (const { who } of [sable, iris]) await who.leave();
+  await f.restart();
+  await chat(f, sable.who.identity, codexHello("sable"));
+  await tell(f, sable.id, "One");
+  await codex.ran(0);
+  assert.match(wayOf(f, "Sable").reason!, / 10 minutes are left/);
+  f.time.advance(10 * minute);
+  await codex.ran(1);
+});
+
+test("what another computer says about an end asks the same rule as his own choice", slow, async t => {
+  const { host, away, hostId, awayId } = await twoMachines(t);
+  await joins(away, "Iris", "reviewer");
+  const there = await admits(host, "Iris", "reviewer");
+  const { mirrored } = host.app.sessions;
+  assert.throws(() => mirrored.setEnd(there, null), { code: "forbidden" });
+  assert.equal(typeof endOf(host.view(), there), "number");
+  await markBoth({ host, away, hostId, awayId });
+  mirrored.setEnd(there, null);
+  assert.deepEqual(endless(host), [there]);
 });

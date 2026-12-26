@@ -117,6 +117,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // kept: chats of this computer that no other one is told of, by their keys, so that
   // the choice is still known when such a chat gets a new session. lifts: messages from
   // there that lifted a limit, and when last. woke: it cannot wake past a limit again.
+  // heard: when home last said what holds there, while it has a chat here without an end.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_own_peers (machine TEXT PRIMARY KEY, mine TEXT NOT NULL, theirs TEXT NOT NULL, routes TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_chats (key TEXT PRIMARY KEY, machine TEXT NOT NULL, chat TEXT NOT NULL, session TEXT UNIQUE, tier TEXT NOT NULL,
       choice TEXT, home TEXT NOT NULL, paused INTEGER NOT NULL, refused INTEGER NOT NULL) WITHOUT ROWID;
@@ -132,6 +133,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     CREATE TRIGGER IF NOT EXISTS dash_own_differs_forgotten AFTER DELETE ON dash_device_machines BEGIN DELETE FROM dash_own_differs WHERE machine = OLD.machine; END;
     CREATE TABLE IF NOT EXISTS dash_own_kept_keys (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT, kept INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_lifts (message TEXT PRIMARY KEY, at INTEGER NOT NULL, woke INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_own_heard (machine TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TRIGGER IF NOT EXISTS dash_own_heard_dropped AFTER DELETE ON dash_own_chats
+      WHEN NOT EXISTS (SELECT 1 FROM dash_own_chats WHERE machine = OLD.machine)
+      BEGIN DELETE FROM dash_own_heard WHERE machine = OLD.machine; END;
     CREATE TABLE IF NOT EXISTS dash_own_settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), restarts INTEGER);`);
   db.prepare("INSERT OR IGNORE INTO dash_own_settings VALUES (1, ?)").run(restartLimits.first);
   const allPeers = db.prepare("SELECT * FROM dash_own_peers ORDER BY machine");
@@ -161,6 +166,9 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const allWoken = db.prepare("SELECT message FROM dash_own_lifts WHERE woke = 1");
   const addLift = db.prepare("INSERT INTO dash_own_lifts VALUES (?, ?, ?) ON CONFLICT(message) DO UPDATE SET at = excluded.at, woke = max(woke, excluded.woke)");
   const forgetWoke = db.prepare("UPDATE dash_own_lifts SET woke = 0 WHERE message = ?");
+  const endless = db.prepare(`SELECT c.machine, c.session, s.name, h.at FROM dash_own_chats AS c JOIN task_grants AS g USING (session)
+    LEFT JOIN dash_sessions AS s USING (session) LEFT JOIN dash_own_heard AS h ON h.machine = c.machine WHERE g.expires IS NULL ORDER BY c.key`);
+  const setHeard = db.prepare("INSERT OR REPLACE INTO dash_own_heard VALUES (?, ?)");
   // In the order in which the sessions began, so a new one never displaces another.
   const grants = db.prepare(`SELECT g.session, g.role, g.tier, g.expires, s.name, s.paused FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session)
     ORDER BY NOT ${running("g.expires")}, g.rowid`);
@@ -547,6 +555,46 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     return complete;
   }
 
+  // Home alone ends a session without an end, and it may never say so: he removed the trust
+  // there, or that computer is gone. So one here lasts for the longest time after home was
+  // heard last. When home speaks again and still keeps it, apply() gives it back.
+  let homeTimer: unknown;
+  // mayEnd: not in the middle of other work, so then the timer does it. Returns whether one ended.
+  function watchHomes(mayEnd = true) {
+    if (homeTimer !== undefined) timers.clear(homeTimer);
+    homeTimer = undefined;
+    if (closed) return false;
+    const rows = endless.all() as { machine: string; session: string; name: string | null; at: number | null }[];
+    if (!rows.length) return false;
+    const now = clock();
+    const over: typeof rows = [];
+    let next = Infinity;
+    for (const machine of new Set(rows.map(row => row.machine))) {
+      const its = rows.filter(row => row.machine === machine);
+      let at = its[0]!.at;
+      const listens = hears(machine);
+      // While it is heard, the time is stored once an hour.
+      if (at === null || (listens && now - at >= hourMs)) setHeard.run(machine, at = now);
+      if (mayEnd && !listens && now - at >= longest) over.push(...its);
+      else next = Math.min(next, at + (listens ? hourMs : longest));
+    }
+    if (over.length) {
+      stored(tx => {
+        for (const { machine, session, name } of over) {
+          sessions.setEnd(session, tx.now);
+          devices.note(machine, `${name ?? "A chat"}, from ${nameOf(machine)}: its working session here ended, because ${nameOf(machine)} was not heard for 7 days. ` +
+            "It comes back when that computer is heard again and still keeps it.");
+        }
+      });
+      dropped();
+    }
+    if (next < Infinity) homeTimer = timers.set(() => {
+      homeTimer = undefined;
+      if (watchHomes()) changed();
+    }, Math.max(1, next - now));
+    return over.length > 0;
+  }
+
   function hear(machine: string, link: Link, state: OwnState) {
     const before = agreed(machine);
     // Taken back there, or set again since: that one is another mark.
@@ -585,6 +633,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       }
       adoptAll();
       watchRoom();
+      watchHomes();
     },
 
     // The limit that another computer of the operator has for a text between these
@@ -640,6 +689,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       if (news) {
         busy = true;
         try { hear(machine, link, state); } finally { busy = false; }
+        watchHomes();
       }
       flush(machine, link, state.ask);
       if (news) changed();
@@ -652,7 +702,13 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     down(machine: string) {
       const link = links.get(machine);
       if (link?.sent.timer !== undefined) timers.clear(link.sent.timer);
+      // Within the hour the last look counts it as heard until now.
+      const until = hears(machine) ? clock() : null;
       links.delete(machine);
+      if (closed) return;
+      const row = until === null ? undefined : endless.all().find(item => item.machine === machine);
+      if (row && until! - Number(row.at) < hourMs) setHeard.run(machine, until);
+      watchHomes(false);
     },
 
     // The first of these messages of the operator from another computer that may wake a
@@ -771,6 +827,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     close() {
       closed = true;
       watchRoom();
+      watchHomes();
       for (const { sent } of links.values()) if (sent.timer !== undefined) timers.clear(sent.timer);
       links.clear();
     }

@@ -7,3 +7,6 @@ export type End = number | null;
 export const runs = (end: End, now: number) => end === null || end > now;
 // For a timer or the first of several ends. It never decides whether a working session runs.
 export const timerEnd = (end: End) => end ?? Infinity;
+// How long a timer waits for whichever comes first, a time or this end. No end never shortens
+// it, whatever a caller took it for.
+export const waitFor = (until: number, end: End, now: number) => Math.max(0, Math.min(until, timerEnd(end)) - now);

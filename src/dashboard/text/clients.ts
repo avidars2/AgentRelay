@@ -2,7 +2,7 @@
 // the contract. The sender is always the agent whose key was proven on the
 // connection. Text is data: it is stored and handed over, and never run.
 import type { Address, Claims as ShownClaims, Role, Tier } from "../../../dashboard/src/contracts.js";
-import { runs, timerEnd } from "../../../dashboard/src/shared/session-end.js";
+import { runs, timerEnd, waitFor } from "../../../dashboard/src/shared/session-end.js";
 import { MessageRefused, TextRefused, type MessageService, type Outbound, type Timers } from "../messages/index.js";
 import { nextPrimary } from "../messages/input.js";
 import { hasCredential } from "../messages/redact.js";
@@ -661,7 +661,6 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // One timer for each open wait: its own end, or that of the session.
   function arm(entry: Wait) {
     const grant = rules.grantOf(entry.agent);
-    const end = grant ? timerEnd(grant.expires) : 0;
     entry.timer = timers.set(() => {
       entry.timer = undefined;
       const end = endNow(entry);
@@ -669,7 +668,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       else if (clock() >= entry.until) finishSafely(entry, "time");
       // The session was extended.
       else arm(entry);
-    }, Math.max(0, Math.min(entry.until, end) - clock()));
+    }, waitFor(entry.until, grant ? grant.expires : 0, clock()));
   }
 
   function stop(connection: Connection, { wait }: CallOf<"stop">): Result {

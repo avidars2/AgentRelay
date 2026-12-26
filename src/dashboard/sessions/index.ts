@@ -321,6 +321,11 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
       { fingerprint, role, tier, ttlMs, supporting: true }, name, { fingerprint, machine, remoteChat: true }).session),
     takesNoEnd: () => authority.takesNoEnd,
     setEnd(session, expires) {
+      // The same rule as for his own choice. The chat is known by its home before it has a kind here.
+      if (expires === null) {
+        const { fingerprint } = db.prepare("SELECT fingerprint FROM task_grants WHERE session=?").get(session)!;
+        checkPlace(placeOf({ key: String(fingerprint), remoteChat: true }, facts([session]).get(session)!.machine));
+      }
       endsMoved();
       authority.extend(session, expires);
     },
