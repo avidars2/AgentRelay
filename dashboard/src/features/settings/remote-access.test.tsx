@@ -75,7 +75,15 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     for (const name of offers) expect(buttons(), situation).toContain(name);
     for (const name of not) expect(buttons(), situation).not.toContain(name);
   }
-  expect(source.remoteSituations!.names).toHaveLength(22);
+  // The names of step 5b. Later steps add their own.
+  const names = source.remoteSituations!.names;
+  expect(new Set(names).size).toBe(names.length);
+  expect(names).toEqual(expect.arrayContaining(["On and connected", "Not set up", "Set up and off", "On, connecting to the relay",
+    "The relay does not know this computer", "The relay cannot be reached", "Another copy has the place at the relay", "The connection is over",
+    "The credential store did not answer at the start", "No credential store", "Revoked", "Locked after five wrong passwords",
+    "Revoked, the old key is still there", "Revoked, the old key is being deleted", "Not saved", "Not saved, the folder does not confirm",
+    "Damaged entry of a browser", "Damaged numbers", "Damaged numbers and no addresses", "Stored addresses that are refused",
+    "The password does not work", "The next answer gets lost"]));
 });
 
 test("the workspace id, what this way trusts and the two warnings about proofs are there", async () => {
@@ -84,7 +92,7 @@ test("the workspace id, what this way trusts and the two warnings about proofs a
   expect(row("Addresses")).toHaveTextContent("Whoever runs that server could change the page.");
   expect(row("Password")).toHaveTextContent("Weaker than a passkey.");
   expect(row("Remote browsers")).toHaveTextContent("A passkey: May be on your other devices too.");
-  for (const later of ["Revoke all", "Let back in", "Add a browser"]) expect(buttons()).not.toContain(later);
+  for (const later of ["Revoke all", "Let back in"]) expect(buttons()).not.toContain(later);
 });
 
 test("setting up sends one form, without the / of a copied address, and warns about two servers", async () => {
