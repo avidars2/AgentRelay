@@ -37,7 +37,7 @@ export function world(t: TestContext) {
   let looks = 0;
   const counted = <A extends unknown[], R>(work: (...given: A) => R) => (...given: A) => { looks++; return work(...given); };
   const options = (): DeskOptions => ({
-    db, tasks, clock: () => now, places: made.places,
+    db, tasks, clock: () => now, machine: () => "studio", places: made.places,
     // No function that opens a file is handed over, and none is asked for.
     disk: new Proxy({ look: counted(reader.look), list: counted(reader.list), survey: counted(reader.survey) }, {
       get(target, name) { assert.ok(name in target, `the desk asked for ${String(name)}`); return target[name as keyof typeof target]; } }),
@@ -77,10 +77,11 @@ export function world(t: TestContext) {
     async allow(id: string, add: string | null = null) {
       const before = await desk.actions.beforeAllow(id, add);
       if (before) return before;
-      const done = desk.actions.allow(id, desk.view().transferQuestions.find(row => row.id === id)?.version ?? 1, add, now);
+      const version = desk.view().transferQuestions.find(row => row.id === id)?.version ?? 1, done = tasks.batch(() => desk.actions.allow(id, version, add, now));
       return "words" in done ? done : desk.actions.begin(id);
     },
-    refuse: (id: string, silence = false) => desk.actions.refuse(id, silence, now),
+    // In a database step, as the action runs it.
+    refuse: (id: string, silence = false) => tasks.batch(() => desk.actions.refuse(id, silence, now)),
     restart() {
       desk.close();
       db.close();

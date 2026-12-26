@@ -1037,3 +1037,17 @@ On the branch `epic/ar7`, after the checks. [The rules](ar7/approved-folders.md)
   get through all of it, the folder is not offered with the yes.
 - **Not run.** A real transfer, Windows, and a browser.
 - **Next.** The received folder.
+
+## 2026-12-26 · AR7, the record of transfers
+
+On the branch `epic/ar7`, after the question. [What it holds](ar7/record.md) is on a page of its own.
+
+- **Built.** A table with one line for each transfer from the question to its end, the lists of files
+  with their bounds, the counts of refused calls and offers, and one action that clears it. Each step of a
+  question writes its line in the same database step.
+- **Not on the page yet.** The page has only the name of the action. No chat has a tool that reads the record,
+  and nothing of it leaves the computer.
+- **Strict choices.** A chat is not told what allowed its transfer. Clearing keeps the times at which transfers were
+  counted, so it cannot start a limit again.
+- **Not run.** A real transfer, Windows, and a browser.
+- **Next.** The received folder, and then the connection between the two computers.

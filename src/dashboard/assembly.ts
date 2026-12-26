@@ -222,7 +222,7 @@ export async function assemble(options: AssemblyOptions) {
     const places = options.files?.places ?? placesHere();
     const running = (session: string) => isActive(session) ? rules.grantOf(session) : null;
     const desk = createDesk({
-      db, tasks, clock, timers, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell,
+      db, tasks, clock, timers, machine: () => self, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell,
       people: {
         chat(session) { const grant = kinds.of(session) === "client" ? running(session) : null; return grant && { session, role: grant.role }; },
         held(session) {

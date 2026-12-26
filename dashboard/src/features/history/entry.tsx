@@ -26,7 +26,7 @@ const actions: Record<string, string> = {
   own_restarts: "Limit for your other computers changed",
   chain: "Chain limit changed", write_limit: "Message limit of agents changed", chain_resume: "Chains started again", unattended: "Work without you", text_wait: "Waiting time changed",
   folder_look: "Folder looked at", folder_add: "Approved folder added", folder_users: "Approved folder changed", folder_secrets: "Secret check of a folder changed",
-  folder_remove: "Approved folder removed", transfer_allow: "Transfer allowed", transfer_refuse: "Transfer refused", trust: "Trusted", accept_change: "Identity decided",
+  folder_remove: "Approved folder removed", transfer_allow: "Transfer allowed", transfer_refuse: "Transfer refused", record_clear: "Record of transfers cleared", trust: "Trusted", accept_change: "Identity decided",
   identity_warning: "Another key shown",
   forget: "Forgotten", not_forgotten: "Not forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",
   message: "Message", coordination: "Coordination", correction: "Correction",

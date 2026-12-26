@@ -7,7 +7,7 @@ import { need, type State } from "./types";
 
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 const off: Capability = { available: false, reason: "Sending files is not connected to this workspace service." };
-export const noFiles = { folder_look: off, folder_add: off, folder_users: off, folder_secrets: off, folder_remove: off, transfer_allow: off, transfer_refuse: off };
+export const noFiles = { folder_look: off, folder_add: off, folder_users: off, folder_secrets: off, folder_remove: off, transfer_allow: off, transfer_refuse: off, record_clear: off };
 
 const minute = 60_000;
 export const filesAt = (now: number): Required<Pick<WorkspaceView, "approvedFolders" | "folderLook" | "transferQuestions">> => ({
@@ -96,4 +96,9 @@ export function refuseTransfer(state: State, { questionId, silence }: Body<"tran
   state.view.transferQuestions = files(state).transferQuestions.filter(item => silence ? item.from !== found.from : item !== found);
   return recordAuthority(state, "transfer_refuse", silence ? "Refused this transfer, and all questions about files from this chat in this working session."
     : "Refused this transfer.", null);
+}
+// The simulated workspace has no record yet, because no page shows it.
+export function clearRecord(state: State) {
+  files(state);
+  return recordAuthority(state, "record_clear", "Cleared the record of transfers, 0 lines. What waits or runs stays in it, and no limit starts again.", null);
 }

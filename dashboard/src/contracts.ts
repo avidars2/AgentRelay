@@ -655,6 +655,9 @@ export type IntentBody =
   // Never refused as stale, also after a yes that nothing has started on. silence: this chat
   // asks nothing more in its working session.
   | { kind: "transfer_refuse"; questionId: string; silence: boolean }
+  // Clears the record of transfers. What waits or runs stays, and no limit starts again.
+  // Only at the machine: no remote browser may ever send it.
+  | ({ kind: "record_clear" } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an
