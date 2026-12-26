@@ -287,7 +287,7 @@ async function falseRelay(t: TestContext) {
   };
 }
 
-test("a false relay that pings and beats at full speed is answered, and let go when it reads none of the answers", async t => {
+test("a false relay that beats at full speed and pings is answered, and let go when it sends too many pings at once", async t => {
   const { port, next } = await falseRelay(t);
   let coming = next();
   const service = await serve(t, port);

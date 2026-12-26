@@ -823,8 +823,11 @@ Each has 26 connections in 10 seconds with 120 messages at once, and 60 a second
 refused `open` add two messages each. The design had 1,000 here, which 9 connections of one browser passed
 in about a second.
 
-The relay of this project sends no WebSocket pings to the service, only `beat`. A proxy in between may send some,
-and 10 waiting answers leave room for that. It is the number that the relay allows at once.
+The relay of this project sends no WebSocket pings to the service, only `beat`. A proxy in between may send some.
+Pings that arrive together count together, also when their answers are read. On a slow line an answer waits behind
+the service's own data, for less than 120 seconds: what is being written and what is written next have less than 60
+each. So a proxy that pings every 12 seconds or less often does not reach the bound that way. If the line to the
+service also stalls, for less than 60 seconds, and then brings its pings at once, the same holds from 18 seconds on.
 
 `beat` has no bound. It costs the service a clock reading, and a relay that sends nothing else gains
 nothing by it.
