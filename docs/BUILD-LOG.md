@@ -2943,4 +2943,9 @@ Checks after it, with step 7c merged in: both typechecks, 2,414 of 2,414 root te
 132 of 132 browser checks of the small run, which now has two of these screens, 10 of 10 of the remote page and 9 of 9 of its screens.
 23 more planted faults: 21 were caught at once and two after a test was completed.
 
+A short check of these changes asked for three small additions. A later stop, a busy machine or too many tabs no longer takes "You are
+signed out" away, nor the warning that the sign-out was not saved. Tests now show that such a goodbye holds through a broken
+connection and ends with the next account, and that the sign-in also runs out while the clock on the wall stands still or goes back. After it:
+the typecheck of the dashboard, 1,524 of 1,524 of its unit tests and 132 of 132 of the small run. Six more planted faults were each caught.
+
 Next permitted step: the merge into `epic/ar11`, after step 5c, because two texts send the operator to "Let back in".

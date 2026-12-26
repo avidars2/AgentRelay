@@ -49,7 +49,7 @@ const opening = () => {
 };
 
 function open({ needs = "passkey" as "passkey" | "password", added = true, hash = "", write = async () => true, passkeys = true, scenario = "Normal day" as "Normal day" | "Approvals pending",
-  found: given = undefined as "unreadable" | { workspace: string } | undefined, offset = 0,
+  found: given = undefined as "unreadable" | { workspace: string } | undefined, offset = 0, wall = "goes on" as "goes on" | "stands still" | "goes back",
   minding = { reloaded: () => false } as Parameters<typeof openRemotePage>[4] } = {}) {
   const wires: Wire[] = [], runs: Enrolling[] = [], prompts: { touch(): void; refuse(): void }[] = [], made: { yes(): void; no(): void }[] = [];
   const address = { origin, hostname: "agents.example.com", hash, pathname: "/", search: "" };
@@ -58,6 +58,7 @@ function open({ needs = "passkey" as "passkey" | "password", added = true, hash 
   const record = typeof given === "string" ? given : added ? { keys: {}, servicePublic: new Uint8Array(32), workspace, knock, browser, ...given } as never : "none" as const;
   // The clock of this browser, and what the test lets go by.
   let gone = 0;
+  const begun = Date.now(), walls = { "goes on": () => Date.now() + offset + gone, "stands still": () => begun, "goes back": () => begun - gone };
   const source = openRemotePage(createViewStore(), {
     framed: () => false, able: () => true, random: () => 0, page: tags, record: () => Promise.resolve(record),
     socket: () => Object.assign(opening(), { protocol: "agentrelay.channel.1" }) as never,
@@ -80,7 +81,7 @@ function open({ needs = "passkey" as "passkey" | "password", added = true, hash 
         }
       };
     }
-  }, { clocks: { wall: () => Date.now() + offset + gone, steady: () => performance.now() + gone }, prompt: () => new Promise((yes, no) => { prompts.push({
+  }, { clocks: { wall: walls[wall], steady: () => performance.now() + gone }, prompt: () => new Promise((yes, no) => { prompts.push({
     touch: () => yes({ rawId: part(9), response: { authenticatorData: part(1), signature: part(2), userHandle: null, clientDataJSON: part(3) } }),
     refuse: () => no(Object.assign(Error("no"), { name: "NotAllowedError" }))
   }); }) }, {
@@ -387,9 +388,67 @@ test("after another view was chosen at the machine the old one goes at once, and
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+const cut = (kit: Kit) => act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+const held: [ByeReason, string][] = [["expired", "Your session has ended"], ["signed_out", "You are signed out"], ["view_changed", "The view was changed"]];
+test.each(held)("%s stays through a broken connection, and ends with the next account", async (reason, title) => {
+  const kit = open();
+  await kit.signedIn();
+  await kit.bye(reason);
+  await kit.connect(2);
+  await heading(title);
+  await cut(kit);
+  await heading(title);
+  expect(everywhere(kit)).not.toContain("River Studio");
+  await kit.signedIn(3);
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(isOff("Freeze all")).toBe(false);
+}, 15_000);
+
+test.each<ByeReason>(["busy", "shutdown", "slow", "tabs"])("%s does not take away what the page says about a sign-out", async reason => {
+  const kit = open();
+  await signOut(kit);
+  await kit.say({ type: "signed_out", saved: false });
+  const says = () => {
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("You are signed out");
+    expect(screen.getByText(signOutUnsaved)).toBeInTheDocument();
+    expect(everywhere(kit)).not.toContain("River Studio");
+  };
+  // On the same connection, and again on the next one.
+  await kit.bye(reason);
+  says();
+  await kit.connect(2);
+  await kit.bye(reason);
+  says();
+  // One that ends more than the sign-in does take its place.
+  await kit.connect(3);
+  await kit.bye("removed");
+  await heading("This browser was removed");
+}, 20_000);
+
+test.each(held)("while %s is held, the page still says that too many tabs are open", async (reason, title) => {
+  const kit = open();
+  await kit.signedIn();
+  await kit.bye(reason);
+  await kit.connect(2);
+  await kit.bye("tabs");
+  await heading(title);
+  expect(screen.getByRole("main")).toHaveTextContent("Too many tabs of this browser are open.");
+});
+
 // --- The time of the sign-in without a connection ---
 
-const cut = (kit: Kit) => act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
+test.each(["stands still", "goes back"] as const)("the sign-in runs out by the other clock when the one on the wall %s", async wall => {
+  const kit = open({ wall });
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  await cut(kit);
+  await kit.pass(8_960_000);
+  expect(screen.getByText(/^River Studio/)).toBeInTheDocument();
+  await kit.pass(60_000);
+  await heading("Your sign-in has ended");
+  expect(everywhere(kit)).not.toContain("River Studio");
+});
+
 test.each([-600_000, 0, 600_000])("without a connection the view goes when the sign-in has run out, with a clock that is off by %i", async offset => {
   const kit = open({ offset });
   await kit.signedIn();

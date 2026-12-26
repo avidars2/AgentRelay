@@ -90,7 +90,7 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, notAdded
     if (is.at === "locked") return { state: "signed_out", cause: bySelf ? "operator" : "locked", reason: "Prove that it is you to go on." };
     const cause = bye && causes[bye];
     // Without a connection the operator also has to know why nothing goes on.
-    const still = raw.state === "offline" ? ` ${raw.reason}` : "";
+    const still = raw.state === "offline" || "cause" in raw && raw.cause === "tabs" ? ` ${raw.reason}` : "";
     if (cause) return { state: "signed_out", cause, reason: cause === "operator" && is.signOutUnsaved ? signOutUnsaved : reasons[cause]! + (stays(bye!) ? "" : still) };
     return over ? { state: "signed_out", cause: "locked", reason: `This page is not connected, and your sign-in has run out.${still || " Connecting again, so that you can sign in."}` } : raw;
   }
@@ -167,7 +167,8 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, notAdded
     // Right after the account has heard it, and also at a sign-out that the service has confirmed: a
     // relay can hold back the goodbye after that one. What the source reports in this turn belongs to the goodbye.
     goodbye(reason: ByeReason) {
-      bye = reason;
+      // One after which the sign-in goes on, such as a stop, says nothing new to somebody who is signed out.
+      if (causes[reason] || !bye || !holds.includes(bye)) bye = reason;
       if (reason === "signed_out") bySelf = true;
       fresh = true;
       queueMicrotask(() => { fresh = false; });
