@@ -273,6 +273,14 @@ export async function ready(t: TestContext, count = 2, on = true, more: { passwo
   return made;
 }
 
+// The table of the browsers made again without a key and without rules, as somebody can who owns the
+// file. extra: a copy of the first browser with these changes comes to it.
+export function loose(of: World, extra = "") {
+  of.db.exec("CREATE TABLE other AS SELECT * FROM dash_remote_browsers; DROP TABLE dash_remote_browsers; ALTER TABLE other RENAME TO dash_remote_browsers");
+  if (extra) of.db.exec(`CREATE TEMP TABLE copied AS SELECT * FROM dash_remote_browsers WHERE id='${id(1)}'; UPDATE copied SET ${extra};
+    INSERT INTO dash_remote_browsers SELECT * FROM copied; DROP TABLE copied`);
+}
+
 // A small model of an authenticator and of the browser before it, written from Web
 // Authentication Level 3 (5.8.1, 6.1, 6.5.1) and RFC 9053. It uses nothing of the product.
 export const b64 = (data: Uint8Array | string) => Buffer.from(data).toString("base64url");

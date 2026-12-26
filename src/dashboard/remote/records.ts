@@ -28,7 +28,7 @@ export type Browser = {
   tries: number;
   epoch: number;
   seal: string;
-  // Over what never changes, with the pin alone. See secrets.ts.
+  // Over what only the operator changes, with the pin alone. See secrets.ts.
   pinSeal: string;
   state: "active" | "suspended" | "removed";
   removedAt: number | null;
@@ -66,7 +66,9 @@ export type RemoteEvent = "enrolled" | "removed" | "revoked" | "locked" | "retur
   // Whoever holds sessions failed when it was told that this browser lost its place.
   "session_not_ended" |
   // Something that has to hear of every change threw. It names no browser.
-  "watcher_failed";
+  "watcher_failed" |
+  // The row of this browser was found to be another one than was enrolled. Once for each run.
+  "altered";
 export type Entry = { at: number; event: RemoteEvent; browser: string | null };
 
 export const keptEvents = 200;
@@ -157,7 +159,12 @@ export class RemoteRecords {
         lastPassword: 0, leftovers: [] }, browsers: [] }, sound: false, whole: false, dropped: [] };
     }
     const { self, browsers } = stored;
-    const good = browsers.filter(item => ids.test(item.id) && [item.enrolledAt, item.provenAt, item.tries, item.epoch].every(count) &&
+    // Whoever makes the table again without its rules can put anything into it. Of two rows with one
+    // id nobody could say which one was chosen, so neither counts.
+    const seen = new Set<string>(), twice = new Set<string>();
+    for (const { id } of browsers) (seen.has(id) ? twice : seen).add(id);
+    const good = browsers.filter(item => ids.test(item.id) && !twice.has(item.id) &&
+      ["passkey", "password"].includes(item.method) && ["active", "suspended", "removed"].includes(item.state) && [item.enrolledAt, item.provenAt, item.tries, item.epoch].every(count) &&
       [item.connectedAt, item.usedAt, item.removedAt].every(at => at === null || count(at)) &&
       (!item.passkey || (Number.isSafeInteger(item.passkey.algorithm) && count(item.passkey.counter))));
     const { revision, ...rest } = self;

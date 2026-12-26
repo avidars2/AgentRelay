@@ -2,11 +2,12 @@
 // two values from its secret, the challenges of the passkey and the fingerprint. No state and no
 // clock. docs/ar11/channel.md has the derivation, and the file of the same name in the service is the other end.
 
+import type { BadLink } from "../../shared/remote-page.js";
+
 export type Bytes = Uint8Array<ArrayBuffer>;
 
 // servicePublic is the only key of the service that an enrolment trusts, and it comes from here.
 export type EnrolLink = { workspace: string; servicePublic: Bytes; secret: Bytes };
-export type BadLink = "damaged" | "version" | "elsewhere";
 
 const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const linkVersion = 1;

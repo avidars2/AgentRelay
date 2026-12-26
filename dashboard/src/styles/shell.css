@@ -15,6 +15,15 @@
   .live-gate h1 { margin: 0; }
   .live-gate p + p { margin-top: .5rem; }
   .gate h1 { font-size: 1.5rem; font-weight: 600; margin-bottom: .5rem; }
+  /* On the page of a remote browser, which is a phone more often than not. */
+  .remote-gate { justify-items: stretch; width: min(100vw, 30rem); text-align: left; overflow-wrap: anywhere; }
+  .remote-gate :is(h1, p) { margin: 0; }
+  .remote-gate :is(.gate-form, .gate-actions) { display: grid; gap: .75rem; }
+  .remote-gate :is(.btn, input) { min-height: 2.75rem; }
+  .remote-gate input { font-size: 1rem; }
+  .gate-groups { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem .75rem; padding: .75rem .25rem; border: 1px solid var(--line);
+    border-radius: var(--round); background: var(--surface); font: 600 1.25rem/1.6 var(--code); }
+  .gate-double { display: grid; gap: .25rem; justify-items: center; padding: 1rem 1.5rem 0; color: var(--muted); font-size: .8125rem; }
   .skip { position: absolute; left: -999px; z-index: 60; padding: .5rem 1rem; background: var(--surface); color: var(--text); }
   .skip:focus { left: .5rem; top: .5rem; }
 

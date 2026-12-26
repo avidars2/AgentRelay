@@ -1,0 +1,692 @@
+// #49, step 7d. The starter for the first try on one computer: which folder it takes, what it
+// starts and what is left after it. The relay is a real process on loopback, the credential store
+// is a stand-in, and the home folder is a temporary one.
+import "./no-client.js";
+import "./no-store.js";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import fs, { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
+import { connect, createServer, Server, type AddressInfo } from "node:net";
+import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { test as plain, type TestContext } from "node:test";
+import type { RemoteAccess, RemoteAnswer, RemoteAsk, RemoteDo } from "../dashboard/src/live/contracts/remote.js";
+import { paths } from "../dashboard/src/live/contracts/wire.js";
+import { applicationData } from "../src/paths.js";
+import { markName, openPractice, practiceFolder } from "../try/practice.js";
+import { startTry, type Try } from "../try/start.js";
+import { memoryCredentials } from "./ar4-devices-kit.js";
+import { call, json, signIn, within } from "./ar4-host-support.js";
+import { pageFolder } from "./ar11-relay-app-kit.js";
+import { cleanupChild, disposable, installedPackages, noStore } from "./helpers.js";
+
+// Node cleans up in the order in which it was asked to, so a folder would go before the programs that use it.
+// Here the last thing that was made goes first, and one that fails does not keep the others.
+function test(name: string, ...rest: [(t: TestContext) => unknown] | [{ skip: string | false }, (t: TestContext) => unknown]) {
+  const [options, run] = rest.length === 2 ? rest : [{}, rest[0]];
+  plain(name, options, async t => {
+    const made: (() => unknown)[] = [];
+    t.after(async () => {
+      const problems: unknown[] = [];
+      for (let undo; (undo = made.pop());) try { await undo(); } catch (error) { problems.push(error); }
+      if (problems.length) throw problems[0];
+    });
+    t.after = undo => { made.push(undo as () => unknown); };
+    await run(t);
+  });
+}
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function until(check: () => unknown, what: string, ms = 15_000) {
+  for (const end = Date.now() + ms; !await check();) {
+    if (Date.now() > end) throw Error(`Timed out waiting for ${what}`);
+    await new Promise(done => setTimeout(done, 25));
+  }
+}
+const isFree = (port: number, host = "127.0.0.1") => new Promise<boolean>(done => {
+  const server = createServer().once("error", () => done(false));
+  server.listen(port, host, () => { server.close(() => done(true)); });
+});
+const room = "A".repeat(43);
+// Whether this computer has the second address of "localhost".
+const second6 = await isFree(0, "::1");
+const everything = (folder: string) => readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
+
+test("a folder with a real workspace or with anything else is refused, and nothing in it changes", async t => {
+  const home = disposable(t), real = join(home, "AgentRelay");
+  mkdirSync(join(real, "ar3"), { recursive: true, mode: 0o700 });
+  new DatabaseSync(join(real, "ar3", "tasks.sqlite")).close();
+  const other = (name: string, fill: (folder: string) => void) => {
+    const folder = join(home, name);
+    mkdirSync(folder, { mode: 0o700 });
+    fill(folder);
+    return folder;
+  };
+  const link = join(home, "link");
+  symlinkSync(real, link);
+  const refused: [string, RegExp][] = [
+    [real, /belongs to your real AgentRelay/], [join(real, "ar3"), /belongs to your real/], [join(real, "practice"), /belongs to your real/], [home, /belongs to your real/],
+    [link, /must not be a link/], [join(link, "practice"), /belongs to your real/],
+    // A real one somewhere else, as a copy or from another user name.
+    [other("copy", folder => { cpSync(join(real, "ar3"), folder, { recursive: true }); }), /no practice workspace/],
+    [other("notes", folder => { writeFileSync(join(folder, "a.txt"), "a"); }), /no practice workspace/],
+    [other("empty mark", folder => { writeFileSync(join(folder, markName), ""); }), /no practice workspace/],
+    [other("other mark", folder => { writeFileSync(join(folder, markName), JSON.stringify({ practice: 1, port: 80, room: null })); }), /no practice workspace/],
+    [other("linked mark", folder => {
+      writeFileSync(join(home, "mark"), JSON.stringify({ practice: 1, port: 50_000, room: null }));
+      symlinkSync(join(home, "mark"), join(folder, markName));
+    }), /no practice workspace/],
+    [other("open to others", folder => {
+      writeFileSync(join(folder, markName), JSON.stringify({ practice: 1, port: 50_000, room: null }));
+      chmodSync(folder, 0o755);
+    }), /Private user-owned directory required/]
+  ];
+  const all = () => (readdirSync(home, { recursive: true, encoding: "utf8" })).sort();
+  const before = all();
+  for (const [folder, why] of refused) await assert.rejects(openPractice(folder, real), why, folder);
+  assert.deepEqual(all(), before);
+  // The usual one stands beside the real one.
+  assert.equal(practiceFolder(), `${applicationData()} practice`);
+});
+
+test("the real folder is known under every name, and nothing in it changes", async t => {
+  const home = disposable(t), made = (name: string) => { const folder = join(home, name); mkdirSync(join(folder, "ar3"), { recursive: true, mode: 0o700 }); return folder; };
+  const real = made("AgentRelay"), accented = made("Agentrelay \u00e9".normalize("NFC"));
+  const lower = join(home, "agentrelay"), other = join(home, basename(accented).normalize("NFD")), volume = join("/System/Volumes/Data", home);
+  // What it is, the real folder, another name of it or of one around it, and what is asked for below that.
+  const rows: [string, string, string, string[]][] = [
+    ["letters", real, lower, []], ["letters, inside", real, join(home, "AGENTRELAY"), ["ar3", "deep", "er"]],
+    ["second path", real, join(volume, "AgentRelay"), ["practice"]], ["second path, around", real, volume, []],
+    ["Unicode form", accented, other, ["practice"]]
+  ];
+  const before = everything(home);
+  // A drive that tells such names apart has no folder there, and only a Mac has the second path.
+  const same = rows.filter(([, , alias]) => existsSync(alias));
+  if (process.platform === "darwin") assert.equal(same.length, rows.length);
+  for (const [what, own, alias, below] of same) await assert.rejects(openPractice(join(alias, ...below), own), /belongs to your real/, what);
+  // Not there yet: the name decides, on every drive.
+  const fresh = join(home, "Fresh \u00e9"), missing = [join(home, "fresh \u00e9"), join(home, "FRESH e\u0301", "practice"), fresh, join(fresh, "deep", "er")];
+  if (process.platform === "darwin") missing.push(join(volume, "fresh \u00e9"));
+  for (const path of missing) await assert.rejects(openPractice(path, fresh), /belongs to your real/, path);
+  assert.deepEqual(everything(home), before);
+  // Links on the way: into the real folder, and to a place that is not there.
+  symlinkSync(join(real, "ar3"), join(home, "into"));
+  symlinkSync(fresh, join(home, "nowhere"));
+  await assert.rejects(openPractice(join(home, "into", "practice"), real), /belongs to your real/);
+  for (const path of [join(home, "nowhere", "practice"), join(home, "nowhere", "a", "b")]) await assert.rejects(openPractice(path, fresh), /leads nowhere/);
+  assert.deepEqual(everything(home), [...before, "into", "nowhere"].sort());
+  // A name that only begins in the same way is another folder.
+  assert.equal((await openPractice(join(home, "agentrelay practice"), real)).folder, join(home, "agentrelay practice"));
+});
+
+test("a folder that becomes another one after the first look gets no mark", async t => {
+  const home = disposable(t), real = join(home, "real"), up = join(home, "up"), aside = join(home, "aside"), folder = join(up, "practice");
+  mkdirSync(real);
+  mkdirSync(up);
+  const swap = () => { renameSync(up, aside); symlinkSync(real, up); }, back = () => { rmSync(up); renameSync(aside, up); };
+  const { mkdirSync: make } = fs;
+  t.after(() => { fs.mkdirSync = make; syncBuiltinESMExports(); });
+  // It has looked once and searches a port now. Nothing else runs until this test waits.
+  let opening = openPractice(folder, real);
+  swap();
+  await assert.rejects(opening, /belongs to your real/);
+  assert.deepEqual([readdirSync(real), readdirSync(aside)], [[], []]);
+  back();
+  // Another folder under the same name, which is not the real one either.
+  opening = openPractice(folder, real);
+  renameSync(up, aside);
+  mkdirSync(up);
+  await assert.rejects(opening, /was changed meanwhile\. Nothing was written/);
+  assert.deepEqual([readdirSync(up), readdirSync(aside)], [[], []]);
+  rmdirSync(up);
+  renameSync(aside, up);
+  // At the last moment, when the folder itself is made: then there is an empty one, without a mark.
+  fs.mkdirSync = ((...given: Parameters<typeof make>) => { swap(); return make(...given); }) as typeof make;
+  syncBuiltinESMExports();
+  await assert.rejects(openPractice(folder, real), /belongs to your real/);
+  fs.mkdirSync = make;
+  syncBuiltinESMExports();
+  assert.deepEqual([everything(real), readdirSync(aside)], [["practice"], []]);
+  rmdirSync(join(real, "practice"));
+  back();
+  // And later, when the name of the workspace is noted.
+  const place = await openPractice(folder, real);
+  swap();
+  mkdirSync(join(real, "practice"));
+  assert.throws(() => { place.room = room; }, /belongs to your real/);
+  assert.deepEqual([everything(real), place.room], [["practice"], null]);
+});
+
+test("a link in the state is refused before anything is opened", async t => {
+  const home = disposable(t), folder = join(home, "practice"), real = join(home, "real"), state = join(folder, "state");
+  await openPractice(folder, real);
+  mkdirSync(real);
+  const database = join(real, "tasks.sqlite");
+  new DatabaseSync(database).close();
+  const bytes = readFileSync(database);
+  const refused = async () => {
+    const before = everything(home);
+    await assert.rejects(startTry({ folder, assets: pageFolder(t), credentials: memoryCredentials().store, say() {} }).then(it => it.stop()), /has a link in it\. Nothing was opened/);
+    assert.deepEqual([everything(home), readFileSync(database)], [before, bytes]);
+  };
+  symlinkSync(real, state);
+  await refused();
+  rmSync(state);
+  mkdirSync(join(state, "deep"), { recursive: true, mode: 0o700 });
+  for (const [make, at] of [[symlinkSync, join(state, "tasks.sqlite")], [linkSync, join(state, "tasks.sqlite")], [symlinkSync, join(state, "tasks.sqlite-wal")], [symlinkSync, join(state, "deep", "any")],
+    // Whatever it is called: a Mac opens the first of these as the database.
+    [linkSync, join(state, "TASKS.SQLITE")], [linkSync, join(state, "deep", "any")], [linkSync, join(folder, "notes")]] as const) {
+    make(database, at);
+    await refused();
+    rmSync(at);
+  }
+});
+
+test("a new folder gets a free port and keeps it, and a port that somebody else has is refused", async t => {
+  const home = disposable(t), folder = join(home, "practice"), first = await openPractice(folder, join(home, "real"));
+  assert.ok(first.port >= 1024 && ![4173, 4174, 4319].includes(first.port));
+  first.room = room;
+  const again = await openPractice(folder, join(home, "real"));
+  assert.deepEqual([again.port, again.room], [first.port, room]);
+  const other = createServer();
+  t.after(() => { other.close(); });
+  await new Promise<void>(done => { other.listen(first.port, "127.0.0.1", done); });
+  await assert.rejects(openPractice(folder, join(home, "real")), new RegExp(`Another program uses port ${first.port}`));
+  await new Promise(done => { other.close(done); });
+  assert.equal((await openPractice(folder, join(home, "real"))).port, first.port);
+  // A crash while the mark was written: the old one counts, and without one the folder is as good as empty.
+  writeFileSync(join(folder, `${markName}.new`), "{");
+  assert.equal((await openPractice(folder, join(home, "real"))).port, first.port);
+  rmSync(join(folder, markName));
+  await openPractice(folder, join(home, "real"));
+  assert.deepEqual(readdirSync(folder), [markName]);
+});
+
+// The page at the machine, without a browser.
+async function machine(it: Pick<Try, "origin" | "launch">) {
+  const host = { origin: it.origin, port: Number(new URL(it.origin).port), launch: it.launch, stop: async () => {} };
+  const session = await signIn(host);
+  return {
+    async ask<K extends RemoteDo>(body: RemoteAsk<K>) {
+      const reply = await call(host, paths.remote, json(body, session.write));
+      assert.equal(reply.status, 200, reply.text);
+      return (reply.json() as { answer: RemoteAnswer<K> }).answer;
+    },
+    async read() { return (await call(host, paths.remote, { headers: session.read })).json() as RemoteAccess; }
+  };
+}
+
+test("it starts the practice workspace and the real relay on loopback alone, and a stop leaves nothing", async t => {
+  const folder = join(disposable(t), "practice"), assets = pageFolder(t), vault = memoryCredentials(), said: string[] = [];
+  const hosts: unknown[] = [], { listen } = Server.prototype;
+  t.mock.method(Server.prototype, "listen", function (this: Server, ...given: unknown[]) {
+    const [first, second] = given as [{ path?: string; host?: string } | string | number, unknown];
+    hosts.push(typeof first === "object" ? first.path ? "socket" : first.host : typeof first === "string" ? "socket" : second);
+    return (listen as (...args: unknown[]) => Server).apply(this, given);
+  });
+  const options = { folder, assets, credentials: vault.store, say: (text: string) => { said.push(text); } };
+  let it = await startTry(options);
+  t.after(() => it.stop());
+  // Until access was turned on nobody asked the store, and no relay runs, because it has no name to know.
+  assert.deepEqual([it.link(), it.relayRuns, vault.kept.size, existsSync(join(folder, "state", "tasks.sqlite"))], ["none", false, 0, true]);
+  let page = await machine(it);
+  assert.deepEqual(await page.ask({ do: "set_up", addresses: { page: it.page, relayAddress: it.relayAddress, way: "alone" } }), { ok: true });
+  assert.deepEqual(await page.ask({ do: "on" }), { ok: true });
+  await until(() => it.link() === "connected", "the link");
+  const port = Number(new URL(it.page).port), pid = it.relayPid!;
+  const { workspace } = await page.read();
+  // It is the real relay with its own policy, for this one workspace.
+  const reply = await fetch(`http://localhost:${port}/`), text = await reply.text();
+  assert.match(reply.headers.get("content-security-policy")!, new RegExp(`connect-src ws://localhost:${port}; .*frame-ancestors 'none'`));
+  assert.ok(text.includes(workspace!) && alive(pid) && pid !== process.pid);
+  assert.deepEqual([...new Set(hosts)].sort(), ["127.0.0.1", "::1", "socket"]);
+  // This process only looked at the second address. The relay holds it, so nobody else can answer there.
+  assert.equal(hosts.filter(host => host === "::1").length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, markName), "utf8")), { practice: 1, port, room: workspace });
+
+  if (second6) {
+    assert.equal(await isFree(port, "::1"), false);
+    // Whichever of the two a browser asks, it is the relay.
+    const { status, body } = await new Promise<{ status?: number; body: string }>((done, failed) => {
+      get({ host: "::1", port, headers: { Host: `localhost:${port}` } }, reply => {
+        let body = "";
+        reply.setEncoding("utf8").on("data", chunk => { body += chunk; }).once("end", () => done({ status: reply.statusCode, body }));
+      }).once("error", failed);
+    });
+    assert.deepEqual([status, body], [200, text]);
+  }
+
+  // Ctrl+C reaches it too, and it waits for the goodbyes of the service.
+  process.kill(pid, "SIGINT");
+  await new Promise(done => setTimeout(done, 300));
+  assert.deepEqual([alive(pid), it.link()], [true, "connected"]);
+  await it.relayOff();
+  assert.equal(alive(pid), false);
+  await until(() => it.link() === "waiting", "the loss of the link");
+  // It stays off until the operator wants it again.
+  await new Promise(done => setTimeout(done, 1_000));
+  assert.deepEqual([it.relayRuns, await isFree(port)], [false, true]);
+  await it.relayOn();
+  await until(() => it.link() === "connected", "the link again");
+  const second = it.relayPid!;
+  await it.stop();
+  const left = alive(second);
+  // A relay that is left would keep this test running.
+  if (left) process.kill(second, "SIGKILL");
+  assert.deepEqual([left, await isFree(port), it.stop() === it.stop()], [false, true, true]);
+  await assert.rejects(fetch(it.origin));
+  // Once stopped, nothing starts again.
+  const how = await it.relayOn(), wrong = it.relayPid;
+  if (wrong) process.kill(wrong, "SIGKILL");
+  assert.deepEqual([how, wrong], ["failed", null]);
+
+  // The same folder again: access comes back by itself, under the same address.
+  it = await startTry(options);
+  assert.equal(it.page, `http://localhost:${port}`);
+  await until(() => it.link() === "connected", "the link after the restart");
+  page = await machine(it);
+  // Other keys have another name, and the relay is started for that one.
+  assert.deepEqual(await page.ask({ do: "start_over" }), { ok: true });
+  assert.deepEqual(await page.ask({ do: "on" }), { ok: true });
+  const { workspace: next } = await page.read();
+  assert.ok(next && next !== workspace);
+  await until(() => fetch(`http://localhost:${port}/`).then(async reply => (await reply.text()).includes(next), () => false), "the relay with the new name");
+  await it.stop();
+  assert.deepEqual(said, []);
+  // The store was only asked for entries of this practice workspace.
+  assert.ok([...vault.kept.keys()].every(name => /^(remote\.(key|room|access)|browser)\./.test(name)));
+});
+
+test("the made-up agents take work, wait for approvals and do it, and nobody else is in there", async t => {
+  const it = await startTry({ folder: join(disposable(t), "practice"), assets: pageFolder(t), credentials: memoryCredentials().store, say() {} });
+  t.after(() => it.stop());
+  const view = it.view;
+  await until(() => view().approvals.length === 2 && view().tasks.some(task => task.phase === "running"), "the made-up work");
+  assert.deepEqual(view().agents.map(({ name, role }) => [name, role]).sort(), [["Harbour lead", "orchestrator"], ["Lamp keeper", "builder"]]);
+  assert.deepEqual([view().clients, view().machines.map(({ name }) => name), view().tasks.length], [[], ["Practice computer"], 4]);
+  assert.equal(view().runsFrom, undefined);
+});
+
+test("a port that is taken meanwhile and a relay that dies are told, and the service goes on", async t => {
+  const said: string[] = [], it = await startTry({ folder: join(disposable(t), "practice"), assets: pageFolder(t), credentials: memoryCredentials().store, say: text => { said.push(text); } });
+  t.after(() => it.stop());
+  const page = await machine(it), port = Number(new URL(it.page).port);
+  const other = createServer(socket => socket.destroy());
+  t.after(() => { other.close(); });
+  await new Promise<void>(done => { other.listen(port, "127.0.0.1", done); });
+  await page.ask({ do: "set_up", addresses: { page: it.page, relayAddress: it.relayAddress, way: "alone" } });
+  await page.ask({ do: "on" });
+  await until(() => said.length, "the word about the port");
+  assert.deepEqual([said.splice(0), it.relayRuns], [["The practice relay did not start. The system said EADDRINUSE."], false]);
+  await new Promise(done => { other.close(done); });
+  await it.relayOn();
+  await until(() => it.link() === "connected", "the link");
+  process.kill(it.relayPid!, "SIGKILL");
+  await until(() => said.length, "the word about the end");
+  assert.deepEqual([said, it.relayRuns, (await page.read()).open], [["The practice relay has ended."], false, true]);
+});
+
+test("the second address in use is told and no relay stays, and a folder that cannot be written is told once", { skip: !second6 && "This computer has no second address for localhost" }, async t => {
+  const said: string[] = [], folder = join(disposable(t), "practice"), it = await startTry({ folder, assets: pageFolder(t), credentials: memoryCredentials().store, say: text => { said.push(text); } });
+  t.after(() => it.stop());
+  const page = await machine(it), port = Number(new URL(it.page).port), other = createServer(socket => socket.destroy());
+  t.after(() => { other.close(); });
+  await new Promise<void>(done => { other.listen(port, "::1", done); });
+  // In the way of the next mark.
+  const draft = join(folder, `${markName}.new`);
+  mkdirSync(draft);
+  await page.ask({ do: "set_up", addresses: { page: it.page, relayAddress: it.relayAddress, way: "alone" } });
+  await page.ask({ do: "on" });
+  await until(() => said.length, "the word about the folder");
+  await new Promise(done => setTimeout(done, 800));
+  assert.deepEqual([said.splice(0), it.relayRuns], [["The practice folder could not be written, so the relay cannot start."], false]);
+  rmdirSync(draft);
+  await until(() => said.length, "the word about the port");
+  assert.deepEqual([said.splice(0), it.relayRuns, await isFree(port)], [[`The practice relay did not start. Another program uses port ${port} at the second address of localhost, ::1.`], false, true]);
+  assert.deepEqual([await it.relayOn(), said.splice(0).length], ["failed", 1]);
+  await new Promise(done => { other.close(done); });
+  assert.equal(await it.relayOn(), "on");
+  await until(() => it.link() === "connected", "the link");
+  assert.deepEqual(said, []);
+});
+
+// A workspace as the joined service leaves it, with a browser that was really enrolled. In a process of
+// its own, because its kit lets no program start.
+function joinedWorkspace(t: TestContext, stateDirectory: string) {
+  const place = disposable(t), secrets = join(place, "secrets.json");
+  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  const { status, stderr } = spawnSync(process.execPath, [...noStore(), join(import.meta.dirname, "ar11-joined-child.js"), "make", stateDirectory, secrets], { env: { HOME: place, PATH: "" }, encoding: "utf8", timeout: 60_000 });
+  assert.equal(status, 0, stderr);
+  return JSON.parse(readFileSync(secrets, "utf8")) as [string, string][];
+}
+
+test("even in one store without a label, the entries of a real workspace and of linked computers stay as they are, whatever the practice does", async t => {
+  const home = disposable(t), folder = join(home, "practice"), place = await openPractice(folder, join(home, "real"));
+  const real = joinedWorkspace(t, join(home, "real"));
+  // The secret of a linked computer, the password, and what else the program keeps.
+  const id = real[0]![0].split(".")[2]!, secret = (n: number) => n.toString(16).padStart(64, "0");
+  real.push([`peer.${id}.${"a".repeat(32)}`, secret(1)], [`peer.${"b".repeat(32)}.${"c".repeat(32)}`, secret(2)], [`remote.pass.${id}.1`, secret(3)], [`remote.access.${id}.2`, secret(4)], ["identity", secret(5)]);
+  const mine = joinedWorkspace(t, place.stateDirectory);
+  // Its kit knows one address only. The browser was added for that one, so it cannot be let back in
+  // here, but it can be removed with its entry.
+  const db = new DatabaseSync(join(place.stateDirectory, "tasks.sqlite"));
+  db.prepare("UPDATE dash_remote_self SET page = ?, relayAddress = ?").run(`http://localhost:${place.port}`, `ws://localhost:${place.port}`);
+  db.close();
+  const vault = memoryCredentials(Object.fromEntries([...real, ...mine])), asked = new Set<string>();
+  const credentials = Object.fromEntries(Object.entries(vault.store).map(([what, run]) => [what, (...given: [string, string]) => {
+    if (given.length) asked.add(given[0]);
+    return (run as (...given: unknown[]) => unknown)(...given);
+  }])) as unknown as typeof vault.store;
+  const names = new Set(real.map(([name]) => name)), untouched = (after: string) => assert.deepEqual([...vault.kept].filter(([name]) => names.has(name)), real, after);
+  const options = { folder, assets: pageFolder(t), credentials, say() {} };
+  let it = await startTry(options);
+  t.after(() => it.stop());
+  let page = await machine(it);
+  await until(() => it.link() === "connected", "the link");
+  const now = () => page.read(), [phone] = (await now()).browsers;
+  assert.ok(phone);
+  const done: string[] = [];
+  async function act<K extends RemoteDo>(body: RemoteAsk<K>) {
+    const answer = await page.ask(body);
+    assert.ok(answer.ok, `${body.do} ${JSON.stringify(answer)}`);
+    untouched(body.do);
+    done.push(body.do);
+    return answer as RemoteAnswer<K> & { ok: true };
+  }
+  const madeUpWords = "seven lanterns over the quiet harbour";
+  untouched("start");
+  await act({ do: "set_password", password: madeUpWords });
+  const { enrolment } = await act({ do: "enrol", replaces: null }) as { enrolment: string };
+  await act({ do: "enrol_cancel", enrolment });
+  await act({ do: "off" });
+  await act({ do: "on" });
+  await act({ do: "revoke" });
+  await act({ do: "let_back_in", epoch: (await now()).epoch, browsers: [] });
+  await act({ do: "remove", browser: phone.id });
+  await act({ do: "remove_password" });
+  // To another address of this computer, and back.
+  const other = `localhost:${place.port === 65_535 ? 65_534 : place.port + 1}`;
+  await act({ do: "change_addresses", addresses: { page: `http://${other}`, relayAddress: `ws://${other}`, way: "alone" } });
+  await act({ do: "change_addresses", addresses: { page: it.page, relayAddress: it.relayAddress, way: "alone" } });
+  await act({ do: "start_over" });
+  await act({ do: "on" });
+  await act({ do: "delete_old" });
+  await it.stop();
+  untouched("stop");
+  it = await startTry(options);
+  page = await machine(it);
+  await until(() => it.link() === "connected", "the link after the restart");
+  untouched("restart");
+  await act({ do: "off" });
+  await it.stop();
+  untouched("the end");
+  // It did not even ask for one of them, and it did delete entries of its own.
+  assert.deepEqual([...asked].filter(name => names.has(name)), []);
+  assert.ok(asked.size > 5 && mine.some(([name]) => !vault.kept.has(name)), done.join());
+});
+
+// The command as somebody types it. It thinks that it has a terminal, and the stand-in for the store
+// ends it with 9 as soon as the program of the store is asked for.
+const terminal = `data:text/javascript,${encodeURIComponent('Object.defineProperty(process.stdout, "isTTY", { value: true })')}`;
+// Nothing cleans up when the test process is killed, and the command goes on without its input. So in
+// a test it ends with the process that started it, and its relay with it.
+const tied = ["--import", `data:text/javascript,${encodeURIComponent(`if (process.argv[1]?.endsWith("main.js")) setInterval(() => { if (process.ppid !== ${process.pid}) process.exit(1); }, 250).unref();`)}`];
+function command(t: TestContext, args: string[], preloads = [...noStore(), "--import", terminal], change = (_root: string) => {}) {
+  const root = disposable(t), home = join(root, "home");
+  mkdirSync(home);
+  // The build, with a page beside it.
+  for (const name of ["src", "dashboard", "relay", "try"]) cpSync(join("dist", name), join(root, "dist", name), { recursive: true });
+  cpSync(pageFolder(t), join(root, "dashboard", "dist"), { recursive: true });
+  symlinkSync(installedPackages(), join(root, "node_modules"));
+  writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  change(root);
+  const child = spawn(process.execPath, [...tied, ...preloads, join(root, "dist", "try", "main.js"), ...args], { cwd: root, env: { HOME: home, PATH: "", PRACTICE_MARKER: "1" }, stdio: ["pipe", "pipe", "pipe"] });
+  cleanupChild(t, child);
+  let out = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => { out += chunk; });
+  return { root, home, child, out: () => out, ended: once(child, "exit").then(([code]) => code as number | null) };
+}
+// As after an earlier try, so the relay starts at once.
+async function earlier(t: TestContext) {
+  const home = disposable(t), folder = join(home, "practice"), place = await openPractice(folder, join(home, "real"));
+  place.room = room;
+  return { folder, port: place.port };
+}
+const answers = (port: number) => fetch(`http://127.0.0.1:${port}/health`).then(reply => reply.ok, () => false);
+
+test("the command prints what the operator needs and no secret, takes its words, and Ctrl+C ends all of it", async t => {
+  const { folder, port } = await earlier(t), run = command(t, ["--folder", folder]);
+  await until(() => run.out().includes("Stop with Ctrl+C."), "the text of the command");
+  await until(() => answers(port), "the relay");
+  const text = run.out();
+  assert.ok(text.includes(`http://localhost:${port}`) && text.includes(`ws://localhost:${port}`) && /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}\n/.test(text), text);
+  // Nothing long but the sign-in link and the folder.
+  assert.deepEqual(text.replace(/#launch=[\w-]{43}/, "").replaceAll(folder, "").match(/[\w-]{32,}/g), null);
+  run.child.stdin.write("relay off\n");
+  await until(() => run.out().includes("The practice relay is off."), "the end of the relay");
+  assert.equal(await answers(port), false);
+  run.child.stdin.write("relay on\n");
+  await until(() => run.out().includes("The practice relay is on."), "the relay again");
+  assert.equal(await answers(port), true);
+  run.child.kill("SIGINT");
+  assert.equal(await within(run.ended, "the end of the command", 15_000), 0, run.out());
+  assert.match(run.out(), /Stopped\. Nothing of the try is running\.\n$/);
+  assert.deepEqual([await answers(port), await isFree(port)], [false, true]);
+  // Nothing was written into the home folder but by a try without --folder.
+  assert.deepEqual(readdirSync(run.home), []);
+});
+
+// Loaded by the command and by the relay that it starts: where each listens, and what it was given.
+const watching = (file: string) => ["--import", `data:text/javascript,${encodeURIComponent(`
+  import { appendFileSync } from "node:fs";
+  import { Server } from "node:net";
+  const note = what => appendFileSync(${JSON.stringify(file)}, JSON.stringify({ pid: process.pid, ...what }) + "\\n");
+  note({ given: Object.keys(process.env) });
+  const { listen } = Server.prototype;
+  Server.prototype.listen = function (at, host, ...rest) {
+    note({ at: typeof at === "string" || at?.path ? "socket" : at?.host ?? (typeof host === "string" ? host : "every address") });
+    return listen.call(this, at, host, ...rest);
+  };`)}`];
+
+test("both programs listen on this computer alone, the relay gets no variable, and a closed terminal ends all of it", async t => {
+  const { folder, port } = await earlier(t), file = join(disposable(t), "seen"), run = command(t, ["--folder", folder], [...noStore(), "--import", terminal, ...watching(file)]);
+  await until(() => run.out().includes("Stop with Ctrl+C."), "the text of the command");
+  assert.equal(await answers(port), true);
+  const seen = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line) as { pid: number; at?: string; given?: string[] });
+  const [own, relay] = [seen.filter(({ pid }) => pid === run.child.pid), seen.filter(({ pid }) => pid !== run.child.pid)];
+  assert.equal(new Set(relay.map(({ pid }) => pid)).size, 1);
+  assert.deepEqual([...new Set(seen.flatMap(({ at }) => at ?? []))].sort(), ["127.0.0.1", "::1", "socket"]);
+  assert.deepEqual(relay.flatMap(({ at }) => at ?? []), ["127.0.0.1", "::1"]);
+  assert.ok(own.find(({ given }) => given)!.given!.includes("PRACTICE_MARKER"));
+  // The system adds one of its own on a Mac.
+  assert.deepEqual(relay.find(({ given }) => given)!.given!.filter(name => !name.startsWith("__CF") && !name.startsWith("NODE_CHANNEL")), []);
+  run.child.kill("SIGHUP");
+  assert.equal(await within(run.ended, "the end of the command", 15_000), 0, run.out());
+  assert.match(run.out(), /Stopped\. Nothing of the try is running\.\n$/);
+  assert.deepEqual([await answers(port), await isFree(port)], [false, true]);
+});
+
+// In place of the relay: it never answers and does not hear that it should stop. When the test process
+// is gone it ends, because no cleanup comes then.
+function silent(t: TestContext) {
+  const file = join(disposable(t), "pid");
+  let known = 0;
+  const pid = () => known ||= existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+  t.after(() => { if (pid() && alive(pid())) process.kill(pid(), "SIGKILL"); });
+  const text = `import { writeFileSync } from "node:fs";
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
+    process.on("message", () => {});
+    setInterval(() => { try { process.kill(${process.pid}, 0); } catch { process.exit(); } }, 250);
+    writeFileSync(${JSON.stringify(file)}, String(process.pid));`;
+  return { pid, text, change: (root: string) => writeFileSync(join(root, "dist", "try", "relay.js"), text) };
+}
+
+test("a relay that never answers ends the start after a time, and Ctrl+C ends it at once", async t => {
+  const one = silent(t), two = silent(t), usual = [...noStore(), "--import", terminal];
+  const waits = command(t, ["--folder", (await earlier(t)).folder], usual, one.change), stopped = command(t, ["--folder", (await earlier(t)).folder], usual, two.change);
+  await until(() => one.pid() && two.pid(), "both relays");
+  const begun = Date.now();
+  stopped.child.kill("SIGINT");
+  assert.equal(await within(stopped.ended, "the end after Ctrl+C", 15_000), 0, stopped.out());
+  // Not after the time for the answer, which is longer.
+  assert.ok(Date.now() - begun < 9_500, `${Date.now() - begun}`);
+  assert.match(stopped.out(), /Stopped\. Nothing of the try is running\.\n$/);
+  assert.equal(await within(waits.ended, "the end of the start", 25_000), 1, waits.out());
+  assert.match(waits.out(), /The practice relay did not start\. It gave no answer\.\n$/);
+  assert.deepEqual([alive(one.pid()), alive(two.pid())], [false, false]);
+});
+
+test("the store is asked under the name of the practice, and a second command on the folder is told what it is", { skip: process.platform !== "darwin" && "Only a Mac has a store that this command can use" }, async t => {
+  const folder = join(disposable(t), "practice"), file = join(disposable(t), "calls");
+  const run = command(t, ["--folder", folder], [...noStore(`?log=${encodeURIComponent(file)}`), "--import", terminal]);
+  await until(() => run.out().includes("Stop with Ctrl+C."), "the text of the command");
+  const launch = /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}/.exec(run.out())![0], page = await machine({ origin: new URL(launch).origin, launch: () => launch });
+  const place = `localhost:${JSON.parse(readFileSync(join(folder, markName), "utf8")).port}`;
+  await page.ask({ do: "set_up", addresses: { page: `http://${place}`, relayAddress: `ws://${place}`, way: "alone" } });
+  // The stand-in keeps nothing, so this cannot go well.
+  assert.equal((await page.ask({ do: "on" })).ok, false);
+  const names = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]).filter(call => call.includes("-s")).map(call => call[call.indexOf("-s") + 1]);
+  assert.ok(names.length);
+  assert.deepEqual([...new Set(names)], ["agentrelay.devices.check-practice"]);
+  // No relay runs yet, so the port is free and only the workspace is taken.
+  const again = command(t, ["--folder", folder]);
+  assert.equal(await within(again.ended, "the end of the second command", 15_000), 1);
+  assert.equal(again.out(), "This try is already running in another terminal. Use it there, or stop it there first.\n");
+});
+
+test("the relay ends within a time, also with connections that are open, however it is told", async t => {
+  const place = disposable(t), pages = pageFolder(t), script = join(place, "parent.mjs"), boundMs = 5_000;
+  const relays = { real: fileURLToPath(new URL("../try/relay.js", import.meta.url)), deaf: join(place, "deaf.mjs") }, deaf = silent(t);
+  writeFileSync(relays.deaf, deaf.text);
+  // What starts the relay. It ends when its input does.
+  writeFileSync(script, `import { fork } from "node:child_process";
+    const [relay, folder, port] = process.argv.slice(2);
+    const child = fork(relay, [], { env: {}, execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"] });
+    child.once("message", said => console.log(JSON.stringify(said)));
+    child.send({ name: "localhost:" + port, room: ${JSON.stringify(room)}, folder, port: Number(port) });
+    console.log(child.pid);
+    process.stdin.resume().once("end", () => process.exit(0));`);
+  async function start(relay: string) {
+    const server = createServer();
+    await new Promise<void>(done => { server.listen(0, "127.0.0.1", done); });
+    const { port } = server.address() as AddressInfo;
+    await new Promise(done => { server.close(done); });
+    const parent = spawn(process.execPath, [script, relay, pages, String(port)], { env: {}, stdio: ["pipe", "pipe", "inherit"] });
+    let out = "", pid = 0;
+    t.after(() => { if (pid && alive(pid)) process.kill(pid, "SIGKILL"); });
+    cleanupChild(t, parent);
+    parent.stdout.on("data", chunk => { out += chunk; pid ||= Number(/^(\d+)\n/.exec(out)?.[1] ?? 0); });
+    await until(() => pid, "the relay process");
+    return { port, parent, pid, out: () => out };
+  }
+  async function endsIn(pid: number) {
+    const begun = Date.now();
+    while (alive(pid) && Date.now() - begun < boundMs) await new Promise(done => setTimeout(done, 25));
+    return !alive(pid);
+  }
+  for (const how of ["SIGTERM", "the parent ends", "the parent is killed"]) {
+    const { port, parent, pid, out } = await start(relays.real);
+    await until(() => out().includes("listening"), `the relay, ${how}`);
+    for (const host of second6 ? ["127.0.0.1", "::1"] : ["127.0.0.1"]) {
+      // Silent, half of a request, and an answer that nobody reads.
+      for (const text of ["", "GET / HT", `GET / HTTP/1.1\r\nHost: localhost:${port}\r\n\r\n`]) {
+        const socket = connect(port, host).on("error", () => {});
+        t.after(() => { socket.destroy(); });
+        await within(once(socket, "connect"), "a connection");
+        socket.pause();
+        if (text) socket.write(text);
+      }
+    }
+    await new Promise(done => setTimeout(done, 200));
+    if (how === "SIGTERM") process.kill(pid, "SIGTERM");
+    else if (how === "the parent ends") parent.stdin.end();
+    else parent.kill("SIGKILL");
+    assert.equal(await endsIn(pid), true, how);
+  }
+  // One that does not hear it is found out by the same measure.
+  const { pid } = await start(relays.deaf);
+  await until(() => deaf.pid(), "the deaf one");
+  process.kill(pid, "SIGTERM");
+  assert.equal(await endsIn(pid), false);
+});
+
+test("the relay ends also when the command is killed", async t => {
+  const { folder, port } = await earlier(t), run = command(t, ["--folder", folder]);
+  await until(() => answers(port), "the relay");
+  run.child.kill("SIGKILL");
+  await run.ended;
+  await until(async () => await isFree(port), "the end of the relay");
+});
+
+test("without a terminal, with a wrong option or on a real workspace the command does nothing", async t => {
+  const none = command(t, [], noStore());
+  assert.equal(await within(none.ended, "the end of the command", 15_000), 1);
+  assert.match(none.out(), /Run this in a terminal/);
+  const wrong = command(t, ["--lan", "127.0.0.1"]);
+  assert.equal(await within(wrong.ended, "the end of the command", 15_000), 1);
+  assert.match(wrong.out(), /^Usage: node dist\/try\/main\.js/);
+  const real = disposable(t);
+  new DatabaseSync(join(real, "tasks.sqlite")).close();
+  const run = command(t, ["--folder", real]);
+  assert.equal(await within(run.ended, "the end of the command", 15_000), 1);
+  assert.match(run.out(), /no practice workspace\. Nothing was changed/);
+  for (const { home } of [none, wrong, run]) assert.deepEqual(readdirSync(home), []);
+});
+
+test("nothing that ships names the starter, and only the starter turns remote access on", () => {
+  const read = (file: string) => readFileSync(resolve(file), "utf8");
+  const listed = (folder: string) => readdirSync(folder, { recursive: true, encoding: "utf8" }).filter(file => /\.([cm]?[jt]sx?|json|sh|ps1|toml)$/.test(file) && !/(^|[\\/])(node_modules|dist)[\\/]/.test(file)).map(file => join(folder, file));
+  // The package has no list of files and no program, so what is started is what its scripts name. None of
+  // them names this folder, and neither does the one image that is built from here.
+  const pack = JSON.parse(read("package.json")) as Record<string, unknown> & { scripts: Record<string, string> };
+  assert.deepEqual([pack.private, ...["files", "bin", "main", "exports"].map(name => pack[name])], [true, undefined, undefined, undefined, undefined]);
+  assert.ok(Object.values(pack.scripts).length > 5 && Object.values(pack.scripts).every(line => !/\btry\b/.test(line)));
+  assert.doesNotMatch(read(join("relay", "Dockerfile")), /\btry\//);
+  assert.deepEqual(readdirSync("try").sort(), ["main.ts", "practice.ts", "relay.ts", "start.ts"]);
+  const shipped = ["src", join("dashboard", "src"), join("relay", "src"), "plugins", "scripts"].flatMap(listed);
+  assert.ok(shipped.length > 150);
+  // However it is written: in an import, or as a path to a program.
+  assert.deepEqual(shipped.filter(file => /["'`/]try\/|["'`]try["'`]/.test(read(file))), []);
+  // Who gives the assembly its option, who lets a page at localhost be the remote one, and who takes
+  // the real store.
+  const all = [...shipped, ...listed("try")], page = listed(join("dashboard", "src"));
+  const naming = (what: RegExp, files = all) => files.filter(file => what.test(read(file).replace(/^\s*\/\/.*$/gm, "")));
+  const start = join("try", "start.ts"), remote = join("src", "dashboard", "remote"), assembly = join("src", "dashboard", "assembly.ts");
+  assert.deepEqual(naming(/\bassemble\(/), [assembly, join("src", "dashboard.ts"), start].sort());
+  // On the side of the service. The page calls its own request to the route of remote access by the same word,
+  // and that request can turn access on, but only where the assembly was given the option. That the shipped
+  // program has no such route and answers 404 is proven in ar11-link-closed.test.ts, by "the shipped program
+  // runs in every way without remote access".
+  assert.deepEqual(naming(/\bremoteAccess\b/, all.filter(file => !page.includes(file))), [assembly, start]);
+  // That can never be the option: no file of the page reaches one outside the dashboard, however it is
+  // named. One test compares the rules of the preview with those of the service.
+  const outside = page.flatMap(file => [...read(file).matchAll(/["'`](\.{1,2}\/[^"'`]*)["'`]/g)].map(([, to]) => join(file, "..", to!)).filter(to => !to.startsWith(join("dashboard", "/"))).map(to => [file, to]));
+  assert.deepEqual(outside, [[join("dashboard", "src", "preview", "rules.test.ts"), join("src", "task-policy")]]);
+  // Nor under another name: whatever is no path is a package of the dashboard or a part of Node, and its
+  // configuration gives no name to a folder. Every package is a version from the registry.
+  const board = (name: string) => read(join("dashboard", name)), own = JSON.parse(board("package.json")) as Record<string, unknown> & { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  const packages = { ...own.dependencies, ...own.devDependencies };
+  const bare = page.flatMap(file => [...read(file).matchAll(/(?:\bfrom|\bimport|\b(?:import|require)\()\s*["']([^."'\s][^"'\s<>(){};,]*)["']/g)].map(([, name]) => name!));
+  assert.ok(bare.length > 100);
+  assert.deepEqual([...new Set(bare)].filter(name => !name.startsWith("node:") && !Object.keys(packages).some(known => name === known || name.startsWith(`${known}/`))), []);
+  assert.deepEqual(Object.values(packages).filter(version => !/^\d+\.\d+\.\d+$/.test(version)), []);
+  assert.deepEqual(Object.keys(own).sort(), ["dependencies", "devDependencies", "engines", "name", "private", "scripts", "type", "version"]);
+  assert.deepEqual(readdirSync("dashboard").filter(name => /^(vite|vitest|tsconfig|jsconfig)\b/.test(name)).sort(), ["tsconfig.json", "vite.config.ts"]);
+  const { compilerOptions, ...others } = JSON.parse(board("tsconfig.json")) as { compilerOptions: Record<string, unknown> };
+  assert.deepEqual(others, { include: ["src", "e2e", "*.ts"] });
+  assert.deepEqual(Object.keys(compilerOptions).sort(), ["jsx", "module", "moduleResolution", "noEmit", "noUncheckedIndexedAccess", "skipLibCheck", "strict", "target", "types"]);
+  const vite = board("vite.config.ts").replace(/^\s*\/\/.*$/gm, "");
+  assert.deepEqual(vite.match(/^import .*$/gm), ['import { defineConfig } from "vitest/config";', 'import react from "@vitejs/plugin-react";', 'import tailwindcss from "@tailwindcss/vite";']);
+  assert.deepEqual([vite.match(/^  \w+/gm), vite.match(/plugins: .*/g)], [["  plugins", "  server", "  test"], ["plugins: [react(), tailwindcss()],"]]);
+  assert.doesNotMatch(vite, /alias|resolve|\.\.\//);
+  assert.deepEqual(naming(/\blocalPage\b/), [join(remote, "join.ts"), join(remote, "state.ts"), start]);
+  assert.deepEqual(naming(/\blocalPage: true\b/), [start]);
+  assert.deepEqual(listed("try").filter(file => /platformCredentialStore/.test(read(file))), [join("try", "main.ts")]);
+  assert.deepEqual(read(join("try", "main.ts")).match(/platformCredentialStore\(.*?\)/g), ['platformCredentialStore({ label: "practice" })']);
+  // No listener for other computers, no search for them and no program of a client.
+  assert.doesNotMatch(listed("try").map(read).join("\n"), /\bpairing\b|\bdiscover\b|\bcodex\b|0\.0\.0\.0|--lan/);
+  assert.deepEqual(read(join("try", "relay.ts")).match(/.*\.listen\(.*/g), ['  door.listen(port, "::1", done);', '    await relay.listen(port, "127.0.0.1");']);
+});

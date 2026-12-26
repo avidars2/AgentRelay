@@ -6,6 +6,7 @@ import { useCover } from "../components/use-cover";
 import { useOverlay } from "../components/overlay";
 import { clock } from "../shared/format";
 import { isLive, type LiveSource } from "../shared/live";
+import { pageOf } from "../shared/remote-page";
 import type { PreviewSource } from "../shared/preview";
 import { findDesign, globalControls } from "../shared/registry";
 import { useWorkspace } from "../shared/workspace";
@@ -43,7 +44,7 @@ export function ShellBar() {
     {preview
       ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
           <span>Preview with synthetic data{view.remote ? ", as in a remote browser" : ""}.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
-      : <p className="synthetic" data-live>{view.name} · live on this computer</p>}
+      : <p className="synthetic" data-live>{view.name} · {live?.remote ? "live through your relay" : "live on this computer"}</p>}
     <fieldset className="designs">
       <legend className="sr-only">Design</legend>
       {variations.map(item => <label key={item} title={findDesign(item)?.summary}>
@@ -97,24 +98,28 @@ function Stale() {
 function Session({ source }: { source: LiveSource }) {
   const overlay = useOverlay();
   const [state, setState] = useState<"idle" | "waiting" | "failed">("idle");
+  const page = pageOf(source), [why, setWhy] = useState<string | null>(null);
   async function leave() {
     setState("waiting");
     // Confirmed, the page is replaced by the signed-out one.
-    setState(await source.signOut() ? "idle" : "failed");
+    // On a remote page the account says why it is not confirmed.
+    const message = page && await page.signOut();
+    setWhy(message);
+    setState((page ? message === null : await source.signOut()) ? "idle" : "failed");
   }
   return <>
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="bar-button">Session</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger className="bar-button">{source.remote ? "This browser" : "Session"}</DropdownMenu.Trigger>
       <DropdownMenu.Portal container={overlay}>
         <DropdownMenu.Content className="menu" align="end" sideOffset={4}>
           <DropdownMenu.Item className="menu-item" onSelect={() => void leave()}>Sign out
-            <small>Signs out every tab of this browser. To return you need a new link from the terminal.
+            <small>Signs out every tab of this browser. To return you need {source.remote ? "your passkey or password" : "a new link from the terminal"}.
               Agents keep working.</small></DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
     <span role="status" className="sign-out">{state === "waiting" ? "Signing out"
-      : state === "failed" ? "Not signed out. The service did not confirm it." : ""}</span>
+      : state === "failed" ? why ?? "Not signed out. The service did not confirm it." : ""}</span>
   </>;
 }
 

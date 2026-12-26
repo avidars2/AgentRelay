@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { WorkspaceSource, WorkspaceView } from "../contracts";
 import type {
-  ManagedBrowser, OldRemoteEntry, RemoteAccess, RemoteAddresses, RemoteAnswer, RemoteAsk, RemoteDo, RemoteLink, RemoteRequest
+  ManagedBrowser, OldRemoteEntry, RemoteAccess, RemoteAccessEvent, RemoteAddresses, RemoteAnswer, RemoteAsk, RemoteDo, RemoteLink, RemoteRequest
 } from "../live/contracts/remote";
 import { isLive } from "./live";
 import { plainLine } from "./plain-text";
@@ -15,7 +15,9 @@ export type SendRemote = (wanted?: RemoteRequest) => Promise<{ status: number; b
 
 // What this page keeps of an answer, field by field, so nothing else of it goes any further.
 export type Known = Readonly<{
-  mode: RemoteAccess["mode"]; open: boolean; epoch: number; damaged: RemoteAccess["damaged"];
+  mode: RemoteAccess["mode"]; open: boolean; damaged: RemoteAccess["damaged"];
+  // Null: damaged numbers are none.
+  epoch: number | null;
   unsaved: boolean; folderSyncs: boolean; undeleted: readonly OldRemoteEntry[]; deleting: readonly OldRemoteEntry[];
   store: boolean; addresses: Readonly<RemoteAddresses> | null; link: RemoteLink; workspace: string | null;
   // A new try after one that did not reach the relay. Only shownLink reads it.
@@ -23,9 +25,13 @@ export type Known = Readonly<{
   password: Readonly<{ set: boolean; works: boolean }>;
   // The name is plain text in one line.
   browsers: readonly Readonly<ManagedBrowser>[]; mostBrowsers: number;
+  // Oldest first. Null: they cannot be read.
+  events: readonly Readonly<RemoteAccessEvent>[] | null;
 }>;
 // "absent": this service has no such route. "unread": the last try failed, and now is from before.
-export type RemoteState = { now: Known | null; status: "reading" | "read" | "unread" | "absent"; busy: RemoteDo | null };
+export type RemoteState = { now: Known | null; status: "reading" | "read" | "unread" | "absent"; busy: RemoteDo | null;
+  // A request that opens access got no answer, so the service may still do it.
+  mayOpen: boolean };
 // "unknown": it may have been carried out. "nothing": it was not. unread: the look after it failed too.
 export type Told<K extends RemoteDo = RemoteDo> = { kind: "answer"; answer: RemoteAnswer<K> } | { kind: "unknown"; unread?: true } | { kind: "nothing" };
 
@@ -36,19 +42,25 @@ const fields = (value: unknown) => typeof value === "object" && value !== null ?
 const isAccess = (value: unknown): value is RemoteAccess => {
   const row = fields(value);
   return row !== null && ["off", "on", "revoked", "locked"].includes(String(row.mode)) && typeof row.open === "boolean" &&
-    [row.browsers, row.undeleted, row.deleting].every(Array.isArray) && fields(row.password) !== null &&
+    [row.browsers, row.undeleted, row.deleting].every(Array.isArray) && (row.browsers as unknown[]).every(fields) && fields(row.password) !== null &&
     (row.addresses === null || fields(row.addresses) !== null);
+};
+const isEvent = (value: unknown) => {
+  const row = fields(value);
+  return Number.isFinite(row?.at) && typeof row!.event === "string" && (row!.browser === null || typeof row!.browser === "string");
 };
 function knownOf(value: unknown): Known | null {
   if (!isAccess(value)) return null;
   const { mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, addresses, password } = value;
   return {
-    mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, stillAway: false,
+    mode, open, epoch: Number.isSafeInteger(epoch) ? epoch : null, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, stillAway: false,
     undeleted: [...value.undeleted], deleting: [...value.deleting],
     addresses: addresses && { page: plainLine(addresses.page, 500), relayAddress: plainLine(addresses.relayAddress, 500), way: addresses.way },
     password: { set: password.set, works: password.works },
-    browsers: value.browsers.map(({ id, name, method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
-      ({ id, name: plainLine(name, 80), method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }))
+    browsers: value.browsers.map(({ id, name, method, synchronised, state, altered, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
+      // Only a clear no is one.
+      ({ id, name: plainLine(name, 80), method, synchronised, state, altered: altered !== false, enrolledAt, connectedAt, usedAt, removedAt, tries })),
+    events: Array.isArray(value.events) ? value.events.filter(isEvent).map(({ at, event, browser }) => ({ at, event, browser })) : null
   };
 }
 // Each new try of the service is "connecting" for some seconds. While the relay stays away that is
@@ -61,9 +73,11 @@ export const shownLink = ({ link, stillAway }: Pick<Known, "link" | "stillAway">
 const notTaken = [400, 404, 405, 413, 415];
 // They end access, so they never wait for another answer.
 const ends: readonly RemoteDo[] = ["off", "revoke"];
+// These open access after a wait. Only another end is sure to stop one whose answer never came.
+const opens: readonly RemoteDo[] = ["on", "start", "let_back_in"];
 
 export function createRemoteAccess(send: SendRemote, watch?: (changed: () => void) => () => void) {
-  let state: RemoteState = { now: null, status: "reading", busy: null };
+  let state: RemoteState = { now: null, status: "reading", busy: null, mayOpen: false };
   const listeners = new Set<() => void>();
   const waiting: RemoteDo[] = [];
   let reading: Promise<void> | null = null, stop = () => {};
@@ -72,6 +86,8 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
 
   function set(next: Partial<RemoteState>) {
     state = { ...state, ...next, ...next.now && { now: after(state.now, next.now) } };
+    // Then it has happened, and the page offers every end.
+    if (state.now?.open) state.mayOpen = false;
     for (const call of [...listeners]) call();
   }
   async function look() {
@@ -96,12 +112,14 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
     const reply = answer?.status === 200 ? fields(answer.body) : null, now = reply && knownOf(reply.now);
     set({ busy: waiting[0] ?? null, ...now && alone ? { now, status: "read" as const } : {} });
     if (now && typeof fields(reply!.answer)?.ok === "boolean") {
+      if (ends.includes(wanted.do) && (reply!.answer as RemoteAnswer).ok) set({ mayOpen: false });
       if (!alone) await read();
       return { kind: "answer", answer: reply!.answer as RemoteAnswer<K> };
     }
+    const isUnknown = !(answer && notTaken.includes(answer.status));
+    if (isUnknown && opens.includes(wanted.do)) set({ mayOpen: true });
     await read();
-    if (answer && notTaken.includes(answer.status)) return { kind: "nothing" };
-    return { kind: "unknown", ...state.status !== "read" && { unread: true } };
+    return isUnknown ? { kind: "unknown", ...state.status !== "read" && { unread: true } } : { kind: "nothing" };
   }
 
   function begin() {
@@ -136,7 +154,7 @@ export function remoteStoreOf(source: WorkspaceSource, view: WorkspaceView): Rem
   return store;
 }
 
-const none: RemoteState = { now: null, status: "absent", busy: null };
+const none: RemoteState = { now: null, status: "absent", busy: null, mayOpen: false };
 const nobody = () => () => {};
 export function useRemoteAccess() {
   const { source, view } = useWorkspace(), store = remoteStoreOf(source, view);
