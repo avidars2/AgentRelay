@@ -58,6 +58,9 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
   let line: AccountLine | null = null;
   // It says that this browser is signed in. Without that nothing is sent.
   let signedIn = false;
+  // One from before a sign-in on this connection. The tries of that sign-in count among the texts before the
+  // first view, and one too many would end the connection. So it waits for that view.
+  let held: string | null = null;
   // The source has a connection, also before it has told its account.
   let connected = false;
   const said = new Map<string, { freeze: boolean; at: Moment; text: NonNullable<ReturnType<AccountLine["say"]>> }>();
@@ -92,7 +95,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
 
   // Once on each connection. The service does the same request only once, however often it hears it.
   function send() {
-    if (!kept || !line || !signedIn) return;
+    if (!kept || !line || !signedIn || held === kept.request) return;
     const { request, epoch, freeze } = kept, before = said.get(request);
     if (before && (before.text.number !== null || since(before.at) < revokeTiming.unsentMs)) return;
     const text = line.say(JSON.stringify({ type: "revoke_all", request, epoch, freeze }));
@@ -114,7 +117,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     if (!kept) return;
     const waits: number[] = [revokeTiming.lookMs, revokeTiming.keepMs - age()];
     if (!late) waits.push(revokeTiming.answerMs - age());
-    if (line && signedIn && !said.has(kept.request)) waits.push(revokeTiming.retryMs);
+    if (line && signedIn && held !== kept.request && !said.has(kept.request)) waits.push(revokeTiming.retryMs);
     timer = timers.set(look, Math.max(1, Math.ceil(Math.min(...waits))));
   }
   const awake = onWake(look);
@@ -177,7 +180,10 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
 
     // After each account of the service.
     account(next: AccountLine, isIn: boolean) {
-      if (line && hexOf(line.hash) !== hexOf(next.hash)) said.clear();
+      const same = line !== null && hexOf(line.hash) === hexOf(next.hash);
+      if (!same) said.clear();
+      if (!same) held = null;
+      else if (isIn && !signedIn && kept) held = kept.request;
       line = next;
       signedIn = isIn;
       connected = true;
@@ -222,6 +228,12 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
         result = null;
         drop();
       }
+      look();
+    },
+    // The view of this connection is there.
+    viewed() {
+      if (held === null) return;
+      held = null;
       look();
     },
     // Every report of the source. false: the connection is over, whatever was said before.

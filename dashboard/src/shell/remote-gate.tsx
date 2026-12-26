@@ -8,14 +8,14 @@ import type { EnrolStep, RemotePage, RemoteScreen, RevokeState } from "../shared
 import type { Gone } from "./gate";
 import { reloadPage } from "./reload";
 import { Chooser } from "./remote-stops";
-import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, revokeWords, signOutUnsaved, stopsAfterSignIn, stopText, unansweredText, waitingText, type Words } from "./remote-words";
+import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, revokeWords, signOutUnsaved, signOutWords, stopsAfterSignIn, stopText, unansweredText, waitingText, type Words } from "./remote-words";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 const wait = (reason: string) => ({ available: false as const, reason });
 
 // Another one of these is another screen, and it gets the focus.
 const nameOf = (screen: RemoteScreen) => screen.at === "enrol" ? `${screen.now.step} ${"again" in screen.now && screen.now.again} ${"replaces" in screen.now && screen.now.replaces}`
-  : `${screen.at} ${"why" in screen ? screen.why : "now" in screen ? screen.now.step : screen.reason}`;
+  : `${screen.at} ${"why" in screen ? screen.why : "now" in screen ? screen.now.step : "step" in screen ? screen.step : screen.reason}`;
 function wordsOf(screen: RemoteScreen): Words {
   switch (screen.at) {
     case "enrol": return enrolWords(screen.now);
@@ -23,6 +23,7 @@ function wordsOf(screen: RemoteScreen): Words {
     case "locked": return lockedWords(screen);
     case "ended": return endedWords[screen.reason];
     case "revoke": return revokeWords(screen.now);
+    case "sign_out": return signOutWords[screen.step];
   }
 }
 
@@ -42,7 +43,7 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
     <Chooser page={page} />
     <main ref={main} tabIndex={-1} className="live-gate remote-gate" aria-labelledby={`${id}title`} aria-describedby={`${id}text`}>
       <h1 id={`${id}title`}>{words.title}</h1>
-      <div id={`${id}text`} role={bad || screen.at === "ended" || screen.at === "revoke" ? "alert" : undefined}>
+      <div id={`${id}text`} role={bad || screen.at === "ended" || screen.at === "revoke" || screen.at === "sign_out" ? "alert" : undefined}>
         {words.text.map(text => <p key={text}>{text}</p>)}
         {screen.at === "ended" && screen.revoke && <p>{unansweredText(screen.revoke, screen.reason)}</p>}
         {screen.at !== "enrol" && gone?.texts && <p>Texts that you had not sent are gone.</p>}
@@ -59,6 +60,7 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
                 <Button tone="quiet" onClick={page.revoke.forget}>Stop sending it</Button></>}
               <p>{stopsAfterSignIn}</p></div></>
         : screen.at === "revoke" ? <Revoking page={page} now={screen.now} />
+        : screen.at === "sign_out" ? <Leaving page={page} step={screen.step} connected={screen.connected} />
         : screen.at === "not_added" ? <>
             <LinkForm page={page} />
             {screen.why === "unreadable" && <Button onClick={reloadPage}>Reload the page</Button>}</>
@@ -67,6 +69,16 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
             {endedWords[screen.reason].again && <Button tone="primary" onClick={() => page.reconnect()}>{endedWords[screen.reason].again}</Button>}</>}
     </main>
   </OverlayRoot></div>;
+}
+
+function Leaving({ page, step, connected }: { page: RemotePage; step: Extract<RemoteScreen, { at: "sign_out" }>["step"]; connected: boolean }) {
+  if (step === "asked") return null;
+  return <div className="gate-actions">
+    {!connected && <Button tone="primary" onClick={() => page.reconnect()}>Try now</Button>}
+    {connected && step !== "unconfirmed" && <>
+      <Button tone="primary" onClick={() => void page.signOut()}>Sign out</Button>
+      <Button tone="quiet" onClick={page.stay}>Stay signed in</Button></>}
+  </div>;
 }
 
 function Revoking({ page, now }: { page: RemotePage; now: RevokeState }) {

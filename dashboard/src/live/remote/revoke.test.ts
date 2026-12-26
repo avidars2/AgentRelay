@@ -283,19 +283,29 @@ test("the page knows whether a connection stands, also before its account and af
   expect(on()).toBe(false);
 });
 
-test("without a sign-in it is kept and not sent, and it goes on the same connection once he is signed in", () => {
+test("without a sign-in it is kept and not sent, and it goes on the same connection once he is signed in and the view is there", () => {
   const k = kit(), locked = k.connect(true, false);
   k.revoke.ask(true);
   k.pass(9 * minute);
   expect([locked.sent, k.kept?.request, k.revoke.state()]).toMatchObject([[], first, { step: "unconfirmed", left: false }]);
   k.revoke.account(locked.line, true);
+  k.pass(30_000);
+  expect(locked.sent).toEqual([]);
+  k.revoke.viewed();
   expect(locked.sent).toMatchObject([{ request: first, epoch: 4 }]);
   // Locked again on it: what was said there is still answered.
   k.revoke.account(locked.line, false);
   expect(locked.say(done(first, { frozen: true }))).toBe(true);
+  // A connection that begins signed in needs no view, and one that he asks for now waits for none.
+  expect(kit({ store: new Map([[revokePlace, JSON.stringify({ request: first, epoch: 4, freeze: true, asked: start, workspace })]]) }).connect().sent).toHaveLength(1);
+  const now = kit(), here = now.connect(true, false);
+  now.revoke.account(here.line, true);
+  now.revoke.ask(false);
+  expect(here.sent).toHaveLength(1);
   const old = kit(), never = old.connect(true, false);
   old.revoke.ask(false);
   old.pass(10 * minute);
   old.revoke.account(never.line, true);
+  old.revoke.viewed();
   expect([old.step, never.sent]).toEqual(["over", []]);
 });

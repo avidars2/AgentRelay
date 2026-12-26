@@ -103,15 +103,14 @@ function Stale() {
 function Session({ source }: { source: LiveSource }) {
   const overlay = useOverlay();
   const [state, setState] = useState<"idle" | "waiting" | "failed">("idle");
-  const page = pageOf(source), [why, setWhy] = useState<string | null>(null);
+  const page = pageOf(source);
   const [revoking, setRevoking] = useState(false), chosen = useRef(false);
   async function leave() {
+    // A remote page puts the view away at once and says on a screen of its own what comes of it.
+    if (page) return void page.signOut();
     setState("waiting");
     // Confirmed, the page is replaced by the signed-out one.
-    // On a remote page the account says why it is not confirmed.
-    const message = page && await page.signOut();
-    setWhy(message);
-    setState((page ? message === null : await source.signOut()) ? "idle" : "failed");
+    setState(await source.signOut() ? "idle" : "failed");
   }
   return <>
     <DropdownMenu.Root>
@@ -132,7 +131,7 @@ function Session({ source }: { source: LiveSource }) {
     </DropdownMenu.Root>
     {page && <RevokeDialog page={page} open={revoking} onOpenChange={setRevoking} />}
     <span role="status" className="sign-out">{state === "waiting" ? "Signing out"
-      : state === "failed" ? why ?? "Not signed out. The service did not confirm it." : ""}</span>
+      : state === "failed" ? "Not signed out. The service did not confirm it." : ""}</span>
   </>;
 }
 

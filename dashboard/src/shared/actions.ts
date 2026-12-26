@@ -18,8 +18,8 @@ type State = { readonly notices: Notice[]; readonly settled: [string, Settled][]
 
 const settledKept = 50;
 export const noAnswer = "No answer. It may have happened.";
-// After a new sign-in. What was said about it before can name something that the view of now hides.
-export const fromBefore = "You sent this before your last sign-in. What came of it is not known here.";
+// After a sign-out or another view. What was said about it before can name something that the view of now hides.
+export const fromBefore = "You sent this before the page was interrupted. What came of it is not known here.";
 
 // What the operator sent and what came of it. It is held outside the components, because an answer
 // can come after the view is gone, and only the same operation can be retried safely.

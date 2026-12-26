@@ -3386,8 +3386,12 @@ around, and step 6e with it.
 
 - The page of the sign-in, and every other screen without a sign-in, has no stop. One line says that both are there after the sign-in.
 - A "Revoke all" that got no answer is kept for its ten minutes as before. It is sent only while this browser is signed in. On the page of
-  the sign-in it says that it is not confirmed and waits, and "Stop sending it" is there. The sign-in stands in front of it now, because
-  the old order would have hidden the way in.
+  the sign-in it says that it goes out right after the sign-in, and "Stop sending it" is there. The sign-in stands in front of it now,
+  because the old order would have hidden the way in. After a sign-in on the same connection it waits for the first view, because the
+  tries of the sign-in count among the 32 texts before that one.
+- "Sign out" puts the view away with the press. The page says "Signing out" and claims nothing more until the machine has answered. Without an
+  answer it says that nobody here knows, also when no new connection comes through. When the machine says that this browser is still signed in,
+  the page offers "Sign out" once more, or to go on with a new view. Before, the old view could stay for minutes.
 - A signed-in page has both stops before its first view. "Freeze all" goes with the lowest versions, and the dialog says that the page does
   not know whether everything is frozen already. A lost answer is retried there with the same identity.
 - With an old view after a reconnect the page says from when it is. Only a freeze, a pause, a rejection and the end of a working
@@ -3398,8 +3402,8 @@ around, and step 6e with it.
   view hides. While the page is locked, an action whose answer is still awaited is told too.
 - "Agents keep working." is gone from the menu and the pages of the sign-in. They say only that this did not freeze the work.
 
-The service still takes "Revoke all" from a locked page. A step of its own changes that. A refusal ends the connection here, and
-the page then says "Not confirmed".
+The refusal of the service for a stop from a locked page is a step of its own, on `feat/ar11-49-locked-no-stops`. It names no request, so
+the page takes a refusal during a sign-in for the answer to that sign-in only.
 
 Not tried: a real service behind a real relay with this page, Safari, a phone and a screen reader. The counts of the runs on the merged
 revision are in the pull request.

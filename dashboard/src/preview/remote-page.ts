@@ -58,6 +58,10 @@ export const screens: Readonly<Record<string, RemoteScreen | null>> = {
   "Five wrong passwords": { at: "ended", reason: "locked" },
   "Switched off": { at: "ended", reason: "off" },
   "Waited too long": { at: "ended", reason: "idle" },
+  "Signing out": { at: "sign_out", step: "asked", connected: true },
+  "Sign-out not confirmed": { at: "sign_out", step: "unconfirmed", connected: false },
+  "Sign-out not sent": { at: "sign_out", step: "not_sent", connected: false },
+  "Still signed in": { at: "sign_out", step: "still_in", connected: true },
   "Revoke all, sent": revoke({ ...trying, step: "sent" }),
   "Revoke all with a freeze, sent": revoke({ ...trying, step: "sent", freeze: true }),
   "Revoke all, not confirmed": revoke({ ...trying, step: "unconfirmed" }),
@@ -111,6 +115,7 @@ export function previewPage(wanted: string): RemotePage {
     },
     signIn: { open() {}, touch: to(workspace), close() {} },
     signOut: async () => { show("Signed out"); return null; },
+    stay: to(workspace),
     revoke: { ask(freeze) { show(freeze ? "Revoke all with a freeze, sent" : "Revoke all, sent"); return true; }, forget: to("Sign-in ended"), leave: to("Sign-in ended") },
     reconnect: to("Sign in"),
     double: { names, get name() { return name; }, show, get waits() { return waits[name]?.[0] ?? null; } }

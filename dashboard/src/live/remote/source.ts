@@ -187,6 +187,8 @@ export type AccountListener = {
 export type CoveredAnswer = { outcome: Outcome; refused: string | null };
 export type RemoteSource = WorkspaceSource & {
   signOut(): Promise<boolean>; reconnect(): void; readonly remote: true;
+  // Ends this connection and makes another one, which brings a whole view.
+  renew(): void;
   // An action without a touch, in the time after a proof. value: from the window frame. policyVersion: of the view that the page shows.
   covered(intent: Intent, value: string, policyVersion: number): Promise<CoveredAnswer>;
 };
@@ -703,6 +705,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     history,
     // Signing out belongs to #49. Until then nothing confirms it.
     signOut: () => Promise.resolve(false),
+    renew() { if (line?.end) line.end.leave(); },
     reconnect() {
       if (!ready || line || closed) return;
       slow = 0;

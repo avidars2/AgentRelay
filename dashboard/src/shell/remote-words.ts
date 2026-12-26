@@ -78,6 +78,15 @@ export function lockedWords({ why, needs }: Pick<Locked, "why" | "needs">): Word
   }
 }
 
+const noView = "This page shows nothing of the workspace any more.";
+export const signOutWords: Record<Extract<RemoteScreen, { at: "sign_out" }>["step"], Words> = {
+  asked: { title: "Signing out", text: [`The machine has not confirmed it yet. ${noView}`] },
+  unconfirmed: { title: "The sign-out is not confirmed", text: [`The machine has not answered, so this page does not know whether this browser is signed out. ${noView}`,
+    "Once the page is connected again, it shows whether you are signed out. To be sure now, remove this browser at the machine."] },
+  not_sent: { title: "You are not signed out", text: [`The sign-out was not sent. ${noView}`, "Once the page is connected again, you can sign out here. You can also remove this browser at the machine."] },
+  still_in: { title: "You are still signed in", text: ["The machine says that this browser is still signed in. Sign out once more, or go on."] }
+};
+
 const onlyThere = "It comes back only at the machine. Open Settings there and choose “Let back in”.";
 const letBackIn = `${onlyThere} Then try again here.`;
 export const endedWords: Record<Extract<RemoteScreen, { at: "ended" }>["reason"], Words & { again: string | null }> = {
@@ -111,7 +120,7 @@ export const earlyText = {
   frozen: "The machine has confirmed it. All work is frozen until you resume."
 } as const;
 export const stopText = (freeze: boolean) => `If you stop sending it, the machine may still end remote access${freeze ? " and freeze all work" : ""}.`;
-const useMachine = "Use “Revoke all” in Settings at the machine, or another browser that you added.";
+const useMachine = "Use “Revoke all” in Settings at the machine, or in another browser that is signed in.";
 const frozenUnknown = "Nobody here knows whether all work is frozen. The machine shows it.";
 export function revokeWords(now: RevokeState): Words {
   switch (now.step) {
@@ -133,7 +142,7 @@ export function revokeWords(now: RevokeState): Words {
 }
 // On the page of the sign-in, which never sends it.
 export const waitingText = ({ freeze, until, kept }: WaitingRevoke) => `Your “Revoke all” is not confirmed. Remote access may still be open${freeze ? ", and work may not be frozen" : ""}. ${until === null
-  ? "This page does not send it any more." : `This page sends it after you have signed in, until ${clock(until)}.${kept ? "" : " Keep the page open, because this browser cannot remember the request."}`} ${useMachine}`;
+  ? "This page does not send it any more." : `This page sends it right after you have signed in, until ${clock(until)}. Access then ends for every browser.${kept ? "" : " Keep the page open, because this browser cannot remember the request."}`} ${useMachine}`;
 // On the screen of a goodbye that came without an answer to it.
 export const unansweredText = ({ freeze, until }: UnansweredRevoke, reason: keyof typeof endedWords) => reason === "revoked" || reason === "locked"
   ? `Your own “Revoke all” got no answer before that.${freeze ? ` ${frozenUnknown}` : ""}`

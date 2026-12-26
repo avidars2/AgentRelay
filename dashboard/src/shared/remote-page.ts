@@ -87,6 +87,10 @@ export type RemoteScreen =
   // The page connects again only when the operator asks for it. revoke: his "Revoke all" from here got no
   // answer before that.
   | { at: "ended"; reason: "removed" | "revoked" | "locked" | "off" | "idle"; revoke?: UnansweredRevoke }
+  // He has pressed "Sign out", and the machine has not confirmed it. The view went with the press.
+  // asked: it is on its way. unconfirmed: nobody here knows. not_sent: it never left. still_in: the
+  // machine has said since that this browser is signed in. connected: a connection stands.
+  | { at: "sign_out"; step: "asked" | "unconfirmed" | "not_sent" | "still_in"; connected: boolean }
   // "Revoke all" from this page, in front of everything that it could end.
   | { at: "revoke"; now: RevokeState };
 
@@ -126,8 +130,10 @@ export type RemotePage = {
     // Puts away what is told about one that is settled or over.
     leave(): void;
   };
-  // Null once the service has confirmed it. Else what the operator has to know.
+  // Puts the view away in this turn. Null once the service has confirmed it. Else what became of it.
   signOut(): Promise<string | null>;
+  // After a sign-out that did not count: he goes on, with a view that comes anew.
+  stay(): void;
   reconnect(): void;
   // Only in the preview: every screen with invented data.
   readonly double?: { readonly names: readonly string[]; readonly name: string; show(name: string): void;

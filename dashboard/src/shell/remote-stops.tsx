@@ -1,5 +1,6 @@
 // The two stops of a remote page while it has no view: "Freeze all" and "Revoke all". They only take
-// something away, so a signed-in page has them before anything can be seen. Without a sign-in it has neither. Also the preview's choice of a screen.
+// something away, so a signed-in page has them before anything can be seen.
+// Without a sign-in it has neither. Also the preview's choice of a screen.
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Intent, Outcome } from "../contracts";

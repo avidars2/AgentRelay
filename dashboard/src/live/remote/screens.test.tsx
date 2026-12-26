@@ -374,9 +374,80 @@ test("a sign-out without an answer is not told as done", async () => {
   const kit = open();
   await signOut(kit);
   await act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
-  expect(await screen.findByText(accountText.sign_out)).toBeInTheDocument();
+  await heading("The sign-out is not confirmed");
   expect(screen.queryByRole("heading", { name: "You are signed out" })).toBeNull();
 });
+
+const nothingOf = (kit: Kit) => {
+  for (const name of [kit.view.name, ...kit.view.tasks.map(item => item.title), ...kit.view.agents.map(item => item.name)]) expect(everywhere(kit)).not.toContain(name);
+  noStops(kit);
+};
+test("the view goes with the press on “Sign out”, and stays away without an answer and without a new connection", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await user.click(await screen.findByRole("button", { name: "This browser" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  // In the turn of the press, before anything was sent.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Signing out");
+  nothingOf(kit);
+  await waitFor(() => expect(kit.wire.sent.at(-1)?.type).toBe("sign_out"));
+  await kit.snapshot();
+  nothingOf(kit);
+  await cut(kit);
+  await heading("The sign-out is not confirmed");
+  expect(screen.getByRole("main")).toHaveTextContent("this page does not know whether this browser is signed out.");
+  // The relay lets nobody through.
+  for (const count of [2, 3]) {
+    await waitFor(() => expect(kit.wires).toHaveLength(count), { timeout: 6_000 });
+    await cut(kit);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("The sign-out is not confirmed");
+    expect(screen.queryByRole("button", { name: /^(Sign out|Stay signed in)$/ })).toBeNull();
+    nothingOf(kit);
+  }
+  await user.click(button("Try now"));
+  await kit.connect(4);
+  await kit.account("locked", "no_proof");
+  await heading("You are signed out");
+  nothingOf(kit);
+}, 20_000);
+
+test("a sign-out that did not count is asked for again, and going on brings a view that is new", async () => {
+  const kit = open();
+  await signOut(kit);
+  await kit.bye("busy");
+  await heading("The sign-out is not confirmed");
+  await kit.signedIn(2);
+  await heading("You are still signed in");
+  nothingOf(kit);
+  await user.click(button("Sign out"));
+  await heading("Signing out");
+  await cut(kit);
+  await kit.signedIn(3);
+  await heading("You are still signed in");
+  await user.click(button("Stay signed in"));
+  await kit.signedIn(4);
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(isOff("Freeze all")).toBe(false);
+}, 20_000);
+
+test("another view chosen meanwhile does not bring the workspace back, and without a connection he hears that nothing was sent", async () => {
+  const kit = open();
+  await signOut(kit);
+  await kit.bye("view_changed");
+  await heading("The sign-out is not confirmed");
+  await kit.signedIn(2);
+  await heading("You are still signed in");
+  cleanup();
+  const off = open();
+  await off.signedIn();
+  await screen.findByText(/^River Studio/);
+  await cut(off);
+  await user.click(button("This browser"));
+  await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  await heading("You are not signed out");
+  expect(screen.getByRole("main")).toHaveTextContent("The sign-out was not sent.");
+  nothingOf(off);
+}, 20_000);
 
 test("after another view was chosen at the machine the old one goes at once, and the new one comes by itself", async () => {
   const kit = open();
@@ -923,7 +994,7 @@ test("a page that comes back locked keeps the request, sends it only after the s
   await kit.account("locked");
   // The sign-in is in front, or he could never get there.
   await heading("Your sign-in has ended");
-  expect(screen.getByRole("main")).toHaveTextContent(/Your “Revoke all” is not confirmed\. Remote access may still be open, and work may not be frozen\. This page sends it after you have signed in, until \d\d:\d\d\./);
+  expect(screen.getByRole("main")).toHaveTextContent(/Your “Revoke all” is not confirmed\. Remote access may still be open, and work may not be frozen\. This page sends it right after you have signed in, until \d\d:\d\d\. Access then ends for every browser\./);
   expect(screen.getByRole("main")).toHaveTextContent("If you stop sending it, the machine may still end remote access and freeze all work.");
   noStops(kit);
   await kit.pass(60_000);
@@ -936,11 +1007,36 @@ test("a page that comes back locked keeps the request, sends it only after the s
   await kit.say({ type: "proved", ref: "r-1" });
   expect(revokes(kit)).toHaveLength(1);
   await kit.account("signed_in");
+  // The tries of the sign-in count among the texts before the first view, so it waits for that one.
+  await kit.pass(5_000);
+  expect(revokes(kit)).toHaveLength(1);
+  await kit.snapshot();
   await waitFor(() => expect(revokes(kit)).toHaveLength(2));
   expect(revokes(kit)[1]).toEqual(revokes(kit)[0]);
   await answer(kit, true, true);
   await heading(done);
 }, 20_000);
+
+// The loop of the page before this step: it sent the request on the locked connection, took the refusal for a fault,
+// connected anew and sent it again, and the sign-in could not be reached.
+test("a kept request does not make a locked page connect again and again, and the sign-in can be reached", async () => {
+  localStorage.setItem("agentrelay.revoke", JSON.stringify({ request: "ab".repeat(16), epoch: 1, freeze: false, asked: Date.now() - 1_000, workspace }));
+  const kit = open();
+  // As the service: a refusal for each one, and the channel ends the connection when the page throws.
+  const refuse = async () => {
+    for (const wire of kit.wires) for (const _ of wire.sent.filter(({ type }) => type === "revoke_all").splice(0)) try {
+      wire.options.onText(JSON.stringify({ type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: "Not from here." } }));
+    } catch { await act(async () => { wire.options.onEnd({ by: "page" } as never); }); }
+  };
+  await kit.connect(1);
+  await kit.account("locked");
+  await refuse();
+  await act(async () => { await new Promise(next => setTimeout(next, 2_500)); });
+  expect([kit.wires.length, revokes(kit)]).toEqual([1, []]);
+  await heading("Your sign-in has ended");
+  await kit.request();
+  await waitFor(() => expect(isOff("Sign in with your passkey")).toBe(false));
+}, 10_000);
 
 test("on the page of the sign-in the request can be taken away, and ends after its ten minutes", async () => {
   for (const how of ["taken away", "too old"]) {
@@ -1088,6 +1184,7 @@ test.each([
   expect(screen.queryByRole("button", { name: "Stop sending it" }) === null).toBe(stops);
   expect(revokes(kit)).toHaveLength(1);
   await kit.account("signed_in");
+  await kit.snapshot();
   await waitFor(() => expect(revokes(kit)).toHaveLength(stops ? 1 : 2));
 }, 20_000);
 
@@ -1249,6 +1346,10 @@ test("a view that comes after a goodbye, or on a locked page, is shown by nobody
   await kit.snapshot();
   await heading("Your sign-in has ended");
   expect(everywhere(kit)).not.toContain("River Studio");
+  const read = vi.fn();
+  void kit.source.snapshot().then(read, () => {});
+  await act(async () => { await new Promise(next => setTimeout(next, 30)); });
+  expect(read).not.toHaveBeenCalled();
   // A page that is drawn anew reads what the source has.
   cleanup();
   render(<App source={kit.source} />);
@@ -1282,3 +1383,22 @@ test("at another view the history list goes too, and an action from before names
   expect(everywhere(kit)).not.toContain("Heron");
   expect(screen.getByRole("region", { name: "Results of your actions" })).toHaveTextContent(fromBefore);
 }, 15_000);
+
+test("a refusal that comes during a sign-in is the answer to the sign-in, and says nothing about a kept request", async () => {
+  const kit = open({ needs: "password" });
+  await kit.signedIn();
+  await askRevoke("the workspace");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await kit.bye("expired");
+  await kit.connect(2);
+  await kit.account("locked");
+  await kit.request();
+  await user.type(await screen.findByLabelText("Your password"), right);
+  await waitFor(() => expect(isOff("Sign in")).toBe(false));
+  await user.click(button("Sign in"));
+  await kit.say({ type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: "This was not proved." } });
+  expect(screen.getByRole("main")).toHaveTextContent("This was not proved.");
+  expect(screen.getByRole("main")).toHaveTextContent("Your “Revoke all” is not confirmed.");
+  expect(document.body).not.toHaveTextContent(/\bDone\b/);
+  expect([revokes(kit).length, keptRevoke() !== null, kit.wires.length]).toEqual([1, true, 2]);
+}, 10_000);

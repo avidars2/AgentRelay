@@ -37,7 +37,7 @@ export const fromBrowser = (): Omit<Time, "forget"> => ({
     return () => { for (const [target, name] of events) target.removeEventListener(name, call); };
   }
 });
-type Line = { watchConnection(call: (next: Connection) => void): () => void; reconnect(): void };
+type Line = { watchConnection(call: (next: Connection) => void): () => void; reconnect(): void; renew(): void };
 
 type Cause = NonNullable<Extract<Connection, { state: "signed_out" }>["cause"]>;
 // After any other goodbye the sign-in goes on, and the source says what happens.
@@ -64,6 +64,8 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
   // A goodbye holds until the service tells its account again, or until the source does something new.
   let bye: ByeReason | null = null, fresh = false;
   let bySelf = false;
+  // His sign-out, until the service has told how this browser stands. No view is shown meanwhile.
+  let leaving: Extract<RemoteScreen, { at: "sign_out" }>["step"] | null = null;
   // One that failed and that the operator has put away.
   let left: EnrolState | null = null;
   let closed = false;
@@ -90,6 +92,7 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
   function connectionNow(): Connection {
     const is = account.current();
     if (is.at === "locked") return { state: "signed_out", cause: bySelf ? "operator" : "locked", reason: "Prove that it is you to go on." };
+    if (leaving) return { state: "signed_out", cause: "operator", reason: "The sign-out is not confirmed yet." };
     const cause = bye && causes[bye];
     // Without a connection the operator also has to know why nothing goes on.
     const still = raw.state === "offline" || "cause" in raw && raw.cause === "tabs" ? ` ${raw.reason}` : "";
@@ -103,6 +106,7 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
     const asked = revoke.state(), unanswered = revoke.open();
     // Its own answer says more than the goodbye after it. Any other goodbye is no answer.
     if (bye && stays(bye) && asked?.step !== "done") return { at: "ended", reason: bye, ...unanswered && { revoke: unanswered } };
+    if (leaving) return { at: "sign_out", step: leaving, connected: isUp() };
     // Without a sign-in it is not sent, so the sign-in stands in front and says that it waits.
     if (asked && (is.at !== "locked" || asked.step === "done" || asked.step === "old")) return { at: "revoke", now: asked };
     if (is.at === "locked") return { at: "locked", why: bySelf ? "signed_out" : is.why, needs: is.needs, unsaved: is.signOutUnsaved, signIn: is.signIn,
@@ -118,7 +122,8 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
       for (const call of [...listeners]) try { call(next); } catch { /* its own trouble */ }
     }
     // From a page that is not signed in the service takes neither.
-    const can = { freeze: next.state !== "signed_out" && account.current().at === "signed_in" && isUp(), revoke: next.state !== "signed_out" && account.current().at === "signed_in" && isUp() && revoke.ready() };
+    const signedIn = next.state !== "signed_out" && account.current().at === "signed_in" && isUp();
+    const can = { freeze: signedIn, revoke: signedIn && revoke.ready() };
     if (JSON.stringify([shown, can]) === JSON.stringify([screen, stops])) return;
     screen = JSON.stringify(shown) === JSON.stringify(screen) ? screen : shown;
     stops = can;
@@ -156,8 +161,24 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
     },
     signIn: { open: () => account.signIn.open(), touch: password => { void account.signIn.touch(password); }, close: () => account.signIn.close() },
     async signOut() {
-      const told = await account.signOut();
-      return "message" in told ? told.message : null;
+      const asked = account.signOut();
+      // Whatever comes of it, he may hand the device on now.
+      leaving = "asked";
+      forget();
+      look();
+      const told = await asked;
+      if (!("message" in told)) return null;
+      // A goodbye or an account in between has said more.
+      if (leaving === "asked") leaving = told.status === "not_confirmed" ? "unconfirmed" : "not_sent";
+      look();
+      return told.message;
+    },
+    stay() {
+      if (leaving !== "still_in" && leaving !== "not_sent") return;
+      leaving = null;
+      // Every view since the press was dropped, so the next one has to be a whole one.
+      source.renew();
+      look();
     },
     revoke: { ask: freeze => connection.state !== "signed_out" && revoke.ask(freeze), forget: () => revoke.forget(), leave: () => revoke.leave() },
     reconnect() {
@@ -179,6 +200,10 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
       bye = null;
       over = false;
       if (ms !== null) bySelf = false;
+      if (leaving && ms === null) {
+        leaving = null;
+        bySelf = true;
+      } else if (leaving && leaving !== "asked") leaving = "still_in";
       counts = ms === null ? null : { ms, at: [clocks.wall(), clocks.steady()] };
       watchTime();
       look();
@@ -189,6 +214,9 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
       // One after which the sign-in goes on, such as a stop, says nothing new to somebody who is signed out.
       if (causes[reason] || !bye || !holds.includes(bye)) bye = reason;
       if (reason === "signed_out") bySelf = true;
+      // These end the sign-in too. After any other one nobody here knows whether the sign-out counted.
+      if (stays(reason) || reason === "signed_out" || reason === "expired") leaving = null;
+      else if (leaving === "asked") leaving = "unconfirmed";
       fresh = true;
       queueMicrotask(() => { fresh = false; });
       look();
