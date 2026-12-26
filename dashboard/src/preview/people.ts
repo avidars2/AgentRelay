@@ -5,6 +5,7 @@ import { capability, readsAsOperator, sessionPresets, type Agent, type IntentBod
 import { elsewhere, noTasks, onlySupporting, ownerChecks, primaryBar, taskBar } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { operatorName } from "../shared/own";
+import { closedNote, heldTasks, removal, removalBar } from "../shared/removal";
 import { wakeSetting } from "./chats";
 import { followRole, refreshWaiting } from "./messages";
 import { checkHome, clearMark, mark } from "./own";
@@ -286,6 +287,24 @@ export function revoke(state: State, { agentId }: Body<"revoke">) {
   return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.` +
     (lost ? ` The outcome of ${lost} running ${lost === 1 ? "task" : "tasks"} is unknown now.` +
       " Settle it before the work is repeated." : "") + gap);
+}
+
+// As src/dashboard/actions/remove.ts. leaveList() then drops the chat.
+export function remove(state: State, { agentId, tasks, failing }: Body<"remove">) {
+  const { view } = state;
+  const agent = findAgent(view, agentId);
+  need(agent, "unknown_target", removal.none);
+  const bar = removalBar(view, agent);
+  const open = heldTasks(view, agentId), named = new Map(tasks.map(item => [item.taskId, item.taskVersion]));
+  const same = named.size === open.length && open.every(task => named.get(task.id) === task.version);
+  // What the operator saw comes before what the tasks do not allow, as in the service.
+  need(same || (bar && ![removal.unsettled, removal.shared].includes(bar[1])), "stale", removal.changed);
+  if (bar) need(false, ...bar);
+  const lost = agent.textsEnding ?? 0;
+  need(lost <= failing, "stale", removal.fails(lost));
+  for (const { id, version } of open) advance(state, "operator", "supersede", id, version, { text: closedNote });
+  if (agent.session) endSession(state, agent);
+  return authority(state, "remove", `Removed ${agent.name} from the list. ${removal.done(open.length, lost)}`);
 }
 
 export function device(state: State, { machineId, action, fingerprint, warning }: Body<"device">) {

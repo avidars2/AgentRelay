@@ -3,6 +3,7 @@ import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../c
 import { held } from "../shared/held";
 import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
 import { seed } from "../fixtures";
+import { heldTasks, removal } from "../shared/removal";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
@@ -47,8 +48,15 @@ const wake = (state: State, agentId: string, enabled: boolean, perHour: number):
 const say = (to: string, more = {}): IntentBody =>
   ({ kind: "message", to: { kind: "agent", id: to }, text: "Please check.", taskId: null, replyTo: null, ackRequested: true, ...more });
 
+// What the dialog sends: every open task that the chat owns or directs, as it is seen.
+const remove = (state: State, agentId: string): Extract<IntentBody, { kind: "remove" }> => ({ kind: "remove", agentId, ...rules(state),
+  tasks: heldTasks(state.view, agentId).map(item => on(state, item.id)), failing: agent(state, agentId)?.textsEnding ?? 0 });
+
+// Sable is connected and works for Rowan, so neither may keep a working session.
+const bothRevoked = (state: State) => ["sable", "rowan"].reduce((now, agentId) => done(now, { kind: "revoke", agentId, ...rules(now) }), state);
+
 // One allowed and one refused example for each kind of action.
-const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code: DenialCode }> = {
+const cases: Record<IntentKind, { from: Scenario; first?: (state: State) => State; allow: Make; deny: Make; code: DenialCode }> = {
   freeze: { from: "Normal day", allow: s => freeze(s, true), deny: () => ({ kind: "freeze", enabled: false, policyVersion: 1 }), code: "stale" },
   decide: { from: "Approvals pending", allow: s => decision(s, "demo-1", true),
     deny: s => ({ ...decision(s, "demo-1", true), policyVersion: 1 } as IntentBody), code: "stale" },
@@ -89,6 +97,8 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ ...extend(s, "sable"), durationMs: 5 as 7_200_000 }), code: "invalid" },
   revoke: { from: "Normal day", allow: s => ({ kind: "revoke", agentId: "flint", ...rules(s) }),
     deny: s => ({ kind: "revoke", agentId: "nobody", ...rules(s) }), code: "unknown_target" },
+  remove: { from: "Overnight", first: bothRevoked, allow: s => remove(s, "sable"),
+    deny: s => ({ ...remove(s, "sable"), tasks: [] }), code: "stale" },
   wake: { from: "Joined chats", allow: s => wake(s, "iris", true, 5),
     deny: s => wake(s, "iris", true, 121), code: "invalid" },
   wake_all: { from: "Joined chats", allow: s => ({ kind: "wake_all", enabled: false, ...rules(s) }),
@@ -120,8 +130,8 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
 };
 
 test.each(intentKinds)("%s is applied once when allowed and changes nothing when refused", kind => {
-  const { from, allow, deny, code } = cases[kind];
-  const before = seed(from);
+  const { from, first: prepare = (state: State) => state, allow, deny, code } = cases[kind];
+  const before = prepare(seed(from));
   const copy = structuredClone(before);
   refused(before, deny(before), code);
   const body = allow(before);
@@ -1232,4 +1242,40 @@ test("a chat stays on the list only while something holds it", () => {
   state = done(state, { kind: "cancel", ...on(state, "launch-page") });
   expect(listed(state)).not.toContain("sable");
   expect(state.view.past!.map(item => item.id)).toEqual(["heron", "wren", "sable"]);
+});
+
+test("a chat is removed with every open task it owns or directs, and nothing else goes", () => {
+  const start = bothRevoked(seed("Overnight"));
+  const other = start.view.tasks.filter(item => item.owner !== "sable" && item.origin !== "sable");
+  const state = done(start, remove(start, "sable"));
+  expect(listed(state)).not.toContain("sable");
+  expect(state.view.past).toContainEqual({ id: "sable", name: "Sable" });
+  expect(task(state, "launch-page")).toMatchObject({ phase: "superseded" });
+  expect(state.view.tasks.filter(item => item.id !== "launch-page" && other.some(old => old.id === item.id)))
+    .toEqual(other.filter(item => item.id !== "launch-page"));
+  expect(state.view.messages.map(item => item.id)).toEqual(start.view.messages.map(item => item.id));
+  expect(state.history.slice(0, start.history.length)).toEqual(start.history);
+  expect(state.history.at(-1)).toMatchObject({ action: "remove", actor: "operator" });
+  // The same number is not given to another chat, whose name would then stand in the history.
+  refused(state, remove(state, "sable"), "unknown_target");
+});
+
+test("a chat that something still uses is not removed, and the refusal says what to do", () => {
+  const start = seed("Overnight");
+  const why = (state: State, body: IntentBody) => {
+    const { outcome } = run(state, body);
+    return outcome.status === "denied" ? outcome.message : outcome.status;
+  };
+  expect(why(start, remove(start, "flint"))).toBe(removal.runs);
+  expect(why(start, remove(start, "wren"))).toBe(removal.primary("reviewer"));
+  expect(why(start, remove(start, "sable"))).toBe(removal.connected);
+  let state = done(start, { kind: "revoke", agentId: "sable", ...rules(start) });
+  expect(why(state, remove(state, "sable"))).toBe(removal.shared);
+  state = done(start, { kind: "revoke", agentId: "flint", ...rules(start) });
+  expect(why(state, remove(state, "flint"))).toBe(removal.unsettled);
+  // One task was not named, or one has another version by now.
+  state = bothRevoked(start);
+  expect(why(state, { ...remove(state, "sable"), tasks: [] })).toBe(removal.changed);
+  const [seen] = heldTasks(state.view, "sable");
+  expect(why(state, { ...remove(state, "sable"), tasks: [{ taskId: seen!.id, taskVersion: seen!.version - 1 }] })).toBe(removal.changed);
 });

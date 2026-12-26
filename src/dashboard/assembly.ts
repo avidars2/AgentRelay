@@ -223,6 +223,7 @@ export async function assemble(options: AssemblyOptions) {
         }
         return kinds.of(agent) === "remote";
       },
+      isConnected: agent => sessions.facts([agent]).get(agent)!.connected,
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }

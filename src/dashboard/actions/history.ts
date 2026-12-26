@@ -3,7 +3,7 @@ import type { AuditEntry, Ledger } from "./ledger.js";
 
 // Actions on access and machines. The task journal and the message record
 // tell all others themselves.
-const kinds = ["freeze", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "wake", "wake_all",
+const kinds = ["freeze", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "remove", "wake", "wake_all",
   "wake_total", "inbox_hold", "forget_folder", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder", "device"] as const satisfies
   readonly IntentKind[];
 const mostRows = 50;

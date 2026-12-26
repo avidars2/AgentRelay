@@ -2,6 +2,7 @@ import { credentialRefusal, secretsIn } from "../shared/secret";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
+import { mostClosed } from "../shared/removal";
 import * as chats from "./chats";
 import { expireWaiting, leaveList, moveMessage, send } from "./messages";
 import { setRestarts } from "./own";
@@ -57,6 +58,10 @@ function validate(body: IntentBody): IntentBody {
     case "replace":
       need(body.tasks.length <= 50, "invalid", "Move up to 50 tasks at once.");
       return { ...body, evidence: note(body.evidence, "why you replace this agent") };
+    case "remove":
+      need(body.tasks.length <= mostClosed, "invalid", "Close up to 50 tasks at once.");
+      need(new Set(body.tasks.map(item => item.taskId)).size === body.tasks.length, "invalid", "A task is listed twice.");
+      return body;
     case "grant":
       roleOk(body.role);
       tierOk(body.tier);
@@ -138,6 +143,7 @@ function perform(state: State, body: IntentBody): string {
     }
     case "session": return people.extend(state, body);
     case "revoke": return people.revoke(state, body);
+    case "remove": return people.remove(state, body);
     case "wake": return chats.setWake(state, body);
     case "wake_all": return chats.setWakeAll(state, body);
     case "wake_total": return chats.setWakeTotal(state, body);

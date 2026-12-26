@@ -186,7 +186,7 @@ export const waitingFor = (view: WorkspaceView, role: Role, next: string | null)
 // Agents and clients named by an action. Used to mark an unconfirmed change.
 export function touched(view: WorkspaceView, intent: Intent): string[] {
   switch (intent.kind) {
-    case "role": case "pause": case "tier": case "session": case "revoke": case "wake": return [intent.agentId];
+    case "role": case "pause": case "tier": case "session": case "revoke": case "remove": case "wake": return [intent.agentId];
     case "replace": return [intent.agentId, intent.replacementId];
     case "handoff": {
       const owner = view.tasks.find(task => task.id === intent.taskId)?.owner;

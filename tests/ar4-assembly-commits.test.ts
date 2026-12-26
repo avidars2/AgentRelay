@@ -105,6 +105,8 @@ test("every action and every agent command reaches the view without being asked"
   f.time.advance(121 * minute);
   f.settled("a text that waited too long");
   assert.equal(f.view().messages.at(-1)!.deliveries[0]!.state, "failed");
+  // The builder that was revoked is on the list for the task that it still owns.
+  await agree({ kind: "remove", agentId: builderId, failing: 0, tasks: [{ taskId: risky, taskVersion: f.row(risky).version }] });
 
   const kinds = Object.keys(f.app.actions.capabilities());
   const commands = ["create", "deliver", "accept", "start", "acknowledge", "correct", "cancel", "interrupt", "report", "verify",
