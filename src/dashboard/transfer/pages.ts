@@ -1,0 +1,31 @@
+// The record of transfers in pages, for the page at the machine alone. It only reads. A name or a
+// path can become nine times as long once it is cleaned and written as JSON, so each answer is
+// measured and ends early when it would be too large for one.
+import {
+  recordPage, type TransferFilePage, type TransferFileQuery, type TransferLinePage, type TransferLineQuery
+} from "../../../dashboard/src/shared/transfer-record.js";
+import type { TransferRecord } from "./record.js";
+
+// With all that is around the rows an answer stays below 1 MiB.
+export const pageBytes = 900_000;
+// The first rows that fit. Always at least one, or the next page would be the same one again.
+export function fitting<T>(rows: readonly T[], most: number): T[] {
+  let left = most;
+  const end = rows.findIndex((row, at) => (left -= Buffer.byteLength(JSON.stringify(row)) + 1) < 0 && at > 0);
+  return end < 0 ? [...rows] : rows.slice(0, end);
+}
+
+export function recordPages(record: Pick<TransferRecord, "page" | "rows" | "cleared">) {
+  return {
+    lines({ before, limit = recordPage.lines }: TransferLineQuery): TransferLinePage {
+      const lines = fitting(record.page(before ?? null, limit), pageBytes), last = lines.at(-1)?.seq;
+      return { lines, next: last !== undefined && record.page(last, 1).length ? last : null, cleared: record.cleared() };
+    },
+    // Without rows when there is no such transfer, or its list is not kept any more.
+    files({ machine, id, from = 0 }: TransferFileQuery): TransferFilePage {
+      const key = { machine, id }, rows = fitting(record.rows(key, from), pageBytes), next = (rows.at(-1)?.n ?? 0) + 1;
+      return { rows, next: rows.length && record.rows(key, next, 1).length ? next : null };
+    }
+  };
+}
+export type RecordPages = ReturnType<typeof recordPages>;

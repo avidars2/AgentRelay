@@ -1,5 +1,6 @@
 import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, WorkspaceView } from "../contracts";
 import type { LiveSource } from "../shared/live";
+import type { TransferFilePage, TransferFileQuery, TransferLinePage, TransferLineQuery } from "../shared/transfer-record";
 import { ticking } from "./clock";
 import {
   eventsProtocol, paths, proofHeader, protocolVersion, type ClientFrame, type ServerFrame, type SessionReply
@@ -47,7 +48,8 @@ const text = {
   uncertain: "This retry was not carried out, because the page is not signed in or not connected. The earlier " +
     "attempt may still have happened. Sign in again, then retry this same action.",
   notConnected: "Not connected to the workspace service. Nothing was sent.",
-  history: "History could not be read from the workspace service."
+  history: "History could not be read from the workspace service.",
+  transfers: "The record of transfers could not be read from the workspace service."
 };
 
 type Fields = Record<string, unknown>;
@@ -69,6 +71,14 @@ function isOutcome(body: unknown): body is Outcome {
 const isPage = (body: unknown): body is HistoryPage => {
   const page = fields(body);
   return Array.isArray(page?.entries) && (page.next === null || typeof page.next === "string");
+};
+const isLinePage = (body: unknown): body is TransferLinePage => {
+  const page = fields(body);
+  return Array.isArray(page?.lines) && Array.isArray(page.cleared) && (page.next === null || typeof page.next === "number");
+};
+const isFilePage = (body: unknown): body is TransferFilePage => {
+  const page = fields(body);
+  return Array.isArray(page?.rows) && (page.left === undefined || Array.isArray(page.left)) && (page.next === null || typeof page.next === "number");
 };
 function parseFrame(data: unknown): ServerFrame | null {
   let frame: Fields | null = null;
@@ -394,6 +404,17 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     if (connection.state === "online") restart();
   }
 
+  // A page of something that is not in the view. what: the words when it could not be read.
+  async function read<T>(path: string, query: object, fits: (body: unknown) => body is T, what: string): Promise<T> {
+    const search = new URLSearchParams();
+    for (const [name, value] of Object.entries(query)) if (value !== undefined) search.set(name, String(value));
+    const chosen = search.toString();
+    const answer = proof ? await request(`${path}${chosen && `?${chosen}`}`, { headers: { [proofHeader]: proof } }) : null;
+    if (answer && answer.status === 200 && fits(answer.body)) return answer.body;
+    if (answer?.status === 401 || answer?.status === 403) recheck();
+    throw Error(what);
+  }
+
   void connect();
   return {
     snapshot() {
@@ -421,16 +442,9 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
       else uncertain.delete(intent.operationId);
       return outcome;
     },
-    async history(query: HistoryQuery): Promise<HistoryPage> {
-      const search = new URLSearchParams();
-      for (const [name, value] of Object.entries(query)) if (value !== undefined) search.set(name, String(value));
-      const chosen = search.toString();
-      const answer = proof ? await request(`${paths.history}${chosen && `?${chosen}`}`,
-        { headers: { [proofHeader]: proof } }) : null;
-      if (answer && answer.status === 200 && isPage(answer.body)) return answer.body;
-      if (answer?.status === 401 || answer?.status === 403) recheck();
-      throw Error(text.history);
-    },
+    history: (query: HistoryQuery): Promise<HistoryPage> => read(paths.history, query, isPage, text.history),
+    transferRecord: ({ before, limit }: TransferLineQuery): Promise<TransferLinePage> => read(paths.transfers, { before, limit }, isLinePage, text.transfers),
+    transferFiles: ({ machine, id, from }: TransferFileQuery): Promise<TransferFilePage> => read(paths.transferFiles, { machine, id, from }, isFilePage, text.transfers),
     async signOut() {
       const held = proof;
       leaving = true;

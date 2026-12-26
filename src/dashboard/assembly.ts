@@ -345,7 +345,7 @@ export async function assemble(options: AssemblyOptions) {
 
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
-      state, actions, clock, timers: options.timers, stateDirectory,
+      state, actions, transfers: desk.pages, clock, timers: options.timers, stateDirectory,
       assets: options.assets, port: options.port, bounds: options.bounds
     });
     started.push(host.stop);

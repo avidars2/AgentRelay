@@ -20,6 +20,7 @@ import { namedRows, standing, type Standing } from "./decide.js";
 import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
 import { broad, touches, type Places } from "./places.js";
+import { recordPages } from "./pages.js";
 import type { Reader as Disk } from "./reader.js";
 import { openRecord, type AllowedBy, type EndReason } from "./record.js";
 import { openRequests, questionBytes, shownQuestion, type Place, type Reader, type RequestFacts, type StoredRequest } from "./requests.js";
@@ -560,6 +561,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     ask, begin, review, actions,
     // Only for reading: the page of the machine gets lines, and a chat its own ones.
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
+    // For the two routes of the page at the machine, and for nothing else.
+    pages: recordPages(record),
     // For the view. It reads no disk.
     view: (): { approvedFolders: ApprovedFolder[]; folderLook: FolderLook | null; transferQuestions: TransferQuestion[] } => {
       const { typed: _, mark: __, ...shown } = look ?? { typed: "", mark: "" };

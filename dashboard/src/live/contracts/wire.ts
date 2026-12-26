@@ -7,7 +7,10 @@ export const paths = {
   session: "/api/session",
   events: "/api/events",
   intents: "/api/intents",
-  history: "/api/history"
+  history: "/api/history",
+  // The record of transfers and the files of one. Only for the page at the machine.
+  transfers: "/api/transfers",
+  transferFiles: "/api/transfers/files"
 } as const;
 export const proofHeader = "x-agentrelay-proof";
 export const limits = { intentBytes: 16_384,
