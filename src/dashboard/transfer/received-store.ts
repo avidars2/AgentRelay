@@ -3,6 +3,7 @@
 // computer may show the paths and names in here.
 import type { DatabaseSync } from "node:sqlite";
 import { receivedLimits } from "../../../dashboard/src/shared/received.js";
+import { keptRows } from "./kept.js";
 
 // open: files are missing. full: all files came. placing: it gets its final name. here: it has it.
 export type PartState = "open" | "full" | "placing" | "here";
@@ -24,14 +25,19 @@ export function openReceivedStore(db: DatabaseSync) {
       folder TEXT, at INTEGER NOT NULL, UNIQUE (machine, transfer)
     ) WITHOUT ROWID;`);
   db.prepare("INSERT OR IGNORE INTO dash_received VALUES (1,NULL,?,0)").run(receivedLimits.reserve);
-  const change = (what: string, ...values: (string | number | null)[]) => Number(db.prepare(what).run(...values).changes);
+  const setting = () => db.prepare("SELECT path, reserve FROM dash_received").get() as { path: string | null; reserve: number };
+  const parts = () => db.prepare("SELECT * FROM dash_received_parts ORDER BY at, id").all() as Part[];
+  const shown = keptRows(db, () => ({ setting: setting(), parts: parts() }));
+  const change = (what: string, ...values: (string | number | null)[]) => { try { return Number(db.prepare(what).run(...values).changes); } finally { shown.drop(); } };
   return {
-    setting: () => db.prepare("SELECT path, reserve FROM dash_received").get() as { path: string | null; reserve: number },
+    setting,
+    // The place and all transfers, for the view alone.
+    shown: shown.get,
     setPath: (path: string) => { change("UPDATE dash_received SET path=?", path); },
     setReserve: (bytes: number) => { change("UPDATE dash_received SET reserve=?", bytes); },
     // A new one each time, also when the name was not used in the end.
     nextNumber: () => Number(db.prepare("UPDATE dash_received SET number=number+1 RETURNING number").get()!.number),
-    parts: () => db.prepare("SELECT * FROM dash_received_parts ORDER BY at, id").all() as Part[],
+    parts,
     part: (id: string) => db.prepare("SELECT * FROM dash_received_parts WHERE id=?").get(id) as Part | undefined,
     // False: this machine has a transfer with this id here already.
     add: (part: Part) => change("INSERT OR IGNORE INTO dash_received_parts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", part.id, part.machine, part.transfer, part.place, part.state,

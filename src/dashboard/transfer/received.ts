@@ -127,8 +127,8 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
   }
 
   // left: the place before this one, when it was another.
-  async function move(real: string, filled: boolean): Answer<{ ok: true; path: string; left: string | null }> {
-    const place = await look(real), old = chosen();
+  async function move(real: string, filled: boolean, signal?: AbortSignal): Answer<{ ok: true; path: string; left: string | null }> {
+    const place = await look(real, signal), old = chosen();
     if (!place.ok) return place;
     // Its files would go with the old place. It gets its name first, or is dropped.
     if (real !== old && store.parts().some(({ state }) => state === "full" || state === "placing")) return receivedRefusal("unnamed");
@@ -138,8 +138,9 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     const made = await run<{ ok: true; free: bigint }>(real, async step => {
       const said = await step<{ ok: true }>({ do: "make", path: real }, most.test, "slow");
       return said.ok ? tried(step, real) : said;
-    });
+    }, signal);
     if (!made.ok) return made;
+    if (signal?.aborted) return receivedRefusal("stopped");
     const left = old === real ? null : old;
     if (left !== null) for (const { id } of store.parts()) store.remove(id);
     store.setPath(real);
@@ -177,20 +178,26 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     }) };
   }
 
+  // Came whole, has no final name, and nothing works on it now.
+  const isUnnamed = ({ id, state }: Part) => (state === "full" || state === "placing") && !active.has(id) && !dropping.has(id);
+
   return {
     // Whether a place can be chosen, and its real path. The page shows that one.
     look,
     // real: the path that look() gave. filled: the operator said that a folder with something in it is fine.
-    async choose(real: string, filled?: boolean): Answer<{ ok: true; path: string }> {
+    // behind: the answer does not wait for the cleaning of the old place. A signal stops it before the place is stored, and never after.
+    async choose(real: string, filled?: boolean, { signal, behind = false }: { signal?: AbortSignal; behind?: boolean } = {}): Answer<{ ok: true; path: string }> {
       const said = await inTurn(async (): ReturnType<typeof move> => {
         if (active.size) return receivedRefusal("running");
         moving = true;
-        try { return await move(real, filled === true); } finally { moving = false; }
+        try { return await move(real, filled === true, signal); } finally { moving = false; }
       })();
       if (!said.ok) return said;
       const { path, left } = said;
       // The old drive may be gone. Then the parts stay there. It can also be chosen again meanwhile.
-      if (left !== null) await untilGone(async () => chosen() === left ? { ok: true, strange: [], held: [], here: [], more: false } : swept(left, [], []));
+      const cleaned = left === null ? null : untilGone(async () => chosen() === left ? { ok: true, strange: [], held: [], here: [], more: false } : swept(left, [], []));
+      if (behind) cleaned?.catch(() => { /* The parts stay there. No record knows them. */ });
+      else await cleaned;
       return { ok: true, path };
     },
     setReserve(bytes: number): { ok: true } | ReceivedRefusal {
@@ -333,6 +340,30 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     },
     // For the page and for going on after a break.
     parts: (): Part[] => store.parts(),
+    // Those that came whole, have no final name, and nothing works on them now.
+    unnamed: (): Part[] => store.parts().filter(isUnnamed),
+    setting: () => store.setting(),
+    // For the view alone: the place, and the transfers without a name.
+    shown() { const { setting, parts } = store.shown(); return { ...setting, unnamed: parts.filter(isUnnamed) }; },
+    // How much of all finished transfers still lies there, the oldest first. whole: false when there are more of
+    // them, when one is too large to count, or when the time was over. One child does all of it.
+    async weighAll(count: number, spend: number): Answer<{ ok: true; transfers: number; bytes: number; oldest: number; whole: boolean }> {
+      const place = chosen(), here = store.parts().filter(part => part.state === "here" && part.place === place), end = Date.now() + spend;
+      const all = { ok: true as const, transfers: 0, bytes: 0, oldest: here[0]?.at ?? 0, whole: here.length <= count };
+      if (place === null || !here.length) return all;
+      return run(place, async step => {
+        for (const part of here.slice(0, count)) {
+          const left = end - Date.now(), said = left > 0 ? await step<Weight>({ do: "weigh", place, name: part.folder!, mark: part.mark }, Math.min(left, most.look), "slow") : null;
+          // Without an answer the child is held up, and it would answer the next question late.
+          if (!said || !said.ok && ["slow", "stopped", "failed"].includes(said.code)) return { ...all, whole: false };
+          if (!said.ok) { all.whole = false; continue; }
+          all.transfers++;
+          all.bytes += Number(said.bytes);
+          all.whole &&= said.whole;
+        }
+        return all;
+      });
+    },
     // How much of a finished transfer still lies there.
     async weigh(id: string, signal?: AbortSignal): Answer<Weight> {
       const part = store.part(id), place = chosen();

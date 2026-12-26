@@ -74,14 +74,12 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   CREATE INDEX IF NOT EXISTS dash_transfer_record_from ON dash_transfer_record (from_chat);
   CREATE INDEX IF NOT EXISTS dash_transfer_record_to ON dash_transfer_record (to_chat);
   CREATE INDEX IF NOT EXISTS dash_transfer_record_lists ON dash_transfer_record (seq) WHERE list_kept=1;
-  CREATE INDEX IF NOT EXISTS dash_transfer_record_ran ON dash_transfer_record (counted) WHERE counted IS NOT NULL;
   CREATE TABLE IF NOT EXISTS dash_transfer_record_files (
     line INTEGER NOT NULL, n INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL, path TEXT, digest TEXT, PRIMARY KEY (line, n)
   ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS dash_transfer_record_refused (
     who TEXT NOT NULL, what TEXT NOT NULL, hour INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (who, what, hour)
   ) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS dash_transfer_record_counted (at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS dash_transfer_record_cleared (at INTEGER NOT NULL, lines INTEGER NOT NULL)`);
   const inStep = () => { if (!db.isTransaction) throw Error("Record write outside transaction"); };
   const find = ({ machine, id }: TransferKey) => db.prepare("SELECT * FROM dash_transfer_record WHERE machine=? AND id=?").get(machine, id);
@@ -196,15 +194,14 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     refusedOffer(machine: string, at: number) { refusedOne(machine, "offer", at); },
     refusedCalls: (chat: string, at: number) => refusedIn(chat, "call", at),
     refusedOffers: (machine: string, at: number) => refusedIn(machine, "offer", at),
-    // Transfers that ran after this time, also those that were cleared. Slice 5 puts the limit on it.
-    countedAfter: (time: number) => Number(db.prepare(`SELECT (SELECT count(*) FROM dash_transfer_record WHERE counted>?1)
-      + (SELECT count(*) FROM dash_transfer_record_counted WHERE at>?1) AS n`).get(time)!.n),
+    // Whether it was counted for the limit already. Null: there is no such line.
+    wasCounted(key: TransferKey): boolean | null { const row = find(key); return row ? row.counted !== null : null; },
 
-    // Only for the operator at the machine (M55). What waits or runs stays, and so does all that a limit counts.
+    // Only for the operator at the machine (M55). What waits or runs stays. The limit counts
+    // in a table of its own, so it does not start again.
     clear(at: number): number {
       inStep();
       const over = "state IN (SELECT value FROM json_each(?))";
-      db.prepare(`INSERT INTO dash_transfer_record_counted SELECT counted FROM dash_transfer_record WHERE counted IS NOT NULL AND ${over}`).run(ended);
       db.prepare(`DELETE FROM dash_transfer_record_files WHERE line IN (SELECT seq FROM dash_transfer_record WHERE ${over})`).run(ended);
       const lines = Number(db.prepare(`DELETE FROM dash_transfer_record WHERE ${over}`).run(ended).changes);
       db.prepare("DELETE FROM dash_transfer_record_refused WHERE hour<?").run(Math.floor(at / hour) - 1);
@@ -219,6 +216,15 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     rows(key: TransferKey, from = 0, limit: number = recordLimits.pageRows): LineRow[] {
       const row = find(key);
       return row ? listOf(Number(row.seq), from, limit) : [];
+    },
+    // The list as it was accepted, and not cleaned for a page. Null: it is not kept.
+    accepted(key: TransferKey): TransferRow[] | null {
+      const row = find(key);
+      if (!row?.list_kept) return null;
+      return db.prepare("SELECT kind, name, bytes FROM dash_transfer_record_files WHERE line=? ORDER BY n").all(row.seq!).map(({ kind, name, bytes }): TransferRow => {
+        const parts = JSON.parse(String(name)) as NameParts;
+        return kind === "file" ? { kind, parts, bytes: Number(bytes) } : { kind: "folder", parts };
+      });
     },
     cleared: (limit: number = recordLimits.page) => db.prepare("SELECT at, lines FROM dash_transfer_record_cleared ORDER BY rowid DESC LIMIT ?").all(sizeOf(limit, recordLimits.page))
       .map(row => ({ at: Number(row.at), lines: Number(row.lines) })),

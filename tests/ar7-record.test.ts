@@ -119,18 +119,18 @@ test("a transfer is counted once, when it runs for the first time, and refused o
   const f = store(t);
   f.add(1);
   f.walk(1, ["allowed", "offered"], 100);
-  assert.deepEqual([f.line(1)!.counted, f.record.countedAfter(0)], [null, 0]);
+  assert.deepEqual([f.line(1)!.counted, f.record.wasCounted(key(1))], [null, false]);
   // In the same write as the state: what is undone counts nothing.
   assert.throws(() => f.step(it => { it.move(key(1), "running", 200); throw Error("undone"); }));
   assert.deepEqual([f.line(1)!.state, f.line(1)!.counted], ["offered", null]);
   f.walk(1, ["running", "paused", "running", "checking", "running"], 200);
-  assert.deepEqual([f.line(1)!.counted, f.record.countedAfter(199), f.record.countedAfter(200)], [200, 1, 0]);
+  assert.deepEqual([f.line(1)!.counted, f.record.wasCounted(key(1)), f.record.wasCounted(key(9))], [200, true, null]);
   f.add(2, { machine: there, from: "heron", to: { chat: f.chat, machine: here }, state: "offered", path: null, words: null });
   f.walk(2, ["refused"], 300, there);
   f.record.refusedOffer(there, 3 * hour);
   f.record.refusedOffer(there, 3 * hour + 1);
   f.record.refusedOffer(there, 4 * hour);
-  assert.equal(f.record.countedAfter(0), 1);
+  assert.equal(f.record.wasCounted(key(2, there)), false);
   assert.deepEqual([3, 4, 5].map(at => f.record.refusedOffers(there, at * hour)), [2, 1, 0]);
   assert.equal(f.record.refusedCalls(there, 3 * hour), 0);
 });
@@ -184,19 +184,19 @@ test("clearing leaves a line with the time, what waits or runs, and all that a l
   const over: TransferState[][] = [["refused"], ["cancelled"], ["allowed", "failed"], ["allowed", "offered", "running", "checking", "arrived"], ["allowed", "offered", "running", "checking", "outcome_unknown"]];
   [...live, ...over].forEach((way, n) => { f.add(n + 1); f.step(it => it.list(key(n + 1), names(1))); f.walk(n + 1, way, 1_000); });
   for (const time of [1, 9 * hour, 10 * hour]) { f.record.refusedCall(f.chat, time); f.record.refusedOffer(there, time); }
-  const before = f.record.page().filter(line => !endedTransfer.includes(line.state)), counted = f.record.countedAfter(0);
+  const before = f.record.page().filter(line => !endedTransfer.includes(line.state)), counted = f.record.page().filter(line => line.counted !== null).length;
   assert.equal(counted, 5);
   assert.throws(() => f.record.clear(at), /outside transaction/);
   assert.equal(f.step(it => it.clear(at)), over.length);
   assert.deepEqual(f.record.page(), before);
   assert.deepEqual(f.record.cleared(), [{ at, lines: over.length }]);
   assert.equal(f.count("dash_transfer_record_files"), live.length);
-  assert.equal(f.record.countedAfter(0), counted);
+  assert.equal(f.record.wasCounted(key(4)), true);
   for (const read of [f.record.refusedCalls.bind(null, f.chat), f.record.refusedOffers.bind(null, there)]) assert.deepEqual([1, 9 * hour, 10 * hour].map(read), [0, 1, 1]);
   // A transfer that ran over the clearing is counted once, and the earlier clearing stays named.
   f.walk(4, ["checking", "arrived"], 2_000);
   f.step(it => it.clear(at + 1));
-  assert.deepEqual([f.record.countedAfter(0), f.record.cleared()], [counted, [{ at: at + 1, lines: 1 }, { at, lines: over.length }]]);
+  assert.deepEqual([f.record.wasCounted(key(4)), f.record.cleared()], [null, [{ at: at + 1, lines: 1 }, { at, lines: over.length }]]);
 });
 
 test("a chat learns of its own transfers only", t => {

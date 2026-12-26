@@ -39,12 +39,13 @@ export function inCloud(path: string, { system, home }: Places): boolean {
 
 // Only a text. Nothing is made or looked at.
 export const standardPlace = (downloads: string, system: System) => (system === "win32" ? win32 : posix).join(downloads, "AgentRelay");
+export const downloadsBelow = (home: string) => posix.join(home, "Downloads");
 // Windows lets a user move Downloads, and then the path in the profile is wrong. The script is
 // a constant. ask runs it and gives what it printed, or null.
 export const downloadsScript = "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;" +
   "[Console]::Out.Write((New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path)";
 export async function downloadsOf(system: System, home: string, ask: (script: string) => Promise<string | null>): Promise<string | null> {
-  if (system !== "win32") return posix.join(home, "Downloads");
+  if (system !== "win32") return downloadsBelow(home);
   const said = (await ask(downloadsScript))?.trim();
   return said && /^[a-z]:[\\/]/i.test(said) ? said : null;
 }
