@@ -260,10 +260,13 @@ test("in no order of an unsynced folder, a store that deletes nothing, off and o
     again: async of => { of.abandon(); of.open(); await of.state.start(); await of.idle(); }
   };
   const orders = (left: string[]): string[][] => left.length ? left.flatMap((first, at) => orders(left.filter((_, other) => other !== at)).map(rest => [first, ...rest])) : [[]];
+  const synced = new Set(["remove folder store off on again", "store remove folder off on again", "store remove folder off again on", "store off remove folder on again",
+    "store off on remove folder again", "store remove folder revoke back again", "store revoke remove folder back again", "store revoke remove folder again back"]);
   let cuts = 0, refused = 0, opened = 0, lostWithTheCut = 0;
   for (const last of [["off", "on"], ["revoke", "back"]]) for (const order of orders(["folder", "store", "remove", ...last, "again"])) {
-    // The return comes after what it returns from. A removal before the folder fails lasts, so those are left out.
-    if (order.indexOf(last[0]!) > order.indexOf(last[1]!) || order.indexOf("remove") < order.indexOf("folder")) continue;
+    // The return comes after what it returns from. A removal before the folder fails lasts, so of those only some are here.
+    const lasts = order.indexOf("remove") < order.indexOf("folder");
+    if (order.indexOf(last[0]!) > order.indexOf(last[1]!) || (lasts && !synced.has(order.join(" ")))) continue;
     const of = await ready(t), label = order.join(", ");
     // The disk has what was there at the last commit that was synced. The folder tells when one was.
     let disk = fs.readFileSync(file(of)), isOut = false;
@@ -278,20 +281,23 @@ test("in no order of an unsynced folder, a store that deletes nothing, off and o
         await of.pass();
         assert.equal(of.hasPermit(), true, label);
       }
+      // A removal that lasts refuses nothing, except after a restart, which cannot know that it lasts.
+      if (lasts && step === last[1]) assert.deepEqual(answer, order.indexOf("again") < order.indexOf(step) ? no("removal") : ok, label);
     }
     const told = of.state.unsaved;
     await powerCut(of, disk);
     cuts++;
     if (isOut) assert.ok(!of.inside().includes(id(1)), label);
+    if (lasts) assert.equal(of.rows()[id(1)], "removed", label);
     // The cut took the removal with it where access was off before, and no other place has it. Then the next "On"
     // lets that browser in. The machine had said until the cut that the removal is not saved.
     if (of.state.mode === "off") {
       await of.state.turnOn();
-      if (isOut && of.inside().includes(id(1))) { assert.ok(told, label); lostWithTheCut++; }
+      if (isOut && of.inside().includes(id(1))) { assert.ok(told && !lasts, label); lostWithTheCut++; }
     }
     of.db.close();
   }
-  assert.ok(cuts === 360 && refused > 50 && opened > 100 && lostWithTheCut > 0, [cuts, refused, opened, lostWithTheCut].join());
+  assert.ok(cuts === 368 && refused > 50 && opened > 100 && lostWithTheCut > 0, [cuts, refused, opened, lostWithTheCut].join());
 });
 
 test("what an earlier run left beside a damaged row waits for the operator", async t => {
