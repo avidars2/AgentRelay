@@ -1002,7 +1002,7 @@ what remains are in [the checks](ar7/checks.md).
   swapped a folder for a link. So the real path is opened with a flag of macOS that refuses each link.
   Node has no name for this flag. A test at the start of each child process shows that it works, and without that nothing is sent.
 - **Strict choices that the owner still has to confirm.** A file with a second name on the disk
-  is refused everywhere. The checkout of AgentRelay and `~/Library` stay closed, and so do
+  was refused everywhere, which the owner has changed since. The checkout of AgentRelay and `~/Library` stay closed, and so do
   `/Users/Shared` and whatever a dot name in the home folder links to.
 - **A second drive** was tried once by hand on a Mac, with a disk image. The tests change what the
   system says about the drive instead.
@@ -1019,7 +1019,9 @@ what remains are in [the checks](ar7/checks.md).
   Documents or Downloads was tried.
 - **Links and `.git`.** The owner decided both. A link in a sent folder is left out and named, and a `.git` folder goes along with a
   mark. The receiving side takes such a folder too. A `.git` that is a file is left out like a link, which he still has to confirm.
-  Files with a second name still refuse the folder.
+- **Second names.** The owner decided that a file with a second name elsewhere on the disk is sent like an ordinary one. The refusal had also
+  stopped the original of a local `git clone`, because both share their files. On the receiving side nothing changes: AgentRelay writes into no file
+  with a second name and marks none.
 - **Next.** The list of approved folders with the question to the operator, and the received folder.
 
 ## 2026-12-26 · AR7, second piece: approved folders and the question

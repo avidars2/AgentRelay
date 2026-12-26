@@ -122,7 +122,7 @@ async function all() {
   });
   await check("second name", () => {
     linkSync(rock, at("second.txt"));
-    is("a file with a second name is not read", read(decided(rock)).end, "second_name");
+    is("a file with a second name is read", read(decided(rock)).end, "ok");
     rmSync(at("second.txt"));
   });
   await check("drive letter for a folder", () => {

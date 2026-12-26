@@ -37,7 +37,8 @@ export function printFrom(text: string): Fingerprint {
 }
 export const samePrint = (one: Fingerprint, other: Fingerprint) => printText(one) === printText(other);
 
-// What the disk showed of one path. real: as the disk writes it. names: how many names a file has.
+// What the disk showed of one path. real: as the disk writes it. names: how many names a file has on
+// the disk. Only a fact: nothing on the sending side decides by it.
 // volume: it is the top of a drive.
 export type Seen = { ok: true; given: string; real: string; kind: "file" | "folder"; print: Fingerprint; names: number; volume: boolean };
 export type SeenFile = { kind: "file"; parts: NameParts; print: Fingerprint };
@@ -50,7 +51,7 @@ export type Listed = { ok: true; real: string; rows: SeenRow[]; bytes: bigint; l
 // mark: the numbers of its drive and of the folder itself, so another one in its place is seen.
 export type Survey = { ok: true; real: string; mark: string; volume: boolean; files: number; bytes: bigint; whole: boolean; closed: NameParts[]; moreClosed: number };
 // One file that may be read, as the service decided it. within: a folder that must hold
-// it, on the same drive and with one name only. That is an approved folder or the sent one.
+// it, on the same drive. That is an approved folder or the sent one.
 // Null only for a named file that the operator allowed once. secrets: whether the check is on.
 // git: within is a folder that is sent as a whole, and the file lies in a .git folder of it. Without this it is closed.
 export type DecidedFile = { real: string; print: Fingerprint; within: string | null; secrets: boolean; git?: true };

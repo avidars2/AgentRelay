@@ -127,13 +127,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       const drive = await works(path);
       if (drive !== null) device.set(path, drive);
     }
-    const stands: Exclude<Standing<{ real: string; device: bigint; entry: FolderEntry }>, TransferRefusal>[] = [];
-    for (const [at, one] of seen.entries()) {
-      const stand = standing(one, near[at]!.flatMap(entry => device.has(entry.path) ? [{ real: entry.path, device: device.get(entry.path)!, entry }] : []), system);
-      // A file with a second name is refused and never a question.
-      if ("code" in stand) return { ...stand, ...what.kind === "files" && { at } };
-      stands.push(stand);
-    }
+    const stands: Standing<{ real: string; device: bigint; entry: FolderEntry }>[] = seen.map((one, at) =>
+      standing(one, near[at]!.flatMap(entry => device.has(entry.path) ? [{ real: entry.path, device: device.get(entry.path)!, entry }] : []), system));
     // The check is off only where each entry of this chat that holds the file has it off, also one that does not
     // work now. For a folder those in it count too. For a file outside it is on (M24).
     // It stays on where it was on at the question, so a yes gets no looser. For a file outside it always was.

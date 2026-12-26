@@ -87,7 +87,9 @@ test("a file outside is told why, and all approved folders around it count", () 
   const folders = [{ real: "/work", device: 1n }, { real: "/work/game", device: 1n }, { real: "/other", device: 1n }];
   assert.deepEqual(standing(file("/work/game/rock"), folders, "darwin"), { inside: folders.slice(0, 2) });
   assert.deepEqual(standing(file("/work-keys/rock"), folders, "darwin"), { outside: "place" });
-  for (const path of ["/work/rock", "/nowhere/rock"]) assert.deepEqual(standing(file(path, { names: 2 }), folders, "darwin"), refusal("second_name"));
+  // A second name of the file changes nothing.
+  assert.deepEqual(standing(file("/work/rock", { names: 2 }), folders, "darwin"), { inside: folders.slice(0, 1) });
+  assert.deepEqual(standing(file("/nowhere/rock", { names: 2 }), folders, "darwin"), { outside: "place" });
   assert.deepEqual(standing(file("/work/rock", { print: print({ device: 2n }) }), folders, "darwin"), { outside: "other_device" });
   // The number of names of a folder counts the folders in it.
   assert.deepEqual(standing(file("/work", { kind: "folder", names: 7 }), folders, "darwin"), { inside: folders.slice(0, 1) });

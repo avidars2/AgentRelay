@@ -49,7 +49,6 @@ export const transferRefusals = {
   slow: "This took too long. The place did not answer, or its content could not be checked for secrets in time.",
   changed: "The file or folder changed while AgentRelay looked at it. Try again when nothing writes to it.",
   too_many_left: "The folder holds more than 1,000 things that AgentRelay leaves out and names, such as links. These are too many to name.",
-  second_name: "A file here has a second name elsewhere on the disk, so it is not sent. A copy of the file has one name only.",
   other_device: "Something here is on another drive than its folder.",
   name: "This name cannot be stored on every computer. It holds a character that is not allowed, or it is too long or too deep.",
   same_name: "Two names would be the same on the other computer.",

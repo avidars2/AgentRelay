@@ -7,13 +7,11 @@ import { holds, type System } from "./places.js";
 
 // An approved folder as the disk shows it now: its real path and the number of its drive.
 export type Approved = { real: string; device: bigint };
-export type Standing<T extends Approved> = { inside: T[] } | { outside: OutsideReason } | TransferRefusal;
+export type Standing<T extends Approved> = { inside: T[] } | { outside: OutsideReason };
 
-// The approved folders that cover a file or folder, all of them, or why none does. A file with
-// a second name is refused and never a question: nobody can tell the operator where the other name is, and
-// it can be in a closed place.
+// The approved folders that cover a file or folder, all of them, or why none does. Only the
+// place counts that was named. A second name of the file elsewhere on the disk changes nothing.
 export function standing<T extends Approved>(seen: Seen, folders: readonly T[], system: System): Standing<T> {
-  if (seen.kind === "file" && seen.names !== 1) return refusal("second_name");
   const around = folders.filter(({ real }) => holds(real, seen.real, system) || seen.kind === "folder" && real === seen.real);
   const inside = around.filter(({ device }) => device === seen.print.device);
   if (!around.length) return { outside: "place" };

@@ -1,6 +1,6 @@
 // Approved folders and the question to the operator (AR7, slice 2), against the disk and the store.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
@@ -1239,6 +1239,38 @@ test("a sent folder tells what is left out of it and that a .git goes along", lo
   await f.approve(plug);
   for (const path of [join(plug, ".git", "config"), join(plug, ".git", "nothing"), join(plug, "sub", ".git")]) assert.equal(state(await f.ask(f.sable, path)), "closed");
   assert.equal(state(await f.ask(f.sable, { kind: "folder", path: join(plug, ".git") })), "closed");
+});
+
+test("an approved folder with a link, a .git and a second name is sent without a question", long, async t => {
+  const f = world(t), store = f.put("users/me/store/lib.txt", "shared");
+  f.put("users/me/work/game/.git/config", "12");
+  symlinkSync(join(f.home, ".ssh"), join(f.game, "keys"));
+  linkSync(store, join(f.game, "lib.txt"));
+  await f.approve(f.game);
+  assert.equal(state(await f.ask(f.sable, { kind: "folder", path: f.game })), "started");
+  const [sent] = f.sent;
+  assert.deepEqual([f.questions(), sent!.git, sent!.left], [[], true, [{ parts: ["keys"], reason: "link" }]]);
+  assert.deepEqual(sent!.rows.map(({ parts }) => parts.join("/")), [".git", ".git/config", "lib.txt", "rock.txt"]);
+  assert.ok((await f.read(sent!.files, () => {})).ok);
+  const [line] = f.desk.record.page();
+  assert.deepEqual([line!.by, line!.notSent, line!.git], ["folder", 1, true]);
+});
+
+test("a file with a second name is a question like any other, and a refusal holds for each of its names", long, async t => {
+  const f = world(t), path = outside(f), other = join(f.home, "work", "second.png");
+  linkSync(path, other);
+  linkSync(join(f.home, ".ssh", "id_made_up"), join(f.home, "work", "art", "key.txt"));
+  assert.equal(await f.allow(await question(f, path)), "started");
+  // The other name of this one lies in a closed place. The question shows the place that was named.
+  const key = await question(f, join(f.home, "work", "art", "key.txt"));
+  assert.deepEqual(f.questions()[0]!.places.map(({ path, outside }) => [path, outside]), [[join(f.home, "work", "art", "key.txt"), "place"]]);
+  assert.equal(await f.allow(key), "started");
+  for (const { files } of f.sent) assert.ok((await f.read(files, () => {})).ok);
+  f.refuse(await question(f, { kind: "files", paths: [path, other] }));
+  // By a third name too, also in a folder that was approved before.
+  await f.approve(f.game);
+  linkSync(path, join(f.game, "third.png"));
+  assert.equal(await again(f, join(f.game, "third.png")), "refused_before");
 });
 
 test("a yes for a folder does not hold when a link in it comes, goes or gets another name", long, async t => {

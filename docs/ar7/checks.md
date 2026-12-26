@@ -15,7 +15,7 @@ There is no page and no connection to another computer yet. The code is in `src/
    folders on the way are compared with those of the closed places as well.
 4. An approved folder has to hold the real path, part by part and exactly.
 5. The real path is opened, never the given one. macOS is told to refuse a link anywhere in it.
-6. The open file has to be a plain file on the drive of its folder, with one name, and the
+6. The open file has to be a plain file on the drive of its folder, and the
    same file in the same state as when it was looked at.
 7. Only this open file is read. At the end it is looked at again.
 
@@ -44,10 +44,13 @@ uses them, and a test follows its imports.
 | A file that does not open or answer in ten seconds | Its content can be in a cloud folder only. A later try can work once it is here |
 | A file that looks like it holds a secret, when the check is on | See below |
 
-A file that has a second name on the disk is refused everywhere, and the operator is not asked
-about it. The system does not tell where the other name is. It can be in a closed place, and a
-question could not say so. A copy of the file has one name only. A file in an approved folder
-that is on another drive counts as a file outside. In a sent folder it refuses the folder.
+A file can have a second name on the disk (a hard link). A local `git clone` and some package managers make many of them. Such a file is sent like
+any other, wherever its other name is. Only the place that was named counts, and the operator is not told of the second name.
+With both names in a sent folder it goes as two files. The secret check reads it as always. A change through the other
+name is a change of the file, and so is a new name. A file in the received folder is another matter:
+nothing is written into one that has a second name.
+
+A file in an approved folder that is on another drive counts as a file outside. In a sent folder it refuses the folder.
 
 Two things in a folder are left out and named, and the rest goes:
 
@@ -63,7 +66,7 @@ A folder named `.git` goes along like any other, with the history of the reposit
 mark for it, and the computer that receives sets its own from the list that it checked. The secret check does not
 see into the packed files of a repository.
 
-Everything else that cannot be sent refuses the whole folder: a closed place, a file with a second name, a name that Windows cannot
+Everything else that cannot be sent refuses the whole folder: a closed place, a name that Windows cannot
 store, two names that differ only in capitals or in the form of an accent, or more than
 20,000 files and folders refuse all of it. The child steps into each folder while it lists it
 and while it follows a path, and asks the system where it is. So a swap of a folder above
@@ -116,6 +119,10 @@ because its name ends in `.key`.
   send it from there.** No check of a path stops that. The checks protect files that
   AgentRelay can read and the chat cannot, and they stop mistakes. Against a copied key
   only the secret check helps.
+- **A second name of a file can be made without reading the file.** If a client lets its chat do that but not read the
+  file, the chat can put the second name into an approved folder, and AgentRelay reads the file for it. The same holds for a
+  file whose own place is closed. The owner accepted this. Two things still stand. The secret check reads
+  the file. What lies directly in the home folder with a dot in front is known by its number, so a second name of `~/.netrc` stays closed anywhere.
 - On Windows Node has no way to refuse a link while it opens a file. There the child opens the
   file from the folder that it stands in, and compares the path again after the opening and
   after the reading. Whether that is enough has to be shown on a real Windows computer. The

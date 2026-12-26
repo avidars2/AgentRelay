@@ -9,7 +9,7 @@
 //   3. what the path leads to, step by step and then as the disk writes it, and 1 and 2 again
 //   4. the folder that has to hold it
 //   5. opening what was found, never what was given, so that no link can come in between
-//   6. the open file: plain, on the right drive, with one name, and the one that was decided
+//   6. the open file: plain, on the right drive, and the one that was decided
 //   7. reading from this open file only, and looking at it again at the end
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
@@ -268,8 +268,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
           else if (stats.isDirectory()) {
             rows.push({ kind: "folder", parts });
             todo.push({ path, parts, mark });
-          } else if (stats.nlink !== 1n) problem("second_name", parts);
-          else {
+          } else {
             const kinds = secrets ? inName(name) : [];
             if (kinds.length) problem("secret", parts, kinds);
             rows.push({ kind: "file", parts, print: printOf(stats) });
@@ -383,8 +382,6 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       if (!stats.isFile()) return failed("not_plain");
       if (!sameWay(handle, path)) return failed("changed");
       if (device !== null && stats.dev !== device) return failed("other_device");
-      // Also when the operator allowed it once. Nobody can show him where the other name is.
-      if (stats.nlink !== 1n) return failed("second_name");
       return samePrint(printOf(stats), print) ? { ok: true } : failed("changed");
     } catch (error) {
       const code = codeOf(error);
