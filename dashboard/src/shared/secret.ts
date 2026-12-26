@@ -69,7 +69,7 @@ export const credentialRefusal = "This message looks like it holds a credential.
 // The operator confirmed it, but one of its readers is not on this computer.
 export const secretStaysHere = "Not sent. A message that looks like it holds a secret goes only to agents on this computer, " +
   "also when you confirmed it. This agent is on another one, or it is not known where it is.";
-export const secretAtTheMachine = "Not sent. A message that looks like it holds a secret is confirmed only at the computer that runs AgentRelay.";
+export const secretAtTheMachine = "Not sent. A message that looks like it holds a secret needs a confirmation of its own, at the computer that runs AgentRelay or with your passkey or password in a remote browser.";
 // The confirmation is for the chats that the dialog named, and for no other.
 export const secretOtherReaders = "Who would read this message changed since you confirmed it. " +
   "Look again at who gets it, then confirm it again.";

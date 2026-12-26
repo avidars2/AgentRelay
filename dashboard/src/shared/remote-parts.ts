@@ -1,4 +1,4 @@
-import type { TaskView, WorkspaceView } from "../contracts.js";
+import { workKinds, type TaskView, type Work, type WorkspaceView } from "../contracts.js";
 import { hasMark } from "./secret.js";
 
 // Whether a remote browser got every text whole that the approval page shows of a task (#50). The
@@ -12,6 +12,9 @@ export const textsOf = (task: Texts): (string | null)[] =>
 // like this by itself counts too, for the same reason as with the mark of a hidden part.
 export const isCut = (text: string | null): boolean => text !== null && /… \[\d+ more characters are not shown\]$/.test(text);
 
+// The kind of work of a task as it is stored or sent. null for every word that is none.
+export const workOf = (word: unknown): Work | null => workKinds.find(kind => kind === word) ?? null;
+
 // view is what the remote browser got, and task a row of it.
 export function partsOf(view: Pick<WorkspaceView, "agents">, task: Texts & Pick<TaskView, "origin" | "owner">): { hidden: boolean; cut?: true } {
   // As the page names somebody, also without access. Without an entry it shows the id.
@@ -20,6 +23,12 @@ export function partsOf(view: Pick<WorkspaceView, "agents">, task: Texts & Pick<
     nameOf(view.agents.find(item => item.primary && item.role === "builder")?.id ?? null)];
   return shown.some(isCut) ? { hidden: true, cut: true } : { hidden: shown.some(hasMark) };
 }
+
+// Whether it got the name of each of these agents whole. One that it did not get has none.
+export const areReadersShown = (view: Pick<WorkspaceView, "agents">, ids: readonly (string | undefined)[]): boolean => ids.length > 0 && ids.every(id => {
+  const name = id === undefined ? undefined : view.agents.find(item => item.id === id)?.name;
+  return typeof name === "string" && !hasMark(name) && !isCut(name);
+});
 
 // The receipt of the switch at the machine.
 // open: whether a remote page is open now, which the change ends.

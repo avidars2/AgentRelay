@@ -96,7 +96,22 @@ const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", inter
 // These only take authority away, so old rules never stop them.
 const protective = (body: IntentBody) => body.kind === "revoke" ||
   (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused) ||
-  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled) || (body.kind === "remote_view" && body.stricter);
+  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled) || (body.kind === "remote_view" && body.stricter) ||
+  body.kind === "remote_places" || body.kind === "remote_minutes";
+
+// The start values and the highest ones of the service. Only more is refused as out of date.
+function setRemote(state: State, body: Extract<IntentBody, { kind: "remote_places" | "remote_minutes" }>) {
+  const { view } = state, isPlaces = body.kind === "remote_places";
+  const asked = isPlaces ? body.limit : body.minutes, now = isPlaces ? view.remotePlaces?.places ?? 10 : view.remoteMinutes?.minutes ?? 5;
+  const [least, most] = isPlaces ? [1, 50] : [0, 15];
+  need(Number.isInteger(asked) && asked >= least && asked <= most, "invalid", `Choose at most ${most} ${isPlaces ? "messages" : "minutes"}.`);
+  if (asked > now) checkPolicy(state, body.policyVersion);
+  if (isPlaces) view.remotePlaces = { places: asked, most };
+  else view.remoteMinutes = { minutes: asked, most };
+  return people.recordAuthority(state, body.kind, isPlaces ? `Up to ${asked} ${asked === 1 ? "message" : "messages"} from remote browsers may wait for one chat. What waits already stays.`
+    : asked === 0 ? "In a remote browser each proof counts for one action."
+    : `In a remote browser one proof counts for most actions for ${asked} ${asked === 1 ? "minute" : "minutes"}.`, null);
+}
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
@@ -155,6 +170,7 @@ function perform(state: State, body: IntentBody): string {
     case "remote_view":
       view.remoteView = { stricter: body.stricter };
       return people.recordAuthority(state, "remote_view", remoteViewSummary(body.stricter, false), null);
+    case "remote_places": case "remote_minutes": return setRemote(state, body);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

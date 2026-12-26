@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { roles, sessionPresets, type IntentBody, type Outcome, type Role, type Tier } from "../dashboard/src/contracts.js";
-import { changedMeanwhile, factsOfView, moveOf, remoteRefusalOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
+import { changedMeanwhile, factsOfView, moveOf, remoteRefusalOf, ruleOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
 import { plainSent, stricterSent } from "../dashboard/src/shared/remote-view.js";
 import { hasMark, masked, maskMark, secretShapes } from "../dashboard/src/shared/secret.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
@@ -68,7 +68,7 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   const seen = () => {
     const view = f.view();
     const frozen = (machine: string) => { try { return frozenAt(machine) ?? null; } catch { return null; } };
-    return { ...view, machines: view.machines.map(row => row.own ? { ...row, own: { ...row.own, frozen: frozen(row.id) } } : row) };
+    return { ...view, remoteMinutes: { minutes: 5, most: 15 }, machines: view.machines.map(row => row.own ? { ...row, own: { ...row.own, frozen: frozen(row.id) } } : row) };
   };
   const page = () => factsOfView(seen(), clock());
   // As the page of a remote browser has them.
@@ -161,16 +161,16 @@ const decide = (f: Service, taskId: string, approved: boolean): Body => {
 const handoff = (f: Service, taskId: string, target: string): Body => ({ kind: "handoff", taskId, target, evidence: "Goes on there", taskVersion: f.row(taskId).version });
 
 // Facts that nobody has.
-const nothingKnown: Facts = { now: 1_000, endOf: () => null, agentOf: () => null, stoppedOf: () => null, limitOf: () => null, taskOf: () => null,
+const nothingKnown: Facts = { now: 1_000, endOf: () => null, agentOf: () => null, stoppedOf: () => null, limitOf: () => null, taskOf: () => null, primaryOf: () => null, readersShown: () => false,
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
 const judged = (body: object, facts: Partial<Facts> = {}) => moveOf(body as IntentBody, { ...nothingKnown, ...facts });
 
-test("there are 64 moves, and each one has the need that was decided", () => {
-  assert.equal(moves.length, 64);
+test("there are 71 moves, and each one has the need that was decided", () => {
+  assert.equal(moves.length, 71);
   assert.deepEqual(needing("nothing").sort(), ["cancel", "chain_shorter", "correct", "create", "deliver", "deny", "earlier_end", "freeze_on", "handoff_same", "interrupt", "message",
-    "own_restarts_less", "pause_on", "retire", "revoke", "route_stricter", "tier_lower", "unattended_off", "wake_all_off", "wake_less", "wake_total_less", "write_limit_less"]);
-  assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "pause_off", "reconcile", "resolve", "verify"]);
-  assert.equal(needing("machine").length, 31);
+    "own_restarts_less", "pause_on", "remote_minutes_less", "remote_places_less", "retire", "revoke", "route_stricter", "tier_lower", "unattended_off", "wake_all_off", "wake_less", "wake_total_less", "write_limit_less"]);
+  assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "correct_looser", "deliver_looser", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "message_secret", "pause_off", "reconcile", "resolve", "verify"]);
+  assert.equal(needing("machine").length, 33);
   assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), []);
   assert.deepEqual(Object.keys(whyMachine).filter(move => remoteNeeds[move as Move] !== "machine"), []);
 });
@@ -193,7 +193,7 @@ async function busy(t: TestContext) {
   await f.start(lead, "Fable", "orchestrator");
   const sable = await f.start(one, "Sable", "builder");
   const moss = await f.start(await f.peer(), "Moss", "builder"), flint = await f.start(await f.peer(), "Flint", "builder");
-  const teal = await f.start(await f.peer(), "Teal", "builder", { tier: "C", confirmed: true });
+  const teal = await f.start(await f.peer(), "Teal", "builder", { tier: "C", confirmed: true }), shy = (await joins(f, hiddenName, "reviewer")).id;
   const extra = await f.start(await f.peer(), "Extra", "reviewer");
   const iris = (await joins(f, "Iris", "reviewer")).id, waiting = (await f.peer()).fingerprint;
   const accepted = async (more: object = {}) => {
@@ -201,10 +201,11 @@ async function busy(t: TestContext) {
     assert.equal((await f.step(one, "accept", taskId)).phase, "accepted");
     return taskId;
   };
-  const approving = await accepted(), denying = await accepted(), secret = await accepted({ instruction: hiddenText }), going = await accepted(), stuck = await accepted();
-  const running = await f.running(one), reported = await f.running(one), fresh = await f.create(), old = await f.create();
+  const approving = await accepted(), denying = await accepted(), secret = await accepted({ instruction: hiddenText }), going = await accepted(), stuck = await accepted(), loose = await accepted();
+  const running = await f.running(one), reported = await f.running(one), fresh = await f.create(), old = await f.create(), next = await f.create();
   await f.step(one, "report", reported, { evidence: "It is done" });
   confirmed(await f.submit(handoff(f, stuck, flint)));
+  confirmed(await f.submit(handoff(f, loose, teal)));
   confirmed(await f.submit({ kind: "pause", agentId: flint, paused: true }));
   const on = (kind: string, taskId: string, more: object = {}): Body => ({ kind, taskId, taskVersion: f.row(taskId).version, ...more });
   const message = (to: string, more: object = {}): Body =>
@@ -220,10 +221,12 @@ async function busy(t: TestContext) {
     earlier_end: () => ({ kind: "session", agentId: sable, confirmed: false, durationMs: sessionPresets[0] }),
     session_unknown: () => ({ kind: "session", agentId: "nobody", confirmed: true, durationMs: sessionPresets[2] }),
     revoke: () => ({ kind: "revoke", agentId: extra }), create: () => ({ kind: "create", task: task() }),
+    correct_looser: () => on("correct", loose, { instruction: "Do it in another way" }), deliver_looser: () => on("deliver", next),
     correct: () => on("correct", fresh, { instruction: "Do it in another way" }), cancel: () => on("cancel", old),
     handoff_same: () => handoff(f, going, moss), handoff_looser: () => handoff(f, going, teal), handoff_stopped: () => handoff(f, stuck, sable),
     handoff_unknown: () => handoff(f, going, iris),
     message: () => message(iris), message_elsewhere: () => message("nobody"), message_secret: () => message(iris, { text: hiddenText, secretConfirmedFor: [iris] }),
+    message_secret_hidden: () => message(shy, { text: hiddenText, secretConfirmedFor: [shy] }),
     grant: () => ({ kind: "grant", clientId: waiting, name: "New", role: "builder", tier: "A", confirmed: false, durationMs: sessionPresets[0] }),
     tier_higher: () => ({ kind: "tier", agentId: sable, tier: "C", confirmed: true }), tier_lower: () => ({ kind: "tier", agentId: sable, tier: "A", confirmed: false }),
     route_looser: () => ({ kind: "route", from: "builder", to: "reviewer", tier: "B" }), route_stricter: () => ({ kind: "route", from: "builder", to: "reviewer", tier: "A" }),
@@ -244,22 +247,26 @@ async function busy(t: TestContext) {
     role_prompt: () => ({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Do all of it." }),
     role_reminder: () => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: "Do it.", every: 1 }),
     remote_view: () => ({ kind: "remote_view", stricter: false }),
+    remote_places_less: () => ({ kind: "remote_places", limit: 9 }), remote_places_more: () => ({ kind: "remote_places", limit: 11 }),
+    remote_minutes_less: () => ({ kind: "remote_minutes", minutes: 4 }), remote_minutes_more: () => ({ kind: "remote_minutes", minutes: 6 }),
     device_revoke: () => machine("revoke"), device_trust: () => machine("trust"), device_forget: () => machine("forget", null),
     device_accept_change: () => machine("accept_change"), device_own: () => machine("own"), device_disown: () => machine("disown", null)
   };
-  return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, reported, fresh, old } };
+  return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, reported, fresh, old, loose, next } };
 }
 
-test("each of the 64 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
+test("each of the 71 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
   const { f, bodies, ids } = await busy(t), far = await remote(t, f);
   // The kinds as the action layer has them.
   const kinds = [...readFileSync("src/dashboard/actions/schema.ts", "utf8").matchAll(/^ {2}intent\("(\w+)"/gm)].map(match => match[1]!);
-  assert.equal(kinds.length, 36);
+  assert.equal(kinds.length, 38);
   assert.deepEqual([...new Set(Object.values(bodies).map(body => body().kind))].sort(), kinds.sort());
-  for (const move of moves) assert.deepEqual([far.move(bodies[move]()), far.moveOfPage(bodies[move]())], [move, move]);
+  // It is the same action as the free one while the primary builder has tier C, see the end.
+  const now = moves.filter(move => move !== "deliver_looser");
+  for (const move of now) assert.deepEqual([far.move(bodies[move]()), far.moveOfPage(bodies[move]())], [move, move]);
 
   const before = far.dump();
-  for (const move of moves) {
+  for (const move of now) {
     const need = remoteNeeds[move], text = far.text(bodies[move]());
     if (need !== "nothing") assert.deepEqual(await far.plain(text), refusal, move);
     const begun = far.begin(text);
@@ -289,7 +296,7 @@ test("each of the 64 moves passes the door only in its own way, and nothing else
   assert.deepEqual([f.row(ids.going).owner, f.row(ids.denying).hold, f.row(ids.old).phase], [ids.moss, "blocked", "cancelled"]);
   // Moss is paused now and has tier B. The looser target counts first.
   assert.equal(far.move(bodies.handoff_looser()), "handoff_looser");
-  for (const move of ["handoff_looser", "handoff_stopped", "pause_off", "approve", "later_end"] as const) await costly(move);
+  for (const move of ["handoff_looser", "handoff_stopped", "pause_off", "approve", "later_end", "correct_looser", "message_secret"] as const) await costly(move);
   assert.deepEqual([f.row(ids.going).owner, f.row(ids.stuck).owner, f.agent("Flint").session!.paused], [ids.teal, ids.sable, false]);
   await free("freeze_on");
   assert.equal(f.view().frozen, true);
@@ -303,13 +310,19 @@ test("each of the 64 moves passes the door only in its own way, and nothing else
   await free("retire");
   assert.equal(f.row(ids.fresh).phase, "failed");
   // The rules get stricter, and the limits go down.
-  for (const move of ["earlier_end", "tier_lower", "route_stricter", "wake_less", "wake_all_off", "wake_total_less", "chain_shorter", "write_limit_less", "own_restarts_less", "unattended_off"] as const) await free(move);
+  for (const move of ["earlier_end", "tier_lower", "route_stricter", "wake_less", "wake_all_off", "wake_total_less", "chain_shorter", "write_limit_less", "own_restarts_less", "unattended_off", "remote_places_less"] as const) await free(move);
   await costly("chain_resume");
+  confirmed(await f.submit(bodies.tier_higher()));
+  assert.deepEqual([far.move(bodies.deliver_looser()), far.moveOfPage(bodies.deliver_looser())], ["deliver_looser", "deliver_looser"]);
+  await costly("deliver_looser");
+  // This service has no remote access, so only the door lets it pass. See ar11-remote-limits.test.ts.
+  const minutes = await far.plain(far.text(bodies.remote_minutes_less()));
+  assert.deepEqual([minutes.status, (minutes.body as unknown as Outcome).status], [200, "denied"]);
   // Nobody has that computer, so only the door lets it pass. See the test with a real one.
   assert.deepEqual(await far.plain(far.text(bodies.device_revoke())), refusal);
   const none = await far.prove(far.text(bodies.device_revoke()));
   assert.deepEqual([none.status, (none.body as Outcome).status], [200, "denied"]);
-  assert.deepEqual([...answers, "device_revoke"].sort(), [...needing("nothing"), ...needing("proof")].sort());
+  assert.deepEqual([...answers, "device_revoke", "remote_minutes_less"].sort(), [...needing("nothing"), ...needing("proof")].sort());
   // Each of them is on the record as one from afar.
   const stored = far.db.prepare("SELECT COUNT(*) AS n FROM dash_actions WHERE operation LIKE 'relay:%'").get()!;
   assert.equal(stored.n, answers.length);
@@ -333,7 +346,8 @@ test("a kind that nobody knows and a fact that throws are only for the machine",
 
   // Each fact that a free move or one with a proof is judged by.
   const readers: [keyof Facts, Move][] = [["agentOf", "handoff_same"], ["taskOf", "handoff_same"], ["stoppedOf", "handoff_same"],
-    ["agentOf", "later_end"], ["endOf", "later_end"], ["taskOf", "approve"], ["stoppedOf", "handoff_stopped"]];
+    ["agentOf", "later_end"], ["endOf", "later_end"], ["taskOf", "approve"], ["stoppedOf", "handoff_stopped"],
+    ["taskOf", "correct"], ["agentOf", "correct_looser"], ["primaryOf", "deliver"], ["agentOf", "deliver"], ["elsewhere", "message_secret"], ["readersShown", "message_secret"], ["numberOf", "remote_places_less"]];
   const failing = await remote(t, f, { facts: () => {
     const facts = far.facts();
     return broken in facts ? { ...facts, [broken]: () => { throw Error("SECRET cause"); } } : facts;
@@ -360,7 +374,8 @@ test("a tier, a limit and each setting are the looser move whenever one directio
   }
   const cases: [string, object, Partial<Facts>, Move][] = [];
   const numbers = [["wake_total", "perHour", "wake_total_less", "wake_total_more"], ["chain", "limit", "chain_shorter", "chain_longer"],
-    ["write_limit", "limit", "write_limit_less", "write_limit_more"]] as const;
+    ["write_limit", "limit", "write_limit_less", "write_limit_more"], ["remote_places", "limit", "remote_places_less", "remote_places_more"],
+    ["remote_minutes", "minutes", "remote_minutes_less", "remote_minutes_more"]] as const;
   for (const [kind, field, less, more] of numbers) for (const [asked, stored, move] of [[4, 5, less], [5, 5, less], [6, 5, more], [1, null, more]] as const) {
     cases.push([`${kind} ${asked} ${stored}`, { kind, [field]: asked }, { numberOf: name => name === kind ? stored : 1_000 }, move]);
   }
@@ -529,7 +544,7 @@ test("the action that was judged is the one that runs, whatever else the text ho
 test("a missing fact makes no move free", slow, async t => {
   const builder = (tier: Tier) => ({ role: "builder" as const, tier }), body = { kind: "handoff", taskId: "t", target: "new" };
   const agents = (list: Record<string, { role: Role; tier: Tier }>) => (agent: string) => list[agent] ?? null;
-  const owned = () => ({ version: 1, owner: "old", hidden: false }), working = { taskOf: owned, stoppedOf: () => false };
+  const owned = () => ({ version: 1, owner: "old", hidden: false, work: "edit" as const }), working = { taskOf: owned, stoppedOf: () => false };
   const message = { kind: "message", to: { kind: "agent", id: "x" } };
   const cases: [object, Partial<Facts>, Move][] = [
     [{ kind: "session", agentId: "x", durationMs: 1 }, {}, "session_unknown"],
@@ -547,7 +562,7 @@ test("a missing fact makes no move free", slow, async t => {
     [{ kind: "wake_total", perHour: 1 }, {}, "wake_total_more"], [{ kind: "chain", limit: 1 }, {}, "chain_longer"], [{ kind: "write_limit", limit: 1 }, {}, "write_limit_more"],
     [{ kind: "own_restarts", perHour: 1 }, {}, "own_restarts_more"],
     [body, {}, "handoff_unknown"], [body, { agentOf: agents({ old: builder("B"), new: builder("B") }) }, "handoff_unknown"],
-    [body, { ...working, taskOf: () => ({ version: 1, owner: null, hidden: false }), agentOf: agents({ new: builder("A") }) }, "handoff_unknown"],
+    [body, { ...working, taskOf: () => ({ version: 1, owner: null, hidden: false, work: "edit" }), agentOf: agents({ new: builder("A") }) }, "handoff_unknown"],
     [body, { ...working, agentOf: agents({ old: builder("B") }) }, "handoff_unknown"],
     [body, { ...working, agentOf: agents({ old: builder("B"), new: { role: "reviewer", tier: "A" } }) }, "handoff_unknown"],
     [body, { ...working, agentOf: agents({ new: builder("A") }) }, "handoff_looser"],
@@ -558,7 +573,20 @@ test("a missing fact makes no move free", slow, async t => {
     [body, { ...working, agentOf: agents({ old: builder("B"), new: builder("B") }) }, "handoff_same"],
     [body, { ...working, agentOf: agents({ old: builder("C"), new: builder("A") }) }, "handoff_same"],
     [message, {}, "message_elsewhere"], [message, { elsewhere: () => "keeps_limits" }, "message_elsewhere"], [message, { elsewhere: () => "no" }, "message"],
-    [{ ...message, secretConfirmedFor: ["x"] }, { elsewhere: () => "no" }, "message_secret"]
+    [{ ...message, secretConfirmedFor: ["x"] }, {}, "message_elsewhere"], [{ ...message, secretConfirmedFor: ["x"] }, { elsewhere: () => "keeps_limits", readersShown: () => true }, "message_elsewhere"],
+    [{ ...message, secretConfirmedFor: ["x"] }, { elsewhere: () => "no" }, "message_secret_hidden"],
+    [{ ...message, secretConfirmedFor: ["x"] }, { elsewhere: () => "no", readersShown: () => true }, "message_secret"],
+    [{ kind: "remote_places", limit: 1 }, {}, "remote_places_more"], [{ kind: "remote_minutes", minutes: 0 }, {}, "remote_minutes_more"],
+    // Nobody is the primary builder, or nothing is known of the one who is.
+    [{ kind: "deliver", taskId: "x" }, {}, "deliver_looser"], [{ kind: "deliver", taskId: "x" }, { primaryOf: () => "x" }, "deliver_looser"],
+    [{ kind: "deliver", taskId: "x" }, { primaryOf: () => "x", agentOf: () => builder("C") }, "deliver_looser"],
+    [{ kind: "deliver", taskId: "x" }, { primaryOf: () => "x", agentOf: () => builder("B") }, "deliver"], [{ kind: "deliver", taskId: "x" }, { primaryOf: () => "x", agentOf: () => builder("A") }, "deliver"],
+    [{ kind: "deliver", taskId: "x" }, { primaryOf: role => role === "builder" ? null : "x", agentOf: () => builder("A") }, "deliver_looser"],
+    // The task is not known, or its owner is not.
+    [{ kind: "correct", taskId: "x" }, {}, "correct_looser"], [{ kind: "correct", taskId: "x" }, { taskOf: owned }, "correct_looser"],
+    [{ kind: "correct", taskId: "x" }, { taskOf: owned, agentOf: () => builder("C") }, "correct_looser"],
+    [{ kind: "correct", taskId: "x" }, { taskOf: owned, agentOf: () => builder("B") }, "correct"], [{ kind: "correct", taskId: "x" }, { taskOf: owned, agentOf: () => builder("A") }, "correct"],
+    [{ kind: "correct", taskId: "x" }, { taskOf: () => ({ ...owned(), owner: null }) }, "correct"]
   ];
   for (const [what, facts, move] of cases) assert.equal(judged(what, facts), move, JSON.stringify(what));
 
@@ -605,6 +633,7 @@ test("whatever only turns down is free, also with the value of now, and whatever
     ["wake", () => ({ ...agent("Iris").wake }), [[wake(true, 5), { enabled: true, perHour: 5 }], [wake(true, 4), { enabled: true, perHour: 4 }], [wake(false, 4), { enabled: false, perHour: 4 }]], [wake(true, 4), wake(false, 5), wake(true, 5)]],
     ["wake_total", () => view().waking!.total.perHour, [[{ kind: "wake_total", perHour: 7 }, 7]], [{ kind: "wake_total", perHour: 8 }]],
     ["chain", () => view().chains!.limit, [[{ kind: "chain", limit: 7 }, 7]], [{ kind: "chain", limit: 8 }]],
+    ["remote_places", () => view().remotePlaces!.places, [[{ kind: "remote_places", limit: 7 }, 7], [{ kind: "remote_places", limit: 1 }, 1]], [{ kind: "remote_places", limit: 2 }, { kind: "remote_places", limit: 50 }]],
     ["write_limit", () => view().chains!.perAgent, [[{ kind: "write_limit", limit: 7 }, 7]], [{ kind: "write_limit", limit: 8 }]],
     ["own_restarts", () => view().own!.restarts, [[{ kind: "own_restarts", perHour: 7 }, 7]], [{ kind: "own_restarts", perHour: 8 }, { kind: "own_restarts", perHour: null }]],
     ["unattended", () => view().chains!.unattended!.until, [[{ kind: "unattended", hours: null }, null]], [{ kind: "unattended", hours: 1 }]],
@@ -660,7 +689,7 @@ test("a rule that changes after the prompt wins over the proof of each move that
   const { f, bodies, ids } = await busy(t), far = await remote(t, f);
   // Each of them could run.
   confirmed(await f.submit(bodies.deny()));
-  const moved: Move[] = ["verify", "resolve", "reconcile", "chain_resume", "device_revoke"];
+  const moved: Move[] = ["verify", "resolve", "reconcile", "chain_resume", "device_revoke", "correct_looser", "message_secret"];
   let tier: Tier = "A";
   for (const move of moved) for (const way of ["prompt", "door"] as const) {
     const text = far.text(bodies[move]()), begun = far.begin(text);
@@ -713,7 +742,7 @@ function agreeOn(f: Service, page: Facts, stored: Facts) {
   let asked = 0;
   const same = (body: object) => {
     asked++;
-    assert.equal(moveOf(body as IntentBody, page), moveOf(body as IntentBody, stored), JSON.stringify(body));
+    assert.deepEqual(ruleOf(body as IntentBody, page), ruleOf(body as IntentBody, stored), JSON.stringify(body));
   };
   const agents = [...view.agents.map(item => item.id), "nobody"], tasks = [...view.tasks.map(item => item.id), "no-task"];
   for (const agentId of agents) {
@@ -726,10 +755,16 @@ function agreeOn(f: Service, page: Facts, stored: Facts) {
   }
   for (const taskId of tasks) {
     for (const approved of [true, false]) same({ kind: "decide", taskId, approved });
-    for (const kind of ["verify", "resolve"]) same({ kind, taskId });
+    for (const kind of ["verify", "resolve", "deliver", "correct", "reconcile"]) same({ kind, taskId });
     assert.deepEqual(page.taskOf(taskId), stored.taskOf(taskId), taskId);
   }
   for (const from of roles) for (const to of roles) for (const tier of [null, "A", "B", "C"]) same({ kind: "route", from, to, tier });
+  for (const to of [...agents.map(agent => ({ kind: "agent", id: agent })), ...roles.map(role => ({ kind: "role", role })), { kind: "group", ids: agents.slice(0, 2) }]) for (const extra of [{}, { secretConfirmedFor: ["x"] }]) {
+    // Of a chat whose place only the service knows the page cannot say more.
+    if (page.elsewhere(to as never) === stored.elsewhere(to as never)) same({ kind: "message", to, ...extra });
+    assert.equal(page.readersShown(to as never), stored.readersShown(to as never), JSON.stringify(to));
+  }
+  for (const role of roles) assert.equal(page.primaryOf(role), stored.primaryOf(role), role);
   return asked;
 }
 

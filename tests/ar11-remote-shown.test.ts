@@ -24,6 +24,7 @@ import { turn } from "./ar4-host-support.js";
 import { device, id, keyOf, ready, world } from "./ar11-remote-kit.js";
 import { freeze, signInKit, thaw, type Kit } from "./ar11-remote-sign-in-kit.js";
 import { doors, follow, general, home, letters, refusal, secret, slow } from "./ar11-remote-view-kit.js";
+import { joins } from "./ar12-machines-kit.js";
 import { chat, type Service } from "./ar12-text-kit.js";
 
 type Shown = ReturnType<typeof createShown>;
@@ -147,13 +148,13 @@ test("a session that cannot be ended stops neither the change nor the end of the
 });
 
 test("when one page of a browser cannot be ended, its other page and a proof that was asked there carry out nothing", async t => {
-  for (const how of ["line", "door"] as const) for (const number of [1, 2]) {
+  for (const how of ["line", "door", "both"] as const) for (const number of [1, 2]) {
     let broken = false;
     const { kit, ...of } = await pages(t, false, { doorHas: door => ({ ...door, end(session) { if (broken) throw Error("SECRET"); door.end(session); } }) });
-    const stuck = open(kit, number, how === "line" ? { noBye: true, uncut: true } : {}), beside = open(kit, number), body = thaw();
+    const stuck = open(kit, number, how !== "door" ? { noBye: true, uncut: true } : {}), beside = open(kit, number), body = thaw();
     kit.ask(beside, body);
     const answer = kit.answer(beside, body), kept = json([stuck.frames, beside.frames]);
-    broken = how === "door";
+    broken = how !== "line";
     of.store(true);
     assert.throws(() => of.shown.changed(), /could not be ended/);
     commit(kit);
@@ -475,8 +476,8 @@ test("in the tasks and the operator's actions nothing is hidden at the machine, 
   assert.ok(f.app.state.history({ limit: 50 }).entries.some(entry => entry.category === "authority"));
 });
 
-// 10. The confirmation belongs to the machine.
-test("a message with a confirmation from afar is refused by the rule and by the message service itself", slow, async t => {
+// 10. The confirmation needs a proof of its own. With one, see ar11-remote-limits.test.ts.
+test("a message with a confirmation from afar is refused without a proof, by the rule and by the message service itself", slow, async t => {
   const f = setup(t), rows = () => f.db.prepare("SELECT COUNT(*) AS messages, (SELECT COUNT(*) FROM dash_confirmed) AS confirmed FROM dash_messages").get();
   const text = `The token is ${secret}.`;
   for (const sent of [text, "Nothing in it."]) {
@@ -489,12 +490,12 @@ test("a message with a confirmation from afar is refused by the rule and by the 
   await f.provider.send(intent("sable", text, { secretConfirmedFor: ["sable"] }), ["sable"]);
   assert.deepEqual({ ...rows() }, { messages: 1, confirmed: 1 });
 
-  const whole = await assembled(t), { builderId } = await whole.team(), { shown } = switchOf(t, whole, false);
+  const whole = await assembled(t), builderId = (await joins(whole, "Iris", "builder")).id, { shown } = switchOf(t, whole, false);
   const far = await doors(t, whole, { sent: shown.sent }), phone = follow(far.door, far.session);
   for (const sent of [text, "Nothing in it."]) {
     const body = far.text(message(builderId, sent, { secretConfirmedFor: [builderId] })), begun = far.begin(body);
     assert.deepEqual(await phone.act(body), refusal(remoteRefusalOf("message_secret")!));
-    assert.equal(begun.ok, false);
+    assert.equal(begun.ok, true);
     // Past the door, as if the rule had let it through.
     const answer = await whole.app.actions.submit(JSON.parse(body), { transport: "relay", session: far.session.id } as never);
     assert.equal(refused(answer, "forbidden").message, secretAtTheMachine);
@@ -563,10 +564,10 @@ test("hidden means not sent whole, and the page and the service say the same in 
     assert.equal(facts(() => ({ ...now, agents: [] })).taskOf(taskId)!.hidden, false);
     // A name that was cut, for the page as well.
     const cut = { ...now, agents: now.agents.map(item => item.id === sable ? { ...item, name: "Sa… [12 more characters are not shown]" } : item) };
-    assert.deepEqual(facts(() => cut).taskOf(taskId), { version, owner: sable, hidden: true, cut: true });
-    assert.deepEqual(factsOfView(json(shown.sent.view(cut)), now.now).taskOf(taskId), { version, owner: sable, hidden: true, cut: true });
+    assert.deepEqual(facts(() => cut).taskOf(taskId), { version, owner: sable, hidden: true, cut: true, work: "push" });
+    assert.deepEqual(factsOfView(json(shown.sent.view(cut)), now.now).taskOf(taskId), { version, owner: sable, hidden: true, cut: true, work: "push" });
     // The view has left the task out, has it in another version, or cannot be made.
-    const known = { version, owner: sable, hidden: true };
+    const known = { version, owner: sable, hidden: true, work: "push" };
     assert.deepEqual(facts(() => ({ ...now, tasks: [] })).taskOf(taskId), known);
     // Another text in the same version, and nothing that marks it.
     assert.deepEqual(facts(() => ({ ...now, tasks: [{ ...row, instruction: "Something else" }] })).taskOf(taskId), known);
@@ -676,11 +677,11 @@ test("the largest view fits for eight browsers in both positions, and one that c
 
 // The action at the machine. 9 is in here.
 function withAction(t: TestContext) {
-  const path: { shown?: Shown; fails: boolean; open: boolean; ended: number; toldBefore: number } = { fails: false, open: true, ended: 0, toldBefore: -1 };
+  const path: { shown?: Shown; fails: boolean; open: boolean; ended: number; toldBefore: number; countFails?: boolean } = { fails: false, open: true, ended: 0, toldBefore: -1 };
   // The switch of this store, made as soon as there is one.
   const f = workspace(t, { remoteView: {
     set(stricter: boolean) { path.shown!.set(stricter); },
-    changed() { path.shown!.changed(); }, hasPages: () => path.shown!.hasPages()
+    changed() { path.shown!.changed(); }, hasPages() { if (path.countFails) throw Error("SECRET count"); return path.shown!.hasPages(); }
   } });
   const start = () => { path.shown = createShown({ db: f.db }); path.shown.onChange(() => { if (path.fails) throw Error("SECRET pages"); path.ended++; path.toldBefore = f.view.invalidated; }, () => path.open); };
   start();
@@ -724,6 +725,12 @@ test("the action stores the value with its receipt, says from when it counts, an
   const alone = confirmed(await choose(false));
   assert.equal(alone.summary, remoteViewSummary(false, false));
   assert.doesNotMatch(alone.summary, /connect again/);
+  // Whatever is said about open pages, they are ended.
+  assert.equal(path.ended, ended + 1);
+  path.countFails = true;
+  assert.equal(confirmed(await choose(true)).summary, remoteViewSummary(true, true));
+  assert.deepEqual([path.shown!.view(), path.ended], [{ stricter: true }, ended + 2]);
+  confirmed(await choose(false));
   assert.deepEqual([path.shown!.view(), createShown({ db: f.db }).view()], [{ stricter: false }, { stricter: false }]);
 });
 

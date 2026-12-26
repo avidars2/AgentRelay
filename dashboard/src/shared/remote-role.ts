@@ -1,5 +1,5 @@
-import type { Address, IntentBody, Role, Tier, WakeSetting, WorkspaceView } from "../contracts.js";
-import { partsOf } from "./remote-parts.js";
+import type { Address, IntentBody, Role, Tier, WakeSetting, Work, WorkspaceView } from "../contracts.js";
+import { areReadersShown, partsOf, workOf } from "./remote-parts.js";
 
 // What a remote browser may do freely, with a proof, or only at the machine (#50). The service
 // asks this with its stored facts and decides. The page asks it with the facts of its view to
@@ -22,13 +22,20 @@ export type Facts = {
   limitOf(from: Role, to: Role): Tier | null;
   // The newest version. hidden: a remote browser does not get every text whole that the approval
   // page shows. cut: one of them because the workspace is too full, and then hidden is true too.
-  taskOf(taskId: string): { version: number; owner: string | null; hidden: boolean; cut?: boolean } | null;
+  // work: null for a word that is no kind of work. Whoever wrote the task chose it.
+  taskOf(taskId: string): { version: number; owner: string | null; hidden: boolean; cut?: boolean; work: Work | null } | null;
+  // Who holds the role, also after the end of its working session. Null: nobody, or not known.
+  primaryOf(role: Role): string | null;
+  // Whether a remote browser gets the name of everybody who would read a message to this address
+  // whole. False also for one that it does not get at all, and for a role that nobody holds.
+  readersShown(to: Address): boolean;
   // Whether a message goes to another computer of the operator, where it could lift limits.
   // keeps_limits: it does, and that computer knows how to lift none. "yes" also when nothing
   // is known, and for a role that nobody holds.
   elsewhere(to: Address): "no" | "keeps_limits" | "yes";
   wakeOf(agentId: string): WakeSetting | null;
-  numberOf(name: "wake_total" | "chain" | "write_limit"): number | null;
+  // The value that counts, never one that was only stored.
+  numberOf(name: "wake_total" | "chain" | "write_limit" | "remote_places" | "remote_minutes"): number | null;
   // Null: without a limit. Undefined: not known.
   restarts(): number | null | undefined;
 };
@@ -40,14 +47,20 @@ export const remoteNeeds = {
   pause_on: "nothing", pause_off: "proof",
   deny: "nothing", approve: "proof", approve_hidden: "machine",
   later_end: "proof", earlier_end: "nothing", session_unknown: "machine",
-  revoke: "nothing", create: "nothing", correct: "nothing", cancel: "nothing",
+  revoke: "nothing", create: "nothing", cancel: "nothing",
+  // looser: the agent that has the task, or gets it, does nearly all without asking, or is not known.
+  // A new instruction is as good as a new task, so it costs the same.
+  correct: "nothing", correct_looser: "proof", deliver: "nothing", deliver_looser: "proof",
   handoff_same: "nothing", handoff_stopped: "proof", handoff_looser: "proof", handoff_unknown: "machine",
   // A message from afar lifts no limit here. On another computer of the operator it could, so
   // one to an agent there stays at the machine, and so does one to a role that nobody holds.
-  message: "nothing", message_elsewhere: "machine", message_secret: "machine",
+  message: "nothing", message_elsewhere: "machine",
+  // The operator has confirmed who may read a text that looks like a secret. He has to be able to
+  // read their names where he does it.
+  message_secret: "proof", message_secret_hidden: "machine",
   grant: "machine", tier_higher: "machine", tier_lower: "nothing", route_looser: "machine", route_stricter: "nothing",
   role_primary: "machine", role_other: "machine", replace: "machine",
-  deliver: "nothing", interrupt: "nothing", retire: "nothing",
+  interrupt: "nothing", retire: "nothing",
   // verify must never be free. It runs the command that confirms the operator's own check, which
   // costs a proof as an approval. verify_hidden is there so that it is no way around approve_hidden.
   verify: "proof", verify_hidden: "machine",
@@ -65,10 +78,38 @@ export const remoteNeeds = {
   forget_folder: "machine", role_prompt: "machine", role_reminder: "machine",
   // In both directions, also to the stricter view.
   remote_view: "machine",
+  // How many messages from remote browsers may wait for one chat, and how long one proof counts.
+  remote_places_less: "nothing", remote_places_more: "machine", remote_minutes_less: "nothing", remote_minutes_more: "machine",
   device_revoke: "proof", device_trust: "machine", device_forget: "machine", device_accept_change: "machine",
   device_own: "machine", device_disown: "machine"
 } as const satisfies Record<string, Need>;
 export type Move = keyof typeof remoteNeeds;
+export type ProofMove = { [M in Move]: (typeof remoteNeeds)[M] extends "proof" ? M : never }[Move];
+
+// Whether a proof for something else, given in the same browser some minutes ago, is enough.
+// by_work: the kind of work of the task decides, see below. Coming back with a one-time key is no
+// action and has no entry. The owner decided that no earlier proof covers it.
+type Covered = boolean | "by_work";
+// One entry for each move that costs a proof. One that is missing, or one too many, stops the build.
+export const coveredMoves = {
+  freeze_off: true, pause_off: true,
+  // Two ways to confirm the same result, so both have the same rule.
+  approve: "by_work", verify: "by_work",
+  // After each of these a deploy has to be approved again before it starts.
+  resolve: true, reconcile: true, handoff_stopped: true, handoff_looser: true,
+  correct_looser: true, deliver_looser: true,
+  // It only takes away.
+  device_revoke: true,
+  later_end: false,
+  // The owner decided this one. With it covered, whoever has the open phone could write and lift the limits in turn.
+  chain_resume: false,
+  // What was sent cannot be taken back.
+  message_secret: false
+} as const satisfies Record<ProofMove, Covered>;
+
+// For by_work. That a merge is covered is a decision of the owner. A kind that is not known counts
+// as a deploy. The service starts no spend and no upload.
+const uncovered: ReadonlySet<Work | null> = new Set([null, "deploy", "destructive", "spend", "upload"]);
 
 // The same value again counts as the stricter move, so a retry is judged like the first attempt.
 const notMore = (asked: number, stored: number | null) => stored !== null && asked <= stored;
@@ -76,6 +117,12 @@ const notMore = (asked: number, stored: number | null) => stored !== null && ask
 // No default, so a new kind stops the build. At run time a kind that is not known gives
 // undefined, and whoever asks has to take that as "machine".
 export function moveOf(body: IntentBody, facts: Facts): Move {
+  // Tier C asks only before a deploy or destructive work. This is the tier of the agent itself.
+  // What the other limits make of it can be more tomorrow.
+  const asksFirst = (agentId: string | null) => {
+    const held = agentId === null ? null : facts.agentOf(agentId);
+    return held !== null && (held.tier === "A" || held.tier === "B");
+  };
   // Whether a remote browser sees every text of the task. Not of one that is not known. The one
   // place for all moves that count as having read it.
   const isShown = (taskId: string) => facts.taskOf(taskId)?.hidden === false;
@@ -98,8 +145,16 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
       // It starts work that was stopped, as resuming or extending would.
       return facts.stoppedOf(owner) === false ? "handoff_same" : "handoff_stopped";
     }
-    case "message": return body.secretConfirmedFor !== undefined ? "message_secret"
-      : facts.elsewhere(body.to) === "no" ? "message" : "message_elsewhere";
+    case "message": return facts.elsewhere(body.to) !== "no" ? "message_elsewhere"
+      : body.secretConfirmedFor === undefined ? "message"
+      : facts.readersShown(body.to) === true ? "message_secret" : "message_secret_hidden";
+    // Whoever takes the role next would get it, when nobody has it now.
+    case "deliver": return asksFirst(facts.primaryOf("builder")) ? "deliver" : "deliver_looser";
+    case "correct": {
+      const task = facts.taskOf(body.taskId);
+      // Without an owner it has to be sent again.
+      return task && (task.owner === null || asksFirst(task.owner)) ? "correct" : "correct_looser";
+    }
     case "tier": {
       const held = facts.agentOf(body.agentId);
       return held && body.tier <= held.tier ? "tier_lower" : "tier_higher";
@@ -120,6 +175,8 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     case "wake_total": return notMore(body.perHour, facts.numberOf("wake_total")) ? "wake_total_less" : "wake_total_more";
     case "chain": return notMore(body.limit, facts.numberOf("chain")) ? "chain_shorter" : "chain_longer";
     case "write_limit": return notMore(body.limit, facts.numberOf("write_limit")) ? "write_limit_less" : "write_limit_more";
+    case "remote_places": return notMore(body.limit, facts.numberOf("remote_places")) ? "remote_places_less" : "remote_places_more";
+    case "remote_minutes": return notMore(body.minutes, facts.numberOf("remote_minutes")) ? "remote_minutes_less" : "remote_minutes_more";
     case "own_restarts": {
       // Without a limit is the loosest value, so it counts as more, also when it is stored already.
       const stored = facts.restarts();
@@ -127,10 +184,21 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     }
     case "unattended": return body.hours === null ? "unattended_off" : "unattended_on";
     case "device": return `device_${body.action}`;
-    case "revoke": case "create": case "correct": case "cancel": case "grant": case "replace": case "deliver": case "interrupt":
+    case "revoke": case "create": case "cancel": case "grant": case "replace": case "interrupt":
     case "retire": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
     case "forget_folder": case "role_prompt": case "role_reminder": case "remote_view": return body.kind;
   }
+}
+
+// All that the page and the service have to know of an action. They ask this one function.
+// covered is false for a move that costs no proof.
+export type Rule = { move: Move; need: Need; covered: boolean };
+export function ruleOf(body: IntentBody, facts: Facts): Rule {
+  const move = moveOf(body, facts), need: Need = remoteNeeds[move];
+  const covered = (coveredMoves as Partial<Record<Move, Covered>>)[move] ?? false;
+  if (covered !== "by_work") return { move, need, covered };
+  const work = "taskId" in body && body.taskId !== null ? facts.taskOf(body.taskId)?.work ?? null : null;
+  return { move, need, covered: !uncovered.has(work) };
 }
 
 // The same facts as far as a view has them. The view keeps the last role and tier of an agent
@@ -141,6 +209,9 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
     const kind = agent(id)?.kind;
     return kind === "guest" || kind === "client" ? "no" : "yes";
   };
+  // Nobody holds a role once the working session of its primary is over, as in the service.
+  const holderOf = (role: Role) => view.agents.find(item => item.primary && item.role === role);
+  const readerOf = (role: Role) => { const holder = holderOf(role); return holder?.session && holder.session.expires > now ? holder.id : undefined; };
   return {
     now,
     endOf(id) { const end = agent(id)?.session?.expires; return end === undefined ? null : end <= now ? 0 : end; },
@@ -157,19 +228,20 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
     limitOf: (from, to) => view.routes.find(rule => rule.from === from && rule.to === to)?.tier ?? null,
     taskOf(id) {
       const task = view.tasks.find(item => item.id === id);
-      return task ? { version: task.version, owner: task.owner, ...partsOf(view, task) } : null;
+      return task ? { version: task.version, owner: task.owner, ...partsOf(view, task), work: workOf(task.work) } : null;
     },
     // The view does not say which computer knows how to lift no limit.
     elsewhere(to) {
       if (to.kind === "agent") return place(to.id);
       if (to.kind === "group") return to.ids.every(id => place(id) === "no") ? "no" : "yes";
-      // Nobody holds a role once the working session of its primary is over, as in the service.
-      const holder = view.agents.find(item => item.primary && item.role === to.role);
-      return holder?.session && holder.session.expires > now ? place(holder.id) : "yes";
+      return place(readerOf(to.role));
     },
+    primaryOf: role => holderOf(role)?.id ?? null,
+    readersShown: to => areReadersShown(view, to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids : [readerOf(to.role)]),
     wakeOf: id => agent(id)?.wake ?? null,
     numberOf: name => (name === "wake_total" ? view.waking?.total.perHour
-      : name === "chain" ? view.chains?.limit : view.chains?.perAgent) ?? null,
+      : name === "chain" ? view.chains?.limit : name === "write_limit" ? view.chains?.perAgent
+      : name === "remote_places" ? view.remotePlaces?.places : view.remoteMinutes?.minutes) ?? null,
     restarts: () => view.own?.restarts
   };
 }
@@ -187,14 +259,15 @@ export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   approve_hidden: "Part of this request is hidden from a remote browser. Read it there. You can still reject it here.",
   verify_hidden: "Part of this task is hidden from a remote browser. Read it there.",
   resolve_hidden: "Part of this task is hidden from a remote browser. Read both versions there.",
-  message_secret: "A message that looks like it holds a secret is confirmed only there.",
-  message_elsewhere: "This agent is on another computer, or it is not known where it is. A message from here could lift limits there.",
+  message_secret_hidden: "The name of an agent that would read this message is hidden from a remote browser. Confirm it there.",
+  message_elsewhere: "It would go to an agent on another computer, or to nobody who is known now. A message from here could lift limits there.",
   handoff_unknown: "The task or the new owner is not known here any more.",
   device_trust: trust, device_forget: trust, device_accept_change: trust, device_own: trust, device_disown: trust,
   wake_more: more, wake_all_on: more, wake_total_more: more, chain_longer: more, write_limit_more: more,
   own_restarts_more: more, unattended_on: more,
   inbox_hold: limits, text_wait: limits, forget_folder: limits,
   role_prompt: words, role_reminder: words,
+  remote_places_more: more, remote_minutes_more: "How long one proof counts can only be turned down from a remote browser.",
   remote_view: "What a remote browser gets to see is chosen there."
 };
 // In place of the sentence above when a text was cut. The page at the machine shows the same cut,

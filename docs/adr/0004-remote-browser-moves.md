@@ -30,10 +30,11 @@ decision:
 **Status.** The owner made decisions 1 to 12 on 25 December 2026 and decisions 13
 to 21 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
 rule for each action is there. So are the two views of decisions 8 and 14, the switch
-between them, the parts of decisions 17 and 18, and the search of decision 20. The page
-at the machine has no control for the switch yet. Not built are the changes of
-decisions 10, 15, 16 and 21 and the setting of decision 19. The remote page is not
-built either.
+between them, the parts of decisions 17 and 18, the search of decision 20, decisions 15
+and 21, and the number of decision 19. For decision 16 the list of covered actions and
+the stored minutes are there, and nothing uses them yet. The page at the machine has no
+control for the switch or for the two numbers. Decision 10 is not built, and neither is
+the remote page.
 Nothing of this is joined into the shipped program, and nothing is deployed. Some
 [rulings of the orchestrator](#rulings-of-the-orchestrator-for-the-owner-to-confirm)
 wait for the owner to confirm them.
@@ -43,7 +44,7 @@ wait for the owner to confirm them.
 From a remote browser the operator sees what the page at the machine shows. He
 writes messages, makes tasks and sends them to builders of tier A or B, stops things
 and turns limits down without a proof. He gives a proof to send a task to a builder of
-tier C, to send a message that looks like a secret, to approve, to confirm a result, to resume or
+tier C or to change the instruction of one that such an agent has, to send a message that looks like a secret, to approve, to confirm a result, to resume or
 extend, and to let agents go on that a limit has stopped. Two kinds of handoff and
 taking away the trust in a paired machine cost one too. One proof covers most of these
 for five minutes. Raising a permission
@@ -249,6 +250,17 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
   destructive work. With a free task, somebody with the unlocked phone could have it push
   and merge without any proof.
 - **Turned down.** Keeping it free. A proof for every task.
+- **As built.** The tier of the primary builder itself counts. What the role communication
+  limits or the tier of the orchestrator make of it can be more tomorrow. While nobody is
+  the primary builder a task costs a proof too, because whoever takes the role next gets
+  it. A new instruction for a task that somebody with tier C has costs the same, by a
+  [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
+- **What stays free.** A message to a builder of tier C, and one to the orchestrator, who
+  can make and send a task himself. Both may act on it. So the proof makes misuse harder
+  and does not rule it out.
+- **What it does not reach.** A task that was sent for free while its builder had tier B
+  stays with him when the machine raises him to tier C later. Then it can push and merge
+  without asking. The page at the machine does not say so yet.
 
 ### 16. After one proof most actions need no other for five minutes
 
@@ -262,8 +274,12 @@ or destructive work, extending a working session, and bringing remote access bac
   tasks to a builder of tier C. One proof for one action, as before.
 - **Accepted cost.** Whoever takes the phone in that time can do what the five minutes
   cover without another touch. So can a page that was changed on the relay's server.
-- **Not decided.** Which actions exactly are covered. A design note will propose the list.
-  Where the length is changed is a [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm) for now.
+- **Answered later the same day.** Letting stopped agents go on needs a proof of its own
+  each time. Approving a merge is covered by the five minutes.
+- **Not decided.** The other actions on the list [below](#what-one-proof-covers), which are
+  rulings. Where the length is changed is a
+  [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm) too.
+- **As built.** The list and the stored minutes. No proof covers a second action yet.
 
 ### 17. What has a hidden part is approved, confirmed and settled only at the machine
 
@@ -290,12 +306,14 @@ the proof arrives, it is refused and nothing changes.
 
 ### 19. Messages from remote browsers have ten places for each chat, as a setting
 
-*Answered by the owner, 26 December 2026.* Ten was a ruling of the orchestrator, and it is
-built as a fixed number. The owner confirmed it as the default and wants a setting. The
-number is how many messages from all remote browsers together can wait for one chat.
+*Answered by the owner, 26 December 2026.* Ten was a ruling of the orchestrator. The owner
+confirmed it as the default and wants a setting. The number is how many messages from all remote browsers together can wait for one chat.
 
 - **Reason.** They take no places from messages written at the machine, so nobody with the
   phone can fill those.
+- **As built.** Any number from 1 to 50. A message that waits already stays when the number
+  goes down. If the stored number is missing or damaged, 1 counts. The number is also
+  how many of these messages one "let them go on" can let through for each chat.
 - **Not decided.** Where the number is changed is a [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm) for now.
 
 ### 20. The search looks only into the text that a page shows
@@ -312,10 +330,12 @@ paired machines. It does not look into files or into the conversations in the cl
 
 *Answered by the owner, 26 December 2026.* "Send anyway" works from a remote browser with
 one proof, after the same warning as at the machine. This replaces a ruling of the
-orchestrator, under which it was possible only at the machine. That is how it is built
-today.
+orchestrator, under which it was possible only at the machine.
 
 - **Reason.** The owner gave none.
+- **As built.** The proof is for this text and these readers, and no earlier proof covers
+  it. A message to another computer, or to a role that nobody holds, stays at the machine.
+  So does one to an agent whose name the browser did not get whole.
 - **Turned down.** Only at the machine. Free, as at the machine.
 
 ## Rulings of the orchestrator, for the owner to confirm
@@ -324,7 +344,16 @@ These are no decisions of the owner. He can change each of them.
 
 - **The two settings.** The five minutes of decision 16 and the ten places of decision 19
   can be raised only at the machine. A remote browser may lower them freely. Zero minutes
-  mean one proof for one action. Neither setting is built.
+  mean one proof for one action. The minutes go up to 15, and if the stored number is
+  missing or damaged, 0 counts. Lowering is never refused because a page is out of date.
+- **A new instruction for a task that an agent of tier C has** costs one proof. So does one
+  for a task whose owner has no access any more or is not known. For an owner of tier A or
+  B it is free, and for a task that nobody has taken. That one goes back and has to be sent
+  again. Decision 15 names only new tasks, and otherwise one proof for a harmless task
+  would be enough for any number of others.
+- **What one proof covers**, see [below](#what-one-proof-covers), but for the entries that
+  decision 16 names.
+- **A kind of work that is not known counts as a deploy**, so no other proof covers it.
 - **"Something changed in the meantime".** A refused action normally says only that
   it needs a proof, that it is possible only at the machine, or that it was refused.
   One exception stays. When a rule or the task changed after the page had asked for a
@@ -333,28 +362,54 @@ These are no decisions of the owner. He can change each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 26 December 2026. It has 64 kinds of action, of which 22 are free,
-11 need one proof and 31 are only at the machine. The code is the authority where it
+`epic/ar11` on 26 December 2026. It has 71 kinds of action, of which 24 are free,
+14 need one proof and 33 are only at the machine. The code is the authority where it
 and this table differ, except in the cells marked "not built". Those say what the owner
 decided on 26 December 2026, and the code does not follow them yet. An action that no
 decision of the owner names is only at the machine. Decision 16, which is not built
-either, lets one proof cover most of the third column for five minutes.
+either, lets one proof cover most of the third column for five minutes. The table after
+this one says which.
 
 | About | Free | One proof | Only at the machine |
 | --- | --- | --- | --- |
 | Stopping and resuming | "Freeze all", pause an agent | Resume after a freeze or a pause, let stopped agents go on | |
 | Requests | Deny | Approve | Approve one with a hidden part |
 | Working sessions and access | Set an earlier end, revoke access | Set a later end, for one that is running or has ended | Start a new one, change one that is not known |
-| Tasks | Create, correct, cancel, interrupt, close, send to a builder of tier A or B | Send to a builder of tier C (not built, free in the code). Confirm a result, take back a hold, settle the outcome of stopped work | Confirm a result or take back a hold when a part is hidden |
+| Tasks | Create, cancel, interrupt, close, send to a builder of tier A or B, correct one that such an agent or nobody has | Send to a builder of tier C or while nobody is the primary builder. Correct one whose owner has tier C or is not known. Confirm a result, take back a hold, settle the outcome of stopped work | Confirm a result or take back a hold when a part is hidden |
 | Handoffs | To a builder that may do no more, from one that is not stopped | To a builder that may do more, or from one that is stopped | When the task or the new owner is not known |
-| Messages | To chats on this machine | One that looks like a secret (not built, only at the machine in the code) | To a chat on another computer or whose place is not known |
+| Messages | To chats on this machine | One that looks like a secret | To a chat on another computer or whose place is not known. One that looks like a secret, when the name of a reader is hidden |
 | Tiers and role communication limits | Lower a tier, tighten a limit | | Raise a tier, loosen a limit |
 | Roles | | | Give a chat a role as primary or support, replace a chat, change a role prompt or its reminder |
 | Limits on waking and writing | Turn down the wake-ups of one chat, the total, the length of a chain, the messages of one agent, or how often messages from the operator's other computers lift a limit here. Turn waking off for all. End work without the chain limit | | The same limits upwards. Turn waking on for all. Let agents work without the chain limit |
-| Settings for remote browsers, by a ruling | Lower the minutes that a proof covers or the places for waiting messages (not built) | | Raise either (not built) |
+| Settings for remote browsers, by a ruling | Lower the minutes that a proof covers or the places for waiting messages | | Raise either |
 | Waiting times and folders | | | How often a chat at its limit may look at the inbox, how long a message may wait, forget a folder |
 | Paired machines | | Take away trust | Trust, forget, answer a changed identity, mark as the operator's own or take that back |
 | What a remote browser is shown | | | Turn the stricter view on or off |
+
+### What one proof covers
+
+This is the list for all actions that cost a proof. The owner decided on approving
+deploys, destructive work and merges, on extending a working session, on bringing remote
+access back and on letting stopped agents go on. The other entries are rulings
+of the orchestrator. "Covered" means that a proof for something else in the same browser,
+given within the set minutes, is enough. Nothing uses this list yet.
+
+| Action | Covered |
+| --- | --- |
+| Resume after a freeze or a pause | Yes |
+| Approve, or confirm a result | By the kind of work |
+| Take back a hold, settle an outcome, both kinds of handoff | Yes |
+| Send or correct a task of an agent of tier C | Yes |
+| Take away the trust in a paired machine | Yes |
+| Set a later end of a working session | No |
+| Let stopped agents go on | No |
+| Send a message that looks like a secret | No |
+| Bring remote access back with a one-time key (not built) | No |
+
+By the kind of work: a deploy, destructive work and a kind that is not known are not
+covered, and neither are spending and uploading. All other kinds are, a push and a merge
+too. Whoever writes a task chooses the word for its kind. A deploy that is called an edit
+is treated as an edit.
 
 ## Open
 

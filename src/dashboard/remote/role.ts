@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Role, Tier, WorkspaceView } from "../../../dashboard/src/contracts.js";
-import { partsOf, textsOf } from "../../../dashboard/src/shared/remote-parts.js";
+import type { Address, Role, Tier, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import { areReadersShown, partsOf, textsOf, workOf } from "../../../dashboard/src/shared/remote-parts.js";
 import type { Facts } from "../../../dashboard/src/shared/remote-role.js";
 import type { Shown } from "./shown.js";
 
@@ -41,15 +41,21 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
   // message would wait, and nobody knows who holds the role next.
   const holder = db.prepare(`SELECT p.session FROM task_primaries AS p JOIN task_grants AS g ON g.session = p.session
     WHERE p.role = ? AND g.role = p.role AND g.expires > ?`);
+  // Also after the end of its working session. Without access it has no role, as in the view.
+  const primary = db.prepare("SELECT p.session FROM task_primaries AS p JOIN task_grants AS g ON g.session = p.session WHERE p.role = ? AND g.role = p.role");
+  const readersOf = (to: Address, now: number) => to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids
+    : [holder.get(to.role, now)?.session as string | undefined];
   const version = db.prepare("SELECT version FROM task_policy WHERE singleton = 1");
 
+  // The view as a remote browser would get it now. It throws when there is none.
+  const seen = () => shown.sent.view(view());
   // Whether a remote browser gets every text whole that is stored for this version of the task.
   // The door sends the same view, so what was masked, cut or left out there counts as hidden
   // here. Without a view nobody has read anything. The rest of what is known of the task stays,
   // so whatever does not hang on its texts goes on.
   function partsFor(id: string, version: number, stored: (string | null)[]): { hidden: boolean; cut?: true } {
     try {
-      const sent = shown.sent.view(view()), row = sent.tasks.find(item => item.id === id);
+      const sent = seen(), row = sent.tasks.find(item => item.id === id);
       if (!row || row.version !== version) return { hidden: true };
       const parts = partsOf(sent, row), texts = textsOf(row);
       return texts.length === stored.length && texts.every((text, place) => text === stored[place]) ? parts : { ...parts, hidden: true };
@@ -66,10 +72,11 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
         wakeOf: id => agent.get(id) ? wakeOf(id) : null,
         // Never "keeps_limits": no computer can say yet that such a message lifts no limit there.
         elsewhere(to) {
-          const readers = to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids
-            : [holder.get(to.role, now)?.session as string | undefined];
+          const readers = readersOf(to, now);
           return readers.length > 0 && readers.every(isHere) ? "no" : "yes";
         },
+        primaryOf(role) { return (primary.get(role)?.session ?? null) as string | null; },
+        readersShown(to) { try { return areReadersShown(seen(), readersOf(to, now)); } catch { return false; } },
         // The service stores 0 once it has seen the end. Before that the end itself is there.
         endOf(id) { const row = agent.get(id); return row ? Number(row.expires) : null; },
         agentOf(id) { const row = agent.get(id); return row ? { role: row.role as Role, tier: row.tier as Tier } : null; },
@@ -86,11 +93,11 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
         taskOf(id) {
           const row = task.get(id);
           if (!row) return null;
-          const { version, owner, title, instruction, alternative = null, report = null, repository = null, milestone = null, resources } =
-            JSON.parse(String(row.snapshot)) as { version: number; owner: string | null; instruction: string; resources: string[] } & Record<"title" | "alternative" | "report" | "repository" | "milestone", string | null | undefined>;
+          const { version, owner, title, instruction, alternative = null, report = null, repository = null, milestone = null, resources, work } =
+            JSON.parse(String(row.snapshot)) as { version: number; owner: string | null; instruction: string; resources: string[]; work?: unknown } & Record<"title" | "alternative" | "report" | "repository" | "milestone", string | null | undefined>;
           // A task without a title is called by its id, as in the view.
           return { version, owner, ...partsFor(id, version, textsOf({ title: title ?? id, instruction, alternative, report,
-            evidence: row.evidence as string | null, repository, milestone, resources })) };
+            evidence: row.evidence as string | null, repository, milestone, resources })), work: workOf(work) };
         }
       };
     }

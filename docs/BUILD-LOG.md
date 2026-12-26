@@ -2196,3 +2196,35 @@ added.
 Not run: a browser, a real passkey, the browser checks, Windows, and the switch in the assembled program.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-25 · AR11.5: what the answers of 26 December change in the table of moves
+
+Scope: decisions 15, 19 and 21 of [ADR 0004](adr/0004-remote-browser-moves.md), and for decision 16 the list of
+covered actions and the stored minutes. No proof covers a second action yet. That is a step of part 4.
+
+- The rule has 71 moves now: 24 free, 14 with one proof and 33 at the machine. `ruleOf` gives the page and the
+  service one answer for each action: the move, what it needs, and whether an earlier proof may cover it.
+- Sending a task to a builder of tier C costs one proof. So does a new instruction for a task that such an agent
+  has, because otherwise a harmless task could be changed for free afterwards.
+- A message that looks like a secret can be sent from a remote browser with a proof for that text and those readers.
+  A proof that was given for something else is not enough, and the message service refuses without one. When the
+  name of a reader is hidden or was cut, the confirmation stays at the machine.
+- How many messages from remote browsers may wait for one chat is a setting from 1 to 50 and starts at 10. The
+  minutes of a proof go from 0 to 15 and start at 5. Both are stored in tables of their own, fall to the stricter
+  end when they are damaged, and go up only at the machine. Each choice of the minutes has a new number, so that a
+  time which a lower setting ended does not go on after a raise.
+- Confirming a result has the same rule on both of its ways.
+- One proof can let up to 10,000 waiting messages go, and it still has to name the true number.
+- The view shows the number of places and reads it each time it is made, which is one more statement. Two bounds in
+  `tests/ar12-text.test.ts` went up for that, from 60 to 61 and from 93 to 95.
+
+`assembly.ts` does not join the minutes yet, so that action is not available in the program. The page has no
+control for either number.
+
+Checks: both typechecks pass, all 1,244 unit tests of the dashboard and all 2,082 tests of the full root suite, 825
+of them `ar11`, none skipped. 50 planted faults, one at a time in a copy of the built files, were each caught by a failed assertion, one of
+them only after an assertion was added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the minutes in the assembled program.
+
+Next permitted step: the review of this revision.

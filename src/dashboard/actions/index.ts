@@ -3,7 +3,7 @@ import type {
   Address, Capability, Delivery, Intent, IntentKind, Outcome, Role
 } from "../../../dashboard/src/contracts.js";
 import type {
-  ActionOrigin, ActionProvider, DeviceProvider, MessageProvider, Transport
+  ActionOrigin, ActionProvider, DeviceProvider, MessageProvider, SecretProof, Transport
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
@@ -14,7 +14,7 @@ import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
-import { noRemoteView, remoteView, remoteViewNotFollowed, type RemoteViewControls } from "./remote-view.js";
+import { noRemoteView, remoteMinutes, remotePlaces, remoteView, remoteViewNotFollowed, type MinuteControls, type PlaceControls, type RemoteViewControls } from "./remote-view.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, mayName, parseIntent, problemWith, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
@@ -32,7 +32,7 @@ export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
   // the queued deliveries that were addressed to that role. from is null when
   // nobody held the role, for example after its primary was made supporting.
   primaryChanged?(role: Role, from: string | null, to: string): void;
-} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "letWaitingPass" | "tooOldAfter" | "followTextWait" | "letWork">>;
+} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "letWaitingPass" | "tooOldAfter" | "followTextWait" | "letWork" | "remotePlaces" | "setRemotePlaces">>;
 
 export type ActionOptions = {
   // The one shared handle. The task service must use the same one.
@@ -51,6 +51,8 @@ export type ActionOptions = {
   prompts?: RolePromptControls;
   // What a remote browser gets to see. See remote/shown.ts.
   remoteView?: RemoteViewControls;
+  // For how long a proof counts there. See remote/minutes.ts.
+  remoteMinutes?: MinuteControls;
   // Whether this agent is a chat on another machine. Such a one is never the primary
   // orchestrator. It gets tasks, and can be the primary builder, only while own says
   // so. Without it no agent is one.
@@ -91,6 +93,14 @@ function sent(deliveries: Delivery[]) {
 }
 
 
+// Whether the operator gave a proof for this one confirmation of a text that looks like a secret. It
+// goes by the connection that brought this call: not by an earlier attempt, not by the action or
+// its id, and not by a proof that was given for something else.
+function secretProof(intent: Body<"message">, origin?: ActionOrigin): SecretProof | undefined {
+  return origin?.transport === "relay" && !!origin.proven && origin.covered === undefined && intent.secretConfirmedFor !== undefined
+    ? { secretProven: true } : undefined;
+}
+
 // The actor is always the authenticated local operator. Nothing in the
 // input names one, and the host only calls this for that operator.
 export function createActionProvider(options: ActionOptions): Pick<ActionProvider, "capabilities"> & {
@@ -99,7 +109,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   submit(input: unknown, origin?: ActionOrigin): Promise<Outcome>;
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, own, prompts, remoteView: shown, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, remoteView: shown, remoteMinutes: proofTime, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -141,7 +151,8 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
       own_restarts: own ? yes : { available: false, reason: noOwn },
-      role_prompt: prompting, role_reminder: prompting, remote_view: shown ? yes : { available: false, reason: noRemoteView }, device
+      role_prompt: prompting, role_reminder: prompting, remote_view: shown ? yes : { available: false, reason: noRemoteView },
+      remote_places: messages?.remotePlaces && messages.setRemotePlaces ? yes : noMessages, remote_minutes: proofTime ? yes : { available: false, reason: noRemoteView }, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -229,6 +240,8 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       case "role_prompt": return rolePrompt(step, intent, prompts!);
       case "role_reminder": return roleReminder(step, intent, prompts!);
       case "remote_view": return remoteView(step, intent, shown!);
+      case "remote_places": return remotePlaces(step, intent, messages as PlaceControls);
+      case "remote_minutes": return remoteMinutes(step, intent, proofTime!);
       default: return advance(step, intent, taskBar);
     }
   }
@@ -307,7 +320,9 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
 
   // The provider acts first and the receipt follows, so both providers must
   // treat a repeated operationId as the same action.
-  async function delegated(intent: Delegated, request: string, origin?: ActionOrigin): Promise<Outcome> {
+  // origin: who is named in the receipt, which can be the first of several attempts. now: whose
+  // connection brought this one.
+  async function delegated(intent: Delegated, request: string, origin?: ActionOrigin, now?: ActionOrigin): Promise<Outcome> {
     const unknown = (who: string): Outcome => ({ status: "unknown", message: `${who} did not answer. ${lookAgain}` });
     if (intent.kind === "message") {
       let to: string[];
@@ -324,7 +339,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
           result: { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) } }, false, [], origin)
         : denied("failed", "The message service recorded nothing. Nothing was sent.");
       try {
-        return finish(await within(() => messages!.send(intent, to), finish));
+        return finish(await within(() => messages!.send(intent, to, secretProof(intent, now)), finish));
       } catch (error) {
         const refused = refusalOf(error);
         return refused ? denied(refused.code, refused.message) : unknown("The message service");
@@ -423,7 +438,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     // The receipt names who asked first, also when a repeat brings the answer.
     const same = `${intent.operationId} ${request}`;
     const by = unsure.has(same) ? unsure.get(same) : origin;
-    const answer = delegated(intent, request, by);
+    const answer = delegated(intent, request, by, origin);
     waiting.set(intent.operationId, { request, answer, transport: origin?.transport });
     try {
       const outcome = await answer;
