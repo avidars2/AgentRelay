@@ -2720,3 +2720,32 @@ touch always holds.
 - A retry that needs a proof asks in a dialog that shows what was sent and the message, the request or the task that it is
   about.
 - The page names the passkey or the password, whichever this browser has. Both are named only while it does not know.
+
+## 2026-12-26 · AR11.4 step 5d: "Add a browser" at the machine
+
+Scope: the QR code and the dialog in Settings that makes a one-time link, shows the fingerprint of the browser that used
+it and adds that browser. The shipped program does not join the route, so the button is only in the preview.
+
+- The code is made in the page by an encoder of our own: bytes only, error correction level M, versions 1 to 10. A
+  longer link is refused, and the dialog then shows only the text. That starts at a hostname of 68 characters.
+- The link is shown once. It is in the memory of the open dialog and goes when a browser uses it, when its time is over
+  and when the dialog closes. Closing also ends it at the service.
+- The dialog asks the service once a second. This question and the end of a link stand beside the rule of one request at a
+  time. They wait for nothing, hold nothing back and leave the known state of remote access as it is.
+- The fingerprint is shown only while the service says that a browser waits. The operator types its last two groups anew
+  for each try.
+- "Added" needs an answer that says so. When none comes the dialog says that nobody knows, and asks again.
+- The time left follows whichever clock is ahead, as it does in the service.
+- The preview has 15 more situations with an invented phone.
+
+Two lines of the test of step 5b changed: "Add a browser" is no longer a missing button, and the names of its 22
+situations are checked in place of their number.
+
+Checks: both typechecks, 2,320 of 2,320 root tests, 1,413 of 1,413 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 51 planted faults in a copy were each caught. For the longest text of each version the encoder
+gives the same modules as the generator of macOS, and three of those codes are in the tests. The reader of macOS read the
+codes from pictures of the preview in all four designs.
+
+Not run: a camera of a phone, Safari, a joined route, a passkey, Windows and the full browser run.
+
+Next permitted step: the review of step 5d.
