@@ -56,7 +56,7 @@ export type StateOptions = {
   // How each agent is woken. report() is asked once for each rebuild.
   wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
   // Approved folders, transfer questions, and what this computer takes from others. See transfer/.
-  files?(): Pick<WorkspaceView, "approvedFolders" | "folderLook" | "transferQuestions" | "received" | "receives" | "transferLimit">;
+  files?(): Pick<WorkspaceView, "approvedFolders" | "folderLook" | "transferQuestions" | "received" | "receives" | "transferLimit" | "recordVersion">;
   // The role prompts of now, and their bounds.
   rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with

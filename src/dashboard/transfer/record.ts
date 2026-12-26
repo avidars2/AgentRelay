@@ -81,10 +81,13 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS dash_transfer_record_marks (line INTEGER PRIMARY KEY, not_sent INTEGER NOT NULL, git INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS dash_transfer_record_left (line INTEGER NOT NULL, n INTEGER NOT NULL, name TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (line, n)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS dash_transfer_record_said (line INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS dash_transfer_record_refused (
     who TEXT NOT NULL, what TEXT NOT NULL, hour INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (who, what, hour)
   ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS dash_transfer_record_cleared (at INTEGER NOT NULL, lines INTEGER NOT NULL)`);
+  // In memory. It begins with the time, so after a new start of the service it is another one too.
+  let version = Date.now();
   const inStep = () => { if (!db.isTransaction) throw Error("Record write outside transaction"); };
   const find = ({ machine, id }: TransferKey) => db.prepare("SELECT * FROM dash_transfer_record WHERE machine=? AND id=?").get(machine, id);
   const number = (value: unknown) => value === null ? null : Number(value);
@@ -95,8 +98,16 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   };
   const leftOf = (seq: number): LeftOut[] => db.prepare("SELECT name, reason FROM dash_transfer_record_left WHERE line=? ORDER BY n").all(seq)
     .map(row => ({ parts: (JSON.parse(String(row.name)) as NameParts).map(shownPath), reason: row.reason as LeftOut["reason"] }));
+  // From what the line has anyway: its path, or the list as long as that is kept.
+  function nameOf(row: Record<string, unknown>): string | null {
+    if (row.path !== null) return shownPath(String(row.path).split(/[\\/]/).filter(Boolean).at(-1) ?? "") || null;
+    const first = db.prepare("SELECT name FROM dash_transfer_record_files WHERE line=? AND n=0").get(Number(row.seq));
+    return first ? shownPath((JSON.parse(String(first.name)) as NameParts)[0] ?? "") || null : null;
+  }
+  // A row there means that the other computer said it.
+  const saidBy = (seq: unknown) => db.prepare("SELECT 1 FROM dash_transfer_record_said WHERE line=?").get(Number(seq)) ? "other_computer" as const : "this_computer" as const;
   const line = (row: Record<string, unknown>): Line => ({
-    ...marksOf(row.seq),
+    ...marksOf(row.seq), name: nameOf(row), saidBy: saidBy(row.seq),
     seq: Number(row.seq), machine: String(row.machine), id: String(row.id), factsFrom: row.machine === here() ? "this_computer" : "other_computer",
     from: { chat: String(row.from_chat), machine: String(row.machine) }, to: { chat: String(row.to_chat), machine: String(row.to_machine) },
     kind: row.kind as TransferKind, by: row.allowed_by as AllowedBy | null, state: row.state as TransferState,
@@ -147,11 +158,12 @@ export function openRecord(db: DatabaseSync, here: () => string) {
         (machine,id,from_chat,to_chat,to_machine,kind,allowed_by,state,times,since,path,files,bytes,digest,chat_words) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(machine, id, from, to.chat, to.machine, kind, by, state, JSON.stringify({ [state]: at }), at, path, files, bytes, hex.parse(digest), words && redact(words)).changes) === 1;
       if (added && (notSent || git)) db.prepare("INSERT INTO dash_transfer_record_marks VALUES (?,?,?)").run(find({ machine, id })!.seq!, notSent, git ? 1 : 0);
+      if (added) version++;
       return added;
     },
     // False when there is no such line, or this state does not follow on the one it has. Only the
     // first time that it runs is counted, in this same write (B8).
-    move(key: TransferKey, state: TransferState, at: number, more: { by?: AllowedBy; reason?: EndReason; done?: NonNullable<Line["done"]> } = {}): boolean {
+    move(key: TransferKey, state: TransferState, at: number, more: { by?: AllowedBy; reason?: EndReason; done?: NonNullable<Line["done"]>; saidBy?: Line["saidBy"] } = {}): boolean {
       inStep();
       const row = find(key), was = row?.state as TransferState | undefined;
       if (!row || !next[was!].includes(state)) return false;
@@ -162,6 +174,8 @@ export function openRecord(db: DatabaseSync, here: () => string) {
         done_files=coalesce(?,done_files), done_bytes=coalesce(?,done_bytes), done_digest=coalesce(?,done_digest) WHERE seq=?`)
         .run(state, JSON.stringify(times), at, state, more.by ?? null, state, at, more.reason ?? null,
           done?.files ?? null, done?.bytes ?? null, done?.digest == null ? null : hex.parse(done.digest), row.seq!);
+      db.prepare(more.saidBy === "other_computer" ? "INSERT OR IGNORE INTO dash_transfer_record_said VALUES (?)" : "DELETE FROM dash_transfer_record_said WHERE line=?").run(row.seq!);
+      version++;
       return true;
     },
     // The list as it was decided, in the order in which it is sent. paths: of named files, one for each row.
@@ -177,6 +191,7 @@ export function openRecord(db: DatabaseSync, here: () => string) {
       rows.forEach((item, n) => put.run(row.seq!, n, item.kind, JSON.stringify(item.parts), item.kind === "file" ? item.bytes : 0, paths?.[n] ?? null));
       db.prepare("UPDATE dash_transfer_record SET list_rows=?, list_kept=1 WHERE seq=?").run(rows.length, row.seq!);
       trim();
+      version++;
     },
     // The digest of the contents of one file. Nothing happens when the list is gone.
     fileDone(key: TransferKey, n: number, digest: string) {
@@ -187,6 +202,7 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     claim(key: TransferKey, claim: Claim, at: number) {
       inStep();
       db.prepare("UPDATE dash_transfer_record SET other_claim=? WHERE machine=? AND id=?").run(JSON.stringify({ ...claimShape.parse(claim), at }), key.machine, key.id);
+      version++;
     },
 
     // Refused calls and refused offers, counted for each hour of the clock and not written one by
@@ -218,14 +234,19 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     clear(at: number): number {
       inStep();
       const over = "state IN (SELECT value FROM json_each(?))";
-      for (const table of ["files", "left", "marks"]) db.prepare(`DELETE FROM dash_transfer_record_${table} WHERE line IN (SELECT seq FROM dash_transfer_record WHERE ${over})`).run(ended);
+      for (const table of ["files", "left", "marks", "said"]) db.prepare(`DELETE FROM dash_transfer_record_${table} WHERE line IN (SELECT seq FROM dash_transfer_record WHERE ${over})`).run(ended);
       const lines = Number(db.prepare(`DELETE FROM dash_transfer_record WHERE ${over}`).run(ended).changes);
       db.prepare("DELETE FROM dash_transfer_record_refused WHERE hour<?").run(Math.floor(at / hour) - 1);
       db.prepare("INSERT INTO dash_transfer_record_cleared VALUES (?,?)").run(at, lines);
+      version++;
       return lines;
     },
 
-    // For the page at the machine, newest first. Slice 6 brings it there.
+    // Rises with each change that a page of the record shows, and not with the digests of single files.
+    version: () => version,
+    // One transfer. Null: there is none.
+    one(key: TransferKey): Line | null { const row = find(key); return row ? line(row) : null; },
+    // For the page at the machine, newest first.
     page(before: number | null = null, limit: number = recordLimits.page): Line[] {
       return db.prepare("SELECT * FROM dash_transfer_record WHERE seq<? ORDER BY seq DESC LIMIT ?").all(before ?? Number.MAX_SAFE_INTEGER, sizeOf(limit, recordLimits.page)).map(line);
     },

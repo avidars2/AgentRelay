@@ -10,6 +10,7 @@ import { listDigest } from "../src/dashboard/transfer/contract.js";
 import { fitting, recordPages } from "../src/dashboard/transfer/pages.js";
 import { openRecord } from "../src/dashboard/transfer/record.js";
 import { TaskService } from "../src/task-service.js";
+import { until } from "./ar4-devices-kit.js";
 import { call, json } from "./ar4-host-support.js";
 import { ownFolder } from "./ar7-kit.js";
 import { sending } from "./ar7-service-kit.js";
@@ -75,11 +76,12 @@ test("the files of a transfer come in pages of 500", t => {
   f.add(1);
   f.step(() => f.record.list(key(1), Array.from({ length: 1_000 }, (_, n) => ({ kind: "file", parts: [`f${n}`], bytes: n }))));
   const first = f.pages.files(key(1)), second = f.pages.files({ ...key(1), from: first.next! });
+  assert.deepEqual([first.line!.id, first.line!.rows, second.line], [id(1), 1_000, first.line]);
   assert.deepEqual([first.rows.length, first.next, second.rows.length, second.next, second.rows[0]!.n], [500, 500, 500, null, 500]);
-  assert.deepEqual(f.pages.files(key(2)), { rows: [], next: null });
+  assert.deepEqual(f.pages.files(key(2)), { line: null, rows: [], next: null });
   // The host has its own number, because it names nothing of a transfer.
   assert.equal(limits.transferPage, recordPage.lines);
-  assert.deepEqual(f.pages.files({ ...key(1), from: 5_000 }), { rows: [], next: null });
+  assert.deepEqual(f.pages.files({ ...key(1), from: 5_000 }), { line: first.line, rows: [], next: null });
 });
 
 test("what was left out comes with the first page of its files, and never makes an answer too large", t => {
@@ -105,7 +107,7 @@ test("only the signed-in page at the machine reads the record", long, async t =>
   assert.deepEqual([lines.status, list.status, lines.headers["cache-control"]], [200, 200, "no-store"]);
   assert.deepEqual((lines.json() as TransferLinePage).lines.map(line => [line.id, line.state]), [[asked.id, "asked"]]);
   assert.deepEqual((list.json() as TransferFilePage).rows.map(row => row.name), [["river.png"]]);
-  assert.deepEqual((await get(`${files.replace(asked.id, id(9))}`)).json(), { rows: [], next: null });
+  assert.deepEqual((await get(`${files.replace(asked.id, id(9))}`)).json(), { line: null, rows: [], next: null });
   // Without the session, without the proof, with another proof, from elsewhere, and written instead of read.
   const { [proofHeader]: _, ...bare } = host.session.read;
   for (const path of [paths.transfers, files]) {
@@ -130,6 +132,25 @@ test("only the signed-in page at the machine reads the record", long, async t =>
   }
   // The page of the other computer has a record of its own.
   assert.deepEqual((await call(f.away.app, paths.transfers, { headers: f.away.session.read })).json(), { lines: [], next: null, cleared: [] });
+});
+
+test("the view has a bare number that changes with the record, and nothing else of it", long, async t => {
+  const f = await sending(t), { host, away, sable, iris } = f, heard: unknown[] = [];
+  away.app.devices.onMessage((_, body) => { heard.push(body); });
+  const before = host.view().recordVersion!, there = away.view().recordVersion!;
+  const asked = await f.question(f.put("users/me/work/art/river.png")), now = host.view().recordVersion!, line = host.app.files.record.page()[0]!;
+  for (const version of [before, there, now]) assert.ok(Number.isSafeInteger(version) && version >= 0);
+  assert.ok(now > before);
+  // The question has its own field. No other one knows the transfer, its files or what became of it.
+  const { transferQuestions, ...rest } = host.view();
+  assert.equal(transferQuestions!.length, 1);
+  for (const view of [rest, away.view()]) for (const word of [asked.id, "river", line.digest, "factsFrom", "saidBy", "wordsOfChat"]) assert.ok(!JSON.stringify(view).includes(word), word);
+  // Neither the other computer nor a chat gets the number.
+  await sable.call("send", { opId: "v1", to: { agent: f.irisThere }, text: "Hello" });
+  await until(() => away.view().messages.length === 1, "the message");
+  const told = JSON.stringify([heard, sable.frames, iris.frames, await sable.call("directory"), await iris.call("inbox")]);
+  for (const word of ["recordVersion", String(host.view().recordVersion), String(there)]) assert.ok(!told.includes(word), word);
+  assert.equal(away.view().recordVersion, there);
 });
 
 test("the pages go from the desk to the host and nowhere else", () => {

@@ -311,7 +311,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      wakes, own, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      wakes, own, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());

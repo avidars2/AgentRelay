@@ -90,7 +90,7 @@ test("a line holds what M52 names, and says what is a claim and what are words o
   assert.equal(f.line(1)!.state, "checking");
   f.step(it => it.move(key(1), "outcome_unknown", 40, { done: { files: 2, bytes: 7, digest: content } }));
   f.restart();
-  assert.deepEqual(f.record.page(), [{ seq: 1, machine: here, id: id(1), factsFrom: "this_computer", from: { chat: f.chat, machine: here }, to: { chat: "heron", machine: there }, kind: "files",
+  assert.deepEqual(f.record.page(), [{ seq: 1, machine: here, id: id(1), name: "a", saidBy: "this_computer", factsFrom: "this_computer", from: { chat: f.chat, machine: here }, to: { chat: "heron", machine: there }, kind: "files",
     by: "once", state: "outcome_unknown", times: { asked: 10, allowed: 20, offered: 21, running: 22, paused: 23, checking: 25, outcome_unknown: 40 }, since: 40, counted: 22,
     path: null, files: 2, bytes: 7, digest, rows: 2, listKept: true, done: { files: 2, bytes: 7, digest: content }, reason: null, wordsOfChat: "Heron needs it.",
     claimOfOther: { state: "arrived", files: 2, bytes: 7, digest: content, at: 30 } }]);
@@ -465,7 +465,7 @@ test("clearing in the service is for the page at the machine alone, and leaves r
   assert.doesNotMatch(JSON.stringify(row), /river|hill|\/work/);
   // The other computer has no line of it, and its page and this one show none.
   assert.deepEqual(f.away.app.files.record.page(), []);
-  for (const view of [host.view(), f.away.view()]) assert.ok(!Object.keys(view).some(name => /record/i.test(name)));
+  for (const view of [host.view(), f.away.view()]) assert.ok(!Object.keys(view).some(name => name !== "recordVersion" && /record/i.test(name)));
   await until(() => !JSON.stringify(f.away.view()).includes("river"), "the other page");
 });
 
@@ -495,4 +495,49 @@ test("what was left out stays as long as the list, and its marks as long as the 
   f.walk(3, ["cancelled"]);
   f.step(it => it.clear(5_000));
   assert.deepEqual([f.count("dash_transfer_record_left"), f.count("dash_transfer_record_marks")], [0, 0]);
+});
+
+test("a line has a name as long as something here names it, and says who said its state", t => {
+  const f = store(t), said = (n: number) => { const { name, saidBy } = f.line(n)!; return [name, saidBy]; };
+  f.add(1);
+  f.add(2, { path: null });
+  f.step(it => it.list(key(2), [{ kind: "file", parts: ["hi\u202ell.png"], bytes: 1 }, { kind: "file", parts: ["b.png"], bytes: 1 }]));
+  f.add(3, { path: null });
+  assert.deepEqual([said(1), said(3)], [["river.png", "this_computer"], [null, "this_computer"]]);
+  // A name is cleaned like every other one, and goes with the list.
+  assert.match(String(said(2)[0]), /^hi.+ll\.png$/);
+  assert.doesNotMatch(String(said(2)[0]), /\u202e/);
+  f.db.exec("DELETE FROM dash_transfer_record_files");
+  assert.equal(said(2)[0], null);
+  // Each state has its own answer, and a step that is undone leaves the old one.
+  f.walk(1, ["allowed", "offered", "running"]);
+  f.step(it => it.move(key(1), "paused", 5, { saidBy: "other_computer" }));
+  assert.equal(said(1)[1], "other_computer");
+  assert.throws(() => f.step(it => { it.move(key(1), "running", 6); throw Error("undone"); }));
+  assert.equal(said(1)[1], "other_computer");
+  f.restart();
+  assert.equal(said(1)[1], "other_computer");
+  f.walk(1, ["running"]);
+  assert.equal(said(1)[1], "this_computer");
+  f.step(it => it.move(key(1), "cancelled", 7, { saidBy: "other_computer" }));
+  // Neither is for a chat, and clearing takes both.
+  assert.ok(!/saidBy|"name":"river/.test(JSON.stringify([f.record.ofChat(f.chat, key(1)), f.record.lastOfChat(f.chat)])));
+  f.step(it => it.clear(8));
+  assert.equal(f.count("dash_transfer_record_said"), 0);
+  assert.deepEqual([f.record.one(key(1)), f.record.one(key(2))!.id], [null, id(2)]);
+});
+
+test("the version of the record rises with what its page shows, and not with one file after another", t => {
+  const f = store(t);
+  let last = f.record.version();
+  const rises = (what: string, run: (record: TransferRecord) => unknown, does = true) => { f.step(run); assert.equal(f.record.version() > last, does, what); last = f.record.version(); };
+  rises("a line", it => it.add(f.base(1), 1));
+  rises("the same line", it => it.add(f.base(1), 1), false);
+  rises("its list", it => it.list(key(1), names(2)));
+  rises("a state", it => it.move(key(1), "allowed", 2, { by: "once" }));
+  rises("no state", it => it.move(key(1), "arrived", 2), false);
+  rises("a finished file", it => it.fileDone(key(1), 0, digest), false);
+  rises("a claim", it => it.claim(key(1), { state: "running", files: 1, bytes: 1, digest: null }, 3));
+  rises("a refused call", it => it.refusedCall(f.chat, 4), false);
+  rises("a cleared record", it => it.clear(5));
 });

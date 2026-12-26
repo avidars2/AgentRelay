@@ -519,6 +519,9 @@ export type TransferLimit = {
   // Those that the limit stopped since it started again, oldest first, at most 50.
   stopped: StoppedTransfer[];
 };
+// Another number after each change of the record of transfers, and never because of progress alone. So
+// the page knows when to read the record again. It says nothing of what is in it.
+export type RecordVersion = number;
 export type StoppedTransfer = {
   at: number;
   // Which computer reached its limit. there: machine is that one.
@@ -603,6 +606,7 @@ export type WorkspaceView = {
   received?: ReceivedView;
   receives?: ReceivesFrom[];
   transferLimit?: TransferLimit;
+  recordVersion?: RecordVersion;
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };

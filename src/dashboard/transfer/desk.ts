@@ -82,8 +82,11 @@ const strictest = (one: Tier, other: Tier) => one < other ? one : other;
 type Found = { places: Place[]; print: string; size: TransferSize; modified: number | null; leftOut: number; left: LeftOut[]; git: boolean; rows: SeenRow[]; files: DecidedFile[]; used: FolderEntry[] };
 const lookHolds = 600_000;
 
-export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, changed, timers }: DeskOptions) {
+export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, changed: announce, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
+  // Which record the page was told of last.
+  let toldOf = record.version();
+  const changed = () => { toldOf = record.version(); announce(); };
   function covering(session: string) {
     let mine: Map<string, FolderEntry> | null = null;
     return (folder: string, path: string) => {
@@ -349,7 +352,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     const answer = await asking(session, input, () => { lined = true; });
     // A refused call has no line of its own, only a place in the count of its hour (M54).
     if (!answer.ok && !lined && !closed && db.isOpen) record.refusedCall(session, clock());
-    if (news && !closed) { news = false; changed(); }
+    if (!closed && (news || record.version() !== toldOf)) { news = false; changed(); }
     return answer;
   }
   async function asking(session: string, input: Wish, lined: () => void): Promise<Asked> {
@@ -604,6 +607,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
     // For the two routes of the page at the machine, and for nothing else.
     pages: recordPages(record),
+    // For the view, so the page knows when to read them again.
+    recordVersion: record.version,
     // For the received folder: what a transfer that came whole is compared with.
     accepted: record.accepted,
     // For the view. It reads no disk.

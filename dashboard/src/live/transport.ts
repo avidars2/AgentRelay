@@ -78,7 +78,7 @@ const isLinePage = (body: unknown): body is TransferLinePage => {
 };
 const isFilePage = (body: unknown): body is TransferFilePage => {
   const page = fields(body);
-  return Array.isArray(page?.rows) && (page.left === undefined || Array.isArray(page.left)) && (page.next === null || typeof page.next === "number");
+  return Array.isArray(page?.rows) && (page.line === null || fields(page.line) !== null) && (page.left === undefined || Array.isArray(page.left)) && (page.next === null || typeof page.next === "number");
 };
 function parseFrame(data: unknown): ServerFrame | null {
   let frame: Fields | null = null;

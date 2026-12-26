@@ -20,6 +20,10 @@ export type TransferLine = TransferKey & {
   // Where the numbers and the list come from. other_computer: they are its claim.
   factsFrom: "this_computer" | "other_computer";
   from: TransferSide; to: TransferSide; kind: TransferKind; by: AllowedBy | null; state: TransferState;
+  // The sent file or folder, or the first of several. Never a path. Null: nothing here names it any more, see listKept.
+  name: string | null;
+  // Which computer said that it is in this state now. other_computer: it is the word of that one.
+  saidBy: "this_computer" | "other_computer";
   // When it was first in each state, and when it came into this one.
   times: Partial<Record<TransferState, number>>; since: number;
   // When it was counted for the limit. Null: it never ran.
@@ -45,5 +49,6 @@ export type TransferLineQuery = { before?: number; limit?: number };
 export type TransferLinePage = { lines: TransferLine[]; next: number | null; cleared: { at: number; lines: number }[] };
 export type TransferFileQuery = TransferKey & { from?: number };
 // next: what to send as from. An answer can have fewer rows than recordPage and still have a next.
+// line: the transfer itself, also when it is on no page of lines yet. Null: there is no such transfer.
 // left: what was left out of the sent folder. Only with the first page, and absent when nothing was.
-export type TransferFilePage = { rows: TransferFile[]; next: number | null; left?: LeftOut[] };
+export type TransferFilePage = { line: TransferLine | null; rows: TransferFile[]; next: number | null; left?: LeftOut[] };

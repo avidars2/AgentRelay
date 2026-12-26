@@ -410,7 +410,7 @@ test("history sends the bounded query and fails loudly", async () => {
 
 test("the record of transfers is read in pages and fails loudly", async () => {
   const { source } = await online();
-  const lines = { lines: [], next: 7, cleared: [] }, files = { rows: [], next: null };
+  const lines = { lines: [], next: 7, cleared: [] }, files = { line: null, rows: [], next: null };
   answers[`GET ${paths.transfers}`] = { status: 200, body: lines };
   answers[`GET ${paths.transferFiles}`] = { status: 200, body: files };
   expect(await source.transferRecord!({})).toEqual(lines);
