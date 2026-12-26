@@ -207,6 +207,12 @@ conditional mutation before the service sends a response. Its busy timeout
 is one second. An interrupted claim retains the original owner. On service
 startup all unfinished claims become uncertain. The service never runs Git.
 
+`src/database.ts` opens this database and the one of AR3. It sets
+`journal_mode=TRUNCATE` and `synchronous=FULL`, so the journal file stays
+beside the database and is emptied at each commit. Never delete or move
+that file on its own. After a crash it can hold what the next start needs
+to undo half a write.
+
 The socket and database live under the user's private Application Support
 directory. A 0077 umask protects new files. The service binds before opening
 SQLite. A CLI or MCP adapter creates an ephemeral Ed25519 key in memory

@@ -95,7 +95,7 @@ flowchart LR
 | Wake-ups | `wake` | `src/dashboard/wake/` | Decides whether an idle chat may be woken, starts `codex queue` or ends an open `listen`, and counts each wake-up |
 | Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | Separate from the dashboard, which does not read it |
 | LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts` | The AR5 and AR6 programs, still separate |
-| SQLite files | `stores` | `src/store.ts`, `src/task-socket.ts` | `ar1/relay.sqlite` for the exchange, `ar3/tasks.sqlite` for the dashboard |
+| SQLite files | `stores` | `src/database.ts`, `src/store.ts`, `src/task-socket.ts` | `ar1/relay.sqlite` for the exchange, `ar3/tasks.sqlite` for the dashboard. Each has a `-journal` file beside it, which stays and is empty between writes |
 | Credential store | `creds` | `src/dashboard/devices/credentials.ts` | This computer's identity secret and one secret per paired machine. For a chat that joined with a name, one secret per name |
 | Another computer | `peer` | the same programs | A paired machine with its own dashboard service, or an AR5 or AR6 program |
 

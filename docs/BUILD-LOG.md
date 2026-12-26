@@ -915,3 +915,30 @@ and passed when run alone. Avi allowed a fix that changes tests only.
   failed in some of them. They depend on real limits of milliseconds or type through many pages.
 - **Not run.** GitHub's Linux runner. The product commits with SQLite's default journal, and
   whether to change that is a question of its own.
+
+## 2026-12-25 · The stores keep one journal file
+
+SQLite made a journal file for every write of the services and deleted it again. On a Mac,
+the system service that reports file changes had grown to many gigabytes, and the tests
+with their many writes had fed it. Avi decided to change the setting in the product too.
+
+- **The change.** `src/database.ts` now opens both stores. It sets `journal_mode=TRUNCATE`,
+  which empties the journal at a commit and keeps the file, and `synchronous=FULL`, which was
+  the default before. The mode is not stored in the database.
+- **Measured.** A hundred writes of the task service, with its start and end, made 116 journal
+  files before and make one now. On this Mac a write took 1.17 ms where it had taken 1.69.
+- **Why not another mode.** `PERSIST` leaves old content in the journal. `WAL` is stored in
+  the database, so an older version would get it too, and it needs two more files. `MEMORY`
+  and `OFF` can damage the store in a crash.
+- **Power cuts.** Nobody cut the power for this. SQLite's documents call all three ways of
+  ending a journal a valid commit. They also warn that `TRUNCATE` is not followed by a sync.
+  The source of the version in Node 24.19.0 does sync the emptied file when `synchronous` is
+  `FULL`, and a trace of the system calls on the Mac showed it.
+- **Older versions.** Tests kill a process in the middle of a write, in each version, and
+  open the store with either one. It always goes back to what was committed.
+- **Windows.** SQLite holds the kept journal open there. By its source, a program in the
+  default mode then gets `disk I/O error` when it writes while the service runs, and its
+  write is undone. The services open each store once, so they do not meet this themselves.
+- **A folder without write permission.** A write to an open store now succeeds there when the
+  journal file exists. Before, it failed. The task service still refuses to start there.
+- **Not run.** Windows, and a real power cut.
