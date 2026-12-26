@@ -3305,6 +3305,51 @@ Two older expectations changed, both for the sentence "Remove it first". Checks:
 tests of the dashboard, 132 of 132 browser checks of the small run. Four planted faults in a copy were each caught. The root
 tests were not run, because the change is only in the page.
 
+## 2026-12-26 · AR11.4 step 6e: "Revoke all" on the remote page
+
+Scope: a remote browser can end all remote access, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49). The service has
+had its side since step 4b, and nothing changed there.
+
+- "Revoke all" is in the menu "This browser" and on the page of the sign-in, so also after a sign-out and without a proof. It always
+  asks first, also whether to freeze all work. The button that does it never has the focus when the question opens.
+- **Only the sealed answer of the service is "Done".** It has to name the request, come on the connection on which that was said, and
+  have exactly the right form. A goodbye, a closed connection or a time that is over never says it. The page then clears the view.
+- `dashboard/src/live/remote/revoke.ts` keeps the request and sends it again on each new connection for ten minutes, also after a
+  reload. It is in the local storage: a random id, the epoch, the freeze, the time and the workspace. None of them is a secret.
+- A sealed goodbye `revoked` or `locked` without the answer stops it. The page says that access has ended, and with a freeze that
+  nobody here knows whether work is frozen. `off`, `removed` and `idle` do not stop it.
+- After ten minutes the request is gone and the page says "Not confirmed". A new one needs the question again. The design wanted "Send
+  it now?" for the old one. The orchestrator ruled that an entry older than ten minutes is dropped.
+- When access was let back in since, the service refuses the old request by its epoch, and the page says that it did nothing.
+- One line in `source.ts` lets the two answers through to their reader.
+
+No expectation of an older test changed.
+
+Checks: both typechecks, 2,433 of 2,433 root tests, 1,631 of 1,631 unit tests of the dashboard, 132 of 132 browser checks of the small
+run, 11 of 11 of the remote page and 17 of 17 of its screens, in the four designs at 360 and 1280 pixels. Of 28 planted faults 26 were
+caught at once. One showed a test that was not complete, and it was caught after that. One showed a check that was made twice in the
+code, and the second is gone. Five more runs after these two changes were each caught.
+
+Not run: a real service behind a real relay with this page, Safari, a phone and a screen reader.
+
+What stays open: between a goodbye and the next connection the page says "You are signed out" or "Reconnecting" and has no "Revoke all".
+Part 5's slice 6 adds it there. A relay can hold back every request, and then only the machine helps.
+
+The review asked for small changes, and they are done:
+
+- "Agents keep working." stood where the page cannot know it, because the work can have been frozen before. The question, the answer and
+  the screen for "off" now say only that this did not freeze the work.
+- When access was let back in, the page says that the machine does not carry out this request now, and that an earlier try may have
+  ended access. Before, it said that the request did nothing.
+- "Try now" is there only without a connection. Beside "Stop sending it" the page says that the revoke may still happen.
+- A kept request from a clock that was set back since is still not sent. The page now says that it was never confirmed.
+
+Four lines in the tests of this step changed with that: three stated the old sentences or the button, and one said that such a request
+goes without a word. Two more name a new field. Three protections that had no test have one. A second tab that was loaded with the same request goes on sending it
+after "Stop sending it" in the first one. It shows its own screen.
+
+The counts of the runs on the merged revision are in the pull request.
+
 Next permitted step: the merge into `epic/ar11`.
 
 ## 2026-12-26 · AR11: the browser check for dead controls starts at the machine again

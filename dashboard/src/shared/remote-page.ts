@@ -55,6 +55,22 @@ export type EnrolState =
   | { step: "failed"; why: EnrolFailure; maybeAdded: boolean };
 export type EnrolStep = Exclude<EnrolState, { step: "none" }>;
 
+// freeze: all work was to be frozen too. until: how long the page sends it by itself, on the clock of this browser.
+// Null: it is not sent any more.
+export type UnansweredRevoke = { freeze: boolean; until: number | null };
+export type RevokeState =
+  // sent: it left a moment ago, and an answer can still come in time. unconfirmed: nobody here knows whether it
+  // was done. The page sends it again on each new connection. left: it left this page at least once. kept: it is
+  // still there after a reload. connected: a connection stands, so there is nothing to try.
+  | { step: "sent" | "unconfirmed"; freeze: boolean; until: number; left: boolean; kept: boolean; connected: boolean }
+  // Ten minutes without an answer. The request is gone, and the page sends nothing more. asked: when he asked.
+  | { step: "over"; freeze: boolean; asked: number }
+  // Only by the sealed answer of the service. frozen: null when it was not asked for.
+  | { step: "done"; saved: boolean; frozen: boolean | null }
+  // The service has a later epoch: access has ended and was let back in, and it does not carry this one out now.
+  // Whether an earlier try of it had ended access is not known here.
+  | { step: "old"; freeze: boolean };
+
 export type SignInStep = { step: "asking" | "ready" | "proving" | "refused"; message: string | null };
 export type RemoteScreen =
   // back: the page has something else to show once the operator leaves this.
@@ -64,8 +80,11 @@ export type RemoteScreen =
   | { at: "not_added"; why: "none" | "unreadable" | "elsewhere" }
   // why: signed_out is the operator's own sign-out. unsaved: it holds only until the service starts again.
   | { at: "locked"; why: "signed_out" | "no_proof" | "expired" | "clock"; needs: "passkey" | "password"; unsaved: boolean; signIn: SignInStep | null }
-  // The page connects again only when the operator asks for it.
-  | { at: "ended"; reason: "removed" | "revoked" | "locked" | "off" | "idle" };
+  // The page connects again only when the operator asks for it. revoke: his "Revoke all" from here got no
+  // answer before that.
+  | { at: "ended"; reason: "removed" | "revoked" | "locked" | "off" | "idle"; revoke?: UnansweredRevoke }
+  // "Revoke all" from this page, in front of everything that it could end.
+  | { at: "revoke"; now: RevokeState };
 
 export type RemotePage = {
   // Null: the workspace, or what the page says while it connects. The same object until something changes.
@@ -88,6 +107,14 @@ export type RemotePage = {
     // Only in the tap. What comes of it is in the screen.
     touch(password?: string): void;
     close(): void;
+  };
+  readonly revoke: {
+    // Only after the operator has confirmed it. False: this page cannot ask now, and nothing was sent or kept.
+    ask(freeze: boolean): boolean;
+    // Takes the request away. What has left can still be done.
+    forget(): void;
+    // Puts away what is told about one that is settled or over.
+    leave(): void;
   };
   // Null once the service has confirmed it. Else what the operator has to know.
   signOut(): Promise<string | null>;
