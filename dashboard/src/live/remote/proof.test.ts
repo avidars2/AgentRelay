@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
-import { challengeOf as ofService, requestMs } from "../../../../src/dashboard/remote/proofs";
+import { serviceChallenge, serviceRequestMs } from "../../../e2e/support/remote-proofs";
 import type { Intent } from "../../contracts";
 import { accountTiming } from "./account";
 import { answerOf, challengeOf, credentialBytes, promptFor, textOf } from "./proof";
@@ -18,7 +18,7 @@ test("the page and the service compute the same challenge, and each field change
   for (const other of others) {
     const { hash, text, ...rest } = { ...base, ...other };
     const page = hex(await challengeOf({ hash, text, ...rest }, crypto.subtle));
-    expect(page).toBe(hex(ofService({ ...rest, binding: hash, action: text, purpose: text === null ? "sign_in" : "action" })));
+    expect(page).toBe(serviceChallenge({ hash, text, ...rest }));
     seen.add(page);
   }
   expect(seen.size).toBe(others.length);
@@ -26,13 +26,12 @@ test("the page and the service compute the same challenge, and each field change
     await expect(challengeOf({ ...base, ...wrong }, crypto.subtle)).rejects.toThrow("Not the fields of a challenge");
   }
   // The page counts a request by the time that the service gives it.
-  expect(accountTiming.requestMs).toBe(requestMs);
+  expect(accountTiming.requestMs).toBe(serviceRequestMs);
 });
 
-test("the text of an action names the transport once, and a sign-in has none", () => {
+test("the text of an action names the transport once", () => {
   expect(JSON.parse(textOf(thaw)!)).toEqual({ ...thaw, operationId: "relay:op-1" });
   expect(textOf({ ...thaw, operationId: "relay:op-1" })).toBe(textOf(thaw));
-  expect(textOf("sign_in")).toBeNull();
 });
 
 test("the prompt names one passkey, asks for the person and ends with the request", () => {

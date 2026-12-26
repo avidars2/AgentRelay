@@ -2,12 +2,12 @@
 // The account of a remote page, with doubles of the channel and of the browser's prompt. The
 // last tests join it to the real source, the real channel and the real requests of the service.
 import { expect, test } from "vitest";
-import { createProofs, challengeOf as ofService, type ProofChannel, type ProofOptions } from "../../../../src/dashboard/remote/proofs";
+import { serviceChallenge, serviceProofs } from "../../../e2e/support/remote-proofs";
 import { snapshot, tab, twoClocks } from "../../../e2e/support/remote-tab";
-import type { Intent } from "../../contracts";
+import type { Intent, Outcome } from "../../contracts";
 import { byeReasons } from "../contracts/channel";
 import { limits } from "../contracts/wire";
-import { accountText, accountTiming, openAccount, type AccountState, type Proven, type SignedOut } from "./account";
+import { accountText, accountTiming, openAccount, emptied, type AccountState, type Request, type SignedOut, type Unready, type Untouched } from "./account";
 import { textOf } from "./proof";
 import { remoteText, type AccountFrame, type AccountLine } from "./source";
 
@@ -21,7 +21,8 @@ const refused = (message = refusal) => ({ type: "refused", status: 403, body: { 
 const confirmed = { status: "confirmed", duplicate: false, version: 2, summary: "Approved." };
 const part = (...data: number[]) => Uint8Array.from(data).buffer;
 const turn = () => new Promise<void>(done => { setImmediate(done); });
-const again = (why: keyof typeof accountText) => ({ result: "again", why, message: accountText[why] });
+const untouched = (why: keyof typeof accountText) => ({ status: "untouched", message: accountText[why] });
+type Prepared = Request<Outcome | Untouched>;
 // Web Crypto, and when it has nothing left to do.
 let busy = 0;
 const subtle: Pick<SubtleCrypto, "digest"> = { async digest(name, data) { busy++; try { return await crypto.subtle.digest(name, data); } finally { busy--; } } };
@@ -55,9 +56,11 @@ function wire(fill: number): Wire {
 function kit(how: { method?: "passkey" | "password"; browser?: string | null } = {}) {
   const time = twoClocks(), method = how.method ?? "passkey";
   const prompts: { options: PublicKeyCredentialRequestOptions; signal: AbortSignal; touch(): void; fail(name: string): void }[] = [];
-  const states: AccountState[] = [];
+  const states: AccountState[] = [], opened: unknown[] = [];
+  // How far the clock of the service is from that of the page.
+  const away = 86_400_000;
   let forgotten = 0, refs = 0, line = wire(1);
-  const account = openAccount({ browser: () => how.browser === undefined ? browser : how.browser, forget: () => { forgotten++; } }, {
+  const account = openAccount({ browser: () => how.browser === undefined ? browser : how.browser, forget: () => { forgotten++; }, opened: window => { opened.push(window); } }, {
     clocks: time.clocks, timers: time.timers, subtle,
     prompt: ({ publicKey, signal }) => new Promise((yes, no) => { prompts.push({ options: publicKey!, signal: signal!,
       // As a browser does it: the client data holds the challenge that was asked for.
@@ -67,33 +70,31 @@ function kit(how: { method?: "passkey" | "password"; browser?: string | null } =
   });
   account.watch(state => { states.push(state); });
   const made = {
-    time, account, prompts, states,
+    time, account, prompts, states, opened,
     get forgotten() { return forgotten; },
     get line() { return line; },
     get now() { return account.current(); },
-    get request() { return account.current().request; },
+    get signIn() { return account.current().signIn; },
     say(frame: object, on: Wire = line) { account.listener.frame(frame as AccountFrame, on.line); },
     hello(signedIn = true, more: object = {}) {
-      made.say({ type: "account", now: 1_000, epoch: 4, needs: method, ...signedIn ? { state: "signed_in", expires: 61_000, why: null }
+      made.say({ type: "account", now: 1_000, epoch: 4, window: null, needs: method, ...signedIn ? { state: "signed_in", expires: 61_000, why: null }
         : { state: "locked", expires: null, why: "expired" }, ...more });
     },
     // The next connection.
     next(fill: number) { line = wire(fill); return line; },
     // The answer to prove_begin, and the challenge as the service computes it.
     async give(more: object = {}) {
-      const nonce = Buffer.alloc(32, ++refs), body = line.last.body ?? null, expires = time.clocks.wall() + 120_000;
+      const nonce = Buffer.alloc(32, ++refs), body = line.last.body ?? null, expires = time.clocks.wall() + 120_000 + away;
       expect(line.last.type).toBe("prove_begin");
-      made.say({ type: "prove_with", ref: `ref-${refs}`, nonce: nonce.toString("base64url"), expires, method, credential: method === "passkey" ? "CQ" : null, ...more });
+      made.say({ type: "prove_with", ref: `ref-${refs}`, nonce: nonce.toString("base64url"), expires, method, credential: method === "passkey" ? "CQ" : null, minutes: 5, ...more });
       await settled();
-      return ofService({ binding: line.line.hash, browser, nonce, expires, purpose: body === null ? "sign_in" : "action", action: body }).toString("hex");
+      return serviceChallenge({ hash: line.line.hash, browser, nonce, expires, text: body });
     },
-    // Ready for a tap on this.
-    async ready(what: Intent | "sign_in" = approve) {
-      made.hello(what !== "sign_in");
-      account.prepare(what);
-      const challenge = await made.give();
-      expect(made.request?.step).toBe("ready");
-      return challenge;
+    // A request that is ready for a tap, and its challenge.
+    async ready(what: Intent = approve) {
+      if (made.now.at !== "signed_in") made.hello();
+      const asked = watch(account.proof.prepare(what)), challenge = await made.give();
+      return { challenge, use: asked.is as Prepared };
     },
     pass(ms: number) {
       const until = time.clocks.steady() + ms;
@@ -109,339 +110,391 @@ function watch<T>(result: Promise<T>) {
   void result.then(is => { seen.is = is; });
   return seen;
 }
+const why = (seen: { is: Prepared | Unready | null }) => seen.is && "refused" in seen.is ? seen.is.refused : null;
 const asked = (prompt: { options: PublicKeyCredentialRequestOptions }) => Buffer.from(prompt.options.challenge as Uint8Array).toString("hex");
 const signed = (sent: Sent) => Buffer.from(JSON.parse(Buffer.from(sent.passkey!.clientData, "base64url").toString()).challenge, "base64url").toString("hex");
 
 // --- The page signs the action that it shows ---
 
-test("what the passkey signs is the text of the action that the dialog shows, byte for byte", async () => {
-  const k = kit(), challenge = await k.ready();
+test("what the passkey signs is the text of the action that was asked for, byte for byte", async () => {
+  const k = kit(), { challenge, use } = await k.ready();
   expect(k.line.sent).toEqual([{ type: "prove_begin", purpose: "action", body: textOf(approve) }]);
-  const result = watch(k.account.touch(approve));
+  expect([use.method, use.minutes, use.stands()]).toEqual(["passkey", 5, true]);
+  const result = watch(use.touch());
   expect(asked(k.prompts[0]!)).toBe(challenge);
   k.prompts[0]!.touch();
   await turn();
   expect(k.line.last).toMatchObject({ type: "prove", ref: "ref-1", passkey: { id: "CQ" } });
   expect(signed(k.line.last)).toBe(challenge);
+  // It has left, so nothing takes it back and its answer still comes.
+  use.drop();
   k.say({ type: "outcome", ref: "ref-1", status: 200, body: confirmed });
   await turn();
-  expect(result.is).toEqual({ result: "outcome", outcome: confirmed });
-  expect(k.request).toBeNull();
+  expect(result.is).toEqual(confirmed);
 });
 
-test("a tap on another text than the prepared one opens no prompt, and the old challenge is gone", async () => {
-  const k = kit(), old = await k.ready();
-  // The dialog shows something new and has not said so before the tap.
-  expect(await k.account.touch(other)).toEqual(again("changed"));
-  expect([k.prompts.length, k.request]).toEqual([0, { for: "action", step: "asking", method: null, message: accountText.changed }]);
-  expect(k.line.last.body).toBe(textOf(other));
-  const fresh = await k.give();
-  expect(fresh).not.toBe(old);
-  // Nothing went on from the first tap.
-  expect(k.prompts).toHaveLength(0);
-  void k.account.touch(other);
-  expect(asked(k.prompts[0]!)).toBe(fresh);
-  // One character, one field and another operation are other texts too.
-  for (const change of [{ note: "Fine " }, { taskVersion: 4 }, { operationId: "op-2" }, { approve: false }]) {
-    const one = kit();
-    await one.ready();
-    expect(await one.account.touch({ ...approve, ...change } as Intent)).toMatchObject({ why: "changed" });
-    expect(one.prompts).toHaveLength(0);
+test("once another text is asked for, a tap on the old request opens no prompt, and each text has its own challenge", async () => {
+  const challenges = new Set<string>();
+  for (const change of [{}, { note: "Fine " }, { taskVersion: 4 }, { operationId: "op-2" }, { approve: false }]) {
+    const k = kit(), old = await k.ready(), changed = { ...approve, ...change } as Intent;
+    const next = watch(k.account.proof.prepare(changed));
+    // At once, and not only when the new challenge is there.
+    expect(old.use.stands()).toBe(false);
+    expect(await old.use.touch()).toEqual(untouched("changed"));
+    expect([k.prompts.length, k.line.last.body]).toEqual([0, textOf(changed)]);
+    const challenge = await k.give();
+    expect(challenge).not.toBe(old.challenge);
+    expect(await old.use.touch()).toEqual(untouched("changed"));
+    // Nothing went on from the taps on the old one.
+    expect(k.prompts).toHaveLength(0);
+    void (next.is as Prepared).touch();
+    expect(asked(k.prompts[0]!)).toBe(challenge);
+    challenges.add(challenge);
   }
+  expect(challenges.size).toBe(5);
 });
 
-test("an action object that is changed in place counts as changed", async () => {
-  const k = kit(), shown = { ...approve } as Intent & { note: string };
-  await k.ready(shown);
+test("an action object that is changed in place changes nothing of what is asked for and signed", async () => {
+  const k = kit(), shown = { ...approve } as Intent & { note: string }, text = textOf(approve);
+  k.hello();
+  const wanted = watch(k.account.proof.prepare(shown));
   shown.note = "Something else";
-  expect(await k.account.touch(shown)).toMatchObject({ why: "changed" });
-  expect(k.prompts).toHaveLength(0);
+  const challenge = await k.give();
+  expect(k.line.last.body).toBe(text);
+  void (wanted.is as Prepared).touch();
+  expect(asked(k.prompts[0]!)).toBe(challenge);
 });
 
 test("a text that changes while its challenge is on the way, or is being computed, never uses that challenge", async () => {
   const k = kit();
   k.hello();
-  k.account.prepare(approve);
-  k.account.prepare(other);
+  const first = watch(k.account.proof.prepare(approve)), second = watch(k.account.proof.prepare(other));
   // One request at a time. The new text waits for the answer to the old one.
   expect(k.line.sent.map(({ body }) => body)).toEqual([textOf(approve)]);
   await k.give();
-  expect([k.line.sent.map(({ body }) => body), k.request?.step]).toEqual([[textOf(approve), textOf(other)], "asking"]);
+  expect([k.line.sent.map(({ body }) => body), why(first), second.is]).toEqual([[textOf(approve), textOf(other)], accountText.changed, null]);
   // In the turn between the answer and the computed challenge.
-  const late = k.give();
-  k.account.prepare(approve);
+  const late = k.give(), third = watch(k.account.proof.prepare(approve));
   await late;
-  expect([k.request?.step, k.line.sent.length]).toEqual(["asking", 3]);
+  expect([why(second), third.is, k.line.sent.length]).toEqual([accountText.changed, null, 3]);
   const challenge = await k.give();
-  void k.account.touch(approve);
+  void (third.is as Prepared).touch();
   expect([k.prompts.length, asked(k.prompts[0]!)]).toEqual([1, challenge]);
 });
 
-test("a text that changes while the prompt is open ends the prompt, and a touch that comes all the same is not sent", async () => {
-  const k = kit();
-  await k.ready();
-  const result = watch(k.account.touch(approve));
-  k.account.prepare(other);
-  k.prompts[0]!.touch();
-  await turn();
-  expect([k.prompts[0]!.signal.aborted, result.is]).toEqual([true, again("changed")]);
-  expect(k.line.sent.map(({ type }) => type)).toEqual(["prove_begin", "prove_begin"]);
-  // The same for a dialog that was closed.
-  const closed = kit();
-  await closed.ready();
-  const gone = watch(closed.account.touch(approve));
-  closed.account.release();
-  closed.prompts[0]!.touch();
-  await turn();
-  expect([closed.prompts[0]!.signal.aborted, gone.is, closed.line.sent.length, closed.request]).toEqual([true, again("dismissed"), 1, null]);
+test("another text or a closed dialog ends the open prompt, and a touch that comes all the same is not sent", async () => {
+  for (const end of ["changed", "dismissed"] as const) {
+    const k = kit(), { use } = await k.ready();
+    const result = watch(use.touch());
+    expect(k.prompts[0]!.signal.aborted).toBe(false);
+    if (end === "changed") void k.account.proof.prepare(other);
+    else use.drop();
+    // In the same turn, before the prompt says anything.
+    expect(k.prompts[0]!.signal.aborted).toBe(true);
+    k.prompts[0]!.touch();
+    await settled();
+    expect(result.is).toEqual(untouched(end));
+    expect(k.line.sent.some(({ type }) => type === "prove")).toBe(false);
+  }
 });
 
-test("the prompt opens inside the call of the tap, and never without one", async () => {
-  const k = kit();
-  k.hello(false);
-  k.account.prepare("sign_in");
-  // Too early. The tap is not kept for later.
-  expect(await k.account.touch("sign_in")).toEqual(again("not_ready"));
-  await k.give();
-  k.pass(accountTiming.renewMs);
-  await k.give();
+test("the prompt opens inside the call of the tap, once, and never without one", async () => {
+  const k = kit(), { use } = await k.ready();
+  k.time.sleep(30_000);
   expect(k.prompts).toHaveLength(0);
-  const result = k.account.touch("sign_in");
+  const first = use.touch();
   // No turn has passed since the call.
   expect(k.prompts).toHaveLength(1);
-  expect(k.prompts[0]!.options).toMatchObject({ userVerification: "required", timeout: accountTiming.requestMs, allowCredentials: [{ type: "public-key", id: Uint8Array.of(9) }] });
-  expect(await k.account.touch("sign_in")).toEqual(again("busy"));
+  // The time is what is left of the two minutes.
+  expect(k.prompts[0]!.options).toMatchObject({ userVerification: "required", timeout: 90_000, allowCredentials: [{ type: "public-key", id: Uint8Array.of(9) }] });
+  expect(await use.touch()).toEqual(untouched("changed"));
   expect(k.prompts).toHaveLength(1);
-  k.account.release();
-  await result;
+  for (const [name, message] of [["NotAllowedError", "dismissed"], ["SecurityError", "failed"]] as const) {
+    const again = await k.ready(), result = watch(again.use.touch());
+    k.prompts.at(-1)!.fail(name);
+    await turn();
+    expect([result.is, again.use.stands()]).toEqual([untouched(message), false]);
+  }
+  expect(await first).toEqual(untouched("changed"));
 });
 
-test("a password sends the request of the shown text only, and the field is empty after every try", async () => {
-  const k = kit({ method: "password" });
-  const field = { value: right };
-  const type = (what: Intent | "sign_in") => { field.value = right; const result = watch(k.account.enter(what, field)); expect(field.value).toBe(""); return result; };
-  type(approve);
-  await k.ready();
-  const changed = type(other);
-  await turn();
-  expect([changed.is, k.line.sent.some(({ type }) => type === "prove")]).toEqual([again("changed"), false]);
+test("a password goes with the request of its text only, and its field is empty after every try", async () => {
+  const k = kit({ method: "password" }), field = { value: right };
+  const { use } = await k.ready();
+  expect([use.method, k.account.proof.method()]).toEqual(["password", "password"]);
+  const next = watch(k.account.proof.prepare(other));
+  expect(await use.touch(emptied(field))).toEqual(untouched("changed"));
+  expect([field.value, k.line.sent.length]).toEqual(["", 2]);
   await k.give();
-  field.value = "";
-  expect(await k.account.enter(other, field)).toEqual(again("empty"));
-  const wrong = type(other);
+  const wrong = watch((next.is as Prepared).touch(right));
   expect(k.line.last).toEqual({ type: "prove", ref: "ref-2", password: right });
-  const busy = type(other);
   k.say(refused());
   await turn();
-  expect([wrong.is, busy.is]).toEqual([{ result: "refused", message: refusal }, again("busy")]);
-  // It asks for the next request by itself, and sends no password again.
-  expect([k.line.last.type, k.request]).toEqual(["prove_begin", { for: "action", step: "asking", method: null, message: refusal }]);
-  await k.give();
-  field.value = "x".repeat(9_000);
-  expect(await k.account.enter(other, field)).toEqual(again("too_long"));
-  expect([field.value, k.line.last.type]).toEqual(["", "prove_begin"]);
+  expect(wrong.is).toEqual({ status: "denied", code: "forbidden", message: refusal });
+  // It would cost one of the five tries, or the connection.
+  for (const [typed, message] of [["", "empty"], [undefined, "empty"], ["x".repeat(9_000), "too_long"]] as const) {
+    expect(await (await k.ready()).use.touch(typed)).toEqual(untouched(message));
+    expect(k.line.last.type).toBe("prove_begin");
+  }
   // A browser with a passkey sends none.
   const passkey = kit();
-  await passkey.ready();
-  field.value = right;
-  expect(await passkey.account.enter(approve, field)).toEqual(again("not_ready"));
-  expect([field.value, passkey.line.sent.length]).toEqual(["", 1]);
-  expect(JSON.stringify([k.states, passkey.states])).not.toContain(right);
+  void (await passkey.ready()).use.touch(right);
+  passkey.prompts[0]!.touch();
+  await turn();
+  expect(JSON.stringify([passkey.line.sent, k.states, passkey.states])).not.toContain(right);
 });
 
-test("the state never holds a challenge, a nonce, a reference or the text of an action", async () => {
-  const k = kit(), challenge = await k.ready();
-  void k.account.touch(approve);
+test("the state never holds a password, a challenge, a nonce, a reference, the value of a window or the text of an action", async () => {
+  const k = kit(), { challenge, use } = await k.ready(), value = Buffer.alloc(32, 77).toString("base64url");
+  void use.touch();
   k.prompts[0]!.touch();
   await turn();
+  k.say({ type: "window", value, until: 2_000 });
   k.say({ type: "outcome", ref: "ref-1", status: 500, body: { error: "SECRET" } });
-  const seen = JSON.stringify(k.states);
-  for (const secret of [challenge, Buffer.from(challenge, "hex").toString("base64url"), Buffer.alloc(32, 1).toString("base64url"), "ref-1", "Fine", "SECRET"]) expect(seen).not.toContain(secret);
+  expect(k.opened).toEqual([{ type: "window", value, until: 2_000 }]);
+  const locked = kit({ method: "password" });
+  locked.hello(false);
+  locked.account.signIn.open();
+  await locked.give();
+  void locked.account.signIn.touch(right);
+  locked.say(refused());
+  await settled();
+  const seen = JSON.stringify([k.states, locked.states]);
+  for (const secret of [right, challenge, Buffer.from(challenge, "hex").toString("base64url"), Buffer.alloc(32, 1).toString("base64url"), value, "ref-1", "Fine", "SECRET"]) expect(seen).not.toContain(secret);
 });
 
 test("an action above 16,384 bytes is told before anything is sent", async () => {
   const sized = (bytes: number) => {
     const empty = { ...approve, note: "" } as unknown as Intent;
-    return { ...empty, note: "é" + "x".repeat(bytes - Buffer.byteLength(textOf(empty)!) - 2) } as unknown as Intent;
+    return { ...empty, note: "é" + "x".repeat(bytes - Buffer.byteLength(textOf(empty)) - 2) } as unknown as Intent;
   };
   const k = kit();
   k.hello();
-  const large = sized(limits.intentBytes + 1);
-  k.account.prepare(large);
-  expect([k.request, k.line.sent.length]).toEqual([{ for: "action", step: "too_large", method: null, message: remoteText.tooLarge }, 0]);
-  expect(await k.account.touch(large)).toEqual(again("not_ready"));
-  k.broken();
-  k.next(2);
-  k.hello();
-  expect([k.request?.step, k.line.sent.length, k.prompts.length]).toEqual(["too_large", 0, 0]);
-  const most = sized(limits.intentBytes);
-  k.account.prepare(most);
+  expect(await k.account.proof.prepare(sized(limits.intentBytes + 1))).toEqual({ refused: remoteText.tooLarge });
+  expect(k.line.sent).toHaveLength(0);
+  void k.account.proof.prepare(sized(limits.intentBytes));
   expect(Buffer.byteLength(k.line.last.body!)).toBe(16_384);
 });
 
-// --- Time ---
+// --- Time, and one request at a time ---
 
-test("a request that gets old is asked for again, never under an open prompt, and an old one opens none", async () => {
-  const k = kit();
-  await k.ready();
-  k.pass(accountTiming.renewMs - 1);
-  expect(k.line.sent).toHaveLength(1);
-  k.pass(1);
-  expect([k.line.sent.length, k.request?.step]).toEqual([2, "asking"]);
-  await k.give();
-  k.time.sleep(30_000);
-  const result = watch(k.account.touch(approve));
-  // What is left of the two minutes.
-  expect(k.prompts[0]!.options.timeout).toBe(90_000);
-  k.pass(accountTiming.renewMs);
-  expect(k.line.sent).toHaveLength(2);
-  k.prompts[0]!.fail("NotAllowedError");
-  await turn();
-  expect([result.is, k.line.sent.length]).toEqual([again("dismissed"), 3]);
-  await k.give();
-  // Each clock alone, as after a sleep in which no timer ran.
+test("a request older than two minutes opens no prompt, by either clock", async () => {
   for (const [wall, steady] of [[accountTiming.requestMs, 0], [0, accountTiming.requestMs]] as const) {
-    k.time.sleep(wall, steady);
-    expect(await k.account.touch(approve)).toEqual(again("old"));
-    expect([k.prompts.length, k.line.last.type]).toEqual([1, "prove_begin"]);
-    await k.give();
+    const k = kit(), { use } = await k.ready();
+    k.time.sleep(wall - Math.sign(wall), steady - Math.sign(steady));
+    expect(use.stands()).toBe(true);
+    k.time.sleep(Math.sign(wall), Math.sign(steady));
+    expect(use.stands()).toBe(false);
+    expect(await use.touch()).toEqual(untouched("old"));
+    expect(k.prompts).toHaveLength(0);
   }
 });
 
-test("a prompt that was dismissed can be opened again with the same request, and an error names no cause", async () => {
-  const k = kit(), challenge = await k.ready();
-  for (const [name, why] of [["NotAllowedError", "dismissed"], ["SecurityError", "failed"]] as const) {
-    const result = watch(k.account.touch(approve));
-    k.prompts.at(-1)!.fail(name);
-    await turn();
-    expect([result.is, k.request]).toEqual([again(why), { for: "action", step: "ready", method: "passkey", message: accountText[why] }]);
+test("how long a request holds is counted by the clocks of this page, whatever the clock of the service says", async () => {
+  for (const expires of [1, 9_000_000_000_000]) {
+    const k = kit();
+    k.hello();
+    const wanted = watch(k.account.proof.prepare(approve));
+    // From the question on, so never too long.
+    k.time.sleep(7_000);
+    await k.give({ expires });
+    expect(wanted.is).toMatchObject({ forMs: 113_000 });
+    expect((wanted.is as Prepared).stands()).toBe(true);
   }
-  void k.account.touch(approve);
-  expect([asked(k.prompts.at(-1)!), k.line.sent.length, k.request?.message]).toEqual([challenge, 1, null]);
 });
-
-// --- One request at a time ---
 
 test("while one request has no answer, no second one is sent", async () => {
-  const k = kit({ method: "password" });
-  await k.ready();
-  void k.account.enter(approve, { value: right });
+  const k = kit({ method: "password" }), { use } = await k.ready();
+  const first = watch(use.touch(right));
   expect(k.line.sent).toHaveLength(2);
-  expect(await k.account.signOut()).toEqual(again("busy"));
-  const second = { ...other, operationId: "op-2" } as Intent;
-  k.account.prepare(second);
-  k.account.release();
-  k.account.prepare(second);
-  k.pass(3 * accountTiming.answerMs);
-  expect(k.line.sent).toHaveLength(2);
+  expect(await k.account.signOut()).toEqual(untouched("busy"));
+  const next = { ...other, operationId: "op-2" } as Intent;
+  const waits = watch(k.account.proof.prepare(next));
+  k.pass(accountTiming.answerMs);
+  await turn();
+  // It is answered all the same, and nothing was sent for it.
+  expect([why(waits), first.is?.status, k.line.sent.length]).toEqual([accountText.no_answer, "unknown", 2]);
+  const second = watch(k.account.proof.prepare(next));
   // This refusal belongs to the password and not to the text that waits.
   k.say(refused());
-  expect([k.line.sent.length, k.line.last.body, k.request?.step]).toEqual([3, textOf(second), "asking"]);
+  await turn();
+  expect([k.line.sent.length, k.line.last.body, second.is]).toEqual([3, textOf(next), null]);
   k.say(refused("Changed."));
-  expect(k.request).toEqual({ for: "action", step: "refused", method: null, message: "Changed." });
-  expect(await k.account.enter(second, { value: right })).toEqual(again("not_ready"));
+  await turn();
+  expect(why(second)).toBe("Changed.");
   // Only somebody who asks for it again gets another try.
   k.pass(600_000);
   expect(k.line.sent).toHaveLength(3);
-  k.account.prepare(second);
-  expect(k.line.sent).toHaveLength(4);
 });
 
 test("a text that never got its place is taken back, and the next request may go", async () => {
-  const k = kit({ method: "password" });
-  await k.ready();
+  const k = kit({ method: "password" }), { use } = await k.ready();
   k.line.held = true;
-  const result = watch(k.account.enter(approve, { value: right }));
+  const result = watch(use.touch(right));
   k.pass(accountTiming.answerMs);
   await turn();
-  expect([k.line.dropped, result.is, k.line.last.type]).toEqual([1, again("not_sent"), "prove_begin"]);
+  expect([k.line.dropped, result.is]).toEqual([1, untouched("not_sent")]);
+  k.line.held = false;
+  await k.ready();
   // A line that takes nothing now is asked again after a while.
   const full = kit();
   full.hello();
   full.line.dead = true;
-  full.account.prepare(approve);
+  void full.account.proof.prepare(approve);
   full.line.dead = false;
   full.pass(accountTiming.retryMs);
   expect(full.line.sent).toHaveLength(1);
 });
 
 test("an answer to nothing that was asked, or with a wrong form, ends the connection and changes nothing", async () => {
-  const with_ = { type: "prove_with", ref: "r", nonce: Buffer.alloc(32).toString("base64url"), expires: 5, method: "passkey", credential: "CQ" };
+  const good = { type: "prove_with", ref: "r", nonce: Buffer.alloc(32).toString("base64url"), expires: 5, method: "passkey", credential: "CQ", minutes: 0 };
+  const opening = { type: "window", value: Buffer.alloc(32).toString("base64url"), until: 5 };
   const idle = kit();
   idle.hello();
   const before = JSON.stringify(idle.now);
-  for (const frame of [with_, refused(), { type: "proved", ref: "r" }, { type: "outcome", ref: "r", status: 200, body: confirmed }, { type: "signed_out", saved: true },
-    { type: "account" }]) expect(() => idle.say(frame), JSON.stringify(frame)).toThrow();
+  for (const frame of [good, opening, refused(), { type: "proved", ref: "r" }, { type: "outcome", ref: "r", status: 200, body: confirmed }, { type: "signed_out", saved: true },
+    { type: "account" }, { type: "word" }]) expect(() => idle.say(frame), JSON.stringify(frame)).toThrow();
   expect(JSON.stringify(idle.now)).toBe(before);
-  for (const wrong of [{ ref: "" }, { nonce: "A" }, { expires: 1.5 }, { expires: null }, { method: "word" }, { credential: null }, { credential: "=" }, { method: "password", credential: null }]) {
+  for (const wrong of [{ ref: "" }, { nonce: "A" }, { expires: 1.5 }, { expires: null }, { method: "word" }, { credential: null }, { credential: "=" }, { method: "password", credential: null },
+    { minutes: undefined }, { minutes: -1 }, { minutes: 0.5 }]) {
     const k = kit();
     k.hello();
-    k.account.prepare(approve);
-    expect(() => k.say({ ...with_, ...wrong }), JSON.stringify(wrong)).toThrow();
-    expect(k.request?.step).toBe("asking");
+    const wanted = watch(k.account.proof.prepare(approve));
+    expect(() => k.say({ ...good, ...wrong }), JSON.stringify(wrong)).toThrow();
+    await settled();
+    expect(wanted.is).toBeNull();
   }
   const k = kit({ method: "password" });
-  await k.ready();
-  void k.account.enter(approve, { value: right });
-  for (const frame of [{ type: "outcome", ref: "ref-0", status: 200, body: confirmed }, { type: "proved", ref: "ref-1" }, { type: "outcome", ref: "ref-1", body: confirmed }, { type: "refused" }]) {
-    expect(() => k.say(frame), JSON.stringify(frame)).toThrow();
-  }
-  for (const wrong of [{ epoch: 0 }, { epoch: "4" }, { state: "enrolment" }, { expires: null }, { why: "expired" }, { needs: "word" }, { now: null }]) expect(() => kit().hello(true, wrong), JSON.stringify(wrong)).toThrow();
+  void (await k.ready()).use.touch(right);
+  for (const frame of [{ type: "outcome", ref: "ref-0", status: 200, body: confirmed }, { type: "proved", ref: "ref-1" }, { type: "outcome", ref: "ref-1", body: confirmed }, { type: "refused" },
+    { ...opening, value: "A" }, { ...opening, until: null }]) expect(() => k.say(frame), JSON.stringify(frame)).toThrow();
+  // A frame of another connection than the one whose account was told.
+  expect(() => k.say({ type: "outcome", ref: "ref-1", status: 200, body: confirmed }, wire(2))).toThrow();
+  for (const wrong of [{ epoch: 0 }, { epoch: "4" }, { state: "enrolment" }, { expires: null }, { why: "expired" }, { needs: "word" }, { now: null }, { window: undefined }, { window: {} },
+    { window: { until: 5, count: -1 } }]) expect(() => kit().hello(true, wrong), JSON.stringify(wrong)).toThrow();
   for (const wrong of [{ why: null }, { why: "word" }, { expires: 5 }]) expect(() => kit().hello(false, wrong), JSON.stringify(wrong)).toThrow();
 });
 
 // --- The account ---
 
-test("nothing counts as signed in before the account of this very connection", async () => {
+test("nothing counts as signed in or covered before the account of this very connection", async () => {
   const k = kit({ method: "password" });
   k.account.connection({ state: "online" });
-  expect(k.now).toEqual({ at: "waiting", epoch: null, signOutUnsaved: false, request: null });
-  expect(await k.account.signOut()).toEqual(again("lost"));
-  k.account.prepare(approve);
-  expect([k.request?.step, k.line.sent.length]).toEqual(["asking", 0]);
+  expect([k.now, k.account.proof.method()]).toEqual([{ at: "waiting", epoch: null, signOutUnsaved: false, signIn: null }, null]);
+  expect(await k.account.signOut()).toEqual(untouched("lost"));
+  expect(k.account.endWindow()).toBe(false);
   expect(() => k.say({ type: "proved", ref: "r" })).toThrow();
   expect(k.now.at).toBe("waiting");
+  k.hello(true, { window: { until: 11_000, count: 2 } });
+  // The ends are told in the time of the service, and this browser has its own clock.
+  const now = k.time.clocks.wall();
+  expect(k.now).toMatchObject({ at: "signed_in", until: now + 60_000, needs: "password", epoch: 4, window: { until: now + 10_000, count: 2 } });
+  expect([k.account.endWindow(), k.line.last]).toEqual([true, { type: "end_window" }]);
   k.hello();
-  // The end is told in the time of the service, and this browser has its own clock.
-  expect(k.now).toMatchObject({ at: "signed_in", until: k.time.clocks.wall() + 60_000, needs: "password", epoch: 4 });
+  expect(k.now).toMatchObject({ at: "signed_in", window: null });
+  k.hello(true, { window: { until: 11_000, count: 2 } });
   k.broken();
-  expect(k.now).toMatchObject({ at: "waiting", epoch: 4 });
+  expect(k.now).toEqual({ at: "waiting", epoch: 4, signOutUnsaved: false, signIn: null });
   // The next connection has the word, and not what was so before.
   k.next(2);
   k.hello(false);
-  expect([k.now, k.forgotten]).toEqual([{ at: "locked", why: "expired", needs: "password", epoch: 4, signOutUnsaved: false, request: null }, 1]);
+  expect([k.now, k.forgotten]).toEqual([{ at: "locked", why: "expired", needs: "password", epoch: 4, signOutUnsaved: false, signIn: null }, 1]);
 });
 
-test("a sign-in is taken with the answer, and shown with the account", async () => {
+test("the sign-in asks when its screen opens it, is taken with the answer, and shown with the account", async () => {
   const k = kit({ method: "password" });
-  await k.ready("sign_in");
-  expect(k.line.last).toEqual({ type: "prove_begin", purpose: "sign_in" });
-  const result = watch(k.account.enter("sign_in", { value: right }));
-  k.say({ type: "proved", ref: "ref-1" });
-  await turn();
-  expect([result.is, k.now.at]).toEqual([{ result: "proved" }, "locked"]);
+  k.hello(false);
+  k.pass(600_000);
+  // Nothing by itself.
+  expect(k.line.sent).toHaveLength(0);
+  k.account.signIn.open();
+  k.account.signIn.open();
+  expect([k.line.sent, k.signIn]).toEqual([[{ type: "prove_begin", purpose: "sign_in" }], { step: "asking", message: null }]);
+  expect(await k.account.signIn.touch(right)).toEqual(untouched("not_ready"));
+  await k.give();
+  expect(k.signIn).toEqual({ step: "ready", message: null });
+  const wrong = watch(k.account.signIn.touch(right));
+  expect(k.signIn?.step).toBe("proving");
+  k.say(refused());
+  await settled();
+  expect([wrong.is, k.signIn, k.line.sent.length]).toEqual([{ status: "refused", message: refusal }, { step: "asking", message: refusal }, 3]);
+  await k.give();
+  const result = watch(k.account.signIn.touch(right));
+  k.say({ type: "proved", ref: "ref-2" });
+  await settled();
+  expect([result.is, k.now.at]).toEqual([{ status: "proved" }, "locked"]);
   k.hello();
-  expect([k.now.at, k.request]).toEqual(["signed_in", null]);
-  k.account.prepare("sign_in");
-  expect([k.request, k.line.sent.length]).toEqual([null, 2]);
+  expect(k.now).toMatchObject({ at: "signed_in", signIn: null });
+  expect(k.line.sent).toHaveLength(4);
 });
 
-test("a locked page asks for no proof of an action", () => {
+test("an open sign-in gets a new request before the old one ends and on each new connection, and never opens a prompt by itself", async () => {
   const k = kit();
   k.hello(false);
-  k.account.prepare(approve);
-  expect([k.request, k.line.sent.length]).toEqual([{ for: "action", step: "refused", method: null, message: remoteText.session }, 0]);
-  // A dialog that was open when the sign-in ended.
-  const open = kit();
+  k.account.signIn.open();
+  await k.give();
+  k.pass(accountTiming.requestMs - accountTiming.earlyMs - 1);
+  expect(k.line.sent).toHaveLength(1);
+  k.pass(1);
+  expect([k.line.sent.length, k.signIn?.step]).toEqual([2, "asking"]);
+  const challenge = await k.give();
+  expect(k.prompts).toHaveLength(0);
+  const lost = watch(k.account.signIn.touch());
+  expect(asked(k.prompts[0]!)).toBe(challenge);
+  // Not under an open prompt.
+  k.pass(accountTiming.requestMs);
+  expect(k.line.sent).toHaveLength(2);
+  k.broken();
+  await settled();
+  expect([lost.is, k.signIn]).toEqual([untouched("lost"), { step: "asking", message: accountText.lost }]);
+  k.pass(accountTiming.answerMs);
+  await settled();
+  expect(k.signIn).toEqual({ step: "refused", message: remoteText.notConnected });
+  k.next(2);
+  k.hello(false);
+  await k.give();
+  expect([k.signIn?.step, k.prompts.length]).toEqual(["ready", 1]);
+  // One that was ready is asked for anew too.
+  k.next(3);
+  k.hello(false);
+  await k.give();
+  expect(k.signIn?.step).toBe("ready");
+  k.account.signIn.close();
+  k.pass(600_000);
+  expect([k.signIn, k.line.sent.length]).toEqual([null, 1]);
+  // Closed under an open prompt.
+  k.account.signIn.open();
+  await k.give();
+  const closed = watch(k.account.signIn.touch());
+  k.account.signIn.close();
+  k.prompts.at(-1)!.touch();
+  await settled();
+  expect([closed.is, k.prompts.at(-1)!.signal.aborted, k.line.last.type]).toEqual([untouched("dismissed"), true, "prove_begin"]);
+});
+
+test("a locked page asks for no proof of an action, and a page that is signed in for no sign-in", async () => {
+  const k = kit();
+  k.hello(false);
+  expect(await k.account.proof.prepare(approve)).toEqual({ refused: accountText.not_signed_in });
+  // One that was ready, and one that waited while the sign-in ended.
+  const open = kit(), { use } = await open.ready();
+  open.hello(false);
+  expect([use.stands(), (await use.touch()).status, open.prompts.length]).toEqual([false, "untouched", 0]);
   open.hello();
-  open.account.prepare(approve);
+  const waits = watch(open.account.proof.prepare(approve));
   open.account.listener.goodbye("expired");
   open.next(2);
   open.hello(false);
-  expect([open.request, open.line.sent.length]).toEqual([null, 0]);
+  await turn();
+  expect([k.line.sent.length, why(waits), open.line.sent.length]).toEqual([0, accountText.not_signed_in, 0]);
+  const signed = kit();
+  signed.hello();
+  signed.account.signIn.open();
+  await settled();
+  expect([signed.signIn, signed.line.sent.length]).toEqual([{ step: "refused", message: accountText.signed_in }, 0]);
 });
 
-test("each goodbye is a state of its own, and says whether the page connects again by itself", () => {
+test("each goodbye is a state of its own, and says whether the page connects again by itself", async () => {
   const stay = ["locked", "revoked", "removed", "off", "idle"], keep = ["shutdown", "slow", "tabs", "busy"];
   for (const reason of byeReasons) {
     const k = kit();
@@ -449,7 +502,8 @@ test("each goodbye is a state of its own, and says whether the page connects aga
     expect(k.account.listener.goodbye(reason)).toBe(stay.includes(reason) ? "stay" : "again");
     // What the source reports after it takes nothing back.
     k.broken();
-    expect([k.now, k.forgotten], reason).toEqual([{ at: "ended", reason, stays: stay.includes(reason), epoch: 4, signOutUnsaved: false, request: null }, keep.includes(reason) ? 0 : 1]);
+    expect([k.now, k.forgotten], reason).toEqual([{ at: "ended", reason, stays: stay.includes(reason), epoch: 4, signOutUnsaved: false, signIn: null }, keep.includes(reason) ? 0 : 1]);
+    if (stay.includes(reason)) expect(await k.account.proof.prepare(approve)).toEqual({ refused: remoteText.notConnected });
     k.next(2);
     k.hello();
     expect(k.now.at).toBe("signed_in");
@@ -465,11 +519,11 @@ test("a sign-out tells whether it is saved, and an unsaved one stays in the stat
     k.say({ type: "signed_out", saved });
     k.account.listener.goodbye("signed_out");
     await turn();
-    expect(result.is).toEqual({ result: "signed_out", saved });
+    expect(result.is).toEqual({ status: "signed_out", saved });
     k.next(2);
     k.hello(false);
     expect(k.now).toMatchObject({ at: "locked", signOutUnsaved: !saved });
-    expect(await k.account.signOut()).toEqual(again("not_ready"));
+    expect(await k.account.signOut()).toEqual(untouched("not_signed_in"));
     k.hello();
     expect(k.now.signOutUnsaved).toBe(false);
   }
@@ -480,163 +534,177 @@ test("a sign-out tells whether it is saved, and an unsaved one stays in the stat
     if (end === "late") k.pass(accountTiming.answerMs);
     else k.broken();
     await turn();
-    expect(result.is).toEqual({ result: "not_confirmed", message: accountText.sign_out });
+    expect(result.is).toEqual({ status: "not_confirmed", message: accountText.sign_out });
   }
 });
 
 // --- A connection that breaks ---
 
-test("a connection that breaks during the prompt asks for one more touch, with a new request on the next one", async () => {
+test("a connection that breaks during the prompt asks for one more touch, and nothing opens by itself", async () => {
   const breaks: [string, (k: ReturnType<typeof kit>) => void][] = [
     ["told by the source", k => k.broken()], ["a goodbye", k => { k.account.listener.goodbye("shutdown"); }], ["found at the send", k => { k.line.dead = true; k.prompts[0]!.touch(); }],
     ["the next connection", k => { k.next(2); k.hello(); }]
   ];
   for (const [what, end] of breaks) {
     const k = kit(), old = await k.ready(), first = k.line;
-    const result = watch<Proven>(k.account.touch(approve));
+    const result = watch(old.use.touch());
     end(k);
     await turn();
-    expect(result.is, what).toEqual({ result: "again", why: "lost", message: "The connection was lost. Please touch once more." });
+    expect(result.is, what).toEqual({ status: "untouched", message: "The connection was lost. Please touch once more." });
     expect(first.sent.map(({ type }) => type), what).toEqual(["prove_begin"]);
+    // The dialog asks at once, and the request goes as soon as there is a connection.
+    if (k.line === first) k.broken();
+    const again = watch(k.account.proof.prepare(approve));
     if (k.line === first) {
-      k.broken();
+      expect(first.sent).toHaveLength(1);
       k.next(2);
       k.hello();
     }
-    expect(k.request, what).toEqual({ for: "action", step: "asking", method: null, message: accountText.lost });
     const fresh = await k.give();
-    expect(fresh).not.toBe(old);
-    // Nothing opened by itself.
+    expect(fresh).not.toBe(old.challenge);
     expect(k.prompts, what).toHaveLength(1);
-    void k.account.touch(approve);
+    void (again.is as Prepared).touch();
     expect(asked(k.prompts[1]!)).toBe(fresh);
   }
 });
 
-test("without a connection a tap opens no prompt", async () => {
-  const k = kit();
-  await k.ready();
+test("prepare() always answers, also without a connection, and a tap without one opens no prompt", async () => {
+  const k = kit(), { use } = await k.ready();
   k.broken();
-  expect(await k.account.touch(approve)).toEqual(again("lost"));
-  expect(k.prompts).toHaveLength(0);
+  expect([use.stands(), await use.touch(), k.prompts.length]).toEqual([false, untouched("lost"), 0]);
+  const none = watch(k.account.proof.prepare(approve));
+  k.pass(accountTiming.answerMs - 1);
+  await turn();
+  expect(none.is).toBeNull();
+  k.pass(1);
+  await turn();
+  expect([none.is, k.time.pending]).toEqual([{ refused: remoteText.notConnected }, 0]);
+  // The connection breaks while the question is out, or while the challenge is computed.
+  for (const computing of [false, true]) {
+    const one = kit();
+    one.hello();
+    const wanted = watch(one.account.proof.prepare(approve));
+    const given = computing ? one.give() : null;
+    one.broken();
+    await given;
+    expect(wanted.is).toBeNull();
+    one.next(2);
+    one.hello();
+    const challenge = await one.give();
+    void (wanted.is as Prepared).touch();
+    expect(asked(one.prompts[0]!)).toBe(challenge);
+  }
 });
 
-test("an action whose proof has left is never said not to have happened, also after a later refusal", async () => {
-  for (const end of ["broken", "removed", "late"] as const) {
+test("an action whose proof has left is never said not to have happened, also after a refusal of the retry", async () => {
+  for (const end of ["broken", "shutdown", "late"] as const) {
     const k = kit({ method: "password" });
-    await k.ready();
-    const result = watch(k.account.enter(approve, { value: right }));
+    const result = watch((await k.ready()).use.touch(right));
     if (end === "broken") k.broken();
-    else if (end === "removed") k.account.listener.goodbye("removed");
+    else if (end === "shutdown") k.account.listener.goodbye("shutdown");
     else k.pass(accountTiming.answerMs);
     await turn();
-    expect(result.is, end).toMatchObject({ result: "outcome", outcome: { status: "unknown", message: expect.stringContaining("It can still start until") } });
-    expect(k.request).toBeNull();
+    expect(result.is, end).toMatchObject({ status: "unknown", message: expect.stringContaining("It can still start until") });
     if (end !== "late") {
       k.next(2);
       k.hello();
-      k.account.prepare(approve);
+      const none = watch(k.account.proof.prepare(approve));
       k.say(refused());
-      expect(k.request?.message).toBe(remoteText.uncertain);
-      k.account.prepare(approve);
-    } else {
-      // The late answer takes the place away, and the retry of the same action goes.
-      k.account.prepare(approve);
-      k.say({ type: "outcome", ref: "ref-1", status: 500, body: { error: "internal" } });
+      await turn();
+      expect(why(none)).toBe(remoteText.uncertain);
+    // The late answer takes the place away, and the retry of the same action goes.
+    } else k.say({ type: "outcome", ref: "ref-1", status: 500, body: { error: "internal" } });
+    for (const answer of [refused(), { type: "outcome", status: 403, body: { status: "denied", code: "forbidden", message: refusal } }]) {
+      const second = watch((await k.ready()).use.touch(right));
+      k.say({ ...answer, ref: k.line.last.ref });
+      await turn();
+      expect(second.is).toEqual({ status: "unknown", message: remoteText.uncertain });
     }
-    await k.give();
-    const second = watch(k.account.enter(approve, { value: right }));
-    k.say(refused());
-    await turn();
-    expect(second.is).toEqual({ result: "outcome", outcome: { status: "unknown", message: remoteText.uncertain } });
     // The answer of the service to the operation itself ends the doubt.
-    await k.give();
-    const third = watch(k.account.enter(approve, { value: right }));
+    const third = watch((await k.ready()).use.touch(right));
     k.say({ type: "outcome", ref: k.line.last.ref, status: 200, body: confirmed });
     await turn();
-    expect(third.is).toEqual({ result: "outcome", outcome: confirmed });
+    expect(third.is).toEqual(confirmed);
   }
   // A proof that never left can be told as such.
-  const k = kit({ method: "password" });
-  await k.ready();
+  const k = kit({ method: "password" }), { use } = await k.ready();
   k.line.held = true;
-  const result = watch(k.account.enter(approve, { value: right }));
+  const result = watch(use.touch(right));
   k.broken();
   await turn();
-  expect(result.is).toEqual(again("lost"));
+  expect(result.is).toEqual(untouched("lost"));
 });
 
 test("each answer to a proven action is read as the source reads that of a plain one", async () => {
-  const denied = { status: "denied", code: "stale", message: "Too late." };
-  const cases = [[200, denied, denied], [409, denied, denied], [500, denied, { status: "unknown", message: remoteText.noResult }], [401, { error: "x" }, { status: "denied", code: "expired", message: remoteText.session }],
-    [403, { error: "x" }, { status: "denied", code: "failed", message: remoteText.refused }], [500, { error: "internal" }, { status: "unknown", message: remoteText.noResult }], [200, {}, { status: "unknown", message: remoteText.noResult }]] as const;
+  const denied = { status: "denied", code: "stale", message: "Too late." }, unknown = { status: "unknown", message: remoteText.noResult };
+  const cases = [[200, denied, denied], [409, denied, denied], [500, denied, unknown], [401, { error: "x" }, { status: "denied", code: "expired", message: remoteText.session }],
+    [403, { error: "x" }, { status: "denied", code: "failed", message: remoteText.refused }], [500, { error: "internal" }, unknown], [200, {}, unknown]] as const;
   for (const [status, body, outcome] of cases) {
-    const k = kit({ method: "password" });
-    await k.ready();
-    const result = watch(k.account.enter(approve, { value: right }));
+    const k = kit({ method: "password" }), result = watch((await k.ready()).use.touch(right));
     k.say({ type: "outcome", ref: "ref-1", status, body });
     await turn();
-    expect(result.is).toEqual({ result: "outcome", outcome });
+    expect(result.is).toEqual(outcome);
   }
 });
 
-test("without the id of this browser no prompt opens, and a screen that throws stops nothing", async () => {
+test("without the id of this browser no prompt opens, a screen that throws stops nothing, and nothing stays after the end", async () => {
   const k = kit({ browser: null });
   k.account.watch(() => { throw Error("a screen"); });
   k.hello();
-  k.account.prepare(approve);
+  const wanted = watch(k.account.proof.prepare(approve));
   await k.give();
-  expect(k.request).toEqual({ for: "action", step: "refused", method: "passkey", message: accountText.failed });
+  expect(wanted.is).toEqual({ refused: accountText.failed });
+  const waits = watch(k.account.proof.prepare(approve));
   k.account.close();
-  expect([k.time.pending, k.now.request]).toEqual([0, null]);
+  await turn();
+  expect([k.time.pending, why(waits)]).toEqual([0, accountText.ended]);
 });
 
 // --- With the real parts ---
 
 test("through the real source and channel the real service finds its own challenge in the answer, and keeps the shown action", async () => {
-  // The state of the service is a double. It takes any signature and looks only at the challenge.
-  const proven: boolean[] = [], session = { id: browser, transport: "relay", expires: Infinity } as const;
-  const time = { wall: () => 0, steady: () => 0 };
-  const proofs = createProofs({ clock: () => time.wall(), steady: () => time.steady(), policy: () => 1,
-    read: (input: unknown) => ({ intent: input as Intent }),
-    facts: () => ({ now: 0, endOf: () => null, agentOf: () => null, stoppedOf: () => null, limitOf: () => null, primaryOf: () => null, readersShown: () => false, elsewhere: () => "yes",
-      taskOf: () => ({ version: 1, owner: null, hidden: false, work: "edit" }), wakeOf: () => null, numberOf: () => null, restarts: () => undefined }),
-    state: { open: true, browser: () => ({ id: browser, state: "active", method: "passkey", passkey: { id: "CQ" } }), guard: { ticket: (_: unknown, still: () => boolean) => ({ holds: still }) },
-      provePasskey(_: string, answer: { clientData: string }, challenge: Buffer) {
-        proven.push(JSON.parse(Buffer.from(answer.clientData, "base64url").toString()).challenge === challenge.toString("base64url"));
-        return { ok: true, at: 1 };
-      } }
-  } as unknown as ProofOptions);
   const prompts: (() => void)[] = [];
   let page!: Awaited<ReturnType<typeof tab>>;
   const clocks = { wall: () => page.time.clocks.wall(), steady: () => page.time.clocks.steady() };
   const account = openAccount({ browser: () => browser, forget: () => page.store.clear() }, { clocks,
-    timers: { set: (run, ms) => page.time.timers.set(run, ms), clear: handle => page.time.timers.clear(handle) }, subtle: crypto.subtle,
+    timers: { set: (run, ms) => page.time.timers.set(run, ms), clear: handle => page.time.timers.clear(handle) }, subtle,
     prompt: ({ publicKey }) => new Promise(yes => { prompts.push(() => yes({ rawId: part(9), response: { authenticatorData: part(1), signature: part(2), userHandle: null,
       clientDataJSON: Uint8Array.from(Buffer.from(JSON.stringify({ challenge: Buffer.from(publicKey!.challenge as Uint8Array).toString("base64url") }))).buffer } })); })
   });
   let hash = new Uint8Array(32);
   page = await tab({ listener: { ...account.listener, frame(frame, line) { hash = line.hash; account.listener.frame(frame, line); } } });
-  Object.assign(time, clocks);
   page.source.watchConnection(account.connection);
   await page.online();
   const thaw = { operationId: "op-9", expectedVersion: 1, kind: "freeze", enabled: false, policyVersion: 1 } as Intent;
-  const hello = { type: "account", now: 1, epoch: 1, state: "signed_in", expires: 9, why: null, needs: "passkey" };
+  const hello = { type: "account", now: 1, epoch: 1, state: "signed_in", expires: 9, why: null, needs: "passkey", window: null };
   page.wire.say(hello);
   await page.idle();
-  const channel = { browser, handshake: hash, session, isOpen: () => true } as unknown as ProofChannel;
-  account.prepare(thaw);
+  const service = serviceProofs(browser, clocks, () => hash);
+  const wanted = watch(account.proof.prepare(thaw));
   await page.idle();
-  page.wire.say(proofs.begin(channel, page.wire.texts.at(-1)).send);
+  page.wire.say(service.begin(page.wire.texts.at(-1)));
   await page.idle();
-  const result = watch(account.touch(thaw));
+  // The tab does not count the challenge of the account.
+  await settled();
+  const result = watch((wanted.is as Prepared).touch());
   prompts[0]!();
   await page.idle();
-  const taken = await proofs.prove(channel, page.wire.texts.at(-1));
-  expect([proven, taken]).toMatchObject([[true], { ok: true, purpose: "action", action: { ...thaw, operationId: "relay:op-9" } }]);
+  const taken = await service.prove(page.wire.texts.at(-1));
+  expect([service.proven, taken]).toMatchObject([[true], { ok: true, purpose: "action", action: { ...thaw, operationId: "relay:op-9" } }]);
   page.wire.say({ type: "outcome", ref: page.wire.texts.at(-1)!.ref, status: 200, body: confirmed });
   await page.idle();
-  expect(result.is).toEqual({ result: "outcome", outcome: confirmed });
+  expect(result.is).toEqual(confirmed);
+
+  // A retry of the same action, with a proof and without one, is the same text under the same name.
+  const texts = () => page.wire.texts.flatMap(({ body }) => typeof body === "string" ? [body] : []);
+  const retry = watch(account.proof.prepare(thaw)), plain = watch(page.source.submit(thaw));
+  await page.idle();
+  expect(texts()).toEqual([textOf(thaw), textOf(thaw), textOf(thaw)]);
+  expect(texts().map(text => JSON.parse(text).operationId)).toEqual(["relay:op-9", "relay:op-9", "relay:op-9"]);
+  page.wire.say(service.begin(page.wire.texts.find(({ type }, at) => type === "prove_begin" && at > 0)));
+  await page.idle();
+  await settled();
+  expect([(retry.is as Prepared).stands(), plain.is]).toEqual([true, null]);
 
   // An answer to nothing ends the connection, and the account hears of it from the source.
   page.wire.say({ type: "proved", ref: "r" });

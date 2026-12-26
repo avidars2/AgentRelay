@@ -1,19 +1,17 @@
 // What this browser signs, and with what. The text of an action, the challenge over it, the
 // options of the browser's prompt and the answer of a passkey. No state and no clock.
-// src/dashboard/remote/proofs.ts has the other half, and a test compares the two.
+// The service has the other half in its proofs.ts, and a test compares the two.
 import type { Intent } from "../../contracts.js";
-import { join, type Bytes } from "./seal.js";
 
-// Either the sign-in or the one action that a dialog shows.
-export type Wanted = "sign_in" | Intent;
+type Bytes = Uint8Array<ArrayBuffer>;
 
-// The text of an action, as it is sent, hashed and carried out. Null for a sign-in. Two actions
-// are the same only when their texts are, so whoever shows one keeps its object as it is.
-export function textOf(what: Wanted): string | null {
-  if (what === "sign_in") return null;
-  // The service takes an action of a relay only under such a name.
-  const operationId = what.operationId.startsWith("relay:") ? what.operationId : `relay:${what.operationId}`;
-  return JSON.stringify({ ...what, operationId });
+// The service takes an action of a relay only under such a name. The one place that makes it, for a proof, for
+// an action without one and for each retry, because another name is another action.
+export const relayId = (operationId: string) => operationId.startsWith("relay:") ? operationId : `relay:${operationId}`;
+// The text of an action, as it is sent, hashed and carried out. Two actions are the same only when
+// their texts are, so whoever shows one keeps its object as it is.
+export function textOf(intent: Intent): string {
+  return JSON.stringify({ ...intent, operationId: relayId(intent.operationId) });
 }
 
 const encoder = new TextEncoder();
@@ -29,7 +27,7 @@ export async function challengeOf(of: { hash: Bytes; browser: string; nonce: Byt
   const expires = new Uint8Array(8);
   new DataView(expires.buffer).setBigUint64(0, BigInt(of.expires));
   const action = of.text === null ? new Uint8Array(32) : await sha256(encoder.encode(of.text));
-  return sha256(join(label, of.hash, browser, of.nonce, expires, Uint8Array.of(of.text === null ? 1 : 2), action));
+  return sha256(Uint8Array.from([...label, ...of.hash, ...browser, ...of.nonce, ...expires, of.text === null ? 1 : 2, ...action]));
 }
 
 // Null unless it is the one right way to write 1 to 1,023 bytes, the longest id of a passkey.

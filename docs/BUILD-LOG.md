@@ -2669,3 +2669,35 @@ The short check of the changes found nothing more. With main and the page of a r
 pass, 2,281 of 2,281 root tests and 1,328 of 1,328 unit tests of the dashboard. The browser checks were not run again.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 6a: the account of the remote page, without screens
+
+Scope: the page's side of the sign-in and of the proof for one action, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49).
+`account.ts` is the listener that `source.ts` has a place for, and `proof.ts` beside it computes what a passkey signs.
+Nothing in the built page makes an account yet. Steps 6c and 6d join it to the screens and to the dialog.
+
+- The state says whether this connection is locked or signed in, or which goodbye ended it. Before the service has told
+  the account of this very connection, nothing counts as signed in or covered.
+- A dialog asks for the request when it opens. The challenge is computed then, so the prompt of the device opens inside
+  the tap. A request belongs to one text. As soon as another text is asked for, the old one opens no prompt.
+- A prompt closes when its dialog closes, its text changes or its connection ends. A touch that comes later is not sent.
+- One request is open at a time, because a refusal names none. One that has left keeps its place until its answer or the
+  end of the connection.
+- A proof that has left without an answer may have done its action. A refused retry does not change that.
+- The name of an action gets its `relay:` in one function, for a proof, a plain action and each retry.
+- After "removed", "revoked", "locked", "off" and "idle" the page connects again only when the operator asks for it.
+- [channel.md](ar11/channel.md) said that the challenge is asked for at the first press. It is asked for when the dialog
+  opens, and the three minutes count from there.
+
+Open for the joining: `source.ts` does not know the frame `window` and lets no `end_window` out. As it is, the page would
+end the connection at the first proof that covers other actions, before it hears what came of the action. The record of
+the enrolment does not give out the id of the browser, and without it no passkey can be used.
+
+Checks: both typechecks pass, 2,317 of 2,317 root tests, 1,358 of 1,358 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 38 planted faults were each caught by a test. The first full run failed on two rules about who may
+import what. The new files broke both, so they were changed and the rules stayed. One new test did not wait for a
+computation and failed once under load. It waits now, and 24 runs under load passed.
+
+Not run: a prompt of a real browser, Safari, a phone, a real passkey, and anything in the assembled program.
+
+Next permitted step: the review of this step, then 6c and 6d.

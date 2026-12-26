@@ -2,23 +2,23 @@
 // connection ended, the sign-in, the sign-out and the proof for one action. It is the listener
 // that source.ts has a place for. Nothing here is stored or logged, and what a screen reads
 // holds no password, no challenge and no text of an action.
-import type { Connection, Outcome } from "../../contracts.js";
-import { ageMs, byeReasons, earlyTexts } from "../contracts/channel.js";
+import type { Connection, Intent, Outcome } from "../../contracts.js";
+import { ageMs, earlyTexts, type WindowFrame } from "../contracts/channel.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
 import { limits } from "../contracts/wire.js";
-import type { Said } from "./channel.js";
 import { bytesOf } from "./keys.js";
-import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Wanted } from "./proof.js";
+import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf } from "./proof.js";
 import { remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener } from "./source.js";
-import type { Bytes } from "./seal.js";
 
 export const accountTiming = {
-  // The service lets a request live so long. It is counted here from the moment in which the page
-  // asked, so this page never thinks that it has more time than there is.
+  // The service lets a request live so long. It is counted from the moment in which the page asked, which is
+  // before the service made it, and only by the clocks of this page. "expires" is a time of another
+  // clock and goes into the challenge alone.
   requestMs: 120_000,
-  // An open dialog gets a new request after this time, so that every touch has 20 seconds.
-  renewMs: 100_000,
-  // How long a text may wait here for its place and its answer.
+  // The sign-in of a locked page gets a new request so long before the end of the old one. The
+  // dialog of an action does the same by itself.
+  earlyMs: 15_000,
+  // How long a text may wait here for its place and its answer, and a request for a connection.
   answerMs: remoteTiming.requestMs,
   // After the source did not take a request for a proof.
   retryMs: 2_000
@@ -26,43 +26,41 @@ export const accountTiming = {
 
 export const accountText = {
   lost: "The connection was lost. Please touch once more.",
-  no_answer: "No answer has come yet. Please confirm once more.",
-  changed: "What you are asked to confirm has changed. Look at it again, then confirm it once more.",
+  changed: "Something else was asked for meanwhile. Look at it again, then confirm it once more.",
   old: "This took too long. Please confirm once more.",
   not_ready: "This is not ready yet. Please try again in a moment.",
-  busy: "Another request still waits for its answer. Nothing was sent.",
+  no_answer: "No answer has come. Please confirm once more.",
   dismissed: "Nothing was confirmed. You can try again.",
   not_sent: "This could not be sent in time. Nothing was sent. Please confirm once more.",
   empty: "Type your password first. Nothing was sent.",
   too_long: "This is too long to be sent. Nothing was sent.",
   failed: "This browser could not use its passkey. Nothing was sent.",
   ended: "The connection to the computer has ended. Nothing was confirmed.",
+  busy: "Another request still waits for its answer. Nothing was sent.",
+  signed_in: "This browser is signed in already.",
+  not_signed_in: "This browser is not signed in. Sign in first. Nothing was sent.",
   sign_out: "The sign-out is not confirmed. Look whether this page is still signed in, then try again."
 } as const;
+type Why = keyof typeof accountText;
 
-type Method = "passkey" | "password";
-// What the open dialog, or the sign-in of the locked page, waits for.
-export type RequestState = {
-  for: "sign_in" | "action";
-  // asking: no tap counts yet. ready: the next tap may touch or send. proving: the prompt is open
-  // or the proof is on its way. refused: the service takes no proof for this, and nothing asks
-  // again by itself. too_large: nothing was sent.
-  step: "asking" | "ready" | "proving" | "refused" | "too_large";
-  // Null until the service has said it for this request.
-  // STEP A: prove_with.minutes belongs beside it, the minutes that this proof would open.
-  method: Method | null;
-  // Why it was refused, or what became of the last try.
+export type Method = "passkey" | "password";
+// The sign-in of the locked page, while its screen holds it.
+export type SignInState = {
+  // asking: no tap counts yet. ready: the next one may touch or send. proving: the prompt is open
+  // or the proof is on its way. refused: a new connection or open() asks again.
+  step: "asking" | "ready" | "proving" | "refused";
+  // What became of the last try, or why none is possible.
   message: string | null;
 };
+type LockedWhy = "no_proof" | "expired" | "clock";
 export type Standing =
   // This connection has told nothing about the account yet. Nothing may be shown as signed in,
   // proven or covered.
   | { at: "waiting" }
-  | { at: "locked"; why: "no_proof" | "expired" | "clock"; needs: Method }
-  // until: the end of the sign-in by the clock of this browser.
-  // STEP A: account.window { until, count } belongs here and nowhere else, so that it goes with the
-  // connection. end_window after a reload is part 5's page slice 5.
-  | { at: "signed_in"; until: number; needs: Method }
+  | { at: "locked"; why: LockedWhy; needs: Method }
+  // Both ends by the clock of this browser. window: until when at the latest one proof covers
+  // other actions, and how many it has covered. It goes with the connection that told it.
+  | { at: "signed_in"; until: number; needs: Method; window: { until: number; count: number } | null }
   // A sealed goodbye. It stays until the next connection tells its account. stays: the page
   // connects only when the operator asks for it.
   | { at: "ended"; reason: ByeReason; stays: boolean };
@@ -71,27 +69,40 @@ export type AccountState = Standing & {
   epoch: number | null;
   // The last sign-out holds only until the service starts again.
   signOutUnsaved: boolean;
-  request: RequestState | null;
+  signIn: SignInState | null;
 };
 
-type Again = "lost" | "no_answer" | "changed" | "old" | "not_ready" | "busy" | "dismissed" | "not_sent" | "empty" | "too_long" | "failed" | "ended";
-// Nothing was proven and nothing was done. It takes a new tap, and never happens by itself.
-export type NotProven = { result: "again"; why: Again; message: string };
-export type Proven =
-  // The sign-in was taken. The state says "signed_in" once the service has told the account.
-  | { result: "proved" }
-  // What came of the action.
-  | { result: "outcome"; outcome: Outcome }
+// Nothing was proven and nothing was done. It takes a new request and a new tap.
+export type Untouched = { status: "untouched"; message: string };
+// The same shape as in shared/proof.ts, which part 5 brings.
+export type Request<Answer> = {
+  readonly method: Method;
+  readonly forMs: number;
+  // For up to how many minutes this proof also covers other actions. 0: only this one.
+  readonly minutes: number;
+  stands(): boolean;
+  // Directly in the tap. The prompt opens inside this call. Good for one call.
+  touch(password?: string): Promise<Answer>;
+  // Also after touch(): an open prompt closes and nothing is sent. A proof that has left goes on.
+  drop(): void;
+};
+export type Unready = { readonly refused: string };
+export type SignedIn =
+  // The state says "signed_in" once the service has told the account.
+  | { status: "proved" }
   // The service did not take this proof, such as a wrong password. It does not say which.
-  | { result: "refused"; message: string }
-  | NotProven;
-export type SignedOut = { result: "signed_out"; saved: boolean } | { result: "not_confirmed"; message: string } | NotProven;
+  | { status: "refused"; message: string }
+  | Untouched;
+export type SignedOut = { status: "signed_out"; saved: boolean } | { status: "not_confirmed"; message: string } | Untouched;
 
 export type AccountOptions = {
   // The id of this browser from its enrolment, 32 characters of hex. Null while nobody knows it.
   browser(): string | null;
   // The view may not be shown any more. Called before the state says so.
   forget(): void;
+  // The value with which one proof covers other actions. It is no part of the state. Part 5's page
+  // slice 5 keeps it, and it also sends the end after a reload.
+  opened?(window: WindowFrame): void;
 };
 // What it takes from the browser. Only tests give another one.
 export type AccountOutside = {
@@ -114,19 +125,28 @@ export type Account = {
   connection(next: Connection): void;
   current(): AccountState;
   watch(call: (state: AccountState) => void): () => void;
-  // For a dialog when it opens and whenever its action changes, and for the locked page. It asks
-  // for the challenge and opens no prompt. While it is held, a new request follows by itself after
-  // a lost connection and when the old one gets too old. The same action again changes nothing.
-  prepare(what: Wanted): void;
-  // Directly in the tap, with what the dialog shows at that moment. The prompt opens in this call.
-  touch(what: Wanted): Promise<Proven>;
-  // The same with a password. The field is empty when this returns, whatever comes of it.
-  enter(what: Wanted, field: { value: string }): Promise<Proven>;
-  // The dialog has closed. An open prompt goes away.
-  release(): void;
+  // The way of a dialog to the proof for its action. What is proven is the text that the action has
+  // when prepare() is called, and a newer call ends an older request. It answers in every case,
+  // after 20 seconds at the latest.
+  readonly proof: {
+    method(): Method | null;
+    prepare(intent: Intent): Promise<Request<Outcome | Untouched> | Unready>;
+  };
+  // For the locked page. open() asks for the request and never opens a prompt. Until close() a new one
+  // follows after each try, on a new connection and before the old one ends. The operator taps each time.
+  readonly signIn: { open(): void; touch(password?: string): Promise<SignedIn>; close(): void };
   signOut(): Promise<SignedOut>;
+  // "End now", for all pages of this browser. The account answers it. False: it was not sent.
+  endWindow(): boolean;
   close(): void;
 };
+
+// Takes the password out of its field, so that nothing of it stays there, whatever comes of the try.
+export function emptied(field: { value: string }): string {
+  const { value } = field;
+  field.value = "";
+  return value;
+}
 
 // After these the page connects again only when the operator asks for it.
 const stays: readonly ByeReason[] = ["removed", "revoked", "locked", "off", "idle"];
@@ -134,32 +154,38 @@ const stays: readonly ByeReason[] = ["removed", "revoked", "locked", "off", "idl
 const keepsView: readonly ByeReason[] = ["shutdown", "slow", "tabs", "busy"];
 
 type Moment = readonly [wall: number, steady: number];
-type Here = { key: string; line: AccountLine; signedIn: boolean; needs: Method };
-// What the service gave for the text of the desk. ref is used up by one try.
-type Given = { ref: string; method: Method; line: AccountLine; at: Moment; challenge: Bytes | null; credential: Bytes | null };
-// What a dialog holds. Another text is another desk, so nothing of the old one can be used for it.
-type Desk = {
+type Here = { key: string; line: AccountLine; signedIn: boolean };
+type Told = Outcome | SignedIn;
+// One request for a proof, for exactly one text. Another text is another one of these.
+type Ask = {
   readonly text: string | null;
-  step: RequestState["step"];
-  given: Given | null;
-  message: string | null;
+  // waiting: for a connection or its turn. used: its one try has begun.
+  step: "waiting" | "asked" | "ready" | "used";
+  // Answers prepare(), once.
+  answer(result: Request<Told> | Unready): void;
+  timer: unknown;
   // Ends the open prompt.
-  prompt: ((result: NotProven) => void) | null;
+  prompt: ((why: Why) => void) | null;
 };
-// The one text of this account that has no answer yet.
-type Open = { said: Said; timer: unknown; at: Moment } & (
-  | { kind: "begin"; desk: Desk }
-  | { kind: "prove"; desk: Desk; ref: string; pressed: number; tell(result: Proven): void }
+type Bytes = AccountLine["hash"];
+// What the service gave for one Ask, and the connection that it is bound to.
+type Given = { ref: string; key: string; line: AccountLine; at: Moment; challenge: Bytes | null; credential: Bytes | null };
+// The one text of this account that has no answer yet. A refusal names no request.
+type Open = { said: NonNullable<ReturnType<AccountLine["say"]>>; timer: unknown } & (
+  | { kind: "begin"; ask: Ask; at: Moment }
+  | { kind: "prove"; text: string | null; ref: string; pressed: number; tell(result: Told): void }
   | { kind: "sign_out"; tell(result: SignedOut): void }
 );
 
 const encoder = new TextEncoder();
 const sizeOf = (text: string) => encoder.encode(text).length;
-const again = (why: Again): NotProven => ({ result: "again", why, message: accountText[why] });
+const untouched = (why: Why): Untouched => ({ status: "untouched", message: accountText[why] });
 const hexOf = (data: Uint8Array) => Array.from(data, byte => byte.toString(16).padStart(2, "0")).join("");
 const timeOf = (wall: number) => new Date(Math.ceil(wall / 1_000) * 1_000).toLocaleTimeString("en-GB");
 const fields = (value: unknown) => (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
 const isMethod = (value: unknown): value is Method => value === "passkey" || value === "password";
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const isTime = (value: unknown): value is number => Number.isFinite(value) && (value as number) > 0;
 const operationOf = (text: string) => (JSON.parse(text) as { operationId: string }).operationId;
 // It ends the connection, because the source lets it through to the channel. No content is named.
 const wrong = (): never => { throw Error("The service sent something that this page does not understand"); };
@@ -179,12 +205,14 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
   const watchers = new Set<(state: AccountState) => void>();
   let standing: Standing = { at: "waiting" };
   let epoch: number | null = null;
+  let method: Method | null = null;
   let signOutUnsaved = false;
   let here: Here | null = null;
-  let desk: Desk | null = null;
+  // The only request that counts, and the one text that is on its way.
+  let current: Ask | null = null;
   let open: Open | null = null;
-  // For the next request of the desk.
-  let timer: unknown;
+  let held: (SignInState & { now: Request<Told> | null; timer: unknown }) | null = null;
+  let rounds = 0;
   // Actions of which an attempt may have happened. Only the service's own answer takes one out.
   const doubtful = new Set<string>();
 
@@ -195,274 +223,274 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
     const passed = Math.max(0, at[0] - then[0], at[1] - then[1]);
     return Number.isFinite(passed) ? passed : Infinity;
   }
-  function current(): AccountState {
-    const request: RequestState | null = desk && { for: desk.text === null ? "sign_in" : "action", step: desk.step,
-      method: desk.given?.method ?? null, message: desk.message };
-    return { ...standing, epoch, signOutUnsaved, request };
-  }
+  const state = (): AccountState => ({ ...standing, epoch, signOutUnsaved, signIn: held && { step: held.step, message: held.message } });
   function tell() {
-    const state = current();
-    for (const call of [...watchers]) safely(() => call(state));
+    const next = state();
+    for (const call of [...watchers]) safely(() => call(next));
   }
 
   // --- The request for a proof ---
 
-  // Takes the desk away. A proof that has left goes on, and its answer still reaches whoever gave it.
-  function drop(why: Again) {
-    const old = desk;
-    desk = null;
-    timers.clear(timer);
-    old?.prompt?.(again(why));
+  function answer(mine: Ask, result: Request<Told> | Unready) {
+    timers.clear(mine.timer);
+    if ("refused" in result && current === mine) current = null;
+    mine.answer(result);
   }
-  // Asks for the challenge of the desk, if nothing else is open. Whatever ends that calls this again.
+  // It counts no more. A proof that has left goes on, and its answer still reaches whoever gave it.
+  function drop(mine: Ask | null, why: Why) {
+    if (!mine || current !== mine) return;
+    current = null;
+    answer(mine, { refused: accountText[why] });
+    mine.prompt?.(why);
+  }
+  function request(text: string | null): Promise<Request<Told> | Unready> {
+    drop(current, "changed");
+    // Before anything is sent. The way of a plain action has the same bound.
+    if (text !== null && sizeOf(text) > limits.intentBytes) return Promise.resolve({ refused: remoteText.tooLarge });
+    if (standing.at === "ended" && standing.stays) return Promise.resolve({ refused: remoteText.notConnected });
+    return new Promise(resolve => {
+      const mine: Ask = current = { text, step: "waiting", answer: resolve, prompt: null, timer: undefined };
+      const until = now();
+      // Somebody waits for this answer, so it comes in every case.
+      const wait = () => {
+        const left = accountTiming.answerMs - since(until);
+        if (left <= 0) return answer(mine, { refused: here ? accountText.no_answer : remoteText.notConnected });
+        ask();
+        // It can have been answered in there.
+        if (current === mine) mine.timer = timers.set(wait, Math.min(left, accountTiming.retryMs));
+      };
+      wait();
+    });
+  }
+  // Asks for the challenge, if nothing else is open. Whatever ends that calls this again.
   function ask() {
-    const mine = desk;
-    if (!mine || mine.step !== "asking" || open || !here) return;
-    timers.clear(timer);
-    mine.given = null;
+    const mine = current;
+    if (!mine || mine.step !== "waiting" || open || !here) return;
+    // On a locked page a request for an action would end the connection.
+    if (here.signedIn !== (mine.text !== null)) return answer(mine, { refused: accountText[here.signedIn ? "signed_in" : "not_signed_in"] });
     const frame = mine.text === null ? { type: "prove_begin", purpose: "sign_in" } : { type: "prove_begin", purpose: "action", body: mine.text };
     const at = now(), said = here.line.say(JSON.stringify(frame));
-    if (!said) timer = timers.set(ask, accountTiming.retryMs);
-    else begin({ kind: "begin", desk: mine, said, at, timer: undefined });
+    // Too much waits just now, or the line is over and nobody has said so yet.
+    if (!said) return;
+    mine.step = "asked";
+    begin({ kind: "begin", ask: mine, said, at, timer: undefined });
   }
   function begin(next: Open) {
     open = next;
     next.timer = timers.set(() => late(next), accountTiming.answerMs);
   }
   function answered() {
-    const request = open;
-    if (request) timers.clear(request.timer);
+    const was = open;
+    if (was) timers.clear(was.timer);
     open = null;
-    return request;
+    return was;
   }
   // The time for an answer is over. A text that never left is taken back. One that did keeps its
   // place, because its answer names no request and would be taken for that of the next one.
-  function late(request: Open) {
-    if (open !== request) return;
-    if (!request.said.drop() && request.said.number !== null) {
-      if (request.kind === "prove") unanswered(request, "no_answer", remoteText.noAnswer);
-      if (request.kind === "sign_out") request.tell({ result: "not_confirmed", message: accountText.sign_out });
-      return tell();
+  function late(was: Open) {
+    if (open !== was) return;
+    if (!was.said.drop() && was.said.number !== null) {
+      if (was.kind === "prove") unanswered(was, "no_answer", remoteText.noAnswer);
+      if (was.kind === "sign_out") was.tell({ status: "not_confirmed", message: accountText.sign_out });
+      return;
     }
     answered();
-    if (request.kind === "prove") retry(request.desk, "not_sent", request.tell);
-    if (request.kind === "sign_out") request.tell(again("not_sent"));
+    if (was.kind === "begin") was.ask.step = "waiting";
+    else was.tell(untouched("not_sent"));
     ask();
-    tell();
   }
   // A proof left, and nobody knows what came of it.
-  function unanswered(request: Open & { kind: "prove" }, why: Again, start: string) {
-    const { text } = request.desk;
-    if (text === null) return retry(request.desk, why, request.tell);
+  function unanswered({ text, pressed, tell: say }: Open & { kind: "prove" }, why: Why, start: string) {
+    if (text === null) return say(untouched(why));
     doubtful.add(operationOf(text));
-    request.tell({ result: "outcome", outcome: { status: "unknown", message: `${start} ${remoteText.until(timeOf(request.pressed + ageMs))}` } });
-    if (desk === request.desk) drop("ended");
-  }
-  // Nothing was proven, and the dialog is still there. It gets a new request and says why.
-  function retry(mine: Desk, why: Again, say: (result: NotProven) => void) {
-    if (desk === mine) Object.assign(mine, { step: "asking", given: null, message: accountText[why] } satisfies Partial<Desk>);
-    say(again(why));
-  }
-
-  function prepare(what: Wanted) {
-    const text = textOf(what);
-    if (desk && desk.text === text && desk.step !== "refused") return;
-    drop("changed");
-    const allowed = !here || here.signedIn === (text !== null);
-    // Already signed in.
-    if (!allowed && text === null) return tell();
-    const large = text !== null && sizeOf(text) > limits.intentBytes;
-    desk = { text, given: null, prompt: null, step: !allowed ? "refused" : large ? "too_large" : "asking",
-      message: !allowed ? remoteText.session : large ? remoteText.tooLarge : null };
-    ask();
-    tell();
+    say({ status: "unknown", message: `${start} ${remoteText.until(timeOf(pressed + ageMs))}` });
   }
 
   function onChallenge(frame: AccountFrame) {
     if (open?.kind !== "begin") return wrong();
-    const { ref, nonce: text, expires, method, credential: id } = frame;
-    const nonce = bytesOf(text), credential = method === "passkey" ? credentialBytes(id) : null;
+    const { ref, nonce: text, expires, method: how, credential: id, minutes } = frame;
+    const nonce = bytesOf(text), credential = how === "passkey" ? credentialBytes(id) : null;
     // A passkey browser takes no password, so a service that asks it for one is not believed.
-    if (typeof ref !== "string" || !ref || !nonce || !Number.isSafeInteger(expires) || (expires as number) <= 0 || !isMethod(method) ||
-      method !== here!.needs || (method === "passkey" ? !credential : id !== null)) return wrong();
-    const { desk: mine, at } = answered() as Open & { kind: "begin" };
-    // The dialog shows something else by now. This challenge is for the old text and is not kept.
-    if (desk !== mine) return ask();
-    const { line } = here!, fresh: Given = { ref, method, line, at, challenge: null, credential };
-    mine.given = fresh;
+    if (typeof ref !== "string" || !ref || !nonce || !isCount(expires) || !isCount(minutes) || !isMethod(how) || how !== method ||
+      (how === "passkey" ? !credential : id !== null)) return wrong();
+    const { ask: mine, at } = answered() as Open & { kind: "begin" };
+    // Something else is asked for by now. This challenge is for the old text and is not kept.
+    if (current !== mine) return ask();
+    const { line, key } = here!, use: Given = { ref, key, line, at, challenge: null, credential };
     const ready = () => {
       mine.step = "ready";
-      timers.clear(timer);
-      timer = timers.set(() => renew(mine), Math.max(1, accountTiming.renewMs - since(at)));
+      answer(mine, {
+        method: how, minutes, forMs: Math.max(0, Math.floor(accountTiming.requestMs - since(at))),
+        stands: () => flaw(mine, use) === null, touch: password => touch(mine, use, how, password), drop: () => drop(mine, "dismissed")
+      });
     };
-    if (method === "password") return ready();
+    if (how === "password") return ready();
     const browser = options.browser();
-    const failed = () => { mine.step = "refused"; mine.message = accountText.failed; };
-    if (!isBrowserId(browser)) return failed();
+    if (!isBrowserId(browser)) return answer(mine, { refused: accountText.failed });
     // Here and not in the tap, where nothing may be waited for.
-    challengeOf({ hash: line.hash, browser, nonce, expires: expires as number, text: mine.text }, outside.subtle).then(challenge => {
-      if (desk !== mine || mine.given !== fresh) return;
-      fresh.challenge = challenge;
+    challengeOf({ hash: line.hash, browser, nonce, expires, text: mine.text }, outside.subtle).then(challenge => {
+      if (current !== mine || here?.key !== key) return;
+      use.challenge = challenge;
       ready();
-    }, () => { if (desk === mine && mine.given === fresh) failed(); }).then(tell);
-  }
-  function renew(mine: Desk) {
-    if (desk !== mine || mine.step !== "ready" || since(mine.given!.at) < accountTiming.renewMs) return;
-    mine.step = "asking";
-    ask();
-    tell();
+    }, () => { if (current === mine && here?.key === key) answer(mine, { refused: accountText.failed }); });
   }
 
   // --- The proof ---
 
-  // What a tap may use now, by what the dialog shows in this moment, or why it may use nothing.
-  function usable(what: Wanted, method: Method): { mine: Desk; use: Given } | NotProven {
-    const text = textOf(what);
-    if (!desk || desk.text !== text) {
-      const why = desk ? "changed" : "not_ready";
-      prepare(what);
-      // Said on the new desk too. The tap itself is over, and nothing goes on from it.
-      const made = desk as Desk | null;
-      if (made?.step === "asking" && why === "changed") made.message = accountText.changed;
-      return again(why);
+  // Why a request does not count any more.
+  function flaw(mine: Ask, use: Given): Why | null {
+    if (here?.key !== use.key) return "lost";
+    if (since(use.at) >= accountTiming.requestMs) return "old";
+    return current !== mine || mine.step !== "ready" ? "changed" : open ? "busy" : null;
+  }
+  function touch(mine: Ask, use: Given, how: Method, password?: string): Promise<Told> {
+    const why = flaw(mine, use) ?? (how === "password" && !password ? "empty" : null);
+    if (why) {
+      if (mine.step === "ready") drop(mine, why);
+      return Promise.resolve(untouched(why));
     }
-    const mine = desk, use = mine.given;
-    if (!here) return again("lost");
-    if (mine.step === "proving") return again("busy");
-    if (mine.step !== "ready" || !use || use.method !== method) return again("not_ready");
-    if (open) return again("busy");
-    if (since(use.at) >= accountTiming.requestMs) {
-      mine.step = "asking";
-      ask();
-      return again("old");
+    mine.step = "used";
+    if (how === "password") return new Promise(resolve => send(mine, use, { password }, resolve));
+    const stop = new AbortController(), left = Math.max(1, Math.floor(accountTiming.requestMs - since(use.at)));
+    let asked: Promise<unknown>;
+    // Nothing was waited for since the tap, or the browser would open no prompt.
+    try { asked = outside.prompt({ publicKey: promptFor(use.challenge!, use.credential!, left), signal: stop.signal }); }
+    catch {
+      drop(mine, "failed");
+      return Promise.resolve(untouched("failed"));
     }
-    return { mine, use };
+    return new Promise(resolve => {
+      mine.prompt = why => {
+        mine.prompt = null;
+        stop.abort();
+        resolve(untouched(why));
+      };
+      asked.then(credential => {
+        // Something else is asked for, or the connection is another one. That has been told already.
+        if (!mine.prompt || current !== mine) return;
+        const passkey = answerOf(credential);
+        if (!passkey) return drop(mine, "failed");
+        mine.prompt = null;
+        send(mine, use, { passkey }, resolve);
+      }, (error: unknown) => drop(mine, fields(error).name === "NotAllowedError" ? "dismissed" : "failed"));
+    });
   }
   // seen is read in here, when the proof is there. So it is a new message and not as old as the tap
   // that opened the prompt.
-  function send(mine: Desk, { ref, line }: Given, proof: object, say: (result: Proven) => void) {
+  function send(mine: Ask, { ref, line }: Given, proof: object, say: (result: Told) => void) {
+    drop(mine, "changed");
     const text = JSON.stringify({ type: "prove", ref, ...proof });
     // A larger one would end the connection, also after the first view.
-    if (sizeOf(text) > earlyTexts.bodyBytes) {
-      mine.step = "ready";
-      return say(again("too_long"));
-    }
-    const at = now(), said = line.say(text);
-    if (!said) {
-      retry(mine, "lost", say);
-      return ask();
-    }
-    mine.step = "proving";
-    mine.given = { ...mine.given!, challenge: null };
-    begin({ kind: "prove", desk: mine, ref, pressed: at[0], said, at, timer: undefined, tell: say });
+    if (sizeOf(text) > earlyTexts.bodyBytes) return say(untouched("too_long"));
+    const pressed = clocks.wall(), said = line.say(text);
+    if (!said) return say(untouched("lost"));
+    begin({ kind: "prove", text: mine.text, ref, pressed, said, timer: undefined, tell: say });
   }
 
-  function touch(what: Wanted): Promise<Proven> {
-    const found = usable(what, "passkey");
-    if ("result" in found) {
-      tell();
-      return Promise.resolve(found);
-    }
-    const { mine, use } = found, stop = new AbortController();
-    const left = Math.max(1, Math.floor(accountTiming.requestMs - since(use.at)));
-    let asked: Promise<unknown>;
-    // The first thing that happens in a tap that counts. An await before it would lose the tap.
-    try { asked = outside.prompt({ publicKey: promptFor(use.challenge!, use.credential!, left), signal: stop.signal }); }
-    catch { return Promise.resolve(again("failed")); }
-    return new Promise(resolve => {
-      const end = (result: NotProven) => {
-        if (mine.prompt !== end) return;
-        mine.prompt = null;
-        stop.abort();
-        resolve(result);
-      };
-      const back = (why: Again) => {
-        if (mine.prompt !== end) return;
+  // --- The sign-in of the locked page ---
+
+  function renew() {
+    const mine = held;
+    if (!mine) return;
+    timers.clear(mine.timer);
+    mine.now = null;
+    mine.step = "asking";
+    const round = ++rounds;
+    void request(null).then(result => {
+      if (held !== mine || rounds !== round) return;
+      if ("refused" in result) {
+        mine.step = "refused";
+        mine.message = result.refused;
+      } else {
         mine.step = "ready";
-        mine.message = accountText[why];
-        end(again(why));
-        // It may have become too old while the prompt was open.
-        renew(mine);
-        tell();
-      };
-      mine.prompt = end;
-      mine.step = "proving";
-      mine.message = null;
-      asked.then(credential => {
-        // The dialog, its text or the connection is another one. That has been told already.
-        if (mine.prompt !== end) return;
-        const passkey = answerOf(credential);
-        if (!passkey) return back("failed");
-        mine.prompt = null;
-        send(mine, use, { passkey }, resolve);
-        tell();
-      }, (error: unknown) => back(fields(error).name === "NotAllowedError" ? "dismissed" : "failed"));
-      tell();
-    });
-  }
-  function enter(what: Wanted, field: { value: string }): Promise<Proven> {
-    const password = field.value;
-    field.value = "";
-    const found = usable(what, "password");
-    return new Promise(resolve => {
-      if ("result" in found) resolve(found);
-      // It would cost one of the five tries.
-      else if (!password) resolve(again("empty"));
-      else {
-        found.mine.message = null;
-        send(found.mine, found.use, { password }, resolve);
+        mine.now = result;
+        mine.timer = timers.set(() => { if (held === mine && mine.step === "ready") { renew(); tell(); } }, Math.max(1, result.forMs - accountTiming.earlyMs));
       }
       tell();
     });
   }
+  function letGo() {
+    if (!held) return;
+    timers.clear(held.timer);
+    held = null;
+    if (current?.text === null) drop(current, "dismissed");
+  }
+  const signIn: Account["signIn"] = {
+    open() {
+      if (held && held.step !== "refused") return;
+      held = { step: "asking", message: null, now: null, timer: undefined };
+      renew();
+      tell();
+    },
+    touch(password) {
+      const mine = held;
+      if (!mine?.now || mine.step !== "ready") return Promise.resolve(untouched("not_ready"));
+      const result = mine.now.touch(password) as Promise<SignedIn>;
+      mine.step = "proving";
+      mine.message = null;
+      tell();
+      return result.then(told => {
+        if (held === mine && told.status !== "proved") {
+          mine.message = told.message;
+          renew();
+          tell();
+        }
+        return told;
+      });
+    },
+    close() {
+      letGo();
+      tell();
+    }
+  };
 
   function signOut(): Promise<SignedOut> {
-    if (!here) return Promise.resolve(again("lost"));
+    if (!here) return Promise.resolve(untouched("lost"));
     // On a locked page it would end the connection.
-    if (!here.signedIn) return Promise.resolve(again("not_ready"));
-    if (open || desk?.prompt) return Promise.resolve(again("busy"));
-    const at = now(), said = here.line.say('{"type":"sign_out"}');
-    if (!said) return Promise.resolve(again("not_sent"));
-    return new Promise(resolve => begin({ kind: "sign_out", said, at, timer: undefined, tell: resolve }));
+    if (!here.signedIn) return Promise.resolve(untouched("not_signed_in"));
+    if (open || current?.prompt) return Promise.resolve(untouched("busy"));
+    const said = here.line.say('{"type":"sign_out"}');
+    if (!said) return Promise.resolve(untouched("not_sent"));
+    return new Promise(resolve => begin({ kind: "sign_out", said, timer: undefined, tell: resolve }));
   }
 
   // --- What the service says ---
 
   function onAccount(frame: AccountFrame, line: AccountLine) {
-    const { now: sent, epoch: told, state, expires, why, needs } = frame;
-    if (!Number.isFinite(sent) || !Number.isSafeInteger(told) || (told as number) <= 0 || !isMethod(needs)) return wrong();
-    const signedIn = state === "signed_in";
-    if (signedIn ? !Number.isFinite(expires) || why !== null
-      : state !== "locked" || expires !== null || !["no_proof", "expired", "clock"].includes(why as string)) return wrong();
-    const key = hexOf(line.hash);
+    const { now: sent, epoch: told, state: is, expires, why, needs, window } = frame;
+    if (!isTime(sent) || !isCount(told) || told === 0 || !isMethod(needs)) return wrong();
+    const time = (until: number) => clocks.wall() + until - sent, signedIn = is === "signed_in";
+    if (signedIn ? !isTime(expires) || why !== null
+      : is !== "locked" || expires !== null || !["no_proof", "expired", "clock"].includes(why as string)) return wrong();
+    const { until, count } = fields(window);
+    if (window !== null && (!isTime(until) || !isCount(count))) return wrong();
+    const key = hexOf(line.hash), fresh = here?.key !== key;
     // The old connection has ended without a word.
-    if (here && here.key !== key) lose(null);
-    here = { key, line, signedIn, needs };
-    epoch = told as number;
+    if (here && fresh) lose(null);
+    here = { key, line, signedIn };
+    epoch = told;
+    method = needs;
     if (signedIn) {
       signOutUnsaved = false;
-      standing = { at: "signed_in", until: clocks.wall() + (expires as number) - (sent as number), needs };
+      standing = { at: "signed_in", until: time(expires as number), needs, window: window === null ? null : { until: time(until as number), count: count as number } };
+      letGo();
     } else {
       safely(options.forget);
-      standing = { at: "locked", why: why as "no_proof" | "expired" | "clock", needs };
+      standing = { at: "locked", why: why as LockedWhy, needs };
+      if (current && current.text !== null) drop(current, "not_signed_in");
+      if (fresh && held) renew();
     }
-    // A sign-in that is not needed any more, or an action that needs one first.
-    if (desk && signedIn !== (desk.text !== null)) drop("ended");
     ask();
   }
   function onRefused({ body }: AccountFrame) {
     const { message } = fields(body);
     if (typeof message !== "string" || !open || open.kind === "sign_out") return wrong();
-    const request = answered() as Exclude<Open, { kind: "sign_out" }>, { desk: mine } = request;
-    const doubt = mine.text !== null && doubtful.has(operationOf(mine.text));
-    const text = doubt ? remoteText.uncertain : message;
-    if (request.kind === "begin") {
-      if (desk === mine) Object.assign(mine, { step: "refused", message: text } satisfies Partial<Desk>);
-    } else {
-      // The request is used up. The next try needs another one, and a tap of its own.
-      if (desk === mine) Object.assign(mine, { step: "asking", given: null, message: text } satisfies Partial<Desk>);
-      request.tell(doubt ? { result: "outcome", outcome: { status: "unknown", message: text } } : { result: "refused", message });
-    }
+    const was = answered() as Exclude<Open, { kind: "sign_out" }>, text = was.kind === "begin" ? was.ask.text : was.text;
+    // It is about this attempt. An earlier one of the same action may still have happened.
+    const doubt = text !== null && doubtful.has(operationOf(text));
+    if (was.kind === "begin") answer(was.ask, { refused: doubt ? remoteText.uncertain : message });
+    else if (text === null) was.tell({ status: "refused", message });
+    else was.tell(doubt ? { status: "unknown", message: remoteText.uncertain } : { status: "denied", code: "forbidden", message });
     ask();
   }
   // As submit() of the source reads the answer to an action without a proof.
@@ -477,17 +505,16 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
     return doubt && outcome.status === "denied" ? { status: "unknown", message: remoteText.uncertain } : outcome;
   }
   function onProven(frame: AccountFrame) {
-    if (open?.kind !== "prove" || frame.ref !== open.ref || (frame.type === "proved") !== (open.desk.text === null)) return wrong();
+    if (open?.kind !== "prove" || frame.ref !== open.ref || (frame.type === "proved") !== (open.text === null)) return wrong();
     if (frame.type === "outcome" && !Number.isInteger(frame.status)) return wrong();
-    const { desk: mine, tell: say } = answered() as Open & { kind: "prove" };
-    if (desk === mine) drop("ended");
-    if (mine.text === null) say({ result: "proved" });
+    const { text, tell: say } = answered() as Open & { kind: "prove" };
+    if (text === null) say({ status: "proved" });
     else {
-      const operation = operationOf(mine.text);
+      const operation = operationOf(text);
       const outcome = outcomeOf(frame.status as number, frame.body, doubtful.has(operation));
       if (outcome.status === "unknown") doubtful.add(operation);
       else doubtful.delete(operation);
-      say({ result: "outcome", outcome });
+      say(outcome);
     }
     ask();
   }
@@ -495,21 +522,24 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
   // The connection is over, with a goodbye or without one.
   function lose(reason: ByeReason | null) {
     here = null;
-    const why = reason && stays.includes(reason) ? "ended" : "lost";
-    const request = answered();
-    if (request?.kind === "sign_out") request.tell(reason ? again("ended") : { result: "not_confirmed", message: accountText.sign_out });
-    if (request?.kind === "prove") {
-      if (request.said.number === null) retry(request.desk, why, request.tell);
-      else unanswered(request, why, remoteText.cut);
+    const stay = reason !== null && stays.includes(reason), why = stay ? "ended" : "lost";
+    standing = reason ? { at: "ended", reason, stays: stay } : { at: "waiting" };
+    const was = answered();
+    if (was?.kind === "sign_out") was.tell(reason ? untouched("ended") : { status: "not_confirmed", message: accountText.sign_out });
+    if (was?.kind === "prove") {
+      if (was.said.number === null) was.tell(untouched(why));
+      else unanswered(was, why, remoteText.cut);
     }
-    if (why === "ended") drop(why);
-    if (desk && desk.step !== "too_large") {
-      timers.clear(timer);
-      const touched = desk.prompt;
-      Object.assign(desk, { step: "asking", given: null, ...touched && { message: accountText.lost } } satisfies Partial<Desk>);
-      touched?.(again("lost"));
+    if (stay) {
+      letGo();
+      drop(current, "ended");
+    // One that has no challenge yet waits for the next connection. The others were bound to this one.
+    } else if (current?.step === "asked") current.step = "waiting";
+    else if (current?.step !== "waiting") drop(current, "lost");
+    if (held?.step === "ready") {
+      timers.clear(held.timer);
+      renew();
     }
-    standing = reason ? { at: "ended", reason, stays: stays.includes(reason) } : { at: "waiting" };
   }
 
   return {
@@ -517,17 +547,26 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
       frame(frame, line) {
         // Nothing counts before the account of its own connection.
         if (frame.type !== "account" && here?.key !== hexOf(line.hash)) return wrong();
-        switch (frame.type) {
+        // The source does not hand on "window" yet, so its type does not name it.
+        switch (frame.type as string) {
           case "account": onAccount(frame, line); break;
           case "prove_with": onChallenge(frame); break;
           case "refused": onRefused(frame); break;
           case "proved": case "outcome": onProven(frame); break;
+          case "window": {
+            const { value, until } = frame;
+            if (open?.kind !== "prove" || open.text === null || !bytesOf(value) || !isTime(until)) return wrong();
+            safely(() => options.opened?.({ type: "window", value: value as string, until }));
+            break;
+          }
           case "signed_out": {
             if (open?.kind !== "sign_out" || typeof frame.saved !== "boolean") return wrong();
-            const request = answered() as Open & { kind: "sign_out" };
+            const was = answered() as Open & { kind: "sign_out" };
             signOutUnsaved = !frame.saved;
-            request.tell({ result: "signed_out", saved: frame.saved });
+            was.tell({ status: "signed_out", saved: frame.saved });
+            break;
           }
+          default: return wrong();
         }
         tell();
       },
@@ -544,22 +583,23 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
       lose(null);
       tell();
     },
-    current,
+    current: state,
     watch(call) {
       watchers.add(call);
-      safely(() => call(current()));
+      safely(() => call(state()));
       return () => { watchers.delete(call); };
     },
-    prepare, touch, enter,
-    release() {
-      drop("dismissed");
-      tell();
+    proof: {
+      method: () => method,
+      prepare: intent => request(textOf(intent)) as Promise<Request<Outcome | Untouched> | Unready>
     },
-    signOut,
+    signIn, signOut,
+    endWindow: () => here !== null && here.signedIn && here.line.say('{"type":"end_window"}') !== null,
     close() {
       watchers.clear();
-      lose("shutdown");
-      drop("ended");
+      letGo();
+      lose(null);
+      drop(current, "ended");
     }
   };
 }
