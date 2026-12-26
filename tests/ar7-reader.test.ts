@@ -113,6 +113,15 @@ test("only a few children run at once, some jobs wait and more are refused", slo
   assert.deepEqual((await Promise.all(Array.from({ length: 20 }, () => reader.look(look)))).map(code), Array(20).fill("ok"));
 });
 
+test("each job gives its place back, also when nobody waits for it", slow, async t => {
+  const { reader, disk, game } = setup(t), rock = join(game, "rock.txt"), file = decided(disk(), rock, game);
+  for (let at = 0; at < childLimits.atOnce + 2; at++) {
+    const over = () => new Promise<{ ok: false; code: string }>(done => setTimeout(() => done({ ok: false, code: "no place" }), 5_000).unref());
+    assert.equal(code(await Promise.race([reader.look({ kind: "file", path: rock }), over()])), "ok");
+    assert.equal(code(await Promise.race([reader.read([file], () => {}), over()])), "ok");
+  }
+});
+
 test("long transfers do not keep a look waiting", slow, async t => {
   const { reader, disk, game } = setup(t), rock = join(game, "rock.txt"), stop = new AbortController();
   let taken = 0;

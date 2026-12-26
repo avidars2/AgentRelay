@@ -12,7 +12,7 @@
 //   7. reading from this open file only, and looking at it again at the end
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
-import { basename, dirname, join, parse } from "node:path";
+import { basename, join, parse } from "node:path";
 import { transferLimits, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
 import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile, type Survey } from "./contract.js";
 import { badName, leftOut, sameName } from "./names.js";
@@ -88,12 +88,12 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const lookHere = (name: string, full: string) => { const stats = lstatSync("./" + name, { bigint: true }); return hooks.stat?.(stats, full) ?? stats; };
   const standing = () => { process.chdir("."); return process.cwd(); };
   const changed = () => Object.assign(new Error("A folder changed"), { code: "ESTALE" });
-  // mark: the number that the folder had when it was looked at. It was there then. So one that is
-  // gone now was changed, and "missing" would tell what a link in its place leads to.
+  // It was looked at a moment ago. So whatever stops the step counts as a change. The real reason would
+  // tell what a link in its place leads to. A folder that is really locked says "changed" too.
+  const goTo = (path: string) => { try { process.chdir(path); } catch { throw changed(); } };
+  // mark: the number that the folder had when it was looked at.
   function enter(name: string, full: string, mark: string) {
-    try { process.chdir("./" + name); } catch (error) {
-      throw codeOf(error) === "missing" || (error as NodeJS.ErrnoException).code === "ELOOP" ? changed() : error;
-    }
+    goTo("./" + name);
     if (number(lookHere("", full)) !== mark) throw changed();
   }
 
@@ -123,8 +123,9 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       if (last && !last.folder) return "missing";
       if (last) { enter(last.name, at, last.mark); here = last.mark; last = null; }
       if (name === "..") {
-        at = dirname(at);
         process.chdir("..");
+        // From the system, because the folder can have been moved to another place meanwhile.
+        at = standing();
         here = number(lookHere("", at));
         continue;
       }
@@ -205,7 +206,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   // that the folder had when it was found. Null: it is not that one, or it changed meanwhile.
   function standIn<T>(path: string, mark: string, each: (name: string, stats: () => BigIntStats) => T | undefined): T | null | undefined {
     hooks.folder?.(path);
-    process.chdir(path);
+    goTo(path);
     const before = lookHere("", path);
     if (process.cwd() !== path || number(before) !== mark) return null;
     const open = opendirSync(".");
@@ -342,7 +343,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     if (closedText(path)) return refusal("closed");
     try {
       if (real(path) !== path) return refusal("changed");
-      const seen = found(path);
+      const seen = attempt(() => found(path)) ?? "changed";
       if (typeof seen === "string") return refusal(seen);
       let device = null;
       if (within !== null) {

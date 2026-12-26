@@ -58,6 +58,12 @@ export const isIn = (path: string, folder: string, system: System) => looselyIn(
 // Directly in a home folder, everything that starts with a dot is closed.
 export const hidden = (name: string) => name.startsWith(".");
 
+// Whether this is a home, or the folder of all homes, on another drive of a Mac, or lies in such a home.
+function awayHome(names: string[], system: System): "home" | "in" | null {
+  if (system !== "darwin" || names.length < 3 || loose(names[0]!) !== "volumes" || loose(names[2]!) !== "users") return null;
+  return names.length > 4 ? "in" : "home";
+}
+
 // Step 2. Whether a path is in a closed place, by its text alone. disk.ts compares the
 // numbers of the folders as well, because one folder can have several names.
 export function isClosed(path: string, places: Places): boolean {
@@ -69,6 +75,8 @@ export function isClosed(path: string, places: Places): boolean {
   const around = (folder: string) => inHome && systemFolders[system].includes(folder) && isIn(places.home, folder, system);
   if (places.closed.some(folder => looselyIn(parts, partsOf(folder, system)) && !around(folder))) return true;
   if (inHome) return hidden(parts[home.length] ?? "") || system === "win32" && loose(parts[home.length] ?? "").startsWith("ntuser.dat");
+  // A copy of a home on another drive of a Mac.
+  if (awayHome(names, system) === "in" && (hidden(names[4]!) || loose(names[4]!) === "library")) return true;
   // The homes on another drive of Windows.
   if (system === "win32" && names.length > 1 && loose(names[0]!) === "users") return true;
   // The folder of all homes itself is no home. tooWide() is for that one.
@@ -83,7 +91,7 @@ export function isClosed(path: string, places: Places): boolean {
 // only the disk can tell.
 export function tooWide(folder: string, places: Places, volume: boolean): boolean {
   const { system } = places, parts = partsOf(folder, system);
-  return volume || parts.length === 1 || system === "darwin" && parts.length === 2 && loose(parts[1]!) === "volumes" ||
+  return volume || parts.length === 1 || system === "darwin" && parts.length === 2 && loose(parts[1]!) === "volumes" || awayHome(parts.slice(1), system) === "home" ||
     [places.home, ...places.homes].some(home => looselyIn(partsOf(home, system), parts));
 }
 
