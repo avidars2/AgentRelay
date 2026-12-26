@@ -112,6 +112,9 @@ function Form(props: Props & { close: () => void }) {
   const fields = useRef<HTMLFieldSetElement>(null);
   // The request whose prompt is open, or whose answer is on its way.
   const touching = useRef<Ready>(null);
+  // The password stands only in its field. React knows no more than whether something is typed.
+  const secret = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -138,8 +141,21 @@ function Form(props: Props & { close: () => void }) {
   // Something else holds now than what stands here. A touch for it would be in vain.
   const overtaken = !!proof && !sending && !locked && (isOvertaken(body!, seen, view) || (outcome?.status === "denied" && saysChanged(outcome.message)));
   const asked = useProof(proof && ready && !sending && !locked && !overtaken ? body : null, seen);
+  // A new field is empty.
+  const byPassword = !!proof && !locked && asked.method === "password";
+  useEffect(() => setTyped(false), [byPassword]);
+  // Takes it out of the field, which is empty then whatever comes of the attempt.
+  function password() {
+    const field = secret.current;
+    if (!field) return undefined;
+    const { value } = field;
+    field.value = "";
+    setTyped(false);
+    return value;
+  }
   async function run() {
     if (!body || !ready || sending || locked || !gate.available || overtaken) return;
+    if (secret.current && !secret.current.value) return;
     // Before anything else, because the prompt of the device opens only directly in the tap.
     const request = proof ? asked.take() : null;
     if (proof && !request) {
@@ -148,13 +164,13 @@ function Form(props: Props & { close: () => void }) {
     }
     props.onStart?.();
     touching.current = request;
-    const answer = request ? request.touch() : props.again ? retry(props.again) : submit(body);
+    const answer = request ? request.touch(password()) : props.again ? retry(props.again) : submit(body);
     if (request) {
       setMissed(undefined);
       setOutcome(undefined);
       setProving(true);
       // A field that goes off would lose the focus to nowhere.
-      if (fields.current?.contains(document.activeElement)) fields.current.form?.querySelector<HTMLElement>("[type=submit]")?.focus();
+      if (fields.current?.contains(document.activeElement) || secret.current === document.activeElement) fields.current?.form?.querySelector<HTMLElement>("[type=submit]")?.focus();
     }
     setSending(true);
     const result = await answer;
@@ -209,6 +225,8 @@ function Form(props: Props & { close: () => void }) {
       {/* In words, because a touch screen shows no title of a button. */}
       {view.remote && !locked && !gate.available && <p role="status" className="callout" data-tone="warn">{gate.reason}</p>}
       {proof && !locked && <p role="status" className="needs-proof">{proofText(proof, asked.method)}</p>}
+      {byPassword && <Field label="Your password">
+        <input ref={secret} type="password" autoComplete="new-password" disabled={sending} onChange={event => setTyped(event.target.value !== "")} /></Field>}
       {overtaken && !outcome && <div role="status" className="callout" data-tone="warn">
         {props.again ? <><strong>Something changed since you sent this.</strong> It may be that it was done. Look at the current state. The
           same request cannot be proved any more.</> : <><strong>Something changed while this was open.</strong> Look at
@@ -236,8 +254,9 @@ function Form(props: Props & { close: () => void }) {
         gate={!gate.available ? gate : !ready ? { available: false, reason: "Complete the required fields first." }
           : overtaken ? { available: false, reason: props.again ? "Something changed since you sent this." : "Something changed. Review the latest state first." }
           : proof && !sending && asked.refused !== null ? { available: false, reason: "This cannot be proved now." }
-          : proof && !sending && !asked.ready ? { available: false, reason: "One moment. The request for your proof is on its way." } : undefined}>
-        {sending ? proof ? `Waiting for ${proofName(asked.method)}` : "Waiting for confirmation" : typeof confirm === "function" ? confirm(seen) : confirm}</Button>}
+          : proof && !sending && !asked.ready ? { available: false, reason: "One moment. The request for your proof is on its way." }
+          : proof && !sending && byPassword && !typed ? { available: false, reason: "Type your password first." } : undefined}>
+        {sending ? proof && !byPassword ? `Waiting for ${proofName(asked.method)}` : "Waiting for confirmation" : typeof confirm === "function" ? confirm(seen) : confirm}</Button>}
     </div>
   </form>;
 }

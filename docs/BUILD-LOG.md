@@ -2802,3 +2802,27 @@ Not run: Web Crypto, the storage and the passkey prompt of a real browser, Safar
 the storage, the passkey and the relay are doubles. The service's end of the channel and its enrolments are the real ones.
 
 Next permitted step: the merge into `epic/ar11`, then 6c with the screens.
+
+## 2026-12-26 · AR11.4 step 6d: the touch in the dialogs of a remote page
+
+Scope: today's dialog asks for a real proof on the page of a relay, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49).
+
+- The page of a relay gets its account when it is opened. The local page has none, and the preview keeps its double.
+- In a browser without a passkey the dialog has a password field. The password stands only in that field and leaves it
+  with the attempt, before any answer.
+- `source.ts` and the account share one memory of attempts. An action that left without an answer in one way is not told
+  as "not done" when the other way is refused. An answer that comes too late to be shown takes nothing out of it.
+- The operator's own retry goes under the same name. Nothing repeats an action by itself.
+- The whole page is tested with the real dialog, source and account: what the passkey signs is what stands in the dialog,
+  and another text, a closed dialog or a new connection ends the request.
+
+A passkey is refused in words until the record of the enrolment holds the id of the browser (step 6b). The screens for the
+locked page and the sign-out come with step 6c.
+
+Checks: both typechecks pass, 2,343 of 2,343 root tests, 1,400 of 1,400 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 22 planted faults were each caught. The first full run failed on the rule about who may name the
+sealed channel, because the new test did. The test was changed and the rule stayed.
+
+Not run: a prompt of a real browser, a password manager, Safari, a phone, and the assembled program.
+
+Next permitted step: the review of this step.

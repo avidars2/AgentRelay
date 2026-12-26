@@ -8,6 +8,10 @@ type Bytes = Uint8Array<ArrayBuffer>;
 // The service takes an action of a relay only under such a name. The one place that makes it, for a proof, for
 // an action without one and for each retry, because another name is another action.
 export const relayId = (operationId: string) => operationId.startsWith("relay:") ? operationId : `relay:${operationId}`;
+// Each action with an attempt that is open or may have happened, by that name. One memory for the attempts with
+// a proof and those without, because a refusal of one says nothing about the other. marked: one may have
+// happened, or a second one began. Only the service's own answer to the action takes a marked one out.
+export type Attempts = Map<string, { marked: boolean }>;
 // The text of an action, as it is sent, hashed and carried out. Two actions are the same only when
 // their texts are, so whoever shows one keeps its object as it is.
 export function textOf(intent: Intent): string {
