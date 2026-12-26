@@ -13,7 +13,9 @@ import { touches, type System } from "./places.js";
 // its machine, so another key there is another reader.
 export type Reader = { session: string; key: string; machine: string };
 // file: the number that the disk has for it, for a second name of the same file.
-export type Place = { given: string; real: string; file: string; outside: OutsideReason | null; bytes: number; modified: number };
+// secrets: whether its secret check was on when he was asked, or at the wish when nobody was. The start never checks less.
+// It stays in this table. No chat, page or other computer gets it.
+export type Place = { given: string; real: string; file: string; outside: OutsideReason | null; bytes: number; modified: number; secrets: boolean };
 export type RequestFacts = {
   to: Reader; role: Role; kind: TransferKind; places: Place[];
   // The fingerprint of M14. It names each file in its state, and not where they lie.
@@ -64,12 +66,13 @@ export function openRequests(db: DatabaseSync, system: System) {
         .run(id, session, state, version, under, at, asked, ends, JSON.stringify(facts));
     },
     // Only from the state that was judged. False when somebody was faster.
-    move(from: StoredRequest, to: { state: RequestState; at: number; under?: Tier; ends?: number; notice?: TransferNotice | null }): boolean {
-      const over = !(live as readonly string[]).includes(to.state);
+    move(from: StoredRequest, to: { state: RequestState; at: number; under?: Tier; ends?: number; notice?: TransferNotice | null; places?: Place[] }): boolean {
+      const over = !(live as readonly string[]).includes(to.state), places = to.places ? JSON.stringify(to.places) : null;
       return Number(db.prepare(`UPDATE dash_transfer_requests SET state=?, version=version+1, under=?, ends=?, over=?, notice=coalesce(?,notice), told=CASE WHEN ? IS NULL THEN told ELSE 0 END,
-        asked=CASE WHEN ?='open' THEN coalesce(asked,?) ELSE asked END WHERE id=? AND state=? AND version=?`)
+        asked=CASE WHEN ?='open' THEN coalesce(asked,?) ELSE asked END,
+        facts=CASE WHEN ? IS NULL THEN facts ELSE json_set(facts,'$.places',json(?)) END WHERE id=? AND state=? AND version=?`)
         .run(to.state, to.under ?? from.under, to.ends ?? from.ends, over ? to.at : null, to.notice ?? null, to.notice ?? null,
-          to.state, to.at, from.id, from.state, from.version).changes) === 1;
+          to.state, to.at, places, places, from.id, from.state, from.version).changes) === 1;
     },
     // Null when one more question of this chat may be asked.
     full(session: string, now: number): "too_many_open" | "too_many_asked" | null {

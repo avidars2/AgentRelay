@@ -874,3 +874,130 @@ test("a file that was outside at the yes keeps its secret check", long, async t 
     assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [false]);
   }
 });
+
+test("a check that was on at the question stays on for the transfer", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt"), folder = { kind: "folder", path: f.game };
+  const checks = () => f.sent.at(-1)!.files.map(file => file.secrets), version = (id: string) => f.desk.view().approvedFolders.find(entry => entry.id === id)!.version;
+  const turn = (id: string, on: boolean) => assert.equal(f.desk.actions.setSecrets(id, version(id), on, f.now), null);
+  const entry = await f.approve(f.game);
+  f.control.tier = "A";
+  for (const what of [rock, { kind: "files", paths: [rock] }, folder]) {
+    // On at the question, off before the yes, and the service starts again in between.
+    turn(entry, true);
+    const id = await question(f, what);
+    turn(entry, false);
+    f.restart();
+    assert.equal(await f.allow(id), "started");
+    assert.deepEqual(checks(), [true]);
+    // The same after the yes.
+    turn(entry, true);
+    f.control.ready = false;
+    const late = await question(f, what);
+    assert.equal(await f.allow(late), "waiting");
+    turn(entry, false);
+    f.restart();
+    f.control.ready = true;
+    assert.equal(await f.desk.begin(late), "started");
+    assert.deepEqual(checks(), [true]);
+    // Off at the question and on before the start.
+    const off = await question(f, what);
+    turn(entry, true);
+    assert.equal(await f.allow(off), "started");
+    assert.deepEqual(checks(), [true]);
+    // Off all the time is his own choice.
+    turn(entry, false);
+    assert.equal(await f.allow(await question(f, what)), "started");
+    assert.deepEqual(checks(), [false]);
+    // The entry that had it on is removed before the yes. The other one still holds the file.
+    const second = await f.approve(f.game, only("builder"));
+    const removed = await question(f, what);
+    assert.equal(f.desk.actions.remove(second), null);
+    assert.equal(await f.allow(removed), "started");
+    assert.deepEqual(checks(), [true]);
+    f.pass(61 * minute);
+  }
+});
+
+test("a wish that becomes a question later keeps the check of that moment", long, async t => {
+  const f = world(t), entry = await f.approve(f.game, every, false);
+  f.control.ready = false;
+  const { id } = await f.ask(f.sable, join(f.game, "rock.txt")) as { id: string };
+  assert.equal(f.desk.actions.setSecrets(entry, 2, true, f.now), null);
+  f.control.tier = "A";
+  f.desk.review();
+  assert.deepEqual(f.questions().map(row => row.id), [id]);
+  assert.equal(f.desk.actions.setSecrets(entry, 3, false, f.now), null);
+  f.control.ready = true;
+  assert.equal(await f.allow(id), "started");
+  assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [true]);
+});
+
+test("a question that comes and is answered during the last look keeps its check", long, async t => {
+  const f = world(t);
+  await f.approve(f.game, every, false);
+  f.control.ready = false;
+  const { id } = await f.ask(f.sable, join(f.game, "rock.txt")) as { id: string };
+  f.control.ready = true;
+  let once = false;
+  f.swapped.look = async answer => {
+    if (once) return answer;
+    once = true;
+    // A second entry has its check on while the question is asked, and is gone before the yes.
+    f.db.prepare("INSERT INTO dash_approved_folders VALUES ('in',?,?,1,1,?,?,NULL)").run(f.game, JSON.stringify(only("builder")), f.now, f.now);
+    f.control.tier = "A";
+    f.desk.review();
+    assert.equal(f.desk.actions.remove("in"), null);
+    f.db.exec("BEGIN IMMEDIATE");
+    const done = f.desk.actions.allow(id, f.questions()[0]!.version, null, f.now);
+    f.db.exec("COMMIT");
+    assert.ok(!("words" in done));
+    return answer;
+  };
+  assert.equal(await f.desk.begin(id), "started");
+  assert.equal(once, true);
+  assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [true]);
+});
+
+test("a chat can neither set nor read whether a check was on", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt");
+  await f.approve(f.game);
+  f.control.tier = "A";
+  for (const more of [{ secrets: false }, { places: [{ secrets: false }] }]) assert.equal(state(await f.ask(f.sable, { kind: "file", path: rock, ...more })), "invalid");
+  const asked = await f.ask(f.sable, rock) as { id: string };
+  assert.deepEqual(asked, { ok: true, id: asked.id, state: "asked" });
+  // The same wish again, and what the page and the other computer get before the yes.
+  assert.deepEqual(await f.ask(f.sable, rock), asked);
+  assert.deepEqual(Object.keys(f.questions()[0]!.places[0]!).sort(), ["bytes", "given", "modifiedAt", "outside", "path"]);
+  assert.ok(!("secrets" in f.questions()[0]!));
+  assert.deepEqual(f.offers, [{ files: 1, bytes: 6 }]);
+  assert.equal(await f.allow(asked.id), "started");
+  assert.deepEqual(f.told, [[f.sable, transferNotices.allowed]]);
+});
+
+test("the check after the yes is kept for each file by itself", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt"), path = f.put("users/me/work/art/notes.txt", `key ${madeUpToken}`), art = join(f.home, "work", "art");
+  const game = await f.approve(f.game, every, false);
+  f.control.ready = false;
+  const id = await question(f, { kind: "files", paths: [rock, path] });
+  assert.equal(await f.allow(id), "waiting");
+  // Now an entry with its check off holds the second one too.
+  await f.approve(art, every, false);
+  f.control.ready = true;
+  assert.equal(await f.desk.begin(id), "started");
+  assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [false, true]);
+  const pieces: number[] = [], read = await f.read(f.sent.at(-1)!.files, (_, at) => { pieces.push(at); });
+  assert.deepEqual([read.ok ? "ok" : read.code, pieces], ["secret", [0]]);
+  // One entry with the check on and one with it off do not hold each other back.
+  assert.equal(f.desk.actions.setSecrets(game, 2, true, f.now), null);
+  assert.equal(state(await f.ask(f.sable, { kind: "files", paths: [rock, path] })), "started");
+  assert.deepEqual(f.sent.at(-1)!.files.map(file => file.secrets), [true, false]);
+});
+
+test("a file in a refused folder gets one answer whether it is there or not", long, async t => {
+  const f = world(t), folder = join(f.home, "work", "art"), there = outside(f);
+  f.refuse(await question(f, { kind: "folder", path: folder }));
+  const looks = f.looks;
+  for (const path of [there, join(folder, "nothing")]) for (const what of [path, { kind: "folder", path }, { kind: "files", paths: [path] }])
+    assert.deepEqual(await f.ask(f.sable, what), { ok: false, code: "refused_before", words: askRefusals.refused_before });
+  assert.equal(f.looks, looks);
+});
