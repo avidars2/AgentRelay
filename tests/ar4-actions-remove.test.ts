@@ -13,6 +13,7 @@ import { chat, opId, route, settle } from "./ar12-text-kit.js";
 import { markBoth, unmark } from "./ar12-own-kit.js";
 import { across, joins, admits, listed } from "./ar12-machines-kit.js";
 import { boards, does } from "./ar12-own-tasks-kit.js";
+import { grant, mallory, marked } from "./ar12-own-liar-kit.js";
 
 type Service = Awaited<ReturnType<typeof assembled>>;
 const slow = { timeout: 60_000 };
@@ -389,6 +390,75 @@ test("removing the old agent of a chat that has another working session here lea
   // Refused would keep its home from telling anything about the new session.
   assert.deepEqual(rows(host).get("dash_own_chats")!.map(row => JSON.parse(row)).filter(row => row.refused), []);
   void heron;
+});
+
+// Mallory of his other computer has an old agent here that owns a task, and a second one, because
+// its home left it out once and named it again. again() is home that extends the same working session.
+async function twice(t: TestContext) {
+  const { f, line } = await marked(t);
+  const fable = await chat(f), sable = await chat(f);
+  const fableId = await f.start(fable, "Fable", "orchestrator");
+  await f.start(sable, "Sable", "builder");
+  const id = await f.delivered();
+  sable.raw({ op: "accept", id, version: f.row(id).version, opId: "take" });
+  await until(() => f.row(id).phase === "accepted", "the task to be taken");
+  await line.does({ grants: [grant(mallory)] });
+  const oldId = f.agent("Mallory").id;
+  put(f, `UPDATE task_history SET snapshot=json_set(snapshot, '$.owner', '${oldId}') WHERE task_id='${id}'`);
+  await line.does({ grants: [] });
+  assert.equal(f.agent("Mallory").session, null);
+  await fable.leave();
+  confirmed(await f.submit({ kind: "revoke", agentId: fableId }));
+  await line.does({ grants: [grant(mallory)] });
+  const mine = () => f.view().agents.filter(item => item.name === "Mallory");
+  assert.equal(f.row(id).owner, oldId);
+  assert.equal(mine().length, 2);
+  return { f, line, id, oldId, secondId: mine().find(item => item.id !== oldId)!.id, mine,
+    ends: () => line.does({ grants: [grant(mallory, { left: 0 })] }), again: () => line.does({ grants: [grant(mallory, { left: 2 * hour })] }) };
+}
+const refusals = (f: Service) => rows(f).get("dash_own_chats")!.map(row => JSON.parse(row)).filter(row => row.refused);
+
+test("a removed chat stays out when its home extends a second session that was over and not on the list", slow, async t => {
+  const { f, line, oldId, mine, ends, again } = await twice(t);
+  await ends();
+  assert.deepEqual(mine().map(item => item.id), [oldId]);
+  confirmed(await remove(f, oldId));
+  assert.deepEqual(mine(), []);
+  await again();
+  assert.deepEqual(mine(), []);
+  // Also after it was left out once more. A new working session there is a new decision.
+  await line.does({ grants: [] });
+  await again();
+  assert.deepEqual(mine(), []);
+  await line.does({ grants: [grant("cc".repeat(16))] });
+  assert.equal(mine().length, 1);
+});
+
+test("a second session that runs is left alone by the removal, and its home still extends it", slow, async t => {
+  const { f, oldId, secondId, mine, ends, again } = await twice(t);
+  confirmed(await remove(f, oldId));
+  assert.deepEqual(refusals(f), []);
+  assert.deepEqual(mine().map(item => item.id), [secondId]);
+  await ends();
+  await again();
+  assert.deepEqual(mine().map(item => [item.id, item.session!.expires! > f.view().now]), [[secondId, true]]);
+});
+
+test("a revoke of a chat with two agents here decides as before, for the one that has the session", slow, async t => {
+  const { f, oldId, secondId, mine, ends, again } = await twice(t);
+  // The old one has nothing to revoke, whether the second one runs or is over.
+  await keeps(f, () => f.submit({ kind: "revoke", agentId: oldId }), "unknown_target", /./);
+  await ends();
+  await keeps(f, () => f.submit({ kind: "revoke", agentId: oldId }), "unknown_target", /./);
+  assert.deepEqual(refusals(f), []);
+  await again();
+  assert.equal(mine().length, 2);
+  // The session itself, once it is over. It has left the list, and it stays out.
+  await ends();
+  confirmed(await f.submit({ kind: "revoke", agentId: secondId }));
+  assert.equal(refusals(f).length, 1);
+  await again();
+  assert.deepEqual(mine().map(item => item.id), [oldId]);
 });
 
 test("without the parts that know connections and messages nothing can be removed", async t => {

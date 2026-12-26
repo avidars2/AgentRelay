@@ -1,7 +1,8 @@
 // Takes an old chat off the list. The list keeps a chat while something holds it, see
 // overview() in task-service.ts. So this ends what holds it, and the rule drops the chat.
-// Nothing is deleted: its messages, its closed tasks and what it did stay, and so do
-// its key, its limits and its counts, which a chat that comes back must not shed.
+// Nothing is deleted: its messages, its closed tasks and what it did stay. So does its key,
+// so a chat that comes back cannot check its own work. Its tier and its limit on wake-ups
+// are chosen again at the new start, as after a revoke.
 import { roles } from "../../../dashboard/src/contracts.js";
 import { closedNote, mostClosed, removal } from "../../../dashboard/src/shared/removal.js";
 import { runs } from "../../../dashboard/src/shared/session-end.js";
