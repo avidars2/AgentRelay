@@ -6,7 +6,7 @@ import { Button, Field } from "../components/ui";
 import type { EnrolStep, RemotePage, RemoteScreen } from "../shared/remote-page";
 import type { Gone } from "./gate";
 import { reloadPage } from "./reload";
-import { endedWords, enrolWords, failures, linkHint, lockedWords, maybeReplaced, notAddedTitle, signOutUnsaved, type Words } from "./remote-words";
+import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, signOutUnsaved, type Words } from "./remote-words";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 const wait = (reason: string) => ({ available: false as const, reason });
@@ -14,17 +14,17 @@ const wait = (reason: string) => ({ available: false as const, reason });
 // Another one of these is another screen, and it gets the focus.
 const nameOf = (screen: RemoteScreen) => screen.at === "enrol" ? `${screen.now.step} ${"again" in screen.now && screen.now.again} ${"replaces" in screen.now && screen.now.replaces}`
   : `${screen.at} ${"why" in screen ? screen.why : screen.reason}`;
-function wordsOf(screen: RemoteScreen, reason: string | undefined): Words {
+function wordsOf(screen: RemoteScreen): Words {
   switch (screen.at) {
     case "enrol": return enrolWords(screen.now);
-    case "not_added": return { title: notAddedTitle[screen.why], text: [reason ?? "Make a link at the machine. Then open it here, or paste it."] };
+    case "not_added": return { title: notAddedTitle[screen.why], text: [notAddedText[screen.why]] };
     case "locked": return lockedWords(screen);
     case "ended": return endedWords[screen.reason];
   }
 }
 
-export function RemoteGate({ page, screen, reason, gone, theme }: { page: RemotePage; screen: RemoteScreen; reason: string | undefined; gone: Gone | undefined; theme: string }) {
-  const words = wordsOf(screen, reason), name = nameOf(screen), id = useId();
+export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; screen: RemoteScreen; gone: Gone | undefined; theme: string }) {
+  const words = wordsOf(screen), name = nameOf(screen), id = useId();
   const main = useRef<HTMLElement>(null), shown = useRef<string>(null);
   useEffect(() => { document.title = `${words.title} · AgentRelay`; }, [words.title]);
   // The title and the text are read out, and the keyboard goes on from the top of the new screen.
@@ -46,6 +46,7 @@ export function RemoteGate({ page, screen, reason, gone, theme }: { page: Remote
         {screen.at !== "enrol" && gone?.texts && <p>Texts that you had not sent are gone.</p>}
         {screen.at !== "enrol" && gone?.actions && <p>An action that you sent had no answer. It may have happened. Check it at the machine.</p>}
       </div>
+      {screen.at === "enrol" && screen.dropped && screen.now.step !== "failed" && <p role="alert" className="callout" data-tone="warn">{linkDropped}</p>}
       {screen.at === "enrol" ? <Enrolment key={name} page={page} now={screen.now} back={screen.back} />
         : screen.at === "locked" ? <SignIn page={page} screen={screen} />
         : screen.at === "not_added" ? <>
@@ -147,6 +148,12 @@ function SignIn({ page, screen }: { page: RemotePage; screen: Locked }) {
     signIn.open();
     return () => signIn.close();
   }, [signIn]);
+  // He starts anew after that, so nothing that he typed waits in the field.
+  useEffect(() => {
+    if (step !== "refused" || !field.current) return;
+    field.current.value = "";
+    setTyped(false);
+  }, [step]);
   function send(event: FormEvent) {
     event.preventDefault();
     if (step !== "ready") return;

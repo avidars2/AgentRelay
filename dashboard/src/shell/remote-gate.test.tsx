@@ -1,10 +1,11 @@
 // Every screen of the remote page through the double of the preview: words, focus and title.
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createPreview } from "../preview";
 import { screens } from "../preview/remote-page";
 import { App } from "./app";
+import { RemoteGate } from "./remote-gate";
 import { failures } from "./remote-words";
 
 beforeEach(() => { location.hash = "#/B/overview"; });
@@ -30,7 +31,7 @@ test("every screen has a title of its own and a sentence, gets the focus and nam
     expect(main).toHaveAccessibleName(title);
     expect(document.title).toBe(`${title} · AgentRelay`);
     expect(main.querySelector("p")!.textContent!.length, name).toBeGreaterThan(20);
-    expect(main.textContent, name).not.toMatch(/undefined|null|\blinked\b|computer/);
+    expect(main.textContent, name).not.toMatch(/undefined|null|\blinked\b|computer|enrol/i);
     // Nothing of the workspace stands beside it.
     expect(document.body, name).not.toHaveTextContent("River Studio");
   }
@@ -66,4 +67,32 @@ test("only a failure that a new link can help offers the field", async () => {
     expect(screen.queryByLabelText(/^The link from the machine/) !== null, why).toBe(link);
   }
   expect(Object.entries(failures).filter(([, { link }]) => !link).map(([why]) => why)).toEqual(["framed", "too_old", "tags"]);
+});
+
+test("each of these says what happened and what is left to do", async () => {
+  const page = start("?remote&screen=not-added")!;
+  await screen.findByRole("heading", { level: 1 });
+  const says: [string, ...string[]][] = [
+    ["Revoked", "It has ended for all your remote browsers.", "The machine shows whether this is saved.", "It comes back only at the machine."],
+    ["Failed, not_saved", "this browser could not keep its key. So it does not get in.", "If this browser is there, remove it."],
+    ["Failed, no_passkey", "Then make a new link at the machine."],
+    ["Failed, added before", "If this browser had been added before, that may not work any more."]
+  ];
+  for (const [name, ...texts] of says) {
+    act(() => page.double!.show(name));
+    for (const text of texts) expect(screen.getByRole("main"), name).toHaveTextContent(text);
+  }
+  // Without anything behind it there was no entry from before.
+  act(() => page.double!.show("Failed, not_saved"));
+  expect(screen.getByRole("main")).not.toHaveTextContent("had been added before");
+});
+
+test("a pasted link that is not taken leaves the field and is told as dropped", () => {
+  const { page } = createPreview(location.hash, "?remote&screen=not-added");
+  render(<RemoteGate page={{ ...page!, enrol: { ...page!.enrol, take: () => false } }} screen={{ at: "not_added", why: "none" }} gone={undefined} theme="theme-plain" />);
+  const field = screen.getByLabelText(/^The link from the machine/);
+  fireEvent.change(field, { target: { value: "https://agents.example.com/#enrol=x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Use this link" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Another link is in use, so this one was dropped.");
+  expect(field).toHaveValue("");
 });

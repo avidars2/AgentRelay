@@ -1,6 +1,7 @@
 // What the page of a remote browser says instead of the workspace, in one place. "Add" is the act, and
 // "link" is only the one-time link.
 import type { EnrolFailure, EnrolStep, RemoteScreen } from "../shared/remote-page";
+export { signOutUnsaved } from "../shared/remote-page";
 
 export type Words = { title: string; text: readonly string[] };
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
@@ -21,7 +22,7 @@ export const failures: Record<EnrolFailure, { text: string; link: boolean }> = {
   unreachable: { text: `The link was not taken. It may be too old or used already, or the machine is off or not connected. ${newLink}`, link: true },
   lost: { text: `The connection broke. This link cannot be used again. ${newLink}`, link: true },
   late: { text: `This waited for longer than two minutes, so it ended. ${newLink}`, link: true },
-  no_passkey: { text: "This browser cannot make a passkey that works here, and no password is set at the machine. Use another browser, or set a password at the machine first.", link: true },
+  no_passkey: { text: "This browser cannot make a passkey that works here, and no password is set at the machine. Use another browser, or set a password at the machine first. Then make a new link at the machine.", link: true },
   left: { text: `You stopped it. The link cannot be used again. ${newLink}`, link: true },
   not_saved: { text: "The machine has added this browser, but this browser could not keep its key. So it does not get in.", link: true },
   mismatch: { text: `The machine sent something that does not fit, so this page ended it. Reload the page. ${newLink}`, link: true },
@@ -59,6 +60,13 @@ export const notAddedTitle = {
   none: "This browser has not been added yet", unreadable: "The entry of this browser cannot be read", elsewhere: "This browser was added for another workspace"
 } as const;
 
+export const notAddedText = {
+  none: "Make a link at the machine, then open it here or paste it. If you had added this browser before, it has forgotten that. Safari does so after seven days without a visit.",
+  unreadable: "This browser keeps an entry that cannot be read, so it makes no connection. Reload the page. If that does not help, make a new link at the machine.",
+  elsewhere: "This page belongs to another workspace than the entry of this browser, so it makes no connection. To add this browser here, make a link at the machine of this workspace."
+} as const;
+export const linkDropped = "Another link was opened here and was dropped, because this one is in use. If you want the other one, cancel first and then open it again.";
+
 export function lockedWords({ why, needs }: Pick<Locked, "why" | "needs">): Words {
   const how = needs === "passkey" ? "Sign in with your passkey. The prompt opens when you press the button." : "Sign in with your password.";
   switch (why) {
@@ -68,8 +76,6 @@ export function lockedWords({ why, needs }: Pick<Locked, "why" | "needs">): Word
     case "clock": return { title: "Your sign-in has ended", text: [`The clock of the machine was changed, so an earlier sign-in does not count any more. ${how}`, "Agents keep working."] };
   }
 }
-export const signOutUnsaved = "The machine could not save this sign-out. After a restart of AgentRelay this browser could be signed in again. " +
-  "Sign in and sign out to try again, or remove this browser at the machine.";
 
 const letBackIn = "It comes back only at the machine. Open Settings there and choose “Let back in”. Then try again here.";
 export const endedWords: Record<Extract<RemoteScreen, { at: "ended" }>["reason"], Words & { again: string | null }> = {

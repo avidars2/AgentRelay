@@ -1,8 +1,12 @@
 // What the page of a remote browser shows instead of the workspace: this browser is added with a
 // one-time link, the operator signs in, or access has ended. The source says which screen it is, and
 // shell/remote-gate.tsx draws it. The page of a relay gets it from its account and its enrolment
-// (#49), the preview has a double. Types only, so neither side loads the other.
+// (#49), the preview has a double. Types and one text, so neither side loads the other.
 import type { WorkspaceSource } from "../contracts.js";
+
+// Said at the sign-out itself and again at the sign-in after it.
+export const signOutUnsaved = "The machine could not save this sign-out. After a restart of AgentRelay this browser could be signed in again. " +
+  "Sign in and sign out to try again, or remove this browser at the machine.";
 
 export type BadLink = "damaged" | "version" | "elsewhere";
 // What the service says in a sealed enrol_refused.
@@ -54,7 +58,8 @@ export type EnrolStep = Exclude<EnrolState, { step: "none" }>;
 export type SignInStep = { step: "asking" | "ready" | "proving" | "refused"; message: string | null };
 export type RemoteScreen =
   // back: the page has something else to show once the operator leaves this.
-  | { at: "enrol"; now: EnrolStep; back: boolean }
+  // dropped: another link was opened meanwhile, and it was not taken.
+  | { at: "enrol"; now: EnrolStep; back: boolean; dropped?: boolean }
   // No record that this page can use. Only a new link helps.
   | { at: "not_added"; why: "none" | "unreadable" | "elsewhere" }
   // why: signed_out is the operator's own sign-out. unsaved: it holds only until the service starts again.

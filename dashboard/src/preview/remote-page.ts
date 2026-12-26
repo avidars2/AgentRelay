@@ -22,6 +22,7 @@ export const screens: Readonly<Record<string, RemoteScreen | null>> = {
   "Link": enrol({ step: "link", replaces: false }),
   "Link, added before": enrol({ step: "link", replaces: true }, true),
   "Connecting": enrol({ step: "connecting" }),
+  "Connecting, another link opened": { at: "enrol", now: { step: "connecting" }, back: false, dropped: true },
   "Make a passkey": enrol({ step: "make", passkey: true, password: true, again: false }),
   "Make a passkey, again": enrol({ step: "make", passkey: true, password: false, again: true }),
   "Only the password": enrol({ step: "make", passkey: false, password: true, again: false }),

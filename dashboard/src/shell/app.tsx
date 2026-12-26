@@ -31,8 +31,7 @@ export function App({ source }: { source: WorkspaceSource }) {
   // What a remote page shows instead of the workspace, in the design of its address.
   const page = pageOf(source), screen = useSyncExternalStore(page?.watch ?? unwatched, page?.screen ?? nothing);
   const theme = page && findDesign(readHash(location.hash).variation)?.theme || "theme-plain";
-  const instead = page && screen && <RemoteGate page={page} screen={screen} gone={gone} theme={theme}
-    reason={"reason" in connection ? connection.reason : undefined} />;
+  const instead = page && screen && <RemoteGate page={page} screen={screen} gone={gone} theme={theme} />;
   useEffect(() => {
     let current = true;
     // A snapshot that was asked for before a goodbye must not bring the view back.

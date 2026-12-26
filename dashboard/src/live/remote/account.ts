@@ -11,7 +11,7 @@ import type { RemotePage } from "../../shared/remote-page.js";
 import { openEnrol, type EnrolOutside } from "./enrol.js";
 import { bytesOf, readRecord } from "./keys.js";
 import { joinMinutes, type MinutesOutside } from "./minutes.js";
-import { joinPage } from "./page.js";
+import { fromBrowser as fromTab, joinPage } from "./page.js";
 import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Attempts } from "./proof.js";
 import { openRemote, remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener, type Outside, type RemoteSource, type RemoteStore } from "./source.js";
 
@@ -633,13 +633,22 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
   const enrol = openEnrol(enrolling);
   const read = given.record ?? (timers => readRecord(indexedDB, timers));
   let browser: string | null = null;
-  const account = openAccount({ browser: () => browser, forget() { store.clear(); minutes.forget(); }, opened: frame => minutes.opened(frame) }, outside);
+  const forget = () => { store.clear(); minutes.forget(); };
+  const account = openAccount({ browser: () => browser, forget, opened: frame => minutes.opened(frame) }, outside);
   const minutes = joinMinutes({ sendEnd: () => account.endWindow(), send: (...action) => source.covered(...action) }, minding);
   let joined: ReturnType<typeof joinPage> | null = null;
   const listener: AccountListener = { ...account.listener, frame(frame, line) {
     // First the account, which ends the connection at a wrong one.
     account.listener.frame(frame, line);
-    if (frame.type === "account") minutes.account(frame.window as { until: number; count: number } | null);
+    if (frame.type === "account") {
+      minutes.account(frame.window as { until: number; count: number } | null);
+      joined?.told(frame.state === "signed_in" ? (frame.expires as number) - (frame.now as number) : null);
+    }
+    // The session is over with this text. The goodbye after it can be held back or get lost.
+    if (frame.type === "signed_out") {
+      forget();
+      joined?.goodbye("signed_out");
+    }
   }, goodbye(reason) {
     const next = account.listener.goodbye(reason);
     joined?.goodbye(reason);
@@ -655,7 +664,7 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
   source.watchConnection(account.connection);
   source.watchConnection(next => { minutes.connection(next.state === "online", next.state === "online" || "connected" in next && next.connected === true); });
   joined = joinPage(source, account, enrol, now => now.state !== "error" ? null
-    : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null);
+    : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null, { ...fromTab(), ...outside.clocks && { clocks: outside.clocks }, ...outside.timers && { timers: outside.timers }, forget });
   const { page, watchConnection, close } = joined;
   return { ...source, proof: account.proof, cover: minutes.cover, page, watchConnection, signOut: async () => await page.signOut() === null,
     close() {

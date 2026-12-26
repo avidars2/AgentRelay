@@ -1,5 +1,5 @@
 // What the page of a remote browser shows instead of the workspace, on a phone and in the four designs.
-// Every screen of the preview's double, with invented data. Not in the small run:
+// Every screen of the preview's double, with invented data. The small run has two of these:
 //
 //   npx playwright test -c e2e/full.config.ts e2e/remote-page.spec.ts
 import { expect, test } from "@playwright/test";
@@ -8,7 +8,7 @@ import { variations, watch } from "./support/cells";
 
 const sizes = [{ width: 360, height: 740 }, { width: 1280, height: 800 }];
 for (const design of variations) for (const size of sizes) {
-  test(`${design} at ${size.width}: every screen fits, can be read and is reached with the keyboard`, async ({ page }) => {
+  test(`${design} at ${size.width}: every screen fits, can be read and is reached with the keyboard`, design === "A" && size.width === 360 ? { tag: "@smoke" } : {}, async ({ page }) => {
     const seen = watch(page);
     await page.setViewportSize(size);
     await page.goto(`/?remote&screen=not-added#/${design}/overview`);
@@ -34,7 +34,7 @@ for (const design of variations) for (const size of sizes) {
   });
 }
 
-test("the five groups stand on a phone without a break in one, and a screen is kept on while they do", async ({ page }) => {
+test("the five groups stand on a phone without a break in one, and a screen is kept on while they do", { tag: "@smoke" }, async ({ page }) => {
   await page.addInitScript(() => {
     const kept = { asked: 0, released: 0 };
     Object.assign(window, { kept });

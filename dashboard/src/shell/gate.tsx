@@ -6,7 +6,7 @@ import { reloadPage } from "./reload";
 const signedOut = {
   link: "Sign in from the terminal", expired: "Your session has ended", operator: "You are signed out",
   locked: "Your sign-in has ended", removed: "This browser was removed", revoked: "Remote access is revoked",
-  off: "Remote access is switched off", idle: "This page has waited too long"
+  off: "Remote access is switched off", idle: "This page has waited too long", changed: "The view was changed"
 };
 // What went with the view: texts that were not sent, and actions that had no answer.
 export type Gone = { texts: boolean; actions: boolean };

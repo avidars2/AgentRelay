@@ -671,8 +671,8 @@ export type Connection =
   | { state: "error"; reason: string }
   // link: nobody signed in here yet, or the link was no longer good.
   // Only in a remote browser: locked asks for a new sign-in, removed, revoked and off end its access, and
-  // idle: nobody signed in for ten minutes. Whoever reports one of these has stopped giving out the view before.
-  | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" | "locked" | "removed" | "revoked" | "off" | "idle" };
+  // idle: nobody signed in for ten minutes. changed: another view was chosen at the machine. Whoever reports one of these has stopped giving out the view before.
+  | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" | "locked" | "removed" | "revoked" | "off" | "idle" | "changed" };
 
 export interface WorkspaceSource {
   snapshot(): Promise<WorkspaceView>;

@@ -90,6 +90,8 @@ const browser = (): EnrolOutside => ({
 
 export type Enrol = {
   readonly state: EnrolState;
+  // A link that was opened in this tab during this enrolment was dropped.
+  readonly dropped: boolean;
   // Calls it after each change. Gives back how to stop that.
   watch(call: () => void): () => void;
   // A link that was typed or pasted. False while another one is in use, and then it is dropped.
@@ -142,7 +144,7 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
   let state: EnrolState = { step: "none" };
   let held: { link: EnrolLink; address: string } | null = null;
   let current: Run | null = null;
-  let closed = false;
+  let closed = false, dropped = false;
 
   const now = (): Moment => [clocks.wall(), clocks.steady()];
   // As in the channel: the larger of both clocks, and one without a number has gone too far.
@@ -202,6 +204,7 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
     const link = readLink(text, { origin: outside.address().origin, workspaces: here.workspaces });
     if (typeof link === "string") return fail(link), true;
     held = { link, address: here.address };
+    dropped = false;
     report({ step: "link", replaces: false });
     return true;
   }
@@ -213,7 +216,9 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
       forget();
       return fail("failed");
     }
-    if (text) take(text);
+    if (!text || take(text) || closed) return;
+    dropped = true;
+    report(state);
   }
 
   // --- The connection ---
@@ -447,6 +452,7 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
   };
   return {
     get state() { return state; },
+    get dropped() { return dropped; },
     watch(call) {
       watchers.add(call);
       return () => { watchers.delete(call); };
