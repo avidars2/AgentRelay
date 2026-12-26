@@ -3,6 +3,10 @@ import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WorkspaceView } from "../../dashboard/src/contracts.js";
 
+// How the operator starts the dashboard. PowerShell can refuse the script of npm and take
+// away the -- before its options, so on Windows it is started without npm.
+export const startLine = (platform = process.platform) => platform === "win32" ? "node dist/src/dashboard.js" : "npm run dashboard";
+
 const own = fileURLToPath(new URL("../../..", import.meta.url)).replace(/(?<=.)[\\/]$/, "");
 // The page puts these paths between double quotes, in commands and in files that
 // the operator pastes. A character that ends the quotes or means something inside

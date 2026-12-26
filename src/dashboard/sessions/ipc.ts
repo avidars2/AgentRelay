@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, lstatSync } from "node:fs";
+import { chmodSync, lstatSync, readdirSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { checkDirectory } from "../../paths.js";
 
 // Where the task service listens on this computer. Both checks throw when
-// the protection is not proven, so nothing is served or sent without it.
+// the protection is not proven, so nothing is served or sent without it. The code of the
+// error is ENOENT when there is nothing there, so the service is not running.
 export type Endpoint = {
   address: string;
   // Before the state is used. create makes a missing directory private.
@@ -17,13 +18,18 @@ export type Endpoint = {
 
 // Runs one fixed program without a shell. Variable data goes through stdin.
 export type Run = (file: string, args: readonly string[], input: string) => { code: number | null; stdout: string };
-export type Host = { platform?: NodeJS.Platform; env?: Record<string, string | undefined>; run?: Run };
+// pipes: the names of all pipes of the computer.
+export type Host = { platform?: NodeJS.Platform; env?: Record<string, string | undefined>; run?: Run; pipes?: () => string[] };
 
 const system: Run = (file, args, input) => {
   const { status, stdout } = spawnSync(file, args,
     { input, encoding: "utf8", timeout: 15_000, maxBuffer: 4096, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   return { code: status, stdout: stdout ?? "" };
 };
+
+// Reads the folder of the pipes and opens none of them. A test of Node does the same on
+// Windows. Whether every pipe is always in it was not tried.
+const listed = () => readdirSync("\\\\.\\pipe\\");
 
 // Constant scripts without double quotes. The path or pipe name arrives on
 // stdin as base64, so that no code page can change it. Only this user, the
@@ -65,29 +71,44 @@ export const windowsScripts = {
     "([int]$rule.PipeAccessRights -band $more)){exit 3}};" + verified
 } as const;
 
-function windows(directory: string, env: NonNullable<Host["env"]>, run: Run): Endpoint {
+function windows(directory: string, env: NonNullable<Host["env"]>, run: Run, pipes: () => string[]): Endpoint {
   const root = env.SystemRoot;
   if (!root || !win32.isAbsolute(root)) throw Error("Windows did not report where it is installed");
   const shell = win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   // One name for one directory, so a second service cannot listen beside the first.
   const name = "agentrelay-" + createHash("sha256")
     .update(win32.normalize(directory).toLowerCase()).digest("hex").slice(0, 32);
-  function prove(script: string, value: string, problem: string) {
+  // missing: asked only after the check has failed, and only for the words and the code of
+  // the error. Whatever it says, the place stays refused.
+  function prove(script: string, value: string, problem: string, missing = () => false) {
     const { code, stdout } = run(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
       Buffer.from(value).toString("base64") + "\n");
-    if (code !== 0 || stdout !== "private") throw Error(problem);
+    if (code === 0 && stdout === "private") return;
+    let none = false;
+    try { none = missing(); } catch { /* It cannot be told. */ }
+    throw none ? Object.assign(Error(`${problem}. There is none, so the service is not running`), { code: "ENOENT" }) : Error(problem);
+  }
+  // A link that leads nowhere is there. One that may not be looked at gives another code.
+  function noDirectory() {
+    try { lstatSync(directory); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT"; }
+  }
+  // Windows always has pipes of its own, so an empty list says nothing. As far as is known
+  // it opens a pipe whatever the case of its name, so one in other case is there too.
+  function noPipe() {
+    const names = pipes();
+    return names.length > 0 && !names.some(item => item.toLowerCase() === name);
   }
   return {
     address: `\\\\.\\pipe\\${name}`,
     directory: create => prove(create ? windowsScripts.create : windowsScripts.inspect, directory,
-      "Private user-owned directory required"),
-    channel: () => prove(windowsScripts.pipe, name, "Private user-owned pipe required")
+      "Private user-owned directory required", create ? undefined : noDirectory),
+    channel: role => prove(windowsScripts.pipe, name, "Private user-owned pipe required", role === "client" ? noPipe : undefined)
   };
 }
 
 export function taskEndpoint(directory: string, host: Host = {}): Endpoint {
-  const { platform = process.platform, env = process.env, run = system } = host;
-  if (platform === "win32") return windows(directory, env, run);
+  const { platform = process.platform, env = process.env, run = system, pipes = listed } = host;
+  if (platform === "win32") return windows(directory, env, run, pipes);
   const address = join(directory, "tasks.sock");
   if (Buffer.byteLength(address) > 103) throw Error("Socket path too long");
   return {
