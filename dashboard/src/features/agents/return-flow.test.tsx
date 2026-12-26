@@ -413,3 +413,12 @@ test("in the preview a chat that comes back is a stranger with another key, and 
   source.comeBack!("sable");
   expect((await source.snapshot()).clients).toHaveLength(view.clients.length);
 });
+
+test("an old orchestrator that keeps its working session goes on directing, and one that is revoked does not", async () => {
+  const { dialog, user, revoke } = await open({ before: [{ kind: "role", agentId: "sable", role: "orchestrator", primary: true, policyVersion: 0 }] });
+  const changes = dialog.getByRole("region", { name: "What changes" });
+  expect(changes).toHaveTextContent("The old Sable is primary orchestrator now. The new one takes that position from it.");
+  expect(changes).not.toHaveTextContent("goes on directing");
+  await user.click(revoke());
+  expect(changes).toHaveTextContent("Sable goes on directing work in messages until it is paused, revoked, given another role or its working session ends.");
+});

@@ -28,7 +28,8 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
   const byKey = db.prepare(`${placed} WHERE fingerprint=?`);
   const bySession = db.prepare(`${placed} WHERE session=?`);
   const senderOf = db.prepare(`SELECT session, role, tier, expires, (SELECT p.session FROM task_primaries AS p JOIN task_grants AS g
-    ON g.session=p.session WHERE p.role='orchestrator' AND g.expires>?2) AS lead FROM task_grants WHERE session=?1`);
+    ON g.session=p.session WHERE p.role='orchestrator' AND g.expires>?2) AS lead, (SELECT role FROM task_grants WHERE session=?3) AS reader,
+    (SELECT json_group_array(session) FROM task_grants WHERE role='orchestrator' AND expires>?2) AS orchestrators FROM task_grants WHERE session=?1`);
   const routeOf = db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?");
   const holderOf = db.prepare("SELECT session FROM task_primaries WHERE role=?");
   const active = db.prepare("SELECT session, expires FROM task_grants WHERE expires>?");
@@ -54,12 +55,13 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
     // Stored grants, also after they ended. Null once access was revoked.
     grantOfKey: (key: string) => byKey.get(key) as Placed | undefined ?? null,
     grantOf: (session: string) => bySession.get(session) as Placed | undefined ?? null,
-    // The session of a sender, and the primary orchestrator if its own one is running, in one statement.
-    senderOf(session: string, now: number): { grant: Grant | null; lead: string | null } {
-      const row = senderOf.get(session, now) as (Grant & { lead: string | null }) | undefined;
+    // The session of a sender, the primary orchestrator if its own one is running, the role of the
+    // reader, and every orchestrator with a running session, in one statement.
+    senderOf(session: string, now: number, agent: string): { grant: Grant | null; lead: string | null; reader?: Role | null; orchestrators?: string[] } {
+      const row = senderOf.get(session, now, agent) as (Grant & { lead: string | null; reader: Role | null; orchestrators: string }) | undefined;
       if (!row) return { grant: null, lead: null };
-      const { lead, ...grant } = row;
-      return { grant, lead };
+      const { lead, reader, orchestrators, ...grant } = row;
+      return { grant, lead, reader, orchestrators: JSON.parse(orchestrators) as string[] };
     },
     holder: (role: Role) => { const row = holderOf.get(role); return row ? String(row.session) : null; },
     active: (now: number) => active.all(now) as Pick<Grant, "session" | "expires">[],

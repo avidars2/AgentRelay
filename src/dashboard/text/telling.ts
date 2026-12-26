@@ -24,7 +24,7 @@ const replaces = "This role prompt replaces every role prompt that you were told
 
 // The same for its place. A chat that became the primary one read what it is now, held it
 // against the earlier words and went on as before.
-const moves = " Your place has changed since you connected. This replaces what you were told about it before, so work by it from now on.";
+const moves = " Your place has changed since you connected. These words about your place replace the earlier ones about it, so work by them from now on, together with your role prompt.";
 
 // A chat that joined before it had a session was told that it has none, and small
 // models repeated that. No other answer says in words that this is over. It stays with every full
@@ -42,11 +42,12 @@ export function tierMeans(tier: Tier) {
 }
 
 // Which place it has in its role. A replaced orchestrator that nobody told went on as the
-// primary one. The default prompt of an orchestrator says that it directs, so for a
-// supporting one these words come first.
+// primary one. Only the limit of what a supporting one asks for stands above its role prompt. That it
+// may direct is what the service allows. The operator decides in the role prompt who answers to whom, so it can take that away.
 const standing = (role: Role, leads: boolean) => leads ? `You are the primary ${role} of this workspace.`
-  : `You are a supporting ${role} here and not the primary one.${role === "orchestrator" ? " This comes before your role prompt: you do not direct the work here, " +
-    "and every chat but the primary orchestrator is told not to start work that you ask for, unless its role prompt says otherwise." : ""}`;
+  : `You are a supporting ${role} here and not the primary one.${role === "orchestrator" ? " Whatever your role prompt says, a request of yours counts at most " +
+    "up to the limit that the service names with it. Unless your role prompt says otherwise, you may direct work here too, " +
+    "within what the operator and the primary orchestrator have set." : ""}`;
 
 // The most that goes with a full prompt: the role, its tier and place, and the fixed words above.
 export const wordsBytes = 1_500;

@@ -11,7 +11,7 @@ import { approvalsEnd } from "../approvals/parts";
 import { EndedWork } from "../machines/sessions";
 import { useAgentActions, type FlowOf } from "./actions";
 import { ClaimFacts } from "./chats";
-import { count, findAgent, position, startPosition } from "./model";
+import { count, findAgent, position, startPosition, stillDirects } from "./model";
 import { Gone, Outdated } from "./parts";
 import { waitingCount } from "./reach";
 import { isAway, namesakes, returning, returnMs } from "./returning";
@@ -168,7 +168,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
           <p><strong>This chat starts a new working session as {old.name}, {position(old.role, primary)}, tier {old.tier}.</strong></p>
           <ul>
             <li>Tier {old.tier}: {tierText[old.tier].toLowerCase()}.</li>
-            {takesOver(seen, old) && <li>The old {old.name} is {position(old.role, true)} now. The new one takes that position from it.</li>}
+            {takesOver(seen, old) && <li>The old {old.name} is {position(old.role, true)} now. The new one takes that position from it. {!revoke && stillDirects(seen, old, old.role)}</li>}
             {becomesPrimary && !old.primary && <li>The old {old.name} was {position(old.role, false)}. No {old.role} is primary with
               an active working session, so the new one becomes primary.{demoted && ` ${demoted.name} becomes supporting.`}</li>}
             {wake && <li>{wake.enabled ? `It may be woken up to ${count(wake.perHour, "time")} an hour.` : "It is not woken, as the old one was not."}</li>}
