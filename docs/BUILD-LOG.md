@@ -2720,4 +2720,12 @@ computation and failed once under load. It waits now, and 24 runs under load pas
 
 Not run: a prompt of a real browser, Safari, a phone, a real passkey, and anything in the assembled program.
 
-Next permitted step: the review of this step, then 6c and 6d.
+The review found nothing that must change. Two smaller points are fixed: a prompt that is answered after two minutes sends
+nothing and says so, and three protections have a test now. Four more planted faults were each caught. With the dialog's way
+to the proof merged in, the account fits `shared/proof.ts`. Both typechecks pass, 2,317 of 2,317 root tests, 1,389 of 1,389
+unit tests of the dashboard and 130 of 130 browser checks of the small run.
+
+Step 6d must give `source.ts` and the account one shared memory of the actions that may have happened. Today a plain attempt
+without an answer, followed by a refused proof of the same action, is told as "denied".
+
+Next permitted step: the merge into `epic/ar11`, then 6b, 6c and 6d.
