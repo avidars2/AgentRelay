@@ -15,6 +15,8 @@ export type LocalRemoteOptions = {
   enrolments: Enrolments;
   // How the connection to the relay stands at this moment. Asked at each reading.
   link(): RemoteLink;
+  // What the state was made with. Only the starter of a practice try gives true.
+  localAddresses?: boolean;
 };
 
 const id = z.string().regex(/^[a-f0-9]{32}$/);
@@ -38,7 +40,7 @@ const request = z.discriminatedUnion("do", [
 type Acts = { [K in RemoteDo]: (wanted: RemoteAsk<K>) => RemoteAnswer<K> | Promise<RemoteAnswer<K>> };
 const notNow = { ok: false, why: "not_now" } as const;
 
-export function createLocalRemote({ state, enrolments, link }: LocalRemoteOptions): LocalRemote {
+export function createLocalRemote({ state, enrolments, link, localAddresses }: LocalRemoteOptions): LocalRemote {
   // One place that holds is enough. The store is waited for, because it can be the only one.
   const ended = async ({ permit, database, store }: Ended) => {
     const gone = await store;
@@ -107,7 +109,7 @@ export function createLocalRemote({ state, enrolments, link }: LocalRemoteOption
       password: { set: state.hasPassword, works: state.passwordWorks },
       browsers: state.browsers().map(({ id, name, method, passkey, state: standing, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
         ({ id, name, method, synchronised: passkey?.eligible === true, state: standing, altered: state.altered(id), enrolledAt, connectedAt, usedAt, removedAt, tries })),
-      mostBrowsers, events: events()
+      mostBrowsers, events: events(), ...localAddresses && { localAddresses }
     };
   }
 

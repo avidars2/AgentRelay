@@ -1,13 +1,14 @@
 // Two browsers and what stands between them, for path.live.ts: "the machine" with the page of this
 // computer, and "the phone", which reaches the service only through the relay. The starter of the first try
 // runs both programs, in a process of its own with a stand-in for the credential store.
-import { test as base, expect, type BrowserContext, type CDPSession, type Page } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WorkspaceView } from "../../src/contracts";
+import { linkText } from "../../src/features/settings/remote-words";
 import type { RemoteAccess, RemoteAnswer, RemoteAsk, RemoteDo, RemoteLink } from "../../src/live/contracts/remote";
 import { paths, proofHeader } from "../../src/live/contracts/wire";
 
@@ -80,16 +81,24 @@ export async function passkeyOf(page: Page) {
 
 export type Machine = {
   page: Page;
-  // STAND-IN for the clicks in Settings, "Remote access" (5b, 5c, 5d). It is the request that those pages send,
-  // from the signed-in page itself, so the checks of the route are the real ones.
-  ask<K extends RemoteDo>(body: RemoteAsk<K>): Promise<RemoteAnswer<K>>;
+  // What the service says of remote access, asked from the signed-in page itself.
   read(): Promise<RemoteAccess>;
-  // STAND-IN for the form in Settings and its switch (5b).
+  // For what no page offers, so there is nothing to click. The checks of the route are the real ones.
+  ask<K extends RemoteDo>(body: RemoteAsk<K>): Promise<RemoteAnswer<K>>;
+  // Settings, "Remote access". The clicks below start there.
+  settings(): Promise<Locator>;
+  setUp(): Promise<void>;
+  turnOn(): Promise<void>;
+  turnOff(): Promise<void>;
   setUpAndTurnOn(): Promise<void>;
+  // The row "Relay" says this.
+  says(link: RemoteLink): Promise<void>;
+  // Opens "Add a browser" and reads the link as text. The dialog stays open.
+  newLink(): Promise<string>;
   // With a new link from the terminal. After a restart of the service the old sign-in is over.
   signIn(): Promise<void>;
 };
-type Kit = {
+export type Kit = {
   programs: Programs; problems: string[];
   machine: Machine;
   // The phone opens the address that the relay serves.
@@ -97,20 +106,35 @@ type Kit = {
 };
 
 export const connection = (page: Page) => page.locator(".connection").first();
+export const goTo = (page: Page, section: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: new RegExp(`^${section}`) }).click();
+export const button = (place: Page | Locator, name: string) => place.getByRole("button", { name, exact: true });
+// Presses a button that opens a dialog, and then the confirming one in it. The dialog closes only when it was done.
+export async function through(page: Page, opener: string, confirm: string, meanwhile?: (dialog: Locator) => Promise<void>) {
+  await button(page, opener).click();
+  const dialog = page.getByRole("dialog");
+  await meanwhile?.(dialog);
+  await button(dialog, confirm).click();
+  await expect(dialog).toHaveCount(0);
+}
 
+const stopped = "policy style-src-elem inline", layer = { machine: "opened at the machine", phone: "opened on the phone" };
 export const test = base.extend<Kit>({
   programs: async ({}, use) => {
     const programs = await startPrograms();
     try { await use(programs); } finally { await programs.end(); }
   },
-  // What a script threw, what the policy stopped and what was asked of another address than the two.
+  // What a script threw, what the policy stopped and what was asked of another address than the two. One thing
+  // is known and counted: the library of the dialogs and menus adds a style for each one that it opens, and the
+  // policy stops it. The page of the relay has the policy twice, in its header and in itself, so it tells it twice.
   problems: async ({}, use) => {
     const problems: string[] = [];
     await use(problems);
-    expect(problems).toEqual([]);
+    const count = (what: string) => problems.filter(item => item === what).length;
+    expect(count(stopped), "styles that the policy stopped").toBe(count(layer.machine) + 2 * count(layer.phone));
+    expect(problems.filter(item => ![stopped, layer.machine, layer.phone].includes(item))).toEqual([]);
   },
   machine: async ({ browser, programs, problems }, use) => {
-    const context = await watched(browser.newContext(), problems, () => programs.origins);
+    const context = await watched(browser.newContext(), problems, layer.machine, () => programs.origins);
     const page = await context.newPage();
     // The proof of the sign-in is only in the memory of the page. It is taken from its own requests.
     let proof = "";
@@ -138,18 +162,42 @@ export const test = base.extend<Kit>({
       page, signIn,
       ask: async body => (await call(body) as { answer: never }).answer,
       read: async () => await call(null) as RemoteAccess,
+      async settings() {
+        await goTo(page, "Settings");
+        return page.getByRole("region", { name: "Remote access" });
+      },
+      async setUp() {
+        await machine.settings();
+        await through(page, "Set up", "Set up", async dialog => {
+          await dialog.getByLabel("Address of the page").fill(programs.at.page);
+          await dialog.getByLabel("Address of the relay").fill(programs.at.relayAddress);
+          await dialog.getByRole("radio", { name: /^Alone/ }).check();
+        });
+      },
+      turnOn: () => through(page, "Turn on", "Turn on"),
+      async turnOff() {
+        await button(page, "Turn off").click();
+        await expect(page.getByText("Off. No remote browser gets in.")).toBeVisible();
+      },
       async setUpAndTurnOn() {
-        const { page, relayAddress } = programs.at;
-        expect(await machine.ask({ do: "set_up", addresses: { page, relayAddress, way: "alone" } })).toEqual({ ok: true });
-        expect(await machine.ask({ do: "on" })).toEqual({ ok: true });
-        await expect.poll(() => programs.tell("link")).toBe("connected");
+        await machine.setUp();
+        await machine.turnOn();
+        await machine.says("connected");
+      },
+      async says(link) {
+        const row = (await machine.settings()).getByText(linkText[link], { exact: true });
+        await expect(row).toBeVisible({ timeout: 30_000 });
+      },
+      async newLink() {
+        await button(page, "Add a browser").click();
+        return (await page.getByRole("dialog").locator(".add-browser-link").textContent())!;
       }
     };
     await use(machine);
     await context.close();
   },
   phone: async ({ browser, programs, problems }, use) => {
-    const context = await watched(browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), problems,
+    const context = await watched(browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), problems, layer.phone,
       () => [programs.at.page, programs.at.relayAddress]);
     await use({ context, async open(hash = "") {
       const page = await context.newPage();
@@ -159,12 +207,19 @@ export const test = base.extend<Kit>({
     await context.close();
   }
 });
-async function watched(made: Promise<BrowserContext>, problems: string[], own: () => string[]) {
+async function watched(made: Promise<BrowserContext>, problems: string[], opened: string, own: () => string[]) {
   const context = await made;
   await context.exposeBinding("tellTest", (_, what: string) => { problems.push(what); });
-  await context.addInitScript(() => {
-    addEventListener("securitypolicyviolation", event => { void (window as unknown as { tellTest(what: string): void }).tellTest(`policy ${event.violatedDirective} ${event.blockedURI}`); });
-  });
+  await context.addInitScript(opened => {
+    const tell = (what: string) => { void (window as unknown as { tellTest(what: string): void }).tellTest(what); };
+    addEventListener("securitypolicyviolation", event => tell(`policy ${event.violatedDirective} ${event.blockedURI}`));
+    const layers = "[role=dialog], [role=menu]";
+    new MutationObserver(changes => {
+      for (const node of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
+        if (node instanceof Element) for (const _ of [node, ...node.querySelectorAll(layers)].filter(item => item.matches(layers))) tell(opened);
+      }
+    }).observe(document, { childList: true, subtree: true });
+  }, opened);
   const elsewhere = (url: string) => { if (/^(https?|wss?):/.test(url) && !own().some(at => new URL(url).host === new URL(at).host)) problems.push(`asked ${url}`); };
   context.on("page", page => {
     page.on("pageerror", error => problems.push(error.message));

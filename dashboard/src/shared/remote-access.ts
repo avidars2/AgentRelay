@@ -20,6 +20,8 @@ export type Known = Readonly<{
   epoch: number | null;
   unsaved: boolean; folderSyncs: boolean; undeleted: readonly OldRemoteEntry[]; deleting: readonly OldRemoteEntry[];
   store: boolean; addresses: Readonly<RemoteAddresses> | null; link: RemoteLink; workspace: string | null;
+  // The form may take addresses at localhost. Absent in every program but the practice try.
+  localAddresses?: true;
   // A new try after one that did not reach the relay. Only shownLink reads it.
   stillAway: boolean;
   password: Readonly<{ set: boolean; works: boolean }>;
@@ -54,6 +56,7 @@ function knownOf(value: unknown): Known | null {
   const { mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, addresses, password } = value;
   return {
     mode, open, epoch: Number.isSafeInteger(epoch) ? epoch : null, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, stillAway: false,
+    ...value.localAddresses === true && { localAddresses: true as const },
     undeleted: [...value.undeleted], deleting: [...value.deleting],
     addresses: addresses && { page: plainLine(addresses.page, 500), relayAddress: plainLine(addresses.relayAddress, 500), way: addresses.way },
     password: { set: password.set, works: password.works },

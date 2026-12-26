@@ -233,7 +233,7 @@ export function join(options: JoinOptions, seams: JoinSeams, makeLink: (options:
       });
     },
     // For the route of the page at the machine, and for nobody else.
-    local: createLocalRemote({ state, enrolments, link: linkNow }),
+    local: createLocalRemote({ state, enrolments, link: linkNow, localAddresses: localPage }),
     // For the view and for the two choices at the machine that belong to it.
     shown,
     minutes: { ...minutes, changed() { browsers?.windows.look(); } },

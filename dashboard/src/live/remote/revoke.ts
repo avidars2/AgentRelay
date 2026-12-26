@@ -14,6 +14,8 @@ export const revokeTiming = {
   retryMs: 2_000,
   // After so long a text that never left is not waited for. The source has taken it back by then.
   unsentMs: 20_000,
+  // One from before a sign-in waits so long for the first view of that connection, and then for another connection.
+  viewMs: 8_000,
   // The clocks are looked at so often. A computer can sleep and wake without any event here.
   lookMs: 5_000
 } as const;
@@ -44,8 +46,8 @@ function readKept(text: string | null): Kept | null {
   } catch { return null; }
 }
 
-// epoch: the last one that the service told this page.
-export function openRevoke(epoch: () => number | null, { clocks, timers, onWake, storage, random }: RevokeOutside) {
+// epoch: the last one that the service told this page. renew: ends this connection and makes another one.
+export function openRevoke(epoch: () => number | null, renew: () => void, { clocks, timers, onWake, storage, random }: RevokeOutside) {
   const watchers = new Set<() => void>();
   let workspace: string | null = null;
   let kept: Kept | null = null;
@@ -61,6 +63,8 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
   // One from before a sign-in on this connection. The tries of that sign-in count among the texts before the
   // first view, and one too many would end the connection. So it waits for that view.
   let held: string | null = null;
+  // Since when. Null once another connection was asked for.
+  let heldAt: Moment | null = null;
   // The source has a connection, also before it has told its account.
   let connected = false;
   const said = new Map<string, { freeze: boolean; at: Moment; text: NonNullable<ReturnType<AccountLine["say"]>> }>();
@@ -115,8 +119,15 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     if (kept && (!said.has(kept.request) || age() >= revokeTiming.answerMs)) late = true;
     for (const call of [...watchers]) try { call(); } catch { /* its own trouble */ }
     if (!kept) return;
+    // On a connection that begins signed in it goes at once.
+    if (held === kept.request && heldAt && since(heldAt) >= revokeTiming.viewMs) {
+      heldAt = null;
+      // Not in this turn, because an account of the service can have led here.
+      queueMicrotask(renew);
+    }
     const waits: number[] = [revokeTiming.lookMs, revokeTiming.keepMs - age()];
     if (!late) waits.push(revokeTiming.answerMs - age());
+    if (held === kept.request && heldAt) waits.push(revokeTiming.viewMs - since(heldAt));
     if (line && signedIn && held !== kept.request && !said.has(kept.request)) waits.push(revokeTiming.retryMs);
     timer = timers.set(look, Math.max(1, Math.ceil(Math.min(...waits))));
   }
@@ -182,8 +193,11 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     account(next: AccountLine, isIn: boolean) {
       const same = line !== null && hexOf(line.hash) === hexOf(next.hash);
       if (!same) said.clear();
-      if (!same) held = null;
-      else if (isIn && !signedIn && kept) held = kept.request;
+      if (!same) held = heldAt = null;
+      else if (isIn && !signedIn && kept) {
+        held = kept.request;
+        heldAt = now();
+      }
       line = next;
       signedIn = isIn;
       connected = true;
@@ -233,7 +247,7 @@ export function openRevoke(epoch: () => number | null, { clocks, timers, onWake,
     // The view of this connection is there.
     viewed() {
       if (held === null) return;
-      held = null;
+      held = heldAt = null;
       look();
     },
     // Every report of the source. false: the connection is over, whatever was said before.

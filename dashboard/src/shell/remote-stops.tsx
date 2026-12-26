@@ -11,7 +11,7 @@ import { noAnswer, type Actions } from "../shared/actions";
 import type { LiveSource } from "../shared/live";
 import type { RemotePage } from "../shared/remote-page";
 import { RevokeAll } from "./remote-revoke";
-import { earlyText as words, stopsAfterSignIn } from "./remote-words";
+import { earlyText as words, stopsAfterSignIn, stopsAgain } from "./remote-words";
 
 export function Chooser({ page: { double } }: { page: RemotePage }) {
   return double && <label className="gate-double">Only in the preview, with invented data
@@ -21,9 +21,9 @@ export function Chooser({ page: { double } }: { page: RemotePage }) {
 
 type Sending = { source: Pick<LiveSource, "submit">; actions: Actions };
 
-export function Stops({ page, signedOut, ...sending }: Sending & { page: RemotePage; signedOut: boolean }) {
+export function Stops({ page, out, ...sending }: Sending & { page: RemotePage; out: "sign_in" | "view" | null }) {
   const { freeze, revoke } = useSyncExternalStore(page.watch, page.stops);
-  if (signedOut) return <p className="gate-revoke">{stopsAfterSignIn}</p>;
+  if (out) return <p className="gate-revoke">{out === "view" ? stopsAgain : stopsAfterSignIn}</p>;
   return <div className="gate-actions gate-revoke">
     <p>{freeze || revoke ? words.offer : words.later}</p>
     {revoke && <RevokeAll page={page} />}

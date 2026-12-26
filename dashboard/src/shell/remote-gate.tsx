@@ -23,7 +23,7 @@ function wordsOf(screen: RemoteScreen): Words {
     case "locked": return lockedWords(screen);
     case "ended": return endedWords[screen.reason];
     case "revoke": return revokeWords(screen.now);
-    case "sign_out": return signOutWords[screen.step];
+    case "sign_out": return signOutWords(screen);
   }
 }
 
@@ -60,7 +60,8 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
                 <Button tone="quiet" onClick={page.revoke.forget}>Stop sending it</Button></>}
               <p>{stopsAfterSignIn}</p></div></>
         : screen.at === "revoke" ? <Revoking page={page} now={screen.now} />
-        : screen.at === "sign_out" ? <Leaving page={page} step={screen.step} connected={screen.connected} />
+        : screen.at === "sign_out" ? screen.step !== "asked" && !screen.connected &&
+            <div className="gate-actions"><Button tone="primary" onClick={() => page.reconnect()}>Try now</Button></div>
         : screen.at === "not_added" ? <>
             <LinkForm page={page} />
             {screen.why === "unreadable" && <Button onClick={reloadPage}>Reload the page</Button>}</>
@@ -69,16 +70,6 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
             {endedWords[screen.reason].again && <Button tone="primary" onClick={() => page.reconnect()}>{endedWords[screen.reason].again}</Button>}</>}
     </main>
   </OverlayRoot></div>;
-}
-
-function Leaving({ page, step, connected }: { page: RemotePage; step: Extract<RemoteScreen, { at: "sign_out" }>["step"]; connected: boolean }) {
-  if (step === "asked") return null;
-  return <div className="gate-actions">
-    {!connected && <Button tone="primary" onClick={() => page.reconnect()}>Try now</Button>}
-    {connected && step !== "unconfirmed" && <>
-      <Button tone="primary" onClick={() => void page.signOut()}>Sign out</Button>
-      <Button tone="quiet" onClick={page.stay}>Stay signed in</Button></>}
-  </div>;
 }
 
 function Revoking({ page, now }: { page: RemotePage; now: RevokeState }) {

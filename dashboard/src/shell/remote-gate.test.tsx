@@ -137,7 +137,8 @@ test("no screen without a sign-in has a stop, and those that ask for one say whe
     const stops = screen.queryAllByRole("button", { name: /^(Freeze|Revoke) all$/ }), waits = page.double!.waits, now = screens[name];
     if (waits && waits.state !== "signed_out") offered += stops.length;
     else expect(stops, name).toEqual([]);
-    if (now?.at === "locked" || waits?.state === "signed_out") expect(screen.getByRole("main"), name).toHaveTextContent("“Freeze all” and “Revoke all” are here again once you have signed in.");
+    if (now?.at === "locked" || waits?.state === "signed_out") expect(screen.getByRole("main"), name).toHaveTextContent(
+      `“Freeze all” and “Revoke all” are here again once ${waits?.state === "signed_out" && waits.cause === "changed" ? "this page is connected again" : "you have signed in"}.`);
   }
   expect(offered).toBe(2);
 });

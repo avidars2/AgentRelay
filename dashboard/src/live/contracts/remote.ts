@@ -72,6 +72,9 @@ export type RemoteAccess = {
   store: boolean;
   // Null until it is set up.
   addresses: RemoteAddresses | null;
+  // Only in a practice try on one computer: a page at http://localhost and a relay at ws://localhost may
+  // be entered. It is for the form. The service decides by itself what it takes, whatever a page believes.
+  localAddresses?: true;
   link: RemoteLink;
   // For the configuration of the relay. Public. Null while access is closed.
   workspace: string | null;

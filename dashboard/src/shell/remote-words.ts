@@ -79,13 +79,16 @@ export function lockedWords({ why, needs }: Pick<Locked, "why" | "needs">): Word
 }
 
 const noView = "This page shows nothing of the workspace any more.";
-export const signOutWords: Record<Extract<RemoteScreen, { at: "sign_out" }>["step"], Words> = {
-  asked: { title: "Signing out", text: [`The machine has not confirmed it yet. ${noView}`] },
-  unconfirmed: { title: "The sign-out is not confirmed", text: [`The machine has not answered, so this page does not know whether this browser is signed out. ${noView}`,
-    "Once the page is connected again, it shows whether you are signed out. To be sure now, remove this browser at the machine."] },
-  not_sent: { title: "You are not signed out", text: [`The sign-out was not sent. ${noView}`, "Once the page is connected again, you can sign out here. You can also remove this browser at the machine."] },
-  still_in: { title: "You are still signed in", text: ["The machine says that this browser is still signed in. Sign out once more, or go on."] }
-};
+const keepOpen = " Keep it open, because this browser cannot remember the sign-out.";
+export function signOutWords({ step, kept }: Pick<Extract<RemoteScreen, { at: "sign_out" }>, "step" | "kept">): Words {
+  switch (step) {
+    case "asked": return { title: "Signing out", text: [`The machine has not confirmed it yet. ${noView}`] };
+    case "unconfirmed": return { title: "The sign-out is not confirmed", text: [`The machine has not answered, so this page does not know whether this browser is signed out. ${noView}`,
+      `This page sends the sign-out again on each connection until the machine has confirmed it.${kept ? "" : keepOpen} To be sure now, remove this browser at the machine.`] };
+    case "not_sent": return { title: "You are not signed out", text: [`The sign-out was not sent yet. ${noView}`,
+      `This page sends it as soon as it can.${kept ? "" : keepOpen} You can also remove this browser at the machine.`] };
+  }
+}
 
 const onlyThere = "It comes back only at the machine. Open Settings there and choose “Let back in”.";
 const letBackIn = `${onlyThere} Then try again here.`;
@@ -110,6 +113,8 @@ export const revokeText = {
 } as const;
 // Without a sign-in this browser can use neither of them.
 export const stopsAfterSignIn = "“Freeze all” and “Revoke all” are here again once you have signed in.";
+// After another view was chosen he is still signed in.
+export const stopsAgain = "“Freeze all” and “Revoke all” are here again once this page is connected again.";
 // "Freeze all" and "Revoke all" while the page has no view.
 export const earlyText = {
   offer: "You can use these before the view is here.",

@@ -3379,6 +3379,53 @@ Not run: a browser, a phone, a real passkey, the real credential store, a real r
 
 Next permitted step: the merge into `epic/ar11`.
 
+## 2026-12-26 · AR11.4, step 7d, second half: the whole path by clicks
+
+Scope: the rest of the practice try and of its browser run, [issue #49](https://github.com/avidars2/AgentRelay/issues/49).
+
+- **Addresses at localhost in the form.** The service tells the page at the machine that they are allowed. It does so only
+  when the assembly was given `localPage`, which only the starter gives. The form then takes `http://localhost` and
+  `ws://localhost`. The service still decides by itself, and the shipped program refuses them as before.
+- **The browser run** goes the whole way by clicks: set up, turn on, the link and its QR code, the passkey, the groups, an
+  approval with a proof, a button that is off with its reason, the relay away and back, "Revoke all", "Let back in".
+  One stand-in stays, for a computer whose cryptography fails.
+- **A sign-out through a relay that drops the answer** ends in the sign-in screen, in three tests. A relay that also keeps the
+  connection open delays it by up to a minute.
+- **`node dist/try/main.js remove`** removes the practice folder and its entries in the credential store. The practice
+  notes the name of each entry before it makes it. Only those names are deleted, and only with the id of this practice in
+  them. It lists them, asks once, and refuses while the practice runs. It touches no passkey. It cannot
+  reach a real entry, because the store of the practice has another service name.
+
+Found, and not changed here:
+
+- When no answer to a sign-out comes and the relay lets no new connection through, the page keeps the old view on the
+  screen, with buttons that are off. The service has ended the sign-in.
+- On a phone of 390 points the design "Catch-up" is 1004 wide. A high dialog then ends below the screen until one zooms
+  out. "Workspace" and "Mission Control" fit.
+- In "Command Center" the page Overview has three columns side by side. On a phone only the first is seen in full.
+
+After the security review:
+
+- `remove` works after a crash. It passes a lock that a crash left with two names, and it repairs the database. When a
+  lock is left whose process number belongs to a program that runs, it says so and names the file to delete. The lock
+  of the service is not changed.
+- It takes the lock first and reads the names under it, and again after the yes. A practice without a state folder gets
+  one for the lock, so no other start gets a folder that is going.
+- A copy of a practice folder is refused, because its entries belong to the original too. The practice notes the number
+  of its folder in `origin.json` before it has an id. A copy brings the file along and has another number.
+- Only what the practice made is deleted. Everything else stays and is named, also inside `state`, and also when it came
+  while the question stood. The mark goes last, so the next `remove` finishes what one before it began.
+- When something stops it, it says how many entries are deleted already.
+- "Command Center" fits a phone of 390 points: its readings in the top strip now scroll inside the strip. The browser run
+  needs no zoom any more and checks the width of every page.
+- The test that lists who names the fact about localhost also finds the name when it is put together from parts.
+
+The planted faults and the runs are in the pull request, because they were made on the merged revision.
+
+Not run: the real credential store, a real passkey, a camera, Safari, Firefox, a phone, Windows.
+
+Next permitted step: the review of this half. Then the owner's first try.
+
 ## 2026-12-26 · AR11.4: no stop without a sign-in
 
 The owner decided that a remote browser whose sign-in has ended can neither freeze all work nor revoke all remote access.
@@ -3413,14 +3460,19 @@ around, and step 6e with it.
 - A "Revoke all" that got no answer is kept for its ten minutes as before. It is sent only while this browser is signed in. On the page of
   the sign-in it says that it goes out right after the sign-in, and "Stop sending it" is there. The sign-in stands in front of it now,
   because the old order would have hidden the way in. After a sign-in on the same connection it waits for the first view, because the
-  tries of the sign-in count among the 32 texts before that one.
+  tries of the sign-in count among the 32 texts before that one. When no view comes for 8 seconds, the page makes a new connection and
+  sends it there at once.
 - "Sign out" puts the view away with the press. The page says "Signing out" and claims nothing more until the machine has answered. Without an
-  answer it says that nobody here knows, also when no new connection comes through. When the machine says that this browser is still signed in,
-  the page offers "Sign out" once more, or to go on with a new view. Before, the old view could stay for minutes.
+  answer it says that nobody here knows, also when no new connection comes through. Before, the old view could stay for minutes.
+- A sign-out that got lost is not forgotten. A mark in the storage of the address is set with the press. As long as it is there, the page shows
+  no view and sends the sign-out again on each connection that is signed in, also after a reload and after access was switched off and on. It
+  goes with the confirmation or when the machine says that this browser is not signed in, so a later sign-in stays. Without an answer for 20
+  seconds the page makes a new connection.
 - A signed-in page has both stops before its first view. "Freeze all" goes with the lowest versions, and the dialog says that the page does
   not know whether everything is frozen already. A lost answer is retried there with the same identity.
 - With an old view after a reconnect the page says from when it is. Only a freeze, a pause, a rejection and the end of a working
-  session can be sent. Without a connection nothing can.
+  session can be sent, and only after this connection has said that he is signed in. The source refuses every action before that, whatever
+  a button offers. Without a connection nothing can be sent.
 - After a goodbye the page ignores every view until the source reports something else. The source drops a view that comes
   without a sign-in, so a page that is drawn anew finds none either.
 - After a new sign-in an action without an answer has a general sentence. The service's text from before could name something that a stricter
@@ -3430,8 +3482,10 @@ around, and step 6e with it.
 The refusal of the service for a stop from a locked page is the step above. It names no request, so
 the page takes a refusal during a sign-in for the answer to that sign-in only.
 
-Not tried: a real service behind a real relay with this page, Safari, a phone and a screen reader. The counts of the runs on the merged
-revision are in the pull request.
+The browser run of the whole path now also loses the sign-out itself: in a relay that drops every text of the page from then on, with a
+reload in between, and in one that lets no new connection through. The old view that step 7d still found on the screen there is gone.
+
+Not tried: Safari, a phone and a screen reader. The counts of the runs on the merged revision are in the pull request.
 
 Next permitted step: the review of this step.
 
