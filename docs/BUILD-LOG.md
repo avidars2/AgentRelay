@@ -3177,4 +3177,25 @@ The review found no must. After it:
 Checks after it: both typechecks, 1,419 of 1,419 unit tests of the dashboard and 130 of 130 browser checks of the small
 run. 10 more planted faults were each caught. The root suite was not run again.
 
-Next permitted step: the merge into `epic/ar11`, after step 5b.
+**With steps 5b, 5c and 6c merged in.**
+
+- The dialog stands once in the list of remote browsers, outside its rows. "Add a browser" opens it, and so does "Replace"
+  in each row. It keeps a copy of the name, so it stays when the row goes.
+- Both buttons are there only while access is open and connected. When the connection goes while the dialog is open, it says
+  so, shows nothing of the link and offers only to close. Nothing is ended for it, and it goes on when the connection is
+  back in time.
+- When the removal of a replaced browser may not last, the dialog says it with the words of step 5c for a removal. Other
+  sentences that steps 5b and 5c already had are theirs now too.
+- The keyboard goes back to the button that was pressed. When that went with its row, it goes to "Add a browser".
+
+Older expectations changed with this: where the button stands, one row about a relay that cannot be reached, the shared
+sentences, the 47 situations of the preview, and "Revoke all" and "Add a browser", which are no longer missing.
+
+Checks: both typechecks, 2,449 of 2,449 root tests, 1,680 of 1,680 unit tests of the dashboard, 132 of 132 browser checks
+of the small run. Six more planted faults were each caught. Of the full browser run only the 15 tests over the ordinary day
+were run, which open Settings too, and 13 passed. The control check of designs A and C fails in Overview, where clicks in
+an open dialog run out of time. It fails in the same places on `epic/ar11` without this step. Settings has no dead control.
+
+Not run: a real relay with this page, a phone, Safari and Windows.
+
+Next permitted step: the merge into `epic/ar11`.
