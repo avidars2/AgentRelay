@@ -461,7 +461,7 @@ test("try again deletes the old key once, at the machine only, and says done onl
 
 test("a deletion that is under way is no reason to warn, and nobody asks for it twice", async t => {
   // What a request that worked still has the store do after its answer.
-  for (const [before, body, at, deleting] of [[[], { do: "change_addresses", addresses: moved }, 1, ["browser", "access"]], [[{ do: "change_addresses", addresses: moved }], { do: "start_over" }, 4, ["service"]],
+  for (const [before, body, at, deleting] of [[[], { do: "change_addresses", addresses: moved }, 1, ["browser", "access"]], [[{ do: "change_addresses", addresses: moved }], { do: "start_over" }, 4, ["access", "service"]],
     [[], { do: "remove_password" }, 1, ["password"]]] as const) {
     const { of, at: page } = await full(t);
     for (const first of before) await page.ask(first);

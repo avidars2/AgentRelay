@@ -339,8 +339,6 @@ test("starting over without a key set removes every browser, and neither a retur
   const row = `; UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`;
   // Each edited database, with access on, off and revoked before.
   for (const change of ["keySet=0", "keySet=0, lastKeySet=0"]) for (const [count, damage] of [[2, ""], [2, row], [1, row], [0, ""]] as const) for (const from of ["on", "off", "revoked"] as const) {
-    // After an end and without a browser there is nobody and no access secret to remove.
-    if (!count && from === "revoked") continue;
     const label = `${change}, ${count} browsers${damage && ", a damaged row"}, ${from}`, of = await ready(t, count);
     of.abandon();
     const copies = [file(of), of.permit].map(path => [path, fs.readFileSync(path)] as const);
@@ -372,6 +370,36 @@ test("starting over without a key set removes every browser, and neither a retur
     closed(of, label);
     assert.equal(of.state.mode, "revoked", label);
   }
+});
+
+test("starting over deletes the old access secret whatever end somebody wrote into the database", async t => {
+  for (const count of [2, 0]) for (const mode of ["revoked", "locked"]) for (const more of ["", ", keySet=0", ", keySet=0, lastKeySet=0"]) {
+    const of = await ready(t, count), label = `${mode}${more}, ${count} browsers`, secret = of.vault.get(names.access(1))!;
+    of.abandon();
+    const copies = [file(of), of.permit].map(path => [path, fs.readFileSync(path)] as const);
+    of.open();
+    edit(of, `mode='${mode}'${more}`);
+    await of.restart();
+    assert.deepEqual(await of.state.startOver(), ok, label);
+    await of.idle();
+    const set = Number(of.self().keySet), { epoch } = of.state;
+    assert.deepEqual(of.entries(), [names.access(epoch), names.key(set), names.room(set)], label);
+    assert.deepEqual([epoch > 1, [...of.vault.values()].includes(secret), of.state.undeleted], [true, false, []], label);
+    // The files from before, with their permit.
+    of.db.close();
+    for (const [path, bytes] of copies) fs.writeFileSync(path, bytes);
+    of.open();
+    assert.deepEqual(await of.restart(), no("revoked"), label);
+    closed(of, label);
+  }
+});
+
+test("starting over from access that is on asks the store once for each old entry", async t => {
+  const of = await ready(t);
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.idle();
+  assert.deepEqual(of.calls.filter(call => call.startsWith("delete")).sort(),
+    [names.access(1), names.key(1), names.room(1), ...both.map(names.pin)].map(name => "delete " + name).sort());
 });
 
 test("starting over deletes the keys of both numbers in an edited database", async t => {

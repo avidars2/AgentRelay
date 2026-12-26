@@ -659,7 +659,7 @@ export class RemoteState {
   // before anything is written.
   async startOver(given?: Addresses): Promise<Result> {
     if (this.#stopped) return no("stopped");
-    const { addresses, keySet, lastKeySet } = this.#stored.self;
+    const { addresses, keySet, lastKeySet, epoch, lastEpoch } = this.#stored.self;
     // Somebody can have edited them since they were stored.
     const kept = addresses && addressesOf(addresses, this.#localPage);
     if (given && kept && typeof kept !== "string") return no("not_now");
@@ -667,6 +667,10 @@ export class RemoteState {
     if (!wanted) return no(this.#unsound ? "damaged" : "not_set_up");
     if (typeof wanted === "string") return no(wanted);
     if (!this.#secrets.available()) return no("no_store");
+    // Every number that is stored may have its entries, whatever mode or key set somebody wrote beside
+    // it. A revoke finds nothing to end where the database says that access has ended.
+    const old = [...[keySet, lastKeySet].flatMap(set => [this.#names.key(set), this.#names.room(set)]),
+      ...[epoch, lastEpoch].map(this.#names.access)].filter(this.#names.ours);
     if (this.#unsound) {
       // One read that failed at the start looks like damage, and then nobody here knows what is
       // stored. Only numbers that are none now may be written over.
@@ -679,11 +683,14 @@ export class RemoteState {
       // before: all of it is done, and the keys may be under way.
       if (!this.revoke().database) return no("database");
       const next = structuredClone(this.#stored), gone = this.#strikeAll(next);
-      // In an edited database the two can differ, and each may have its entries.
-      for (const set of new Set([keySet, lastKeySet])) if (set) for (const name of [this.#names.key(set), this.#names.room(set)]) this.#note(next, name);
+      for (const name of old) this.#note(next, name);
       next.self.keySet = 0;
       if (!this.#save(next, gone.map(id => this.#entry("removed", id))) || !this.#removalLasts(gone)) return no("database");
-    } else if (!this.#settled()) return no("database");
+    } else {
+      // The next write has them. Those of an attempt that is under way are noted already.
+      for (const name of old) this.#note(this.#stored, name);
+      if (!this.#settled()) return no("database");
+    }
     const result = await this.#makeKeys(wanted);
     // A store that has just failed is not asked again.
     if (result.ok) void this.#clean();
