@@ -1,12 +1,9 @@
-// How the stores that this process opens keep their journal. By default SQLite makes a journal
-// file for every commit and deletes it again, so the tests of remote access alone made more
-// than 20,000 files in one run. With TRUNCATE the file stays and a commit cuts it to nothing.
-// The rest is as before: the same locks, the same syncing, and a process that is killed in the
-// middle leaves the same journal, which the next one uses to go back.
-// One thing differs: in a folder that may not be written, a commit works when the journal file
-// is there already, where the product's own journal makes it fail. A test of that needs journalWith().
-// It counts for this process only. A service in a process of its own that loads no helper of
-// the tests keeps the journal of the product.
+// How the stores that this process opens keep their journal. The product opens its own in
+// src/database.ts with TRUNCATE: the file stays and a commit cuts it to nothing. Many tests open
+// a store themselves, and SQLite would then make a journal file for every commit and delete it
+// again. The tests of remote access alone made more than 20,000 files in one run that way. So
+// here every store gets the mode of the product, or the one that journalWith() sets.
+// It counts for this process only.
 import { DatabaseSync } from "node:sqlite";
 
 const seen = new WeakSet<DatabaseSync>();
@@ -15,7 +12,8 @@ const { exec, prepare } = DatabaseSync.prototype;
 let setUp = (db: DatabaseSync) => {
   try { exec.call(db, "PRAGMA journal_mode=TRUNCATE"); } catch { /* See above. */ }
 };
-// quick-store.ts sets another way, and a program that a test kills keeps that of the product.
+// quick-store.ts sets another way. With a way that does nothing, each store has the mode that
+// it was opened with.
 // If the way throws, so does the statement, and the next one tries again.
 export function journalWith(way: (run: (sql: string) => void) => void) {
   setUp = db => { way(sql => { exec.call(db, sql); }); };
@@ -28,7 +26,10 @@ function first(db: DatabaseSync) {
 }
 DatabaseSync.prototype.exec = function (sql) {
   first(this);
-  return exec.call(this, sql);
+  const done = exec.call(this, sql);
+  // The product sets its mode when it opens a store, after the way above. The way counts.
+  if (sql.includes("journal_mode") && this.location() !== null) setUp(this);
+  return done;
 };
 DatabaseSync.prototype.prepare = function (...args) {
   first(this);

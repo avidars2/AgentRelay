@@ -141,6 +141,29 @@ test("a commit leaves the journal in place and empty", t => {
   assert.equal(db.prepare("PRAGMA synchronous").get()!.synchronous, 2);
 });
 
+// If the product's mode won, the tests with the quick store would pass as before and only be slow.
+for (const [name, lines, ours, plain] of [
+  ["the quick store", `await import(${helper("./quick-store.js")});`, "memory 0", "memory 0"],
+  ["no way of its own", `await import(${helper("./store-journal.js")});`, "truncate 2", "truncate 2"],
+  ["a way that does nothing", `(await import(${helper("./store-journal.js")})).journalWith(() => {});`, "truncate 2", "delete 2"],
+] as const) {
+  test(`with ${name}, a store of the product and one of a test have the mode that is meant`, slow, async t => {
+    const { ended, said } = await program(t, `${lines}
+      const { DatabaseSync } = await import("node:sqlite");
+      const { openDatabase } = await import(${helper("../src/database.js")});
+      const mode = db => {
+        db.exec("CREATE TABLE rows(x)");
+        const said = db.prepare("PRAGMA journal_mode").get().journal_mode + " " + db.prepare("PRAGMA synchronous").get().synchronous;
+        db.close();
+        return said;
+      };
+      const home = ${JSON.stringify(disposable(t))};
+      console.log([mode(openDatabase(home + "/a.sqlite", 1000)), mode(new DatabaseSync(home + "/b.sqlite"))].join(", "));`);
+    assert.deepEqual(await ended, [0, null]);
+    assert.equal(said, `${ours}, ${plain}`);
+  });
+}
+
 test("a process that is killed in a transaction leaves a store that goes back", slow, async t => {
   const file = join(disposable(t), "a.sqlite");
   const { child, ended } = await program(t, `import ${helper("./store-journal.js")};
