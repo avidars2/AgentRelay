@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import type { Outcome, Scenario, Section, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
 import { closeSources, open } from "../features/machines/harness.test-support";
+import { previewSource } from "../preview/source";
 import type { Prepared, Touched, Unready } from "../shared/proof";
 import { changedMeanwhile, remoteProofNeeded } from "../shared/remote-role";
 import { plainSent } from "../shared/remote-view";
@@ -352,4 +353,29 @@ test("a message with a secret shows its whole text and the name of each reader b
   await user.click(send());
   expect(sent).toEqual([expect.objectContaining({ kind: "message", text, secretConfirmedFor: ids })]);
   expect(sent).toEqual(asked);
+});
+
+test("the double of the preview keeps the rules of the service", async () => {
+  const source = previewSource("Normal day", "full");
+  const resume = async (operationId: string) => ({ kind: "freeze", enabled: false, operationId, expectedVersion: 1,
+    policyVersion: (await source.snapshot()).policyVersion }) as const;
+  const ready = async (operationId: string) => {
+    const request = await source.proof.prepare(await resume(operationId));
+    if ("refused" in request) throw Error(request.refused);
+    return request;
+  };
+  // Without a touch nothing that needs one is done.
+  expect(await source.submit(await resume("op-1"))).toEqual({ status: "denied", code: "forbidden", message: remoteProofNeeded });
+  // A new request takes the place of the one before, and one is good for one touch.
+  const first = await ready("op-2"), second = await ready("op-3");
+  expect([first.stands(), second.stands()]).toEqual([false, true]);
+  expect((await first.touch()).status).toBe("untouched");
+  await second.touch();
+  expect((await second.touch()).status).toBe("untouched");
+  // It belongs to one connection.
+  const third = await ready("op-4");
+  source.setService(false);
+  source.setService(true);
+  expect(third.stands()).toBe(false);
+  source.close();
 });
