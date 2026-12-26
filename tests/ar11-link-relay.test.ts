@@ -525,13 +525,23 @@ test("a relay that does not read is let go after 60 seconds in which nothing lea
     relay.handleUpgrade({ headers, method: "GET", url: "/" } as unknown as IncomingMessage, socket, Buffer.alloc(0), far => { opened.push(far); });
   } });
   const people = Array.from({ length: 8 }, (_, i) => person(`p${i}`));
-  const service = serve(t, port, { knocks: people.map(who => who.entry) });
+  // What the link hears from its real socket, and when by the clock of the test. The system may still take
+  // bytes when that clock moves already, and each message that leaves starts the 60 seconds anew.
+  const at = { left: 0, leftAt: 0, given: 0, heard: 0 };
+  const steady = () => service.time.clocks.steady();
+  const service = serve(t, port, { knocks: people.map(who => who.entry) }, {
+    dial: (claim, tell) => dialRelay(readAddress(`ws://${relayName}:443`), service.time, { port })(claim, {
+      ...tell,
+      opened: carrier => tell.opened({ ...carrier, send: (bytes, left) => carrier.send(bytes, () => { at.left++; at.leftAt = steady(); left(); }) }),
+      message: bytes => { at.heard++; tell.message(bytes); }
+    })
+  });
   service.remote.start();
   await service.online();
   const [far] = opened;
   const sent: FromService[] = [];
   far!.on("message", data => { sent.push(readFromService(data as Buffer)!); });
-  const link = { sent, give: (item: FromRelay) => far!.send(encode(item)) } as unknown as Link;
+  const link = { sent, give: (item: FromRelay) => { at.given++; far!.send(encode(item)); } } as unknown as Link;
   // 32 pages, each with a full window: more than the system takes for one socket.
   for (let n = 1; n <= 32; n++) {
     const page = openPage(link, n, people[n % 8]!);
@@ -543,19 +553,33 @@ test("a relay that does not read is let go after 60 seconds in which nothing lea
   }
   far!.pause();
   for (const { line } of service.owners) line.send("x".repeat(300_000));
-  await new Promise(done => setTimeout(done, 100));
-  const inSocket = () => service.owners.reduce((sum, { line }) => sum + line.waiting, 0);
-  assert.ok(inSocket() > 32 * 300_000 - 32 * 262_144, String(inSocket()));
-  for (let i = 0; i < 59; i++) {
-    service.time.pass(second);
-    link.give({ kind: "beat" });
-    await new Promise(done => setImmediate(done));
-  }
-  await new Promise(done => setTimeout(done, 20));
+  const waits = () => {
+    const all = service.owners.reduce((sum, { line }) => sum + line.waiting, 0);
+    assert.ok(all > 32 * 300_000 - 32 * 262_144, String(all));
+  };
+  // Second by second, until nothing has left for so long. The relay is heard in each of them.
+  const stands = async (ms: number) => {
+    for (let steps = 0; steady() - at.leftAt < ms; steps++) {
+      assert.ok(steps < 600, "nothing leaves any more");
+      service.time.pass(second);
+      assert.equal(service.remote.state, "connected", `${steady() - at.leftAt} ms after the last message left`);
+      link.give({ kind: "beat" });
+      await eventually(() => at.heard === at.given, "the beat is heard");
+    }
+  };
+  await stands(30 * second);
+  // It reads once more, only until something has left.
+  const { left } = at;
+  far!.on("message", () => { if (at.left > left) far!.pause(); });
+  far!.resume();
+  await eventually(() => at.left > left, "something leaves");
+  far!.pause();
+  await stands(59 * second);
+  waits();
   assert.equal(service.remote.state, "connected");
-  link.give({ kind: "beat" });
+  // No turn between the look at the last message and this second.
   service.time.pass(second);
-  await eventually(() => service.remote.state === "waiting", "the link is given up");
+  assert.equal(service.remote.state, "waiting", "the link is given up");
   assert.deepEqual(service.log.at(-1), { event: "lost", why: "stalled" });
   assert.ok(service.owners.every(it => it.closes === 1));
 });
