@@ -35,7 +35,8 @@ AgentRelay asks the operator when a file is in no approved folder, when it is on
 its approved folder, or when tier A applies. Before he answers, no outside file is opened. The other
 computer is told only how many files and bytes would come. A name that the secret check knows is
 refused without a question, and the content is checked when it is read.
-For a file that was shown as outside, the check stays on after the yes, also when an entry with its check off holds the file by then.
+Where the check was on at the question, it stays on for this transfer, also when the operator switches it off or removes the
+entry before the start. When it comes on after the question, it runs too. For a file that was shown as outside it is always on.
 
 The question shows each named file, so he never says yes to one that he did not see. A wish with more than 50
 named files is no question, and a chat has to send the folder or fewer files. For a folder the question shows its path,
@@ -60,7 +61,8 @@ clears none of them. A question ends after a day.
 
 A chat that asked too much, or was told to stop, gets that answer before AgentRelay looks at the disk. So the answer does not
 tell whether anything is at a place outside its approved folders. A chat that may still ask learns when nothing is there. After ten such
-looks in an hour that ended in a refusal, it cannot ask about places outside for a while.
+looks in an hour that ended in a refusal, it cannot ask about places outside for a while. When the other
+computer takes nothing, a file outside that is there is answered with `unavailable`, and that does not count as such a look.
 
 When several refusals apply, the first of this list is the answer:
 
