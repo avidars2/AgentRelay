@@ -92,7 +92,7 @@ test("the number tells nothing of a hidden message but that there is one more", 
   for (const view of [s.pages.full.view, s.pages.stricter.view]) assert.equal(typeof view.waitingFromAfar, "number");
 });
 
-test("a number that cannot be read, or that the action does not take, is not known and never zero", slow, async t => {
+test("a number that the action does not take is not known, and never zero or cut", slow, async t => {
   const s = await start(t), { f, mossId, db, free } = s;
   assert.equal(await free(message([mossId], "One")), "confirmed");
   const more = db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
@@ -105,9 +105,11 @@ test("a number that cannot be read, or that the action does not take, is not kno
   assert.deepEqual(waits(s), all(mostNamed));
   assert.equal(await free(message([s.irisId], "One too many")), "confirmed");
   assert.deepEqual(waits(s), all(null));
-  db.exec("DELETE FROM dash_deliveries; DROP TABLE dash_let_go");
+  // One that got too old counts until it has failed, for the view and the action alike.
+  db.exec("DELETE FROM dash_deliveries WHERE message > (SELECT min(message) + 1 FROM dash_deliveries); UPDATE dash_messages SET at = 1");
   f.app.state.invalidate();
-  assert.deepEqual(waits(s), all(null));
+  assert.deepEqual(waits(s), all(2));
+  assert.deepEqual([await s.proven(letsGo(1)), await s.proven(letsGo(2))], ["stale", "confirmed"]);
 });
 
 test("a session from a terminal has no stored name, and then the page and the service say the same of a confirmed secret", slow, async t => {

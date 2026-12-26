@@ -33,13 +33,11 @@ export type StateOptions = {
   // count is every message kept. Without it only rows cut here are counted.
   messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number;
     // How many texts wait, for each agent that any waits for, and since when.
-    waitingTexts?(): { counts: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; since: number[] };
+    waitingTexts?(): { counts: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; since: number[]; fromAfar?: number | null };
     // How many texts of agents each agent did not take in time.
     lapsed?(): ReadonlyMap<string, number>;
     chains?(): NonNullable<WorkspaceView["chains"]>;
     remotePlaces?(): NonNullable<WorkspaceView["remotePlaces"]>;
-    // How many messages from remote browsers wait. See MessageService.
-    waitingFromAfar?(): number | null;
     textWait?(): Pick<NonNullable<WorkspaceView["textWait"]>, "hours" | "mostHours"> };
   // What connected clients say about themselves, by key, and the agents that
   // name the same chat for waking as another one.
@@ -144,7 +142,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
       ...options.remoteView && { remoteView: options.remoteView() }, ...options.remoteMinutes && { remoteMinutes: options.remoteMinutes() },
-      ...messages.waitingFromAfar && { waitingFromAfar: messages.waitingFromAfar() },
+      ...texts?.fromAfar !== undefined && { waitingFromAfar: texts.fromAfar },
       ...messages.remotePlaces && { remotePlaces: messages.remotePlaces() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
