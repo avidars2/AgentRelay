@@ -87,7 +87,7 @@ test("each event after which the tab may have slept makes the page look at its c
   const socket = { protocol: "agentrelay.channel.1", extensions: "", send() {}, close() {} } as unknown as WebSocket;
   const source = openRemote(createViewStore(), undefined, {
     able: () => true, socket: () => socket as never,
-    record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43) }),
+    record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43), browser: "0".repeat(32) }),
     open: () => ({ page: "live", heard: 0, ending: null, receive() {}, say: () => null, look, closed() {}, leave() {} })
   });
   sources.push(source as LiveSource);

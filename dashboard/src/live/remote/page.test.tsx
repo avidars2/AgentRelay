@@ -38,14 +38,14 @@ const part = (...data: number[]) => Uint8Array.from(data).buffer;
 const refusal = "This action is not allowed from here. This attempt did nothing.";
 const refused = { type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: refusal } };
 
-async function remote(method: "passkey" | "password" = "passkey", id: string | undefined = browser) {
+async function remote(method: "passkey" | "password" = "passkey", id = browser) {
   const wires: Wire[] = [], prompts: { challenge: string; signal: AbortSignal; touch(): void }[] = [];
   let refs = 0;
   const store = createViewStore();
   const source = openRemotePage(store, {
     framed: () => false, able: () => true, random: () => 0,
     page: () => ({ querySelectorAll: (name: string) => [{ getAttribute: () => name.includes("agentrelay-relay") ? "wss://agents.example.com" : "A".repeat(43) }] }) as never,
-    record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43), ...id && { browser: id } }),
+    record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43), browser: id }),
     socket() {
       const socket = { protocol: "agentrelay.channel.1", extensions: "", send() {}, close() {} } as unknown as WebSocket;
       queueMicrotask(() => socket.onopen!({} as never));

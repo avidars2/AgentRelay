@@ -8,6 +8,7 @@ import type {
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
+import { coverOf, type CoveringSource } from "../../shared/cover";
 import { proverOf, type ProvingSource } from "../../shared/proof";
 import { useWorkspace, WorkspaceProvider, type Workspace } from "../../shared/workspace";
 import { Notices } from "../../shell/notices";
@@ -49,7 +50,7 @@ export function closeSources() {
 // answers are returned instead of asking the source, oldest first.
 export async function open<Start extends Scenario | WorkspaceView>(start: Start, ui: ReactNode, remote: "full" | "stricter" | null = null) {
   const source = (typeof start === "string" ? previewSource(start, remote) : fixed(start)) as
-    Start extends Scenario ? PreviewSource & ProvingSource : ReturnType<typeof fixed>;
+    Start extends Scenario ? PreviewSource & ProvingSource & CoveringSource : ReturnType<typeof fixed>;
   sources.push(source);
   const sent: Intent[] = [];
   const answers: Outcome[] = [];
@@ -71,8 +72,18 @@ export async function open<Start extends Scenario | WorkspaceView>(start: Start,
       } };
     };
   }
+  // Those that went without a touch.
+  const covered: Intent[] = [], cover = coverOf(source);
+  if (cover) {
+    const send = cover.send.bind(cover);
+    cover.send = async (intent, policyVersion) => {
+      sent.push(intent);
+      covered.push(intent);
+      return answers.shift() ?? send(intent, policyVersion);
+    };
+  }
   let workspace!: Workspace;
   render(<Harness source={source} grab={next => { workspace = next; }}>{ui}</Harness>);
   await act(async () => {});
-  return { source, sent, asked, answers, workspace: () => workspace };
+  return { source, sent, asked, covered, answers, workspace: () => workspace };
 }

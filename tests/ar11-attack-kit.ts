@@ -114,7 +114,9 @@ export async function recordOf(who: Browser, workspace = room.workspace): Promis
   const bytes = (data: Uint8Array) => Uint8Array.from(data) as Bytes;
   return {
     keys: { privateKey: await crypto.subtle.importKey("pkcs8", Buffer.concat([privateStart, raw]), { name: "X25519" }, false, ["deriveBits"]), publicKey: bytes(publicOf(who.key)) },
-    servicePublic: bytes(publicOf(exchangeKey(serviceSeed))), workspace, knock: who.knock.toString("base64url")
+    servicePublic: bytes(publicOf(exchangeKey(serviceSeed))), workspace, knock: who.knock.toString("base64url"),
+    // Only a proof with a passkey reads it, and no page of these tests makes one.
+    browser: "0123456789abcdef0123456789abcdef"
   };
 }
 const tags = (address: string) => ({ querySelectorAll: (query: string) => [{ getAttribute: () => query.includes("agentrelay-relay") ? address : room.workspace }] }) as unknown as Document;

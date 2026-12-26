@@ -3,10 +3,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
 import type { After } from "../shared/follow-up";
 import { isAtMachine, isOnlyDown, isOvertaken, proofName, proofText, saysChanged, type May } from "../shared/from-afar";
+import { clock } from "../shared/format";
 import { useWorkspace, type Notice, type Ready } from "../shared/workspace";
 import { returnFocus } from "./focus";
 import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
+import { useCover } from "./use-cover";
 import { useProof } from "./use-proof";
 
 export type ActionValues = { note: string; confirmed: boolean };
@@ -96,7 +98,7 @@ export function ActionDialog(props: Props) {
 }
 
 function Form(props: Props & { close: () => void }) {
-  const { view, submit, retry, can, may, tell } = useWorkspace();
+  const { view, submit, sendCovered, retry, can, may, tell } = useWorkspace();
   const [seen, setSeen] = useState(view);
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -106,8 +108,8 @@ function Form(props: Props & { close: () => void }) {
   const [following, setFollowing] = useState(false);
   // What was not done after the confirmed action.
   const [left, setLeft] = useState<string[]>([]);
-  // From the tap on, until the answer is there. It stays after a lost one.
-  const [proving, setProving] = useState(false);
+  // How an action that needs a proof goes out, from the tap on until the answer is there. It stays after a lost one.
+  const [proving, setProving] = useState<"touch" | "covered" | null>(null);
   const mounted = useRef(true);
   const fields = useRef<HTMLFieldSetElement>(null);
   // The request whose prompt is open, or whose answer is on its way.
@@ -123,9 +125,6 @@ function Form(props: Props & { close: () => void }) {
       touching.current?.drop();
     };
   }, []);
-  // The answer comes after everything else in the body, which can be out of sight.
-  const answer = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (outcome || left.length) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome, left]);
   const { confirm, tone = "primary" } = props;
   const body = props.body(seen, { note: note.trim(), confirmed });
   // By the view that is on the screen. A newer one is not what the operator reads here.
@@ -140,9 +139,18 @@ function Form(props: Props & { close: () => void }) {
   const [missed, setMissed] = useState<string>();
   // Something else holds now than what stands here. A touch for it would be in vain.
   const overtaken = !!proof && !sending && !locked && (isOvertaken(body!, seen, view) || (outcome?.status === "denied" && saysChanged(outcome.message)));
-  const asked = useProof(proof && ready && !sending && !locked && !overtaken ? body : null, seen);
+  // The last proof counts for it, as the service has said. What stands here is what he gets: when that
+  // time ends while this is open, the dialog says so and the button waits for a request.
+  const cover = useCover(), covered = gate.available && !!gate.covered && cover.active;
+  // What the dialog has to say comes after everything else in the body, which can be out of sight.
+  const said = useRef<HTMLDivElement>(null);
+  const asked = useProof(proof && !covered && ready && !sending && !locked && !overtaken ? body : null, seen);
+  useEffect(() => {
+    if (outcome || left.length || missed || overtaken || asked.refused !== null) [...said.current?.querySelectorAll(":scope > .callout") ?? []].at(-1)?.scrollIntoView?.({ block: "nearest" });
+  }, [outcome, left, missed, overtaken, asked.refused]);
   // A new field is empty.
-  const byPassword = !!proof && !locked && asked.method === "password";
+  const noTouch = sending ? proving === "covered" : covered;
+  const byPassword = !!proof && !noTouch && !locked && asked.method === "password";
   useEffect(() => setTyped(false), [byPassword]);
   // Takes it out of the field, which is empty then whatever comes of the attempt.
   function password() {
@@ -157,18 +165,18 @@ function Form(props: Props & { close: () => void }) {
     if (!body || !ready || sending || locked || !gate.available || overtaken) return;
     if (secret.current && !secret.current.value) return;
     // Before anything else, because the prompt of the device opens only directly in the tap.
-    const request = proof ? asked.take() : null;
-    if (proof && !request) {
+    const request = proof && !covered ? asked.take() : null;
+    if (proof && !covered && !request) {
       if (asked.ready) setMissed("The time for this proof was over, so a new one was asked for. Please press once more.");
       return;
     }
     props.onStart?.();
     touching.current = request;
-    const answer = request ? request.touch(password()) : props.again ? retry(props.again) : submit(body);
-    if (request) {
+    const answer = request ? request.touch(password()) : covered ? sendCovered(body, seen) : props.again ? retry(props.again) : submit(body);
+    if (proof) {
       setMissed(undefined);
       setOutcome(undefined);
-      setProving(true);
+      setProving(request ? "touch" : "covered");
       // A field that goes off would lose the focus to nowhere.
       if (fields.current?.contains(document.activeElement) || secret.current === document.activeElement) fields.current?.form?.querySelector<HTMLElement>("[type=submit]")?.focus();
     }
@@ -178,7 +186,7 @@ function Form(props: Props & { close: () => void }) {
     if (result.status === "untouched") {
       if (!mounted.current) return;
       setSending(false);
-      setProving(false);
+      setProving(null);
       setMissed(result.message);
       return;
     }
@@ -195,7 +203,7 @@ function Form(props: Props & { close: () => void }) {
       return;
     }
     setSending(false);
-    if (result.status !== "unknown") setProving(false);
+    if (result.status !== "unknown") setProving(null);
     setFollowing(false);
     if (undone.length) setLeft(undone);
     else if (result.status === "confirmed") props.close();
@@ -210,9 +218,9 @@ function Form(props: Props & { close: () => void }) {
     asked.again();
   }}>Review the latest state</Button>;
   return <form onSubmit={event => { event.preventDefault(); void run(); }}>
-    <div className="dialog-body">
+    <div ref={said} className="dialog-body">
       {/* What gets proved is what stands here at the tap, so it stays that until the attempt is over, and after a lost answer too. */}
-      <fieldset role="presentation" ref={fields} className="contents" disabled={proving}>
+      <fieldset role="presentation" ref={fields} className="contents" disabled={proving !== null}>
         {props.impact(seen, sending || locked)}
         {props.children}
         {props.note && <Field label={props.note.label} hint={props.note.hint}>
@@ -224,17 +232,14 @@ function Form(props: Props & { close: () => void }) {
       {isOnlyDown(seen, props.kind) && !isAtMachine(gate) && <p className="text-muted">From a remote browser this can only be turned down.</p>}
       {/* In words, because a touch screen shows no title of a button. */}
       {view.remote && !locked && !gate.available && <p role="status" className="callout" data-tone="warn">{gate.reason}</p>}
-      {proof && !locked && <p role="status" className="needs-proof">{proofText(proof, asked.method)}</p>}
-      {byPassword && <Field label="Your password">
-        <input ref={secret} type="password" autoComplete="new-password" disabled={sending} onChange={event => setTyped(event.target.value !== "")} /></Field>}
       {overtaken && !outcome && <div role="status" className="callout" data-tone="warn">
         {props.again ? <><strong>Something changed since you sent this.</strong> It may be that it was done. Look at the current state. The
           same request cannot be proved any more.</> : <><strong>Something changed while this was open.</strong> Look at
           the latest state before you go on.</>} {review}</div>}
-      {missed && !locked && !overtaken && <p role="alert" className="callout" data-tone="warn"><strong>{props.again ? "This attempt sent nothing." : "Nothing was sent."}</strong> {missed}</p>}
+      {missed && !locked && !overtaken && <p role="alert" className="callout" data-tone="warn"><strong>{props.again ? "This attempt did nothing." : "Nothing was done."}</strong> {missed}</p>}
       {asked.refused !== null && !outcome && <div role="alert" className="callout" data-tone="danger">
         <strong>This cannot be proved now.</strong> {asked.refused} {review}</div>}
-      {outcome && outcome.status !== "confirmed" && <div ref={answer} role="alert" className="callout"
+      {outcome && outcome.status !== "confirmed" && <div role="alert" className="callout"
         data-tone={locked ? "unknown" : "danger"}>
         <strong>{locked ? "No answer. It may have happened." : "Not done."}</strong> {outcome.message}
         {locked && " Close this, check the current state, then retry from the notice."}
@@ -242,21 +247,30 @@ function Form(props: Props & { close: () => void }) {
         {/* From afar the service says only in its sentence that something changed. */}
         {outcome.status === "denied" && (outcome.code === "stale" || (view.remote && outcome.code === "forbidden")) && review}
       </div>}
-      {left.length > 0 && <div ref={answer} role="alert" className="callout" data-tone="warn">
+      {left.length > 0 && <div role="alert" className="callout" data-tone="warn">
         <strong>Confirmed, but not everything after it was done.</strong>
         <ul>{left.map(text => <li key={text}>{text}</li>)}</ul>
       </div>}
       {following && props.after && <p role="status">{props.after.pending}</p>}
     </div>
+    {proof && !locked && <div className="dialog-proof">
+      <p role="status" className="needs-proof">{noTouch
+        ? `No touch is needed. Your last proof counts for this until ${cover.time ? clock(cover.time.until) : "its time is over"}.`
+        : proofText(proof, asked.method)}</p>
+      {!sending && gate.available && gate.alone && <p className="text-muted">{gate.alone}</p>}
+      {!covered && asked.minutes > 0 && <p className="text-muted">After it, most actions need no touch here for up to {asked.minutes} {asked.minutes === 1 ? "minute" : "minutes"}.</p>}
+      {byPassword && <Field label="Your password">
+        <input ref={secret} type="password" autoComplete="new-password" disabled={sending} onChange={event => setTyped(event.target.value !== "")} /></Field>}
+    </div>}
     <div className="dialog-actions">
       <Button tone="quiet" onClick={props.close}>{locked || (sending && props.after) ? "Close" : props.leave ?? "Keep as is"}</Button>
       {!locked && <Button type="submit" told="group" tone={typeof tone === "function" ? tone(seen) : tone}
         gate={!gate.available ? gate : !ready ? { available: false, reason: "Complete the required fields first." }
           : overtaken ? { available: false, reason: props.again ? "Something changed since you sent this." : "Something changed. Review the latest state first." }
-          : proof && !sending && asked.refused !== null ? { available: false, reason: "This cannot be proved now." }
-          : proof && !sending && !asked.ready ? { available: false, reason: "One moment. The request for your proof is on its way." }
-          : proof && !sending && byPassword && !typed ? { available: false, reason: "Type your password first." } : undefined}>
-        {sending ? proof && !byPassword ? `Waiting for ${proofName(asked.method)}` : "Waiting for confirmation" : typeof confirm === "function" ? confirm(seen) : confirm}</Button>}
+          : proof && !covered && !sending && asked.refused !== null ? { available: false, reason: "This cannot be proved now." }
+          : proof && !covered && !sending && !asked.ready ? { available: false, reason: "One moment. The request for your proof is on its way." }
+          : proof && !covered && !sending && byPassword && !typed ? { available: false, reason: "Type your password first." } : undefined}>
+        {sending ? proving === "touch" && !byPassword ? `Waiting for ${proofName(asked.method)}` : "Waiting for confirmation" : typeof confirm === "function" ? confirm(seen) : confirm}</Button>}
     </div>
   </form>;
 }

@@ -2764,6 +2764,69 @@ without an answer, followed by a refused proof of the same action, is told as "d
 
 Next permitted step: the merge into `epic/ar11`, then 6b, 6c and 6d.
 
+## 2026-12-26 · AR11.4 step 6b: the enrolment in the remote browser
+
+Scope: what the page of a remote browser does to be enrolled, without screens. No page calls it yet, so the shipped
+program behaves as before. The code is in `enrol.ts`, `enrol-link.ts` and `enrol-store.ts` in `dashboard/src/live/remote/`.
+
+- The one-time link leaves the address and its history entry before it is read. A damaged link, one of another version and
+  one for another workspace or another page are refused before a key is made or a connection is opened.
+- The key of the service comes from the link and from nowhere else.
+- Before the link is used, the browser writes its new key into its storage and takes it out again in one transaction. A
+  browser that cannot keep such a key therefore uses no link up.
+- The fingerprint appears after the sealed `enrol_wait` and goes when the connection ends.
+- **The record is written once, whole, after the sealed `enrol_done`.** The design wrote it as "waiting" before the
+  confirmation. Now there is never a half record. The price: when `enrol_done` is lost, the machine lists a browser that
+  cannot connect. The page then says that the list at the machine has to be looked at.
+- Every other end fails and is final. The page does not connect a second time with the same link, although the service
+  would allow it for the same key.
+- A knock that the relay refuses is tried again each second for six seconds, because a new link can take four seconds to
+  open. After that the page says that the link does not work, and does not try again by itself.
+- The record keeps the id by which the service knows this browser, and `keys.ts` hands it on. A passkey signs that id, so
+  a record without it is unreadable.
+- An enrolment that exists is replaced only after a question, and stays until the new one is confirmed.
+
+After the security review, which asked for no change that had to come before the merge:
+
+- Tests hold on to every buffer that held a link. A secret that is not overwritten is now noticed at every end.
+- A sealed frame whose type is `null` ends the enrolment while the page waits for a tap.
+- A browser without credentials counts as one without passkeys. After a cancel while the key is made, the page leaves the
+  storage alone. The address is changed with its whole text. A link that is opened after the end changes nothing.
+
+Checks, with step 6a merged in: both typechecks, 2,374 of 2,374 root tests, 1,394 of 1,394 unit tests of the dashboard,
+130 of 130 browser checks of the small run and 10 of 10 of the remote page. 71 planted faults, one at a time in a copy,
+were each caught by a failed assertion. The list of files that may import the page's end of the channel, in `tests/ar11-ends.test.ts`, has `enrol.ts`
+as a third name.
+
+Not run: Web Crypto, the storage and the passkey prompt of a real browser, Safari, a phone and a real relay. In the tests
+the storage, the passkey and the relay are doubles. The service's end of the channel and its enrolments are the real ones.
+
+Next permitted step: the merge into `epic/ar11`, then 6c with the screens.
+
+## 2026-12-26 · AR11.5: the minutes after a proof
+
+Scope: the slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50) for the time in which one
+proof covers other actions in the same browser. The page side is `shared/cover.ts`. The sign-in part of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) feeds it with the frames of the channel, and until then the
+preview has a double.
+
+- The dialog says before the tap whether a touch will be asked for, and for how many minutes it would count. What is never
+  covered asks for its own touch and says why.
+- The page takes the end of the time from the service and never from its own clock. Nothing is shown as covered before the
+  service has said so. When the time ends while a dialog is open, the dialog says so and waits for a new request.
+- The time left and "End now" stand above every page while the time runs, also when only another tab can use it. An end
+  counts only when the service names no time any more. Until then it is shown as not confirmed and is asked for again. The
+  time left is rounded down.
+- A reload ends the time for every tab of the browser. The value goes to other tabs only when it arrives. No tab can ask
+  for it.
+- "End the time when I leave this page" is off at first and is kept in the browser. A stored choice that cannot be read
+  counts as on.
+- The source of a remote page now lets the frame `window` in, with exactly the fields of the channel, and `end_window` out
+  after the first view. Every other new kind still ends the connection.
+- A covered action goes out beside `submit()`, with the same size, time limits and doubt. The source takes its outcome out
+  by its name, because the account ends the connection at an outcome that it did not ask for.
+- What the dialog says about the touch stands below the part that scrolls, so it is in sight on a phone.
+
 ## 2026-12-26 · AR11.4 step 6d: the touch in the dialogs of a remote page
 
 Scope: today's dialog asks for a real proof on the page of a relay, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49).
