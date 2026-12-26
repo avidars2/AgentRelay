@@ -2572,3 +2572,33 @@ refuses what needs one.
   instruction. With the stricter view the search in the history is not offered.
 - The preview shows the page as a remote browser gets it, with `?remote` or `?remote=stricter` in the address or with
   "Simulate". It asks for no proof.
+
+## 2026-12-26 · AR11.4, step 7b: enrolments on the link to the relay
+
+Scope: the step of [issue #49](https://github.com/avidars2/AgentRelay/issues/49) that lets a browser with a one-time
+link reach the enrolments through the relay. Nothing in the shipped program makes a link or turns remote access on.
+Joining the parts is step 7c.
+
+- **A way of its own.** `src/dashboard/remote/index.ts` asks the enrolments for the shared key by the digest that the
+  relay named, before anything is computed. Such a connection never reaches the sign-in, a first view or the door, and
+  the service never sends it a `bye`. The copy of the shared key is overwritten before the first message is read, also
+  when no end was made.
+- **One place.** Only a finished handshake that the enrolments accept takes it. The older connection is closed first.
+  Unfinished ones have the limits of every digest and hold up nobody.
+- **One knock at any time.** `enrol.ts` listed two digests for up to two seconds when a new link was made while the last
+  message of the old one was leaving, and the network part took one. Now the new link opens when the old message is out,
+  after two seconds at most.
+- **The list of knocks** goes to the relay only when it differs from the last one of that link.
+- **A repeated ephemeral key** ends the enrolment too, with its shared key, and no new link can be made.
+- **The browser's handshake code** refuses a call that comes while another is at work. Before, such a call could finish
+  first and give a result.
+- `docs/ar11/channel.md` says what holds now, and has the four sentences that the review of 7a asked for.
+
+Checks: both typechecks, all 2,275 tests of the full root suite, 932 of them `ar11`, none skipped, and all 1,328 unit
+tests of the dashboard. 40 faults were planted one at a time in a copy. The tests caught 35, and 3 more after they
+were completed. Of the other two one makes no difference, and one showed a needless `catch`, which is gone.
+
+Not run: a browser, Safari and Firefox, Windows, and the enrolments of the product through the real relay. Through the
+real relay the enrolments were a stand-in, and the page's end was the product's.
+
+Next permitted step: the review of this step, then 7c.
