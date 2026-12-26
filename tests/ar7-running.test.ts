@@ -756,7 +756,9 @@ test("when the other computer ends a transfer that waits for his answer, the que
   assert.equal(b.cancel(a.id, id), null);
   await done(a, id);
   over(a, b, id, "cancelled", [null, "stopped"]);
-  assert.deepEqual([a.desk.view().transferQuestions, await a.desk.begin(id), a.alarms.all.size], [[], "over", 0]);
+  // The chat hears of it at once, and not only after the next change of something else.
+  const { notice, told } = a.db.prepare("SELECT notice, told FROM dash_transfer_requests WHERE id=?").get(id)!;
+  assert.deepEqual([notice, told, a.desk.view().transferQuestions, await a.desk.begin(id)], ["over", 1, [], "over"]);
 });
 
 test("a part that a crash left without a transfer goes at the next start", long, async t => {

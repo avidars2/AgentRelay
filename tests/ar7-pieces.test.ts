@@ -395,8 +395,7 @@ test("the sender says that it is at work while it looks at its folder once more"
   talking.say({ op: "take", done: 0, at: 0, digest: null });
   await until(() => seen.bytes > small && looks, "the look");
   const from = seen.bytes;
-  await until(() => seen.bytes >= from + 3 * (5 + '{"op":"working","turn":true}'.length), "signs of work");
-  go();
+  try { await until(() => seen.bytes >= from + 3 * (5 + '{"op":"working","turn":true}'.length), "signs of work"); } finally { go(); }
 });
 
 test("a chat is named only on the side where it is, and every wrong name gets the same answer before the list", long, async t => {
@@ -482,4 +481,20 @@ test("a cancel while the other computer is asked to come frees the way to it at 
   assert.equal(one.running.port.ready(to), false);
   assert.equal(one.cancel(one.id, id), null);
   await until(() => one.running.port.ready(to), "the free way");
+});
+
+test("after everything went the sender goes on asking, also when more than three answers in a row got lost", long, async t => {
+  const { one, id, talking, next } = await allSent(t);
+  talking.say({ op: "stop", code: "stopped" });
+  for (let n = 0; n < 5; n++) {
+    await broken(one, id);
+    const asked = await next();
+    assert.deepEqual(await asked.hear(), { op: "ask", id });
+    asked.socket.destroy();
+  }
+  await broken(one, id);
+  const last = await next();
+  last.say({ op: "ended", state: "arrived", digest: whole });
+  await done(one, id);
+  assert.equal(one.stored(id)!.state, "arrived");
 });
