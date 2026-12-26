@@ -358,8 +358,8 @@ for (const size of [desk, phone]) test(`an old view says from when it is at ${si
   await expect(bar).toHaveCount(0);
   served.cut();
   // The time of the invented day, as the page read it with the view.
-  await expect(bar).toContainText(/Old data\. The workspace below is as it was at \d\d:\d\d\./);
-  const [at] = (await bar.innerText()).match(/\d\d:\d\d/)!;
+  await expect(bar).toContainText("Old data. The workspace below is as it was at 08:30.");
+  const at = "08:30";
   const again = await next(served, 2);
   await expect(bar).toContainText(`Updating. What you see is from ${at}. Actions wait until the machine has confirmed that you are signed in.`);
   await expect(freeze).toHaveAttribute("aria-disabled", "true");
@@ -417,10 +417,12 @@ test("each goodbye has its screen without a view and without a stop, and only so
       const back = await next(served, 2);
       // A view before the account brings nothing back.
       served.snapshot(back);
-      await page.waitForTimeout(300);
       await expect(heading).toHaveText(title);
       await expect(page.getByText("River Studio")).toHaveCount(0);
+      // The account comes after it on the same line. So once the page shows that it has the account, it has read that view too.
       account(served, back);
+      await expect(page.getByText(earlyText.offer)).toBeVisible();
+      await expect(page.getByText("River Studio")).toHaveCount(0);
       served.snapshot(back);
       await expect(status(page)).toHaveText("Connected");
     }
@@ -477,7 +479,9 @@ for (const size of [desk, phone]) test(`“End now” at ${size.width} asks the 
 
 // Design D is wider than a phone, so there it is looked at on the desk only.
 for (const design of variations) for (const size of design === "D" ? [desk] : [desk, phone]) {
-  test(`${design} at ${size.width}: every page fits, a dialog and the menu are drawn whole without the styles that the policy stops`, async ({ start, context, watched }) => {
+  // Overview of A cuts off its second and third column on a phone. That is work of its own.
+  const cuts = design === "A" && size === phone ? "Overview" : null;
+  test(`${design} at ${size.width}: every page${cuts ? ` but ${cuts}` : ""} fits, a dialog and the menu are drawn whole without the styles that the policy stops`, async ({ start, context, watched }) => {
     const { served, page, tab } = await begin(start, context, `/#/${design}/overview`);
     await page.setViewportSize(size);
     account(served, tab);
@@ -486,6 +490,7 @@ for (const design of variations) for (const size of design === "D" ? [desk] : [d
     for (const section of sections) {
       await goTo(page, section);
       expect(await sideways(page), section).toBeLessThanOrEqual(0);
+      if (section !== cuts) expect(await cut(page), section).toEqual([]);
     }
     const freeze = button(page, "Freeze all").first(), dialog = page.getByRole("dialog");
     await freeze.focus();

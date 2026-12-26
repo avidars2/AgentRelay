@@ -76,6 +76,7 @@ for (const design of variations) for (const scenario of scenarios) for (const ro
 
 // A phone. Only what fits one today: design D and the page Overview of A are wider, and so is B with the
 // two controls that only the preview has in its bar. The built page of B is measured in remote.live.ts.
+// Overview of C fits, but on its map the focus lies outside the window in some runs and not in others.
 const phone = { width: 390, height: 844 };
 for (const design of ["A", "C"] as const) for (const scenario of scenarios) {
   test(`${design} · ${scenario} · in a remote browser on a phone`, async ({ page }) => {

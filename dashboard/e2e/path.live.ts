@@ -411,10 +411,11 @@ test("a sign-out in one tab puts the view of the other one away, and goes throug
   await expect(page.getByText("Practice workspace")).toHaveCount(0);
 });
 
-// The service does not answer a browser that is out, whatever the reason, so the page can only name both.
+// Nobody answers a browser that is out or whose computer lets nobody in, so the page can only name every reason.
 async function isTurnedAway(page: Page) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Service offline", { timeout: 30_000 });
   await expect(page.getByText("or this browser was removed or suspended at the computer.")).toBeVisible();
+  await expect(page.getByText("remote access may be switched off there,")).toBeVisible();
   await expect(page.getByText("Practice workspace")).toHaveCount(0);
   for (const name of ["Your password", "The link from the machine"]) await expect(page.getByLabel(name)).toHaveCount(0);
 }
@@ -437,6 +438,9 @@ test("five wrong passwords suspend only this browser, and it comes back only at 
   const typed = async (password: string) => { await field.fill(password); await button(page, "Sign in").click(); };
   const tablet = async () => (await machine.read()).browsers.find(({ name }) => name === "The tablet")!;
   await expect(title).toHaveText("Sign in");
+  // Each new connection of the other browser from here on. It has to keep the one that it has.
+  let again = 0;
+  other.on("websocket", () => { again++; });
 
   await test.step("a wrong one is told, and the right one still counts after four", async () => {
     for (let wrong = 1; wrong <= 4; wrong++) {
@@ -466,6 +470,7 @@ test("five wrong passwords suspend only this browser, and it comes back only at 
     await expect(connection(other)).toHaveText("Connected");
     await through(other, "Freeze all", "Freeze all");
     expect((await programs.tell("view")).frozen).toBe(true);
+    expect(again).toBe(0);
   });
 
   await test.step("a new tab of it and a reload get no further, and cannot tell why", async () => {
@@ -494,6 +499,17 @@ test("a new tab of a removed browser and a reload hear the same as one that is s
   await machine.settings();
   await through(machine.page, "Remove The phone", "Remove this browser");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This browser was removed");
+  await isTurnedAway(await phone.open());
+  await page.reload();
+  await isTurnedAway(page);
+});
+
+test("a new tab and a reload while remote access is switched off hear the same too", async ({ machine, programs, phone }) => {
+  await machine.setUpAndTurnOn();
+  const { page } = await addPhone({ programs, machine, phone });
+  await machine.settings();
+  await machine.turnOff();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Remote access is switched off");
   await isTurnedAway(await phone.open());
   await page.reload();
   await isTurnedAway(page);

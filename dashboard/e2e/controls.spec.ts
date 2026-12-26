@@ -27,10 +27,13 @@ const check = (design: Variation, scenario: Scenario, role: "machine" | "remote"
     // The credit of the map library is the one way out of the page, and only in design C.
     expect([...outside]).toEqual(design === "C" ? ["React Flow attribution"] : []);
     expect(seen).toEqual({ problems: [], outside: [] });
+    // Of the five only this one has "Let them go on" on from the start, so here its dialog has to be looked at. Its button waits a
+    // moment for the proof, so it is not pressed here. remote-page.spec.ts does that.
+    if (role === "remote" && scenario === "Your own computers") expect([...done].filter(mark => / dialog BUTTON .*Let them go on /.test(mark))).not.toEqual([]);
     // The tables of the evidence are about the page at the machine.
     if (role === "machine") record("controls", { design, scenario, confirmed, never, ...total });
   });
 for (const design of variations) for (const scenario of scenarios) check(design, scenario, "machine");
 // From afar some controls are off and others are only there. All scenarios would double the time of the full run.
-// These four have work to decide, chats that joined, and paired computers.
-for (const design of variations) for (const scenario of ["Normal day", "Approvals pending", "Joined chats", "Paired computers"] as const) check(design, scenario, "remote");
+// These five have work to decide, chats that joined, paired computers, and agents that a limit stopped.
+for (const design of variations) for (const scenario of ["Normal day", "Approvals pending", "Joined chats", "Paired computers", "Your own computers"] as const) check(design, scenario, "remote");
