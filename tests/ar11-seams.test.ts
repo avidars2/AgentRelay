@@ -505,7 +505,7 @@ test("only proofs.ts makes a proof, and only the assembly creates a remote trans
   assert.deepEqual(naming(/\bRelayDoor\b/g), [...host("access", "index"), signIn, remote]);
   assert.deepEqual(naming(/\bmayAct\b/gi), [...host("access", "index", "requests"), signIn]);
   assert.deepEqual(readFileSync(join(root, signIn), "utf8").match(/.*\bmayAct\b.*/gi),
-    ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: remoteSent, history: true, heartbeatMs: beatMs });"]);
+    ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
   const proofs = join("src", "dashboard", "remote", "proofs.ts");
   assert.deepEqual(naming(/\bProof\b/g), [...host("access", "requests"), proofs]);
   // The note is what the receipt keeps of one. A file that wrote one by hand would name it.
@@ -569,14 +569,21 @@ test("in the service only role.ts and proofs.ts read the rule for a remote brows
   assert.deepEqual(host.match(/.*\bwhy\(.*/g), ["      const said: unknown = why && holds(session) ? why(input, session, proof) : null;"]);
   assert.deepEqual(host.match(/.*\brefusal\(.*/g), ["  function refusal(input: object, session: Session, proof: Proof | null): Answer {", "        if (!origin) return refusal(input, session, proof);"]);
   assert.match(host, /const origin = allow\(input, session, proof\);\n        if \(!origin\) return refusal\(input, session, proof\);\n        const outcome = await actions\.submit\(input, origin\);/);
-  // The one door of the relay gets the filters of remote-view.ts, and nobody else names them.
-  assert.deepEqual(naming(/\/remote-view\.js\b/), [signIn]);
-  assert.deepEqual(naming(/\bremoteSent\b/), [signIn]);
-  assert.deepEqual(text(signIn).match(/.*\bremoteSent\b.*/g), ['import { remoteSent } from "../../../dashboard/src/shared/remote-view.js";',
-    "  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: remoteSent, history: true, heartbeatMs: beatMs });"]);
+  // The two sets of remote-view.ts are named in one place, which chooses between them. The one door
+  // of the relay gets that choice, and the facts of the rule ask the same one.
+  const shown = join(remote, "shown.ts");
+  assert.deepEqual(naming(/\/remote-view\.js"/).filter(file => file !== join("src", "dashboard", "actions", "index.ts")), [shown]);
+  assert.deepEqual(naming(/\b(plainSent|stricterSent)\b/), [shown]);
+  assert.deepEqual(text(shown).match(/.*\b(plainSent|stricterSent)\b.*/g), ['import { plainSent, stricterSent } from "../../../dashboard/src/shared/remote-view.js";',
+    "  const now = () => position.stricter ? stricterSent : plainSent;"]);
+  assert.deepEqual(naming(/\bshown\.sent\b/), [signIn, role]);
+  assert.deepEqual(text(signIn).match(/.*\bshown\.sent\b.*/g), ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
+  assert.deepEqual(text(role).match(/.*\bshown\.sent\b.*/g), ["      const sent = shown.sent.view(view()), row = sent.tasks.find(item => item.id === id);"]);
+  // Nobody makes one yet. The step that joins it has to make one for all of them.
+  assert.deepEqual(naming(/\bcreateShown\b/), [shown]);
   // Nothing creates the facts yet, and nothing but proofs.allows is the rule of the relay's door.
   assert.deepEqual(naming(/\bcreateRoleFacts\b/), [role]);
-  assert.deepEqual(files.flatMap(file => text(file).match(/\bmayAct: .*allows.*/g) ?? []), ["mayAct: proofs.allows, why: proofs.why, sent: remoteSent, history: true, heartbeatMs: beatMs });"]);
+  assert.deepEqual(files.flatMap(file => text(file).match(/\bmayAct: .*allows.*/g) ?? []), ["mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
   assert.deepEqual(naming(/\bproofs\.allows\b/), [join(remote, "browsers.ts")]);
 });
 

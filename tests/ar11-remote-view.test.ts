@@ -3,120 +3,29 @@
 // its real stores in a temporary folder where that matters. Chats and passkey are simulated.
 import "./no-store.js";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { sessionPresets, type Agent, type HistoryPage, type IntentBody, type Machine, type Outcome, type TaskView, type WorkspaceView } from "../dashboard/src/contracts.js";
 import type { StateProvider } from "../dashboard/src/live/contracts/service.js";
-import { applyDelta, type Delta, type ReplyFrame, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
+import type { Delta } from "../dashboard/src/live/contracts/wire.js";
 import { changedMeanwhile, factsOfView, isRefusal, moveOf, remoteRefusalOf, remoteNeeds, remoteProofNeeded, type Facts, type Move } from "../dashboard/src/shared/remote-role.js";
-import { answerForRemote, forRemote, movesOf, pageForRemote, remoteSent, sentEntry, sentOutcome, sentView, type AnyRule, type Sent } from "../dashboard/src/shared/remote-view.js";
+import { movesOf, sentEntry, sentOutcome, sentView, stricterSent, type AnyRule, type Sent } from "../dashboard/src/shared/remote-view.js";
 import { endBeforeSecret, maskMark } from "../dashboard/src/shared/secret.js";
-import { parseIntent } from "../src/dashboard/actions/schema.js";
-import { createAccess, type DoorOptions } from "../src/dashboard/host/access.js";
+import { createAccess } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
 import type { Proof, Why } from "../src/dashboard/host/requests.js";
-import type { Session } from "../src/dashboard/host/sessions.js";
-import { challengeOf, createProofs, type ProofChannel } from "../src/dashboard/remote/proofs.js";
 import { createRoleFacts } from "../src/dashboard/remote/role.js";
 import { fit, viewBytes } from "../src/dashboard/state/fit.js";
 import { confirmed, task } from "./ar4-actions-fixture.js";
 import { assembled, hour } from "./ar4-assembly-fixture.js";
-import { actionDouble, fakeTime, stateDouble, turn } from "./ar4-host-support.js";
-import { device, id, ready } from "./ar11-remote-kit.js";
-import { chat, type Service } from "./ar12-text-kit.js";
+import { actionDouble, fakeTime, stateDouble } from "./ar4-host-support.js";
+import { id } from "./ar11-remote-kit.js";
+import { clean, doors, follow, general, hiddenKey, hiddenName, home, letters, refusal, samples, secret, slow, traces } from "./ar11-remote-view-kit.js";
+import { chat } from "./ar12-text-kit.js";
 
-const slow = { timeout: 180_000 };
-const general = "This action is not allowed from here. This attempt did nothing.";
-const refusal = (message = general) => ({ status: 403, body: { status: "denied", code: "forbidden", message } });
-// The shapes of the test for redact(), in ar4-messages-history.test.ts. All are made up.
-const letters = "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcd";
-const samples = [
-  `sk-${letters}`, `rk-${letters}`, `ghp_${letters}`, `github_pat_${letters}`, `xoxb-${letters}`,
-  `AKIA${"ABCDEFGHIJKLMNOP"}`, `ASIA${"ABCDEFGHIJKLMNOP"}`, `AIza${letters.slice(0, 35)}`, `Bearer ${letters}`,
-  `eyJ${letters.slice(0, 12)}.${letters.slice(0, 12)}.${letters.slice(0, 12)}`,
-  "pass" + `word = "${letters}"`, "api_" + `key: '${letters}'`,
-  `-----BEGIN ${"RSA PRIVATE"} KEY-----\n${letters}\n-----END ${"RSA PRIVATE"} KEY-----`
-];
-const secret = samples[2]!, hiddenName = secret.slice(0, 30), hiddenKey = "sk-" + letters.toLowerCase().slice(0, 24);
-// The beginning that all three share with nothing else.
-const traces = [secret.slice(0, 10), hiddenKey.slice(0, 10)];
-const home = "/Volumes/marked-home/of-somebody";
-
-type Frame = ServerFrame | ReplyFrame;
-// A page at a door. raw is every text that left, as the relay's side would carry it.
-function follow(door: { open: ReturnType<ReturnType<typeof createAccess>["relay"]>["open"] }, session: Session, begin = true) {
-  const raw: string[] = [], frames: Frame[] = [], ended: string[] = [];
-  let view: WorkspaceView | null = null, gaps = 0, number = 0;
-  const line = door.open({ waiting: 0, close(why) { ended.push(why); }, cut() { ended.push("cut"); }, send(text) {
-    raw.push(text);
-    const frame = JSON.parse(text) as Frame;
-    frames.push(frame);
-    if (frame.type === "snapshot") ({ view } = frame);
-    if (frame.type === "delta") {
-      const next: WorkspaceView | null = view && applyDelta(view, frame.delta, frame.now);
-      if (next) view = next; else gaps++;
-    }
-  } }, session)!;
-  assert.ok(line);
-  if (begin) line.start();
-  async function ask(frame: object) {
-    line.receive(JSON.stringify({ ...frame, id: ++number }));
-    const mine = () => frames.find(item => item.type === "reply" && item.id === number) as ReplyFrame | undefined;
-    for (let i = 0; i < 50 && !mine(); i++) await turn();
-    const { status, body } = mine()!;
-    return { status, body };
-  }
-  return { raw, frames, ended, line, get view() { return view!; }, get gaps() { return gaps; },
-    act: (body: string) => ask({ type: "intent", body }), history: (query: string) => ask({ type: "history", query }) };
-}
-
-// Two doors before the assembled service, the one of the page at this computer and the one of a
-// browser that has a passkey, wired as browsers.ts wires them.
-async function doors(t: TestContext, f: Service, more: Partial<DoorOptions> = {}) {
-  const phone = device(), of = await ready(t, 1, true, { passkeyOf: () => phone.row() });
-  Object.defineProperty(of.clock, "now", { get: f.time.clock });
-  Object.defineProperty(of.steady, "now", { get: f.time.steady });
-  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
-  t.after(() => db.close());
-  const { clock } = f.app.sessions, page = () => factsOfView(f.view(), clock());
-  const role = createRoleFacts({ db, clock, trusted: machine => f.machine(machine)?.host === true, frozenAt: machine => f.machine(machine)?.host ? false : null,
-    wakeOf: agent => page().wakeOf(agent), numberOf: name => page().numberOf(name), restarts: () => page().restarts() });
-  const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady });
-  const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers,
-    bounds: { ...defaults, queueBytes: 1e9, maxHistory: 1e6 } });
-  t.after(() => access.stop());
-  const local = access.local(() => true);
-  const door = access.relay({ mayAct: proofs.allows, why: proofs.why, sent: remoteSent, history: true, ...more });
-  const session = door.begin({ id: id(1), expires: f.time.clock() + 30 * 24 * hour })!;
-  const home = access.exchange(access.mint())!.session;
-  let operations = 0;
-  const text = (body: { kind: string; [field: string]: unknown }) => {
-    const { version, policyVersion } = f.view();
-    const bare = ["message", "create", "correct", "cancel", "handoff", "deliver", "device", "verify", "resolve"].includes(body.kind);
-    return JSON.stringify({ operationId: `relay:v${++operations}`, expectedVersion: version, ...!bare && { policyVersion }, ...body });
-  };
-  const tab: ProofChannel = { browser: id(1), handshake: createHash("sha256").update("line").digest(), session, isOpen: () => true };
-  const begin = (body: string, on = tab) => proofs.begin(on, { type: "prove_begin", purpose: "action", body });
-  const touch = (begun: ReturnType<typeof begin>, body: string, spoil = false) => {
-    assert.ok(begun.ok);
-    const { ref, nonce, expires } = begun.send;
-    const challenge = challengeOf({ binding: tab.handshake, browser: tab.browser, nonce: Buffer.from(nonce, "base64url"), expires, purpose: "action", action: spoil ? body + " " : body });
-    return proofs.prove(tab, { type: "prove", ref, passkey: phone.get({ challenge }) });
-  };
-  const proven = async (body: string) => {
-    const result = await touch(begin(body), body);
-    assert.ok(result.ok && result.purpose === "action");
-    return result;
-  };
-  const act = (action: object, given: Proof | null) => door.submit(session, { value: action }, () => {}, given);
-  return { of, access, local, door, session, home, proofs, role, clock, text, tab, begin, touch, proven, act };
-}
-// Nothing of a secret, and no path.
-const clean = (texts: readonly string[], what: string) => {
-  for (const text of texts) for (const trace of [...traces, home, "of-somebody", "marked-home"]) assert.ok(!text.includes(trace), `${what}: ${trace} in ${text.slice(Math.max(0, text.indexOf(trace) - 200), text.indexOf(trace) + 60)}`);
-};
+// The stricter view. The plain one and the switch between them are in ar11-remote-shown.test.ts.
+const { view: forRemote, page: pageForRemote, answer: answerForRemote } = stricterSent;
 
 test("a new field stops the build until somebody decides about it, at any depth", () => {
   // Checked by the compiler. Each of these is an error there, or the build fails.
@@ -227,7 +136,7 @@ test("a remote browser is told what each move needs, and a kind that is only at 
   const local = Object.fromEntries(kinds.map(kind => [kind, { available: true }]));
   const seen = forRemote({ ...provider.snapshot(), capabilities: local });
   assert.deepEqual(seen.remote, remoteNeeds);
-  assert.deepEqual([kinds.length, Object.values(movesOf).flat().sort()], [35, Object.keys(remoteNeeds).sort()]);
+  assert.deepEqual([kinds.length, Object.values(movesOf).flat().sort()], [36, Object.keys(remoteNeeds).sort()]);
   for (const kind of kinds) {
     const moves: readonly Move[] = movesOf[kind], can = seen.capabilities[kind]!;
     assert.equal(can.available, moves.some(move => (remoteNeeds as Record<Move, string>)[move] !== "machine"), kind);
@@ -251,7 +160,7 @@ test("a remote browser is told what each move needs, and a kind that is only at 
       found.add(move);
     }
   }
-  assert.equal(found.size, 63);
+  assert.equal(found.size, 64);
 });
 
 test("every text that the rule reads of a task is one that is masked, and the other way round", slow, async t => {
@@ -261,33 +170,38 @@ test("every text that the rule reads of a task is one that is masked, and the ot
   await f.step(one, "accept", taskId);
   const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
   t.after(() => db.close());
-  const facts = createRoleFacts({ db, clock: f.app.sessions.clock, trusted: () => true, frozenAt: () => false, wakeOf: () => null, numberOf: () => null, restarts: () => undefined });
+  const facts = createRoleFacts({ db, clock: f.app.sessions.clock, view: f.view, shown: { sent: stricterSent }, trusted: () => true, frozenAt: () => false, wakeOf: () => null, numberOf: () => null, restarts: () => undefined });
   const hidden = () => facts.facts().taskOf(taskId)!.hidden;
   const { snapshot, version } = db.prepare("SELECT snapshot, version FROM task_history WHERE task_id=? ORDER BY version DESC LIMIT 1").get(taskId) as { snapshot: string; version: number };
   const store = (job: object) => { db.prepare("UPDATE task_history SET snapshot=? WHERE task_id=? AND version=?").run(JSON.stringify(job), taskId, version); };
   const job = JSON.parse(snapshot) as Record<string, unknown>, row = f.row(taskId), view = f.view();
   assert.equal(hidden(), false);
+  const pageOf = (from: WorkspaceView) => factsOfView(forRemote(from), view.now);
   const put = (value: unknown) => Array.isArray(value) ? [secret] : secret;
   // Each field of the stored task and each one of the view, one after the other.
   const stored = [...new Set([...Object.keys(job), ...Object.keys(row)])].filter(name => {
     store({ ...job, [name]: put(name in job ? job[name] : (row as Record<string, unknown>)[name]) });
+    f.app.state.invalidate();
     return hidden();
   });
   store(job);
+  f.app.state.invalidate();
   const shown = Object.keys(sentView.tasks.each.fields).filter(name =>
-    factsOfView({ ...view, tasks: [{ ...row, [name]: put((row as Record<string, unknown>)[name]) } as TaskView] }, view.now).taskOf(name === "id" ? secret : taskId)!.hidden);
+    pageOf({ ...view, tasks: [{ ...row, [name]: put((row as Record<string, unknown>)[name]) } as TaskView] }).taskOf(name === "id" ? secret : taskId)!.hidden);
   const texts = (Object.entries(sentView.tasks.each.fields) as [string, AnyRule][]).filter(([, rule]) => rule === "masked" || (typeof rule !== "string" && "each" in rule && rule.each === "masked")).map(([name]) => name);
   assert.equal(texts.length, 8);
-  // Somebody without a name is called by the id, and an id is sent as it is. The rule is the stricter one there.
-  const people = ["owner", "origin"];
-  assert.deepEqual([stored.sort(), shown.sort()], [[...texts, ...people].sort(), [...texts, ...people].sort()]);
+  // Somebody without a name is called by the id. An id is sent as it is, so nothing of it is hidden.
+  // A version that the view does not have is one that nobody has read.
+  assert.deepEqual([stored.sort(), shown.sort()], [[...texts, "version"].sort(), [...texts].sort()]);
   // The names that the approval page shows.
   assert.equal(sentView.agents.each.fields.name, "masked");
   for (const agent of [lead, sable]) {
     db.prepare("UPDATE dash_sessions SET name=? WHERE session=?").run(hiddenName, agent);
+    f.app.state.invalidate();
     assert.equal(hidden(), true);
-    assert.equal(factsOfView({ ...view, agents: view.agents.map(item => item.id === agent ? { ...item, name: hiddenName } : item) }, view.now).taskOf(taskId)!.hidden, true);
+    assert.equal(pageOf({ ...view, agents: view.agents.map(item => item.id === agent ? { ...item, name: hiddenName } : item) }).taskOf(taskId)!.hidden, true);
     db.prepare("UPDATE dash_sessions SET name=? WHERE session=?").run("Plain", agent);
+    f.app.state.invalidate();
   }
   assert.equal(hidden(), false);
   // What the rule calls hidden is what the page of a remote browser shows with a mark.
@@ -368,7 +282,7 @@ test("a door that fails to make the view of a remote browser ends only those pag
   let broken = false;
   const breaks = <T>(make: (value: T) => T) => (value: T) => { if (broken) throw Error("SECRET cause"); return make(value); };
   const access = createAccess({ state: state.provider, actions: actions.provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
-  const local = access.local(() => true), relay = access.relay({ mayAct: () => true, why: () => null, history: true, sent: { view: breaks(remoteSent.view), page: breaks(remoteSent.page), answer: breaks(remoteSent.answer), search: false } });
+  const local = access.local(() => true), relay = access.relay({ mayAct: () => true, why: () => null, history: true, sent: { view: breaks(stricterSent.view), page: breaks(stricterSent.page), answer: breaks(stricterSent.answer), search: false } });
   const session = relay.begin({ id: "phone", expires: time.clock() + hour })!, home = access.exchange(access.mint())!.session;
   const first = follow(relay, session), desk = follow(local, home);
   const answers: Outcome[] = [{ status: "denied", code: "stale", message: `No ${secret}.` }, { status: "unknown", message: `Lost ${secret}.` },
@@ -402,16 +316,16 @@ test("a door of the relay cannot be taken without saying what is sent and what a
   // @ts-expect-error Without what is sent.
   assert.throws(() => access.relay({ mayAct, why }), /what is sent/);
   // @ts-expect-error Without what a refusal is told.
-  assert.throws(() => access.relay({ mayAct, sent: remoteSent }), /what is sent/);
+  assert.throws(() => access.relay({ mayAct, sent: stricterSent }), /what is sent/);
   // Past the compiler too.
-  for (const sent of [{}, null, true, ...["view", "page", "answer"].flatMap(part => [{ ...remoteSent, [part]: undefined }, { ...remoteSent, [part]: "a text" }])]) {
+  for (const sent of [{}, null, true, ...["view", "page", "answer"].flatMap(part => [{ ...stricterSent, [part]: undefined }, { ...stricterSent, [part]: "a text" }])]) {
     assert.throws(() => access.relay({ mayAct, why, sent: sent as never }), /what is sent/, JSON.stringify(sent));
   }
-  for (const other of [null, 5, "a text", {}]) assert.throws(() => access.relay({ mayAct, why: other as never, sent: remoteSent }), /what is sent/, String(other));
+  for (const other of [null, 5, "a text", {}]) assert.throws(() => access.relay({ mayAct, why: other as never, sent: stricterSent }), /what is sent/, String(other));
   // None of them has taken the place of the real one.
   // Only true lets the history be searched.
-  const door = access.relay({ mayAct, why, history: true, sent: { ...remoteSent, search: "yes" as never } }), session = door.begin({ id: "phone", expires: time.clock() + hour })!;
-  assert.equal(remoteSent.search, false);
+  const door = access.relay({ mayAct, why, history: true, sent: { ...stricterSent, search: "yes" as never } }), session = door.begin({ id: "phone", expires: time.clock() + hour })!;
+  assert.equal(stricterSent.search, false);
   assert.deepEqual([door.history(session, "search=a").status, door.history(session, "").status], [403, 200]);
 });
 
@@ -457,7 +371,7 @@ test("at the door a view that was cut shows no part of a secret either", async (
   const view = fit({ ...base, tasks }, viewBytes), listeners: Parameters<StateProvider["onDelta"]>[0][] = [];
   const provider: StateProvider = { snapshot: () => view, history: () => ({ entries: [], next: null }), invalidate() {}, close() {}, onDelta: listener => { listeners.push(listener); return () => {}; } };
   const access = createAccess({ state: provider, actions: { capabilities: () => ({}), submit: async () => { throw Error("no"); } }, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
-  const door = access.relay({ mayAct: () => false, why: () => null, sent: remoteSent }), phone = follow(door, door.begin({ id: "phone", expires: time.clock() + hour })!);
+  const door = access.relay({ mayAct: () => false, why: () => null, sent: stricterSent }), phone = follow(door, door.begin({ id: "phone", expires: time.clock() + hour })!);
   assert.deepEqual([phone.ended, phone.view.tasks.length], [[], 200]);
   for (const { instruction } of phone.view.tasks) assert.match(instruction, /^x{900,}( (\[redacted\][ y]*)?)?… \[\d+ more characters are not shown\]$/);
   access.stop();
@@ -630,7 +544,7 @@ test("the door passes on a fixed sentence and nothing else, and asks only after 
     const time = fakeTime(), state = stateDouble(time.clock), actions = actionDouble(state);
     const access = createAccess({ state: state.provider, actions: actions.provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
     let asked = 0, allowed: unknown = false, ends = false;
-    const door = access.relay({ mayAct: () => { if (ends) door.end(session); return allowed as boolean; }, why: (...given) => { asked++; return (why as Why)(...given); }, sent: remoteSent });
+    const door = access.relay({ mayAct: () => { if (ends) door.end(session); return allowed as boolean; }, why: (...given) => { asked++; return (why as Why)(...given); }, sent: stricterSent });
     const session = door.begin({ id: "phone", expires: time.clock() + hour })!, act = () => door.submit(session, { value: {} }, () => {}, null);
     assert.deepEqual(await act(), refusal(message), what);
     allowed = "true";
@@ -685,7 +599,7 @@ test("after 500 random changes of the real stores the view from deltas is the on
 test("pages that join after changes that no remote page saw follow without a gap, one or two at once", async () => {
   const time = fakeTime(), state = stateDouble(time.clock);
   const access = createAccess({ state: state.provider, actions: actionDouble(state).provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
-  const local = access.local(() => true), relay = access.relay({ mayAct: () => false, why: () => null, history: true, sent: remoteSent });
+  const local = access.local(() => true), relay = access.relay({ mayAct: () => false, why: () => null, history: true, sent: stricterSent });
   const session = relay.begin({ id: "phone", expires: time.clock() + hour })!, desk = follow(local, access.exchange(access.mint())!.session);
   const agent = (name: string, folder = "/work/a") => ({ id: "a", name, claims: { client: "codex", version: null, folder, wake: "none" }, capabilities: {} }) as unknown as Agent;
   let step = 0;

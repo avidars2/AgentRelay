@@ -20,7 +20,7 @@ const actions: Record<string, string> = {
   replace: "Agent replaced", tier: "Tier changed", route: "Role communication limit changed", pause: "Paused", unpause: "Unpaused",
   session: "Working session extended", revoke: "Access removed", wake: "Waking changed", wake_all: "Waking changed for all", wake_total: "Total of wake-ups changed",
   role_prompt: "Role prompt changed", role_reminder: "Reminder changed",
-  inbox_hold: "Looks at a limit changed", forget_folder: "Folder of a chat removed",
+  remote_view: "View of remote browsers changed", inbox_hold: "Looks at a limit changed", forget_folder: "Folder of a chat removed",
   "wake asked": "Wake-up asked for", "wake read": "Wake-up read", "wake unread": "Wake-up not read", "wake refused": "Wake-up refused",
   own: "Marked as your own computer", disown: "Mark removed", own_computer: "Your other computer",
   own_restarts: "Limit for your other computers changed",

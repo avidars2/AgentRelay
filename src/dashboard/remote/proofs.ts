@@ -147,11 +147,14 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
   // Whether an approval names a task that is not there. It is only for the machine, but nothing
   // of it is hidden, so that reason would be wrong.
   const noTask = (intent: Intent) => { try { return "taskId" in intent && intent.taskId !== null && facts().taskOf(intent.taskId) === null; } catch { return true; } };
+  const isCut = (intent: Intent) => { try { return "taskId" in intent && intent.taskId !== null && facts().taskOf(intent.taskId)?.cut === true; } catch { return false; } };
   const needOf = (intent: Intent) => judge(intent).need;
   // What a signed-in page hears of it. It decides nothing.
   function told(intent: Intent): string | null {
     const { move } = judge(intent);
-    return move && intent.operationId.startsWith("relay:") && !(["approve_hidden", "verify_hidden", "resolve_hidden"].includes(move) && noTask(intent)) ? remoteRefusalOf(move) : null;
+    if (!move || !intent.operationId.startsWith("relay:")) return null;
+    const part = ["approve_hidden", "verify_hidden", "resolve_hidden"].includes(move);
+    return part && noTask(intent) ? null : remoteRefusalOf(move, part && isCut(intent));
   }
   // Whether a rule or the task is another one than in the moment of prove_begin.
   function isOther(intent: Intent, kept: number): boolean {

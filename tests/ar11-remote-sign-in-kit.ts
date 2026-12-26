@@ -7,6 +7,7 @@ import type { TestContext } from "node:test";
 import type { Outcome, Tier } from "../dashboard/src/contracts.js";
 import type { ActionOrigin } from "../dashboard/src/live/contracts/service.js";
 import type { Facts } from "../dashboard/src/shared/remote-role.js";
+import { stricterSent } from "../dashboard/src/shared/remote-view.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess, type DoorOptions, type RelayDoor } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
@@ -82,7 +83,7 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
   function build() {
     access = createAccess({ state: view.provider, actions: acts.provider, ...times, timers, bounds: defaults });
     browsers = createBrowsers({
-      state: of.state, read: parseIntent, facts: factsFrom(times.clock, working), policy: () => 1, ...times, timers, revokeAll: asked => { revokes.push(asked); },
+      state: of.state, read: parseIntent, facts: factsFrom(times.clock, working), policy: () => 1, ...times, timers, shown: { sent: stricterSent, onChange() {} }, revokeAll: asked => { revokes.push(asked); },
       takeDoor(options_: DoorOptions) {
         asked = options_;
         const real = access.relay(options_);

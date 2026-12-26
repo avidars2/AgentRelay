@@ -75,7 +75,7 @@ export const earlyTexts = { most: 32, bodyBytes: 8_192 } as const;
 export const beforeFirstView = ["intent", "revoke_all", "sign_out", "prove_begin", "prove"] as const;
 
 export const byeReasons = ["expired", "shutdown", "slow", "tabs", "busy", "locked", "revoked", "removed",
-  "signed_out", "off", "idle"] as const;
+  "signed_out", "off", "idle", "view_changed"] as const;
 
 // One value of this header carries the claim of a service in its upgrade request.
 export const claimHeader = "x-agentrelay-claim";

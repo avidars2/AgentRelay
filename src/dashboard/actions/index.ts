@@ -14,6 +14,7 @@ import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
+import { noRemoteView, remoteView, remoteViewNotFollowed, type RemoteViewControls } from "./remote-view.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, mayName, parseIntent, problemWith, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
@@ -48,6 +49,8 @@ export type ActionOptions = {
   // Other computers of the operator. See text/own.ts.
   own?: OwnControls;
   prompts?: RolePromptControls;
+  // What a remote browser gets to see. See remote/shown.ts.
+  remoteView?: RemoteViewControls;
   // Whether this agent is a chat on another machine. Such a one is never the primary
   // orchestrator. It gets tasks, and can be the primary builder, only while own says
   // so. Without it no agent is one.
@@ -58,7 +61,8 @@ export type ActionOptions = {
 
 type Delegated = Body<"message"> | Body<"device">;
 type Local = Exclude<Intent, Delegated>;
-type Effect = { run: () => void; goesOn?: string | null };
+// note: what to add to the summary when it fails. Absent: that the message service did not follow.
+type Effect = { run: () => void; goesOn?: string | null; note?: string };
 
 // Message and device actions that still wait for their provider.
 const waitingLimit = 32;
@@ -95,7 +99,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   submit(input: unknown, origin?: ActionOrigin): Promise<Outcome>;
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, own, prompts, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, remoteView: shown, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -107,7 +111,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   const waiting = new Map<string, { request: string; answer: Promise<Outcome>; transport?: Transport }>();
   // Who first asked for an action whose outcome is unknown. In memory, the newest ones.
   const unsure = new Map<string, ActionOrigin | undefined>();
-  // What the message service still owes a stored action, by operation, because it failed
+  // What the message service or the remote pages still owe a stored action, by operation, because it failed
   // then. A repeat of that action does it, and its receipt alone would not. In memory:
   // a start reads the freeze, the waiting time and the holders of the roles anyway.
   // goesOn: it only starts the chains again, for this agent or for nobody in particular.
@@ -137,7 +141,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
       own_restarts: own ? yes : { available: false, reason: noOwn },
-      role_prompt: prompting, role_reminder: prompting, device
+      role_prompt: prompting, role_reminder: prompting, remote_view: shown ? yes : { available: false, reason: noRemoteView }, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -224,12 +228,13 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       case "forget_folder": return forgetFolder(step, intent, waking!);
       case "role_prompt": return rolePrompt(step, intent, prompts!);
       case "role_reminder": return roleReminder(step, intent, prompts!);
+      case "remote_view": return remoteView(step, intent, shown!);
       default: return advance(step, intent, taskBar);
     }
   }
 
-  // What the message service does after the commit. A repeat can come after another action.
-  // A freeze, the waiting time and a role then go by what is stored. Chains have nothing
+  // What the message service or the remote pages do after the commit. A repeat can come after another action.
+  // A freeze, the waiting time, a role and the view of remote browsers then go by what is stored. Chains have nothing
   // stored to go by, so forgive() drops what a later action has overtaken.
   // A resume from a remote browser starts no chain again that a limit has stopped. A freeze
   // from there says so too, because its repeat can turn out as a resume. The same for a
@@ -243,6 +248,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       case "chain_resume": return { run: () => messages!.letGoOn!(), goesOn: null };
       case "pause": return intent.paused || fromAfar ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
       case "text_wait": return { run: () => messages!.followTextWait!() };
+      case "remote_view": return { run: () => shown!.changed(), note: remoteViewNotFollowed };
       default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
     }
   }
@@ -262,7 +268,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       owed.delete(operationId);
       if (effect.goesOn !== undefined) forgive();
     } else owed.set(operationId, effect);
-    return owed.has(operationId) ? notFollowed : "";
+    return owed.has(operationId) ? effect.note ?? notFollowed : "";
   }
 
   function local(intent: Local, request: string, origin?: ActionOrigin): Outcome {

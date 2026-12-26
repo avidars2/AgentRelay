@@ -25,8 +25,9 @@ decision:
 
 **Status.** The owner made decisions 1 to 12 on 25 December 2026 and decisions 13
 and 14 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
-rule for each action is there. The switch and the full view of decisions 8 and 14 are not
-built, nor is the change of decision 10. The remote page is not built either.
+rule for each action is there, and so are the two views of decisions 8 and 14 and the
+switch between them. The page at the machine has no control for the switch yet. The
+change of decision 10 is not built, and neither is the remote page.
 Nothing of this is joined into the shipped program, and nothing is deployed. Some
 [rulings of the orchestrator](#built-stricter-than-answered-for-the-owner-to-confirm)
 wait for the owner to confirm them.
@@ -161,6 +162,12 @@ A switch at the machine turns on a stricter view. It is off by default.
 
 - **Reason.** Decision 3 of the earlier record says that a remote browser can view
   everything. The owner gave no further reason.
+- **As built.** The switch counts from the moment it is turned. Every open remote page
+  then ends and connects again without a new proof. What a browser has already received
+  cannot be taken back, and a page that is not connected may still show it. When the
+  stored setting is missing or cannot be read, the stricter view applies.
+- **The search.** On every page, also at the machine, it finds a message only by the text
+  that is shown of it. Otherwise its hits could spell out what is hidden.
 - **Turned down.** The stricter view for everybody, which was the recommendation
   and is what was built first. It leaves out full folder paths, hides whatever looks
   like a secret in every text, and has no search, because a search could be used to
@@ -234,10 +241,12 @@ each of them.
   result is confirmed only at the machine. A conflict between two versions of it,
   which holds the task, is settled only there too. Otherwise one proof could confirm
   something that the operator could not read. A request with a hidden part can be
-  denied from afar and approved only at the machine. All this is built for the
-  stricter view. How it applies to the full view of decision 8 is not built yet.
-- **A message that looks like a secret** is confirmed and sent only at the machine.
-  Decision 14 is about showing it afterwards and does not change this.
+  denied from afar and approved only at the machine. This holds in both views. In the full
+  view little is hidden, so more can be approved, confirmed and settled from afar. A text
+  that the service had to cut, because the workspace is too full, counts as hidden too.
+- **A message that looks like a secret** is confirmed and sent only at the machine. The
+  message service refuses it from afar by itself as well. Decision 14 is about showing it
+  afterwards and does not change this.
 - **The number of waiting messages.** The proof for letting agents go on names how
   many messages from remote browsers wait. When more wait by the time it arrives, it
   is refused and nothing changes. So the proof covers only as many messages as the
@@ -253,8 +262,8 @@ each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 26 December 2026. It has 63 kinds of action, of which 22 are free,
-11 need one proof and 30 are only at the machine. The code is the authority where it
+`epic/ar11` on 26 December 2026. It has 64 kinds of action, of which 22 are free,
+11 need one proof and 31 are only at the machine. The code is the authority where it
 and this table differ. An action that no decision of the owner names is only at the
 machine.
 
@@ -271,6 +280,7 @@ machine.
 | Limits on waking and writing | Turn down the wake-ups of one chat, the total, the length of a chain, the messages of one agent, or how often messages from the operator's other computers lift a limit here. Turn waking off for all. End work without the chain limit | | The same limits upwards. Turn waking on for all. Let agents work without the chain limit |
 | Waiting times and folders | | | How often a chat at its limit may look at the inbox, how long a message may wait, forget a folder |
 | Paired machines | | Take away trust | Trust, forget, answer a changed identity, mark as the operator's own or take that back |
+| What a remote browser is shown | | | Turn the stricter view on or off |
 
 ## Open
 

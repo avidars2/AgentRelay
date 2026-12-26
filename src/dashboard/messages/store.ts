@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Role } from "../../../dashboard/src/contracts.js";
+import { redact } from "./redact.js";
 
 // What a delivery can be inside the service. "sent" has left and has no
 // outcome yet. "withdrawn" never left and never will: the operator took it back,
@@ -132,9 +133,14 @@ export function openStore(db: DatabaseSync) {
       UNION ALL SELECT seq FROM (SELECT seq FROM dash_messages INDEXED BY dash_messages_other
         WHERE operation < 'own:' OR operation >= 'own;' ORDER BY seq DESC LIMIT ?1))
       ORDER BY m.seq DESC LIMIT ?1) ORDER BY seq`);
+  // The search finds a message only by what a page shows of it, as textOf() in views.ts makes it. Or
+  // its hits would spell out letter by letter what is masked there. Both are asked in this one
+  // statement: rows that are taken out later would leave an empty page with a cursor behind, and
+  // that tells of the hit too. The shown text is only made for rows whose stored text has the words.
+  db.function("dash_masked", { deterministic: true }, text => redact(String(text)));
   const page = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m
     WHERE (?1 IS NULL OR m.seq < ?1) AND (?2 IS NULL OR m.task = ?2)
-      AND (?3 IS NULL OR m.body LIKE ?3 ESCAPE '\\' OR m.sender LIKE ?3 ESCAPE '\\'
+      AND (?3 IS NULL OR CASE WHEN m.body LIKE ?3 ESCAPE '\\' THEN confirmed OR dash_masked(m.body) LIKE ?3 ESCAPE '\\' END OR m.sender LIKE ?3 ESCAPE '\\'
         OR m.kind LIKE ?3 ESCAPE '\\' OR m.task LIKE ?3 ESCAPE '\\')
       AND (?4 = 0 OR EXISTS (SELECT 1 FROM dash_deliveries d
         WHERE d.message = m.seq AND d.state IN ${problem}))

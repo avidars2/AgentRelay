@@ -31,10 +31,9 @@ export const secretText = (text: string) => secretsIn(text).join(" and ");
 export const maskMark = "[redacted]";
 export const masked = (text: string): string =>
   secretShapes.reduce((clean, { shape }) => clean.replace(shape, maskMark), text);
-// Whether a part of the text is hidden from a remote browser. A text that holds the mark by
-// itself counts too, because the page could not tell the two apart.
-export const isHidden = (text: string | null): boolean =>
-  text !== null && (text.includes(maskMark) || masked(text) !== text);
+// Whether a text that a remote browser got holds the mark. One that has it by itself counts too,
+// because the page could not tell the two apart.
+export const hasMark = (text: string | null): boolean => text !== null && text.includes(maskMark);
 // Where a text has to end when it is cut at end, so that the cut falls inside none of these
 // shapes. The beginning of a token has no shape any more, so no mask would find it afterwards.
 export function endBeforeSecret(text: string, end: number): number {
@@ -70,6 +69,7 @@ export const credentialRefusal = "This message looks like it holds a credential.
 // The operator confirmed it, but one of its readers is not on this computer.
 export const secretStaysHere = "Not sent. A message that looks like it holds a secret goes only to agents on this computer, " +
   "also when you confirmed it. This agent is on another one, or it is not known where it is.";
+export const secretAtTheMachine = "Not sent. A message that looks like it holds a secret is confirmed only at the computer that runs AgentRelay.";
 // The confirmation is for the chats that the dialog named, and for no other.
 export const secretOtherReaders = "Who would read this message changed since you confirmed it. " +
   "Look again at who gets it, then confirm it again.";

@@ -2137,3 +2137,36 @@ Not run: a browser, a real passkey, the browser checks, Windows, and the rule in
 because nothing joins it yet.
 
 Next permitted step: the review of these fixes.
+
+## 2026-12-25 · AR11.5, question 8: two views for a remote browser and the switch between them
+
+Scope: decisions 8 and 14 of [ADR 0004](adr/0004-remote-browser-moves.md). By default a remote browser gets what
+the page at the machine shows, with full folder paths and the search in the history. The stricter view from
+before is still there, and a switch at the machine chooses it.
+
+- `remote-view.ts` holds the two views as finished sets of view, history page, answer and search.
+  `src/dashboard/remote/shown.ts` stores which one counts in a table of its own, `dash_remote_shown`, and hands
+  out that one. When the value is missing or damaged, the stricter view applies. Only a new store in which
+  remote access was never set up starts with the full view.
+- `remote_view` is a new action and only at the machine, in both directions. The rule has 64 moves now: 22 free, 11 with one
+  proof and 31 at the machine. The stricter view can also be turned on from a page that is out of date.
+- A change ends every signed-in remote page with a reason of its own, `view_changed`. The page connects again
+  without a new proof and starts with a whole view. A proof given before the change carries out nothing after it.
+- "Hidden" means that the browser did not get the text whole. A text that was cut, because the workspace is too
+  full, counts too. Until now one proof could approve a task whose last part the browser never got. The refusal
+  has its own sentence.
+- The search finds a message only by the text that is shown of it, on every page. At the machine a message is no
+  longer found by a part that is hidden there.
+- The message service itself refuses a confirmed secret from a remote browser.
+
+`assembly.ts` does not join the switch yet, so the action is not available in the program and the page at the
+machine has no control for it.
+
+Checks: both typechecks pass, all 1,242 unit tests of the dashboard and all 2,051 tests of the full root suite, 806
+of them `ar11`, none skipped. 55 files of AR4 and AR12, run one at a time, pass with 1,029 of 1,029, one of them after
+its list of unavailable actions got the new one. 40 planted faults, one at a time in a copy of the built files, were each
+caught by a failed assertion, two of them only after assertions were added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the switch in the assembled program.
+
+Next permitted step: the review of this revision.

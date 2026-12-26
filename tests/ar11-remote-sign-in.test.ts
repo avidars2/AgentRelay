@@ -953,7 +953,7 @@ test("with the real 30 days no timer waits longer than one can", async t => {
 
 test("the rule of the door is the one of the proofs, in one place and without a wrapper", async () => {
   const text = readFileSync("src/dashboard/remote/browsers.ts", "utf8");
-  assert.deepEqual(text.match(/.*mayAct.*/g), ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: remoteSent, history: true, heartbeatMs: beatMs });"]);
+  assert.deepEqual(text.match(/.*mayAct.*/g), ["  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });"]);
   assert.deepEqual(text.match(/.*\btakeDoor\(.*/g)!.length, 2);
   // proofs is what createProofs gave.
   assert.deepEqual(text.match(/.*\b(const|let) proofs\b.*/g), ["  const proofs = createProofs(options);"]);

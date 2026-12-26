@@ -24,7 +24,7 @@ export type RemoteSent = {
   view(view: WorkspaceView): WorkspaceView;
   page(page: HistoryPage): HistoryPage;
   answer(outcome: Outcome): Outcome;
-  // Whether the history may be searched. Only true allows it, and never where a text is masked.
+  // Whether the history may be searched. Only true allows it. Read at each request.
   search: boolean;
 };
 
@@ -54,8 +54,8 @@ export function parseBody(bytes: Buffer, limit: number): Body {
 // not a request that the service follows any further, so HTTP closes the connection.
 export type Answer = { status: number; body: Outcome | HistoryPage | { error: string }; last?: true };
 
-// A search looks into the stored text, so its hits would tell what the mask of a remote browser
-// hides. The field alone is too much, also when it is blank.
+// A search finds a text by what the page at the machine shows of it. The stricter view of a remote
+// browser hides more, and the hits would tell that. The field alone is too much, also when it is blank.
 const asksSearch = (fields: ReadonlyMap<string, string>) => fields.has("search");
 
 const denied = (message: string): Outcome => ({ status: "denied", code: "invalid", message });

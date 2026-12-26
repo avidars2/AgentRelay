@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { roles, type IntentBody, type Outcome } from "../dashboard/src/contracts.js";
 import { factsOfView, moveOf } from "../dashboard/src/shared/remote-role.js";
+import { stricterSent } from "../dashboard/src/shared/remote-view.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
@@ -47,7 +48,7 @@ async function phone(t: TestContext, f: Service) {
   const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
   t.after(() => db.close());
   const { clock } = f.app.sessions, none = () => null;
-  const role = createRoleFacts({ db, clock, trusted: machine => f.machine(machine)?.host === true || f.app.devices.proven(machine),
+  const role = createRoleFacts({ db, clock, view: f.view, shown: { sent: stricterSent }, trusted: machine => f.machine(machine)?.host === true || f.app.devices.proven(machine),
     frozenAt: () => false, wakeOf: none, numberOf: none, restarts: () => undefined });
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady });
   const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
