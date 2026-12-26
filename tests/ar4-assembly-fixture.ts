@@ -49,7 +49,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
   // The directory goes last. A service that still stops would write into a
   // store without its files, for example when a text becomes too old meanwhile.
   const removals: (() => unknown)[] = [];
-  const where = place({ after: remove => { removals.push(remove as () => unknown); } }, options.asHome);
+  const where = place({ after: remove => { removals.push(remove as () => unknown); } }, options.asHome, true);
   let app!: Assembly;
   let begun = false;
   t.after(async () => {
