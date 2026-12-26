@@ -69,6 +69,13 @@ export class TaskService {
     )`);
   }
 
+  // Whatever has to end with a freeze of this service. It runs inside the transaction and must
+  // not write. There is one such place. A second one would take the first out of reach.
+  onFreeze(run: () => void) {
+    if (this.auth.onFreeze) throw Error("The freeze has its listener already");
+    this.auth.onFreeze = run;
+  }
+
   private atomic<T>(run: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try {

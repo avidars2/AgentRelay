@@ -71,7 +71,7 @@ test("a signed-in browser has one session for its pages, with its own id and the
   const [first, second] = [tab(), tab()];
   assert.deepEqual(begun.map(({ id, transport, expires }) => [id, transport, expires]), [[phoneId, "relay", end]]);
   for (const page of [first, second]) {
-    assert.deepEqual(page.frames, [{ type: "account", now: of.clock.now, epoch: of.state.epoch, state: "signed_in", expires: end, why: null, needs: "passkey" }]);
+    assert.deepEqual(page.frames, [{ type: "account", now: of.clock.now, epoch: of.state.epoch, state: "signed_in", expires: end, why: null, needs: "passkey", window: null }]);
     page.view();
     assert.equal(page.frames[1]!.type, "snapshot");
   }
@@ -100,7 +100,7 @@ test("a proof on the locked page begins the session, and the same line goes on t
     const kit = await signInKit(t), { tab, of, begun, row } = kit;
     of.state.signOut(id(number));
     const page = tab(number);
-    assert.deepEqual(page.frames, [{ type: "account", now: of.clock.now, epoch: of.state.epoch, state: "locked", expires: null, why: "no_proof", needs: number === 1 ? "passkey" : "password" }]);
+    assert.deepEqual(page.frames, [{ type: "account", now: of.clock.now, epoch: of.state.epoch, state: "locked", expires: null, why: "no_proof", needs: number === 1 ? "passkey" : "password", window: null }]);
     assert.deepEqual([page.start, begun], [null, []]);
     kit.pass(minute);
     await kit.prove(page);

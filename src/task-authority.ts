@@ -14,6 +14,10 @@ export type Principal = {
 // Use grant IDs, never keys or role names, for ownership. A new pairing
 // cannot take over the prior session's accepted work or approvals.
 export class Authority {
+  // Called before every freeze, whoever asks for it, and never for a resume. Only this class writes
+  // frozen, so there is no list of ways to freeze.
+  onFreeze: (() => void) | null = null;
+
   constructor(private readonly db: DatabaseSync) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS task_grants (
@@ -47,7 +51,9 @@ export class Authority {
     return this.policy();
   }
 
+  // What it ends stays ended when the write then fails. What it throws stops no freeze.
   freeze(enabled: boolean) {
+    if (enabled) try { this.onFreeze?.(); } catch { /* the freeze goes on */ }
     this.db.prepare("UPDATE task_policy SET frozen=?").run(Number(enabled));
     return this.changed();
   }
