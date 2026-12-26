@@ -1,6 +1,6 @@
 // "Revoke all" from a remote page: the one request, kept until the service has answered it over the sealed
 // channel, and sent again on each new connection for ten minutes. A connection that breaks and a time that
-// runs out say nothing about it. See src/dashboard/remote/revoke.ts for the other side.
+// runs out say nothing about it. The other side is revoke.ts of the service.
 import type { RevokeState, UnansweredRevoke } from "../../shared/remote-page.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
 import type { AccountFrame, AccountLine } from "./source.js";

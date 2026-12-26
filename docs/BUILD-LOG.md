@@ -3105,6 +3105,11 @@ had its side since step 4b, and nothing changed there.
 
 No expectation of an older test changed.
 
+Checks: both typechecks, 2,433 of 2,433 root tests, 1,631 of 1,631 unit tests of the dashboard, 132 of 132 browser checks of the small
+run, 11 of 11 of the remote page and 17 of 17 of its screens, in the four designs at 360 and 1280 pixels. Of 28 planted faults 26 were
+caught at once. One showed a test that was not complete, and it was caught after that. One showed a check that was made twice in the
+code, and the second is gone. Five more runs after these two changes were each caught.
+
 Not run: a real service behind a real relay with this page, Safari, a phone and a screen reader.
 
 What stays open: between a goodbye and the next connection the page says "You are signed out" or "Reconnecting" and has no "Revoke all".
