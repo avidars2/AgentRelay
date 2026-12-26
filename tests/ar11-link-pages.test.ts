@@ -14,6 +14,7 @@ import { turnBounds } from "../src/dashboard/remote/link.js";
 import { relayLimits } from "../relay/src/wire.js";
 import { createDoors, createRig, owner, person, publicOf, room, turn, type Browser, type Rig } from "./ar11-link-kit.js";
 import { made, sha256 } from "./ar11-relay-kit.js";
+import { plainDoor } from "./ar11-remote-plain.js";
 
 const second = 1_000, minute = 60 * second, hour = 60 * minute;
 const freeze = { operationId: "relay:1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 };
@@ -51,7 +52,7 @@ function withDoor(given: { people?: Browser[]; mayAct?: DoorOptions["mayAct"]; b
   const rig = createRig({
     ...given.people && { people: given.people }, connect: false,
     options: {
-      takesDoor(take) { door = take({ mayAct: given.mayAct ?? (() => true), history: true }); },
+      takesDoor(take) { door = take({ mayAct: given.mayAct ?? (() => true), ...plainDoor, history: true }); },
       arrived(line, { browser }) {
         given.before?.(line);
         const session = sessions.get(browser) ?? door.begin({ id: browser, expires: rig.time.clocks.wall() + hour });
@@ -143,7 +144,7 @@ test("everything but a page refuses, and gives back the session and the place th
     let door!: RelayDoor;
     const took: { line: Line; starts: number; connection: Connection | null; session: unknown }[] = [];
     const rig = createRig({ connect: false, options: {
-      takesDoor(take) { door = take({ mayAct: () => true }); },
+      takesDoor(take) { door = take({ mayAct: () => true, ...plainDoor }); },
       arrived(line) {
         const session = door.begin({ id: "phone", expires: rig.time.clocks.wall() + hour })!;
         const it = { line, starts: 0, connection: door.open({ waiting: 0, send: text => line.send(text), close: () => line.finish(), cut: () => line.cut() }, session), session };
@@ -202,7 +203,7 @@ test("a session that was begun for a line that ended is given back, also when a 
     const closes: string[] = [], ended: string[] = [];
     let first = true;
     const rig = createRig({ connect: false, options: {
-      takesDoor(take) { door = take({ mayAct: () => true }); },
+      takesDoor(take) { door = take({ mayAct: () => true, ...plainDoor }); },
       arrived(line, { browser }) {
         const channel = { waiting: 0, send: (text: string) => line.send(text), close: () => line.finish(), cut: () => line.cut() };
         const sessions = (how === "refused, and the door throws" ? [`${browser}-1`, `${browser}-2`] : [browser])
@@ -331,7 +332,7 @@ test("the door sends the beats from the first view on, and there are never two o
   let door!: RelayDoor;
   let start = () => {};
   const rig = createRig({ connect: false, options: {
-    takesDoor(take) { door = take({ mayAct: () => true, heartbeatMs: 5 }); },
+    takesDoor(take) { door = take({ mayAct: () => true, ...plainDoor, heartbeatMs: 5 }); },
     arrived(line) {
       const connection = door.open({ get waiting() { return line.waiting; }, send: text => line.send(text), close: () => line.finish(), cut: () => line.cut() },
         door.begin({ id: "phone", expires: rig.time.clocks.wall() + hour })!)!;
@@ -1042,5 +1043,5 @@ test("the door is taken in the turn in which the host is made, once, and a failu
   // Nobody asks for it: the door stays with the host.
   const { access } = createDoors(time);
   createRig({ connect: false }).remote.takeDoor(access.relay);
-  assert.ok(access.relay({ mayAct: () => false }));
+  assert.ok(access.relay({ mayAct: () => false, ...plainDoor }));
 });

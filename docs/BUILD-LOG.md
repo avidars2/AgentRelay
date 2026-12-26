@@ -1694,6 +1694,263 @@ refuses it. Step 2 adds the field.
 
 Next permitted step: a look at these fixes, then step 2.
 
+## 2026-12-25 · AR11.4 step 4a: enrolling a remote browser, on the service's side
+
+Scope: the first half of the fourth step of #49, on `feat/ar11-49-step4a-enrolment`, for
+`epic/ar11`. It is the service's side only. The local route and the screens are step 5, the page is
+step 6, and the handshake of an enrolment is step 7. Nothing in the product calls it.
+
+- `enrol-link.ts` has what is shown and compared: the one-time link, the two values that both ends
+  derive from its secret, the fingerprint, and the rules for a name.
+- `enrol.ts` has the enrolment itself. The computer makes a link, which lives five minutes until a
+  browser uses it. The first key that completes a handshake with it owns it, and has five minutes
+  more. A new link, a closed dialog and 90 seconds without a look at it end it. It is only in memory.
+- The browser makes a passkey and uses it once, or chooses the password. Then its key and its passkey
+  are fixed, and only then does the computer show three of the five groups of the fingerprint. The
+  operator types the other two. The third wrong try ends the enrolment.
+- Only that confirmation makes a row. `state.ts` writes the browser's secret to the credential store,
+  looks again, and stores the row with both seals in one transaction. A browser that is replaced ends
+  in the same transaction. Whatever fails or happens meanwhile, nothing is added and nothing is left.
+- An enrolment gives no session, no view and no action. A browser with a passkey is signed in when it
+  connects afterwards, because the first use of the passkey counts as its first proof. Its 30 days
+  count from that use. One with the password starts on the locked page.
+- There are at most eight enrolled browsers, suspended ones included. The ninth is refused before
+  there is a link. No browser is enrolled for the password while none can be used.
+- A second key with the right secret ends the enrolment for both. The log gets one entry for each such
+  link and keeps five. The number since the start is counted beside it.
+- A revoke, a lock, "off" and every other change of the state end an enrolment in the same turn, and
+  the browser is told. For this `guard.ts` tells whoever asked that something changed.
+
+Changed in the earlier steps: `waiting.ts` has the three messages of an enrolment in its one list, and
+no enrolled browser may send them. The state now calls `onProven` in the turn in which it stores a
+proof, and `browsers.ts` looks at the sign-in there. So the steady 30 days begin with the write also
+when the page is gone by then. This was open from step 3.
+
+Taken for now, where the design left it open:
+
+- The operator can confirm only while the browser is connected. A phone that slept connects again and
+  the enrolment goes on.
+- Every wrong answer of a browser ends the enrolment. A message of another kind ends only the connection.
+- The first key that completes the handshake keeps the link, also when its line breaks under the first
+  message.
+- The code to type instead of a link is not built. The design recommends "not now", and the owner has
+  not answered.
+
+In copies of the built files, 135 protections were taken out or weakened, one at a time. A test fails for
+123. The other 12 have a second check behind them or only save work or memory.
+
+Root typecheck passed. The full root suite ran twice. In the first run 1,716 of 1,717 tests passed. The
+other one holds that only the two ends of the channel import `seal.ts`, and `enrol-link.ts` did. It now
+derives the two public keys itself, and in the second run all 1,717 passed, 496 of them for `ar11`. The
+two new test files have 39 tests. The dashboard was not touched and its tests were not run.
+
+Not run: a browser, a real passkey, a phone, the real credential store, Windows, and a hostile relay. The
+test on the real channel uses the handshake of an enrolled browser, because that of an enrolment
+does not exist yet.
+
+Owed by later steps of #49:
+
+- Step 4b: `revoke` and `remove` need nothing for an enrolment. A changed page address has to call
+  `guard.rise()`, which ends one. The time of a removal still needs the check `wholeTime`, also when it
+  comes from a replacement.
+- Step 5: the local route calls `start`, `show`, `confirm` and `cancel`. It asks `show` once a second and
+  shows the link only from the answer of `start`.
+- Step 6: the page counts 120 seconds for each question and connects again when they are over. A late
+  answer ends the enrolment. It shows its fingerprint only after `enrol_wait`.
+- Step 7: the handshake with the key that `meet` gives, the list of knocks from `digests` and the state,
+  and `enrolments.stop()` before `browsers.stop()`. Whoever makes the state joins `onLost` and `onProven`.
+- Step 9: the messages, the two labels, the fingerprint and the form of the link belong in the protocol.
+
+A security review said "ready with notes", and another model read the code too. What changed after them:
+
+- What a watcher of `guard.ts` throws no longer stops a revoke, a lock, a removal, a sign-out, "off" or a
+  stop. It cannot happen with the one watcher that there is. The log gets `watcher_failed`, without the
+  words of the error, with the next write or at the stop.
+- While a row of the database is damaged, access is closed until the operator revokes, switches off or
+  starts over. Renaming a browser opened it again at the next start, and so did a removal. Both now
+  answer `damaged`. The removal was a gap of step 2.
+- A name needs a letter, a digit or a picture. Seven characters that show nothing are refused, and so are
+  a mark without a letter and more than three marks in a row. A name with letters of another script that
+  look the same is still possible.
+- A time that is none is refused before anything is written. The key of the handshake is cleared when an
+  enrolment ends. A comment says that a removed key or passkey is refused until 50 more were removed.
+- An enrolment that ends during the first message of a second connection now tells the first one.
+- `channel.md` says that `enrol_done` and `enrol_refused` are the goodbye of an enrolment.
+- Tests hold that neither the five minutes nor the three tries begin anew with a connection. Two weak
+  tests were repaired, and cases that nobody had tested were added.
+
+The fault runs were repeated with these changes. Of the first 135 faults 129 still fit the code, and tests
+catch 117 of them. The same 12 as before are left. Of 47 new ones 45 are caught. One of the other two saves
+a needless write, and the second is the clearing of the key, which no test can see.
+
+With `epic/ar11` merged, both typechecks passed and the full root suite passed with 1,750 tests. After it
+one test of the stored state was made stricter, and the 505 tests for `ar11` passed again.
+
+A check of these changes found one more gap. A damaged row that was found after a revoke, a lock or "off"
+left only starting over, because a second revoke or "off" wrote nothing. Now each of them lifts the lock in
+every mode, and access stays closed. An "i" or a "j" with one more dot counts as the plain letter when two
+names are compared. Two protections of this round that had no test have one. Seven faults were planted in
+what changed, and a test fails for each.
+
+With `epic/ar11` merged again, now with the service's side of the link and the rule for a remote browser,
+both typechecks passed, the full root suite passed with 1,856 tests, 611 of them for `ar11`, and the
+dashboard's 1,236 unit tests passed.
+
+Next permitted step: step 4b.
+
+## 2026-12-25 · AR11.3 step 7: the attack kit
+
+Scope: step 7 of #48, on `feat/ar11-step7-attack-kit` for `epic/ar11`. Tests only. No product file changed.
+
+`tests/ar11-attack-kit.ts` puts a relay that keeps to no rule between the two real ends: `createRemote` with
+the door of the host, and `openRemote` of the page. It can hold, change, repeat, swap, drop and invent
+messages. Its lines have a speed. The service, the relay and each page have clocks of their own, which move
+apart when a test says so. The kit also writes down each pair of key and number that this process seals
+with, at both ends, and a pair that comes twice fails the test. It uses the kits of steps 2 and 5, each of
+which got a few lines for it. It is not the real relay.
+
+- `ar11-attack-frames.test.ts`: what the relay can read, and messages that are changed, repeated, reordered,
+  dropped or invented.
+- `ar11-attack-time.test.ts`: delay to the millisecond, computers that sleep, the time before a view, actions
+  that hang, and what arrives right before a close.
+- `ar11-attack-lines.test.ts`: slow lines, a busy workspace, tabs that ask too much, and a relay that does
+  not read.
+- `ar11-attack-relay.test.ts`: strangers, a stolen knock, restarts and a second service, against the real relay.
+- `dashboard/e2e/relay/remote.live.ts`: the built page in Chromium through the real relay. `e2e/remote.config.ts`
+  finds it without a change.
+- Five cases in `source.test.ts` for rules of the page that no test covered.
+
+No fault was found in the product. What the tests showed beside that:
+
+- A view of 1 MiB that the page asked for comes through 70 kbit/s and not through 68. An update carries the
+  `seen` of the moment it was queued, which can be 20 seconds old, so it has only about 100 seconds left.
+  Right before a beat of the service it comes through 100 kbit/s and not through 80, and is then there with
+  the next connection. So the design is right that 80 can fail. The line of the kit counts the bytes of the
+  messages alone, and a real one needs somewhat more.
+- The page stops after five slow views only when its own clock ends the attempts. The service gives a silent
+  page up after 60 seconds too. A relay that drops the view and passes that close on keeps the page trying, with
+  its usual waits. This is as the protocol document says.
+- 32 pages with 2 MiB each are exactly 64 MiB, so the bound for all pages together is never reached before
+  the bound for one.
+- A relay that pings and reads no answer is let go because the `ws` library limits the answers that wait. The
+  service does not set that limit itself, and the document does not name it.
+
+Checked: the three typechecks are clean and `generate.py --check` found the same files. The dashboard tests
+under `src/live` passed, 142 of 142, and the browser tests, 10 of 10. The full root suite ran once: 1,893 of
+1,893. The four new files take about 5 seconds together, the browser test about 4. In copies, 55 changes took
+out one protection each, and a test of this step fails for 52. The other three are the page's own check of the
+age of an arriving frame, the bound for all pages above, and the relay's turns between browsers. Older tests
+have all three: for the age they are `ends` "of several faults in a frame the first check decides" and
+`ends-vectors` "the browser's end follows the sequences". The review showed that its loss can be seen from
+outside: set a wall clock back an hour, seal a frame, and set the clock forward again. After the full run a few
+unused lines of the kit were removed, and the four files and the root typecheck ran again.
+
+Not tested here: attached to another app (step 4b), enrolments, which the service refuses until part 4 is
+joined, and the cost of memory in bytes, which is step 8.
+
+After the reviews: the security review and the second read by another model found no fault in the product.
+They found tests that proved less than their names say, and two wrong sentences in this entry, which are
+corrected above. Again only tests and text changed.
+
+- The kit gave messages to connections from before a restart of the relay. Eight tabs are now back with at
+  most three connections each.
+- The relay that lets one message through each 59 seconds now delivers it. Before, no message reached a page.
+- New cases: an update right before a beat on a slow line, the end of a large view just after 120 seconds, a
+  service that makes a right message 2 from all that is public, what the relay kept at the moment a page wakes,
+  a seal that fails, and an answer that the relay keeps past the limit.
+- Stricter: a frame that goes back to its sender has the number that is due, an invented browser is closed at
+  once and not after ten seconds, the statuses of the relay are exact, and the look at the disk covers
+  `fs.promises` too.
+
+In copies, 21 changes each put back a fault that a corrected or new test names, 19 of them in built product
+code and two in the kit. For each a test failed by an assertion, and time limits were not counted.
+
+Checked again, on the merge with the epic: three typechecks, `ar11-*` 731 of 731, `src/live` 142 of 142, the
+browser tests 10 of 10, and the full root suite once, 1,976 of 1,976. Each of the four files ran five times
+without a failure.
+
+The browser tests need `PLAYWRIGHT_BROWSERS_PATH` set to the folder that holds the project's browser. Without it
+all ten fail.
+
+Next permitted step: the pull request to `epic/ar11`. A limit of our own for the answers that wait on a relay
+that pings (`maxPendingAutoPongs`) is a product change and a step of its own.
+
+Later the same day, `feat/ar11-link-pongs`: `link.ts` now sets that limit itself, to the relay's own 10 in place of
+the library's 60, `channel.md` names it, and a test holds the tenth and the eleventh ping.
+
+## 2026-12-25 · AR11.5 step 2: what a remote browser gets
+
+Scope: section E of the design of #50, on `feat/ar11-50-step2-sent`, for `epic/ar11`. Nothing in the
+program turns remote access on.
+
+- `dashboard/src/shared/remote-view.ts` lists every field of the view, of a history entry and of the
+  answer of an action. Each is sent, masked, sent as it is or left out. A field that is added to
+  the contract without a decision stops the build, also inside an object or a list.
+- Free texts are masked, a confirmed message among them. Full paths are left out. Of a folder only
+  the last name is sent.
+- The door of the relay applies this to the snapshot, the deltas, the history pages and the answers.
+  The deltas lead from one masked view to the next. The page at this computer gets the same bytes as
+  before.
+- A history query with the field `search` is refused from afar, also when it is blank. Its hits
+  would tell what the mask hides.
+- A text that is too long for the view is never cut inside something that looks like a secret. This
+  is the one change that the page at this computer can see.
+- A refused action hears whether it is only at the machine or needs a proof. When a rule or the task
+  changed after the page had asked for a proof, it hears that something changed. At the door that needs
+  the real proof. Before it, the number of the open request is enough. Everything else gets the general
+  sentence.
+- The view tells the remote page what each move needs, and has a field for a frozen computer. Nothing
+  fills that field yet, so handing work on from another computer asks for a proof.
+
+The mask knows shapes. It does not stop somebody who can write to an agent from asking it to spell a
+secret in another way.
+
+Checks: both typechecks pass, all 577 `ar11` tests, and all 1,236 unit tests of the dashboard. The full
+root suite passed 1,821 of 1,822 tests, none skipped. The other one, "one message of his pays for one
+call only, also when others stand before it" of AR12, waited too long for an answer while the computer
+was busy. Its file alone passed, 20 of 20. 83 faults were planted one at a time in copies, four of them
+in the contract for the compiler, and 80 were caught. For the other three a second safeguard gives the
+same result.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the remote view in the assembled
+program, because nothing joins them yet.
+
+Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 2: the fixes after the review
+
+Scope: the security review of `25d222a` and a second reading by another model, on the same branch, after
+`epic/ar11` with the enrolment and the attack kit was merged into it.
+
+- A door of the relay cannot be taken any more without saying what is sent and what a refusal is told. The
+  compiler asks for both. The door does too, and it looks for each part. Until now a door without them sent the view of the machine.
+- What is sent also says whether the history may be searched. For a remote browser it says no, and only a
+  plain yes allows it.
+- An approval of a task that is not there gets the general sentence. Before, it was told that a part of the
+  request is hidden.
+- For the usual home folders no name is shown, because it is the one of the person. A home folder in
+  another place still shows it.
+- The comments and the entry above say when "something changed" needs the real proof and when the number of
+  the open request is enough. The behaviour is the same.
+- New tests: refused and unknown answers are masked at the door, and the four points above.
+
+Checks: both typechecks pass, all 748 `ar11` tests, the full root suite with 1,993 tests and none skipped,
+and all 1,241 unit tests of the dashboard. 93 faults were planted one at a time in copies, two of them for the
+compiler. 90 were caught, and for the other three a second safeguard gives the same result.
+
+The reviewer ran the ten browser tests at `32149de`: all passed, the one through the real relay too.
+
+After one more merge of `epic/ar11` and the look at each part of what is sent: both typechecks pass, all 749
+`ar11` tests and all 1,241 unit tests of the dashboard. Six more planted faults were each caught. The full root
+suite was not run again on that revision.
+
+Not run: a real passkey and Windows.
+
+Still open: a folder name from a paired computer is cut at 200 characters before the mask, a text full of
+`eyJ-` makes the mask slow, and the shared list of shapes misses some secrets.
+
+Next permitted step: the merge into `epic/ar11`, then step 3 on top of it.
+
 ## 2026-12-25 · AR11.5 step 3: messages and resumes from a remote browser
 
 Scope: the third step of #50, on `feat/ar11-50-step3-messages`, for `epic/ar11`. Step 2 is built at the
@@ -1763,3 +2020,19 @@ were each caught, one of them only after a test was corrected. Not run after the
 suite. It follows once step 2 is merged. Also not run: a browser, a real passkey, the browser checks, Windows.
 
 Next permitted step: merge step 2 into this branch, then the full root suite.
+
+## 2026-12-25 · AR11.5 step 3: joined with step 2
+
+Scope: `epic/ar11` at `f6bc222`, with step 2 and the enrolment of part 4, merged into the branch of step 3.
+
+- A remote browser is told that messages are available. Those to another computer and those with a likely
+  secret stay at the machine.
+- The page now counts a role as held by nobody once the working session of its primary is over, as the
+  service does. Before, it called a message to that role free and the service refused it.
+- The tests of step 2 no longer say where an agent is, because `role.ts` reads it from the store.
+
+Checks: both typechecks pass, all 765 `ar11` tests, all 1,241 unit tests of the dashboard and all 2,010 tests
+of the full root suite, none skipped. Three planted faults in the new fact each failed an assertion. Not run:
+a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program.
+
+Next permitted step: the review of the fixes to step 3.

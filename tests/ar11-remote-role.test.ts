@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { roles, sessionPresets, type IntentBody, type Outcome, type Role, type Tier } from "../dashboard/src/contracts.js";
-import { factsOfView, moveOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
+import { changedMeanwhile, factsOfView, moveOf, remoteRefusalOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
+import { forRemote, remoteSent } from "../dashboard/src/shared/remote-view.js";
 import { isHidden, masked, maskMark, secretShapes } from "../dashboard/src/shared/secret.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess } from "../src/dashboard/host/access.js";
@@ -62,7 +63,16 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
   t.after(() => db.close());
   const { clock } = f.app.sessions;
-  const page = () => factsOfView(f.view(), clock());
+  // The view with what it will say about the freeze of other computers. No part of the service
+  // fills that field yet. What cannot be asked is not known.
+  const seen = () => {
+    const view = f.view();
+    const frozen = (machine: string) => { try { return frozenAt(machine) ?? null; } catch { return null; } };
+    return { ...view, machines: view.machines.map(row => row.own ? { ...row, own: { ...row.own, frozen: frozen(row.id) } } : row) };
+  };
+  const page = () => factsOfView(seen(), clock());
+  // As the page of a remote browser has them.
+  const pageAfar = () => factsOfView(forRemote(seen()), clock());
   const trusted = more.trusted ?? ((machine: string) => f.machine(machine)?.host === true || f.app.devices.proven(machine));
   // What the other computers say about their freeze from now on. It is forgotten with the link,
   // as in the service, which gives nobody this fact yet.
@@ -80,7 +90,7 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady, ...more });
   const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
   t.after(() => access.stop());
-  const door = access.relay({ mayAct: proofs.allows, history: true });
+  const door = access.relay({ mayAct: proofs.allows, why: () => null, sent: remoteSent, history: true });
   const session = door.begin({ id: id(1), expires: f.time.clock() + 30 * 24 * hour })!;
   assert.ok(session);
 
@@ -128,7 +138,7 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   const dump = () => JSON.stringify(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name<>'dash_clock' ORDER BY name").all()
     .map(({ name }) => [name, db.prepare(`SELECT * FROM "${String(name)}"`).all()]));
   const { facts } = role;
-  return { of, db, role, frozenAt, proofs, page, text, plain, begin, touch, act, proven, prove, dump, session, facts,
+  return { of, db, role, frozenAt, proofs, page, pageAfar, text, plain, begin, touch, act, proven, prove, dump, session, facts,
     move: (body: Body) => moveIn(facts(), text(body)), moveOfPage: (body: Body) => moveIn(page(), text(body)) };
 }
 type Remote = Awaited<ReturnType<typeof remote>>;
@@ -248,8 +258,9 @@ test("each of the 61 moves passes the door only in its own way, and nothing else
     if (need !== "nothing") assert.deepEqual(await far.plain(text), refusal, move);
     const begun = far.begin(text);
     assert.equal(begun.ok, need === "proof", move);
-    // The general sentence, whatever the reason is.
-    if (!begun.ok) assert.deepEqual([begun.why, begun.send], ["kind", { type: "refused", ...refusal }], move);
+    // A move at the machine is told as one. For a free one it is the general sentence.
+    const told = need === "machine" ? { ...refusal, body: { ...refusal.body, message: remoteRefusalOf(move)! } } : refusal;
+    if (!begun.ok) assert.deepEqual([begun.why, begun.send], ["kind", { type: "refused", ...told }], move);
     // A real proof, but for another action. Also for one that would be free.
     const other = await far.proven(far.text(bodies.freeze_off()));
     assert.deepEqual(await far.act(JSON.parse(text), other.given), refusal, move);
@@ -541,7 +552,10 @@ test("a missing fact makes no move free", slow, async t => {
 
 // Every move that reads an agent, a task or a limit, from the view and from the store.
 function agree(f: Service, far: Remote) {
-  const view = f.view(), page = far.page(), stored = far.facts();
+  return agreeOn(f, far, far.page()) + agreeOn(f, far, far.pageAfar());
+}
+function agreeOn(f: Service, far: Remote, page: Facts) {
+  const view = f.view(), stored = far.facts();
   let asked = 0;
   const same = (body: object) => {
     asked++;
@@ -766,7 +780,7 @@ test("a proof is for the versions of its moment, also when the action names a la
   const stale = (body: Body, what: string) => {
     const begun = far.begin(far.text(body));
     assert.ok(!begun.ok, what);
-    assert.deepEqual([begun.why, begun.send], ["stale", { type: "refused", ...refusal }], what);
+    assert.deepEqual([begun.why, begun.send], ["stale", { type: "refused", ...refusal, body: { ...refusal.body, message: changedMeanwhile } }], what);
   };
   const named: Body[] = [{ kind: "freeze", enabled: false }, { kind: "pause", agentId: flint, paused: false }, decide(f, asked, true),
     { kind: "session", agentId: sable, confirmed: false, durationMs: sessionPresets[3] }];
@@ -815,7 +829,7 @@ test("a builder whose computer is frozen counts as stopped, also while that comp
   };
   const taskId = await owned(), second = await owned(), body = (id = taskId) => handoff(host, id, sable.id);
   const moves = () => [far.move(body()), far.moveOfPage(body())];
-  const costs = async (what: string, page: Move) => {
+  const costs = async (what: string, page: Move = "handoff_stopped") => {
     assert.deepEqual(moves(), ["handoff_stopped", page], what);
     assert.deepEqual(await far.plain(far.text(body())), refusal, what);
     assert.equal(far.begin(far.text(body())).ok, true, what);
@@ -827,14 +841,13 @@ test("a builder whose computer is frozen counts as stopped, also while that comp
   await freeze(away, true);
   await until(() => far.frozenAt(awayId) === true, "the freeze there");
   assert.equal((await does(host, heron, hostId, "start", taskId)).error, "frozen");
-  // The view has no word for it yet.
-  await costs("frozen there", "handoff_same");
+  await costs("frozen there");
   // Its freeze is forgotten with the link, so then nobody knows.
   await cut(host, away, awayId);
   assert.equal(far.frozenAt(awayId), null);
   await costs("frozen there and not linked", "handoff_stopped");
   await until(() => { host.time.advance(1_000); away.time.advance(1_000); return far.frozenAt(awayId) === true; }, "the freeze after the new link");
-  await costs("frozen there, linked again", "handoff_same");
+  await costs("frozen there, linked again");
   await freeze(away, false);
   await until(() => far.frozenAt(awayId) === false, "the resume there");
   await until(() => far.move(body()) === "handoff_same", "the builder to work again");
@@ -887,9 +900,13 @@ test("a machine without trust or without a link stops its builder for the page a
   const page = (machine: object | null) => factsOfView({ ...view, machines: machine === null ? []
     : view.machines.map(item => item.id === at ? { ...item, ...machine } : item) }, view.now).stoppedOf(builderId);
   assert.equal(page({}), false);
-  assert.equal(page({ host: false, trust: "paired", connected: true }), false);
-  for (const trust of ["unpaired", "changed", "revoked"]) assert.equal(page({ host: false, trust, connected: true }), true, trust);
-  for (const connected of [false, null]) assert.equal(page({ host: false, trust: "paired", connected }), true, String(connected));
+  const own = { here: true, there: true, counts: true, agreed: true, frozen: false };
+  assert.equal(page({ host: false, trust: "paired", connected: true, own }), false);
+  // Of another computer only a plain "not frozen" lets its builder count as one that works.
+  for (const frozen of [true, null, undefined]) assert.equal(page({ host: false, trust: "paired", connected: true, own: { ...own, frozen } }), true, String(frozen));
+  assert.equal(page({ host: false, trust: "paired", connected: true }), true);
+  for (const trust of ["unpaired", "changed", "revoked"]) assert.equal(page({ host: false, trust, connected: true, own }), true, trust);
+  for (const connected of [false, null]) assert.equal(page({ host: false, trust: "paired", connected, own }), true, String(connected));
   assert.equal(page(null), true);
 });
 

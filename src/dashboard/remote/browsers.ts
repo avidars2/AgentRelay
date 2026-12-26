@@ -1,6 +1,7 @@
 import { beatMs } from "../../../dashboard/src/live/contracts/channel.js";
 import type { ByeReason } from "../../../dashboard/src/live/contracts/ends.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
+import { remoteSent } from "../../../dashboard/src/shared/remote-view.js";
 import type { DoorOptions, RelayDoor } from "../host/access.js";
 import type { Ending } from "../host/channels.js";
 import type { Timers } from "../host/requests.js";
@@ -71,7 +72,7 @@ type Tab = {
 export function createBrowsers(options: BrowsersOptions) {
   const { state, clock, timers } = options;
   const proofs = createProofs(options);
-  const door = options.takeDoor({ mayAct: proofs.allows, history: true, heartbeatMs: beatMs });
+  const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: remoteSent, history: true, heartbeatMs: beatMs });
   const standing = createStanding(options);
   // From the first moment on, so that a clock set back before the first connection adds nothing.
   for (const row of state.browsers()) standing(row);
@@ -276,6 +277,9 @@ export function createBrowsers(options: BrowsersOptions) {
     // For the onLost of the state. In its turn the session, the pages and with them the open
     // requests of this browser end.
     lost(browser: string) { endAll(browser, reasonOf(browser)); },
+    // For the onProven of the state. The steady end of a sign-in counts from the first look at
+    // its proof, so that look is in the turn in which the proof is stored.
+    proven(browser: string) { look(browser); },
 
     // A handshake is done. Null refuses, and nothing is told and nothing was taken. A page that
     // may not stay is let in and gets a goodbye with the reason.

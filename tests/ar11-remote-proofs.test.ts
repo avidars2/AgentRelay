@@ -79,12 +79,12 @@ async function kit(t: TestContext, count = 2) {
   };
   const row = (browser: string) => of.state.browser(browser)!;
   const events = () => of.state.log().map(({ event }) => event);
-  const refused = (result: Begun | ProofResult, why: string) => {
+  const refused = (result: Begun | ProofResult, why: string, message = "This action is not allowed from here. This attempt did nothing.") => {
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.why, why);
-    // The page gets the sentence of the host and not one word more.
+    // The page gets the sentence of the host and not one word more, but for a move at the machine.
     assert.deepEqual(result.send, { type: "refused", status: 403,
-      body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. This attempt did nothing." } });
+      body: { status: "denied", code: "forbidden", message } });
   };
   return { of, phone, working, proofs, tab, sessionOf, ran, host, act, begin, touch, typed, password, proven, row, events, refused };
 }
@@ -114,6 +114,20 @@ test("a passkey signs a browser in, and what changed is stored and sealed", asyn
   assert.equal(sealed(of, phoneId), true);
   assert.deepEqual(await of.restart(), { ok: true });
   assert.deepEqual([of.inside().length, of.state.browser(phoneId)!.provenAt], [2, result.at]);
+});
+
+test("a proof that ends for another reason than a new rule or task says nothing of a change", async t => {
+  const { of, tab, proven, proofs, working, begin, touch, refused } = await kit(t);
+  const on = tab(), first = { expires: of.clock.now + 60 * minute, tier: "B" } as const;
+  // The agent is gone, so its session is only for the machine. No rule and no task is another one.
+  const { action, given, session } = await proven(on, extend(7_200_000));
+  working.delete("builder");
+  assert.deepEqual([proofs.allows(action, session, given), proofs.why(action, session, given)], [false, null]);
+  // The page is gone.
+  working.set("builder", first);
+  const body = extend(7_200_000), begun = begin(on, body), frame = touch(on, begun, body);
+  on.open = false;
+  refused(await proofs.prove(on, frame), "over");
 });
 
 test("the password signs a browser in and clears its own tries", async t => {
@@ -207,20 +221,22 @@ test("the kept action cannot be changed after the touch, at any depth", async t 
 
 test("what can be refused without a proof is refused before the operator touches", async t => {
   const { of, tab, begin, refused, working, proofs } = await kit(t);
-  const cases: [string, string][] = [
+  // Why, the action, and the reason when it is a move at the machine.
+  const cases: [string, string, string?][] = [
     ["form", ""], ["form", "null"], ["form", "[]"], ["form", "7"], ["form", "{"], ["form", "{}"], ["form", thaw({ extra: 1 })], ["form", thaw({ policyVersion: 0 })],
     // Half a character, in an action that is right otherwise. As it is, and as an escape.
     ["form", approve().replace("Go on", "Go \uD800 on")], ["form", approve().replace("Go on", "Go \\uD800 on")], ["form", approve().replace("Go on", "Go \\udc00\\ud800 on")],
     ["form", approve("\uDFFF")],
     ["kind", action({ kind: "freeze", enabled: true, ...policy })], ["kind", action({ kind: "pause", agentId: "builder", paused: true, ...policy })],
     ["kind", action({ kind: "decide", approvalId: "a1", approved: false, note: "No", taskId: "t", taskVersion: 1, ...policy })],
-    ["kind", action({ kind: "revoke", agentId: "builder", ...policy })], ["kind", action({ kind: "tier", agentId: "builder", tier: "C", confirmed: true, ...policy })],
-    ["kind", action({ kind: "chain_resume", ...policy })], ["kind", action({ kind: "session", agentId: "nobody", confirmed: true, durationMs: 7_200_000, ...policy })],
+    ["kind", action({ kind: "revoke", agentId: "builder", ...policy })], ["kind", action({ kind: "tier", agentId: "builder", tier: "C", confirmed: true, ...policy }), "It decides how much agents may do without asking you."],
+    ["kind", action({ kind: "chain_resume", ...policy }), "These limits hold agents back while you are away."],
+    ["kind", action({ kind: "session", agentId: "nobody", confirmed: true, durationMs: 7_200_000, ...policy }), "This agent has no working session here. A new one starts only there."],
     // Not later than the end that it has.
-    ["kind", extend(1_800_000)],
+    ["kind", extend(1_800_000), "From here you can only set a later end. To stop this agent now, pause it or revoke its access."],
     ["kind", thaw().replace("relay:", "local:")], ["kind", thaw().replace("relay:", "")]
   ];
-  for (const [why, body] of cases) refused(begin(tab(), body), why);
+  for (const [why, body, reason] of cases) refused(begin(tab(), body), why, reason && `Only at the machine. ${reason} This attempt did nothing.`);
   // Deeper, and in the name of a field. Nobody reads that action.
   let read = 0;
   const lax = createProofs({ state: of.state, facts: factsFrom(() => of.clock.now), policy: () => 1, clock: () => of.clock.now, steady: () => 1,

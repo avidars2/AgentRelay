@@ -21,6 +21,7 @@ import { assembled, hour } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { turn } from "./ar4-host-support.js";
 import { device, id, ready } from "./ar11-remote-kit.js";
+import { plainDoor } from "./ar11-remote-plain.js";
 import { cut, freeze, joins, openRoutes, write } from "./ar12-machines-kit.js";
 import { own } from "./ar12-own-kit.js";
 import { boards, makePrimary } from "./ar12-own-tasks-kit.js";
@@ -51,7 +52,7 @@ async function phone(t: TestContext, f: Service) {
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady });
   const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
   t.after(() => access.stop());
-  const door = access.relay({ mayAct: proofs.allows, history: true });
+  const door = access.relay({ mayAct: proofs.allows, ...plainDoor, history: true });
   const session = door.begin({ id: id(1), expires: f.time.clock() + 30 * 24 * hour })!;
   const tab: ProofChannel = { browser: id(1), handshake: createHash("sha256").update("line").digest(), session, isOpen: () => true };
   type Reply = Awaited<ReturnType<typeof door.submit>>;
@@ -434,11 +435,18 @@ test("a message to an agent, a group or a role is free only when all its readers
   assert.deepEqual(await far.free(far.text(message(toAgent(sable.id), "Local")).replace("relay:", "local:")), refusal);
   assert.equal((await host.submit({ ...message(toAgent(sable.id), "Local"), operationId: "relay:local" })).status, "denied");
 
+  // The page counts the end of a working session to the millisecond, as the service does.
+  const builder: To = { kind: "role", role: "builder" }, view = host.view();
+  const { expires } = view.agents.find(item => item.id === sable.id)!.session!;
+  assert.deepEqual([expires - 1, expires].map(now => factsOfView(view, now).elsewhere(builder as never)), ["no", "yes"]);
+  assert.deepEqual([expires - 1, expires].map(now => factsOfView(view, now).elsewhere(toAgent(sable.id) as never)), ["no", "no"]);
+
   // Its holder has ended, so the next one can be anybody. It has access, so by itself it is still known.
   host.time.advance(2 * hour + 1);
   await turn();
   assert.deepEqual([far.facts().elsewhere({ kind: "role", role: "builder" }), far.facts().elsewhere(toAgent(sable.id) as never)], ["yes", "no"]);
-  await far.closed(message({ kind: "role", role: "builder" }, "Hello"), "an ended holder");
+  assert.deepEqual([page().elsewhere(builder as never), page().elsewhere(toAgent(sable.id) as never)], ["yes", "no"]);
+  await far.closed(message(builder, "Hello"), "an ended holder");
   confirmed(await host.submit({ kind: "revoke", agentId: sable.id }));
   assert.equal(far.facts().elsewhere(toAgent(sable.id) as never), "yes");
 });

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Intent } from "../../../dashboard/src/contracts.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
-import { moveOf, remoteNeeds, type Facts, type Need } from "../../../dashboard/src/shared/remote-role.js";
+import { changedMeanwhile, moveOf, remoteRefusalOf, remoteNeeds, type Facts, type Move, type Need } from "../../../dashboard/src/shared/remote-role.js";
 import type { Proof } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
 import { wholeTime } from "./records.js";
@@ -39,7 +39,8 @@ export type ProofOptions = {
   steady: () => number;
 };
 
-// The one sentence of the host for everything that is not allowed. A page learns nothing else.
+// The general sentence of the host. A page that is not signed in learns nothing else. A signed-in
+// one can get a fixed sentence of remote-role.ts in its place.
 export type RefusedFrame = { type: "refused"; status: 403; body: { status: "denied"; code: "forbidden"; message: string } };
 export const refusedFrame: RefusedFrame = Object.freeze({ type: "refused", status: 403,
   body: Object.freeze({ status: "denied", code: "forbidden", message: "This action is not allowed from here. This attempt did nothing." }) });
@@ -48,6 +49,8 @@ export type ProveWith = {
   // The only passkey that counts. Null for a password.
   credential: string | null;
 };
+const refusedWith = (message: string | null): RefusedFrame => message === null ? refusedFrame
+  : { type: "refused", status: 403, body: { status: "denied", code: "forbidden", message } };
 // why stays in the service. send is what the page gets.
 type Refused = { ok: false; why: Why | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "stale" | "unconfirmed"; send: RefusedFrame };
 export type Begun = { ok: true; send: ProveWith } | Refused;
@@ -61,8 +64,8 @@ export type ProofResult = Refused
 
 // The one place that says what a proof is bound to: 32 bytes, whose request it is, and what
 // has to go on for it. Should connections break while the operator looks at the prompt of a
-// phone, only this changes.
-function bindingOf(channel: ProofChannel): { bytes: Uint8Array; owner: object; still: () => boolean } {
+// phone, only this changes. An enrolment asks it too.
+export function bindingOf(channel: ProofChannel): { bytes: Uint8Array; owner: object; still: () => boolean } {
   return { bytes: channel.handshake, owner: channel, still: () => channel.isOpen() };
 }
 
@@ -114,6 +117,8 @@ type Request = {
   // stands: nothing has changed, and the connection and its session are the same. still: that,
   // and there is time left.
   stands: () => boolean; still: () => boolean;
+  // All of that is so, but for a rule or the task, which is another one now.
+  moved: () => boolean;
   wanted: Wanted | null;
 };
 
@@ -126,13 +131,31 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
   const busy = new WeakSet<object>();
   // What each object stands for that was made here. Nothing else can get in, so a copy or
   // one that was made by hand stands for nothing.
-  const made = new WeakMap<object, { action: object; session: Session; still: () => boolean }>();
+  const made = new WeakMap<object, { action: object; session: Session; still: () => boolean; moved: () => boolean }>();
+  // Those of them that the door has just refused because of such a change. why() takes them out.
+  const overtaken = new WeakSet<object>();
 
-  const refuse = (why: Refused["why"]): Refused => ({ ok: false, why, send: refusedFrame });
+  const refuse = (why: Refused["why"], message: string | null = null): Refused => ({ ok: false, why, send: refusedWith(message) });
 
-  // What this action needs now. Whatever is not known or throws is only for the machine.
-  function needOf(intent: Intent): Need {
-    try { return remoteNeeds[moveOf(intent, facts())] ?? "machine"; } catch { return "machine"; }
+  // What this action is and needs now. Whatever is not known or throws is only for the machine.
+  function judge(intent: Intent): { move: Move | null; need: Need } {
+    try {
+      const move = moveOf(intent, facts()), need: Need | undefined = remoteNeeds[move];
+      return need ? { move, need } : { move: null, need: "machine" };
+    } catch { return { move: null, need: "machine" }; }
+  }
+  // Whether an approval names a task that is not there. It is only for the machine, but nothing
+  // of it is hidden, so that reason would be wrong.
+  const noTask = (intent: Intent) => { try { return "taskId" in intent && intent.taskId !== null && facts().taskOf(intent.taskId) === null; } catch { return true; } };
+  const needOf = (intent: Intent) => judge(intent).need;
+  // What a signed-in page hears of it. It decides nothing.
+  function told(intent: Intent): string | null {
+    const { move } = judge(intent);
+    return move && intent.operationId.startsWith("relay:") && !(move === "approve_hidden" && noTask(intent)) ? remoteRefusalOf(move) : null;
+  }
+  // Whether a rule or the task is another one than in the moment of prove_begin.
+  function isOther(intent: Intent, kept: number): boolean {
+    try { return policy() !== kept || ("taskVersion" in intent && facts().taskOf(intent.taskId)?.version !== intent.taskVersion); } catch { return false; }
   }
 
   // Why a proof does not help this action. One that is free needs none, so none is taken.
@@ -168,7 +191,7 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       // now is always kept. Read before the rule is asked.
       kept = policy();
       const why = flaw(intent) ?? ("policyVersion" in intent && intent.policyVersion !== kept ? "stale" : null);
-      if (why) return refuse(why);
+      if (why) return refuse(why, why === "stale" ? changedMeanwhile : why === "kind" ? told(intent) : null);
     } catch {
       return refuse("form");
     }
@@ -192,15 +215,19 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       const nonce = randomBytes(32), ref = randomBytes(16).toString("base64url");
       // A locked page has no session, and then it must not have got one meanwhile.
       // What throws in here is a no.
-      const ticket = state.guard.ticket([row.id], () => still() === true && channel.session === session &&
-        (!wanted || policy() === wanted.policy));
+      const here = () => still() === true && channel.session === session;
+      const ticket = state.guard.ticket([row.id], () => here() && (!wanted || policy() === wanted.policy));
+      // The same without the rules, only to tell the page why.
+      const place = state.guard.ticket([row.id], here);
       const stands = () => ticket.holds();
       const { expires, fresh } = lifeFrom({ clock, steady });
+      const inTime = () => fresh() && (session === null || session.expires > clock());
       if (!wholeTime(expires - requestMs)) return refuse("not_now");
       const challenge = challengeOf({ binding: bytes, browser: row.id, nonce, expires, purpose: data.purpose,
         action: data.purpose === "action" ? data.body : null });
       open.set(owner, { ref, challenge, wanted, stands,
-        still: () => fresh() && (session === null || session.expires > clock()) && stands() });
+        still: () => inTime() && stands(),
+        moved: () => wanted !== null && inTime() && place.holds() && isOther(wanted.action as Intent, wanted.policy) });
       return { ok: true, send: { type: "prove_with", ref, nonce: nonce.toString("base64url"), expires, method: row.method,
         credential: row.passkey?.id ?? null } };
     },
@@ -213,9 +240,12 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       open.delete(owner);
       const sent = proveFrame.safeParse(frame);
       if (!request || !sent.success) return refuse("form");
-      const { data } = sent, { stands, still, wanted, ref } = request;
+      const { data } = sent, { stands, still, moved, wanted, ref } = request;
+      // For whoever is signed in and names the open request. It is asked before the proof is checked,
+      // so a wrong one hears it too. It tells only what the view shows.
+      const other = () => moved() ? changedMeanwhile : null;
       if (data.ref !== ref) return refuse("form");
-      if (!still()) return refuse("over");
+      if (!still()) return refuse("over", other());
       let result;
       if ("passkey" in data) result = state.provePasskey(channel.browser, data.passkey, request.challenge, still);
       else {
@@ -225,11 +255,11 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       if (!result.ok) return refuse(result.why);
       // The answer took some turns of its own, and a revoke can fall into them. The time was
       // looked at before the proof was stored, so it is not asked again.
-      if (!stands()) return refuse("changed");
+      if (!stands()) return refuse("changed", other());
       const { at } = result;
       if (!wanted) return { ok: true, purpose: "sign_in", at, holds: still, send: { type: "proved", ref } };
       const given = Object.freeze({ method: "passkey" in data ? "passkey" : "password", at }) as Proof;
-      made.set(given, { action: wanted.action, session: wanted.session, still });
+      made.set(given, { action: wanted.action, session: wanted.session, still, moved });
       return { ok: true, purpose: "action", at, holds: still, action: wanted.action, session: wanted.session, given, send: null };
     },
 
@@ -242,13 +272,29 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
           if (!stands) return false;
           made.delete(given);
           // Only what was parsed and frozen in begin() is ever kept.
-          return stands.action === input && stands.session === session && flaw(input as Intent) === null && stands.still();
+          if (stands.action !== input || stands.session !== session) return false;
+          if (flaw(input as Intent) === null && stands.still()) return true;
+          if (stands.moved()) overtaken.add(given);
+          return false;
         }
         // Without a proof only what is free. The action layer reads the same object in this turn.
         if (!state.open || state.browser(session.id)?.state !== "active") return false;
         const parsed = read(input);
         return "intent" in parsed && parsed.intent.operationId.startsWith("relay:") && needOf(parsed.intent) === "nothing";
       } catch { return false; }
+    },
+
+    // What the door may tell the page after a no of allows(), in the same turn. Null: nothing
+    // but the general sentence. With a proof that is so for everything but one that was
+    // checked and that a change has overtaken, because the page has to know that asking again helps.
+    why(input: object, session: Session, given: Proof | null): string | null {
+      try {
+        const late = given !== null && overtaken.delete(given);
+        if (!state.open || state.browser(session.id)?.state !== "active") return null;
+        if (given !== null) return late ? changedMeanwhile : null;
+        const parsed = read(input);
+        return "intent" in parsed ? told(parsed.intent) : null;
+      } catch { return null; }
     }
   };
 }

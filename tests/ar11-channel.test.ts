@@ -20,6 +20,7 @@ import { openLedger } from "../src/dashboard/actions/ledger.js";
 import { confirmed, refused, workspace } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { actionDouble, call, fakeTime, json, openTab, parked, place, signIn, start, stateDouble, tab, turn } from "./ar4-host-support.js";
+import { plainDoor } from "./ar11-remote-plain.js";
 
 type Frame = ServerFrame | ReplyFrame | BeatFrame;
 const freeze = { operationId: "relay:1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 };
@@ -72,7 +73,7 @@ async function relayed(t: TestContext, options: { host?: Partial<HostOptions>; d
   const origins: (ActionOrigin | undefined)[] = [];
   const { submit } = service.actions.provider;
   service.actions.provider.submit = (input, origin) => { origins.push(origin); return submit(input, origin); };
-  const door = take({ mayAct: () => true, history: true, ...options.door });
+  const door = take({ mayAct: () => true, ...plainDoor, history: true, ...options.door });
   const open = (session: Session) => {
     const made = line();
     const connection = made.joined(door.open(made.channel, session));
@@ -172,7 +173,7 @@ test("the session of one transport gets nothing at the door of another", async (
   const { calls, provider } = actionDouble(state);
   const service = () => createAccess({ state: state.provider, actions: provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
   const access = service();
-  const ways = { local: access.local(() => true), relay: access.relay({ mayAct: () => true }) };
+  const ways = { local: access.local(() => true), relay: access.relay({ mayAct: () => true, ...plainDoor }) };
   const { proof, session: near } = access.exchange(access.mint())!;
   const begin = beginner(ways.relay, time.clock);
   const far = begin();
@@ -212,8 +213,8 @@ test("the session of one transport gets nothing at the door of another", async (
   assert.deepEqual([calls, time.pending], [[], 0]);
   for (const heartbeatMs of [0, -1, 1.5, NaN, Infinity, 2_147_483_648]) {
     const fresh = service();
-    assert.throws(() => fresh.relay({ mayAct: () => true, heartbeatMs }), /heartbeat/);
-    fresh.relay({ mayAct: () => true, heartbeatMs: 2_147_483_647 });
+    assert.throws(() => fresh.relay({ mayAct: () => true, ...plainDoor, heartbeatMs }), /heartbeat/);
+    fresh.relay({ mayAct: () => true, ...plainDoor, heartbeatMs: 2_147_483_647 });
   }
   // The door of another transport has no way to sign in or to find a session.
   assert.deepEqual(Object.keys(ways.relay).sort(), ["begin", "end", "full", "history", "open", "renew", "submit"]);
@@ -464,7 +465,7 @@ test("nothing that the other side sends sets the origin or opens a way round the
   assert.deepEqual(origins.slice(2).map(origin => origin!.session), [second.id, session.id]);
   assert.notEqual(second.id, session.id);
   // Nobody can take the door of another transport.
-  assert.throws(() => take({ mayAct: () => true }), /already connected/);
+  assert.throws(() => take({ mayAct: () => true, ...plainDoor }), /already connected/);
 
   // A made-up session, and one that is over, get nothing, also past an open channel.
   const never = line();
@@ -601,7 +602,7 @@ test("receipts of the real service name transport and session, and no transport 
   // A second host over the same providers. The assembly itself gives no way to begin such a session.
   let door!: RelayDoor;
   const host = await createHost({ state: app.state, actions: app.actions, clock: time.clock, ...place(t),
-    createRemote: take => { door = take({ mayAct: () => true, history: true }); } });
+    createRemote: take => { door = take({ mayAct: () => true, ...plainDoor, history: true }); } });
   t.after(() => host.stop());
   const page = await signIn(app);
   const session = beginner(door, time.clock)();

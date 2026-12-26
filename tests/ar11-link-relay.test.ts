@@ -29,6 +29,7 @@ import { cleanupChild } from "./helpers.js";
 import { assemble, type AssemblyOptions } from "../src/dashboard/assembly.js";
 import type { RelayDoor } from "../src/dashboard/host/access.js";
 import { exchangeKey, openPage, owner, person, publicOf, room, serviceSeed, type Browser, type Link, type Owner } from "./ar11-link-kit.js";
+import { plainDoor } from "./ar11-remote-plain.js";
 
 const second = 1_000;
 const relayName = "localhost";
@@ -254,7 +255,7 @@ test("the assembled service with the option connects, serves a remote page at th
   const base = { assets, stateDirectory, name: "Studio", machine: { name: "Studio desk", platform: "macOS" } } as const;
   const remote: NonNullable<AssemblyOptions["remote"]> = {
     relay: `ws://${name}`, roomKey: room.seed, serviceKey: serviceSeed, knocks: [person("phone").entry],
-    takesDoor(take) { door = take({ mayAct: () => false }); },
+    takesDoor(take) { door = take({ mayAct: () => false, ...plainDoor }); },
     arrived(line, { browser }) {
       const session = door.begin({ id: browser, expires: Date.now() + 3_600_000 });
       const connection = session && door.open({ get waiting() { return line.waiting; }, send: text => line.send(text), close: () => line.finish(), cut: () => line.cut() }, session);
