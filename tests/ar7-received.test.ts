@@ -840,16 +840,16 @@ test("a move is one step in the store", slow, async t => {
 });
 
 test("the cleaning of the old folder stops when it is chosen again, and takes nothing new", slow, async t => {
-  // A round has no time to remove much, so there is always another one to come, and others get their turn in between.
-  const { received, place, home, again } = await ready(t, { limits: { erase: 1 } }), next = join(home, "work", "In");
+  // A round removes a small part of it, so many are to come, and others get their turn in between.
+  const { received, place, home, again } = await ready(t, { limits: { erase: 10 } }), next = join(home, "work", "In");
   need(received.setReserve(5_000_000_000));
-  const many = [...Array.from({ length: 3_000 }, (_, at) => folder("n" + String(at).padStart(5, "0"))), file(1, "x")];
+  const many = [...Array.from({ length: 6_000 }, (_, at) => folder("n" + String(at).padStart(5, "0"))), file(1, "x")];
   const old = need(await received.accept(offer(many, { kind: "folder", first: "Rock" })));
   need(await received.choose(next, false, { running: true, behind: true }));
   need(await received.choose(place, true, { behind: true }));
   const fresh = need(await received.accept(offer([file(1, "a")])));
   assert.ok(parts(place).includes(old.id), "the old part was gone before the folder was chosen again");
-  await new Promise(done => setTimeout(done, 1_500));
+  await new Promise(done => setTimeout(done, 2_500));
   assert.ok(parts(place).includes(fresh.id));
   need(await received.write(fresh.id, [file(1, "a")], honest));
   // With the usual time the next cleaning removes the old part.
