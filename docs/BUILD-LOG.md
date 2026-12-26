@@ -2782,16 +2782,23 @@ program behaves as before. The code is in `enrol.ts`, `enrol-link.ts` and `enrol
   would allow it for the same key.
 - A knock that the relay refuses is tried again each second for six seconds, because a new link can take four seconds to
   open. After that the page says that the link does not work, and does not try again by itself.
-- The record keeps the id by which the service knows this browser. `keys.ts` now hands it on. A passkey signs that id, so
-  no sign-in with a passkey could work without it.
+- The record keeps the id by which the service knows this browser, and `keys.ts` hands it on. A passkey signs that id, so
+  a record without it is unreadable.
 - An enrolment that exists is replaced only after a question, and stays until the new one is confirmed.
 
-Checks: both typechecks, 2,346 of 2,346 root tests, 1,333 of 1,333 unit tests of the dashboard and 130 of 130 browser
-checks of the small run. 56 planted faults, one at a time in a copy of the built files, were each caught by a failed
-assertion. The list of files that may import the page's end of the channel, in `tests/ar11-ends.test.ts`, has `enrol.ts`
+After the security review, which asked for no change that had to come before the merge:
+
+- Tests hold on to every buffer that held a link. A secret that is not overwritten is now noticed at every end.
+- A sealed frame whose type is `null` ends the enrolment while the page waits for a tap.
+- A browser without credentials counts as one without passkeys. After a cancel while the key is made, the page leaves the
+  storage alone. The address is changed with its whole text. A link that is opened after the end changes nothing.
+
+Checks, with step 6a merged in: both typechecks, 2,374 of 2,374 root tests, 1,394 of 1,394 unit tests of the dashboard,
+130 of 130 browser checks of the small run and 10 of 10 of the remote page. 71 planted faults, one at a time in a copy,
+were each caught by a failed assertion. The list of files that may import the page's end of the channel, in `tests/ar11-ends.test.ts`, has `enrol.ts`
 as a third name.
 
 Not run: Web Crypto, the storage and the passkey prompt of a real browser, Safari, a phone and a real relay. In the tests
 the storage, the passkey and the relay are doubles. The service's end of the channel and its enrolments are the real ones.
 
-Next permitted step: the security review of this step, then the merge into `epic/ar11`.
+Next permitted step: the merge into `epic/ar11`, then 6c with the screens.
