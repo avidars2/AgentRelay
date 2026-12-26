@@ -71,10 +71,14 @@ export function manualTimers() {
   };
 }
 
+// Most of what a test waits for happens in this process: both ends of a socket, the service
+// and its store. On a busy machine the time can be over before any of it had its turn. So the
+// wait ends only when the time is over and this process also had its turns in it, one for each
+// 10 ms. On a quiet machine there are more, and the time alone counts.
 export async function until(check: () => unknown, label: string, timeoutMs = 5000) {
   const end = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > end) assert.fail("Timed out waiting for " + label);
+  for (let turns = 0; !check(); turns++) {
+    if (Date.now() > end && turns * 10 >= timeoutMs) assert.fail("Timed out waiting for " + label);
     await new Promise(done => setTimeout(done, 5));
   }
 }

@@ -363,12 +363,29 @@ test("a text that came between two calls of listen ends the next one at once", {
   const options = { endpoint: () => taskEndpoint(f.stateDirectory), store: memoryCredentials().store, listenMs: 300, env: { CLAUDE_CODE_SESSION_ID: "s-1" } };
   const own = await chat(t, options, { client: "claude-code" });
   const id = await f.start({ fingerprint: String((await own.ok("join")).fingerprint) }, "Sable", "builder");
+  // The listen measures its 300 ms in real time, and the wait in the service ends by the clock
+  // of the test. So that time passes when the service has planned the end of a wait, and again
+  // when the listen asks for the rest of its time. On a busy machine all 300 ms can be over
+  // before the service had a wait. Then nobody listened, and the call is made again.
+  const { timers } = f.time, { set } = timers;
+  let planned = 0, waits = 0;
+  timers.set = (run, ms) => { if (ms > 0 && ms <= 300) planned = ms; return set(run, ms); };
   const empty = async () => {
-    const open = own.call("listen");
-    // Until the service has the wait. Its time passes only here.
-    await settle(100);
-    f.time.advance(300);
-    assert.match((await open).text, /nothing waits yet/);
+    for (waits = 0; !waits;) {
+      planned = 0;
+      let over = false;
+      const open = own.call("listen").finally(() => { over = true; });
+      await until(() => {
+        if (planned) {
+          const ms = planned;
+          planned = 0;
+          waits++;
+          f.time.advance(ms);
+        }
+        return over;
+      }, "the end of the listen");
+      assert.match((await open).text, /nothing waits yet/);
+    }
   };
   // The first time nobody was told of anything. After that the chat was told and did not look.
   for (const text of ["One", "Two"]) {

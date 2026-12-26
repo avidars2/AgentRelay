@@ -16,6 +16,7 @@ import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
+import { shortLockWait } from "./quick-store.js";
 import { fakeProvider, grant, guest } from "./ar4-assembly-text-kit.js";
 import { alive, claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf, writer } from "./ar12-wake-kit.js";
 
@@ -768,6 +769,7 @@ test("a program that cannot start, while that cannot be stored, leaves the wake 
 });
 
 test("a store that cannot be read right after a program did not start loses no later try", slow, async t => {
+  shortLockWait(t);
   const { f, join } = await desk(t);
   f.setup.codex = path(f.stateDirectory, "no-such-program");
   // Locks the store at the first look at the clock after the refused wake is in it.
@@ -798,6 +800,7 @@ test("a store that cannot be read right after a program did not start loses no l
 });
 
 test("a store that cannot be read when a timer looks does not end the service, and it looks again", slow, async t => {
+  shortLockWait(t);
   const { f, codex, join } = await desk(t);
   const { who, id } = await join("Sable", codexHello("sable"));
   await who.reads();

@@ -444,13 +444,25 @@ test("while nothing is asked there is no statement and no turn", slow, async t =
 test("a guest stops trying after its waits, comes back when told to, and ends after its time", slow, async t => {
   const f = await assembled(t);
   const line = await relay(t, f);
-  const neon = await guest(t, f, fakeProvider(t).binary, { directory: line.directory, retryAfter: [], lifetimeMs: 2_000 });
+  // The time of a guest runs from before its provider starts, and that start is
+  // a real program. The test ends the time by hand, after what comes before it.
+  const lifetimeMs = hour + 1;
+  const ends: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    if (ms === lifetimeMs) ends.push(run);
+    return real(run, ms);
+  }) as typeof setTimeout);
+  const neon = await guest(t, f, fakeProvider(t).binary, { directory: line.directory, retryAfter: [], lifetimeMs });
   await neon.registered();
   line.cut();
   await until(() => neon.seen("waiting").length, "the end of the tries");
   assert.equal(neon.status().connected, false);
   neon.reconnect();
   await neon.registered(2);
+  assert.equal(neon.seen("time_over").length, 0);
+  assert.equal(ends.length, 1, "a guest has one end of its time");
+  ends[0]!();
   await within(neon.done, "the end of its time");
   assert.equal(neon.seen("time_over").length, 1);
   await until(() => f.view().clients.length === 0, "the ended guest");
