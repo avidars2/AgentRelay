@@ -7,6 +7,7 @@ import { clock } from "../shared/format";
 import { isLive, type LiveSource } from "../shared/live";
 import type { PreviewSource } from "../shared/preview";
 import { findDesign, globalControls } from "../shared/registry";
+import { transferTitle } from "../shared/transfers";
 import { useWorkspace } from "../shared/workspace";
 import { Boundary } from "./boundary";
 import { reloadPage } from "./reload";
@@ -114,7 +115,7 @@ function Session({ source }: { source: LiveSource }) {
 }
 
 function Simulate() {
-  const { preview, view, connection } = useWorkspace();
+  const { preview, view, connection, nameOf } = useWorkspace();
   const overlay = useOverlay();
   const note = useId();
   // The source holds what is armed. Choosing here changes no workspace state.
@@ -164,6 +165,9 @@ function Simulate() {
           {chats.filter(chat => chat.kind === "client").map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
             onSelect={() => preview.comeBack?.(chat.id)}>Let {chat.name} come back as a new chat
             <small>The old conversation closes. Six minutes later another one joins with its name.</small></DropdownMenu.Item>)}
+          {preview.endTransfer && (view.transfers ?? []).filter(item => item.state === "running").flatMap(item => [true, false].map(arrives => <DropdownMenu.Item key={`${item.machine} ${item.id} ${arrives}`}
+            className="menu-item" onSelect={() => preview.endTransfer?.(item.machine, item.id, arrives)}>
+            Let a running transfer {arrives ? "arrive" : "break off"}<small>{transferTitle(view, item, nameOf)}</small></DropdownMenu.Item>))}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

@@ -1,0 +1,82 @@
+// Everything about one transfer: where it lies here, what allowed it, its times, what each
+// computer says about it, and its files in parts. Only for the page at this computer.
+import { useId, type ReactNode } from "react";
+import type { WorkspaceView } from "../../contracts";
+import { Button, Facts, GivenName, Path, Unknown } from "../../components/ui";
+import { moment } from "../../shared/format";
+import { fileCount, sizeText } from "../../shared/questions";
+import { shownPath, transferStates, type NameParts, type TransferState } from "../../shared/transfer";
+import type { TransferDetail, TransferLeft, TransferLine } from "../../shared/transfer-record";
+import { isOver, machineName, stateWords, type AnyTransfer } from "../../shared/transfers";
+import { useWorkspace } from "../../shared/workspace";
+import { KeepFocus } from "../history/keep-focus";
+import { useDetail } from "./use-record";
+
+export const byWords: Record<NonNullable<TransferLine["by"]>, string> = {
+  folder: "An approved folder held all of it", once: "You allowed it once", added: "You allowed it and approved its folder"
+};
+export const leftWords: Record<TransferLeft["reason"], string> = {
+  link: "A link. What it leads to was not sent.",
+  git_pointer: "A file that only says where a repository lies on the computer that sent."
+};
+// When it was first in each state.
+export const timeWords: Record<TransferState, string> = { asked: "Asked", allowed: "Allowed", offered: "Offered", running: "Started", paused: "First paused", checking: "Checked",
+  arrived: "Arrived", refused: "Refused", cancelled: "Cancelled", failed: "Failed", outcome_unknown: "Outcome unknown since" };
+const git = {
+  out: "A .git folder goes with it, with the whole history of the repository. A secret that was in an older version of a file goes too.",
+  in: "A .git folder came with it. Its settings can name programs that Git starts. Look at them before you use Git in this folder."
+};
+const inFolder = (name: NameParts) => name.map(shownPath).join("/");
+const Digest = ({ children }: { children: string }) => <code className="fi-digest">{children}</code>;
+
+type Row = [string, ReactNode];
+function rows(view: WorkspaceView, line: TransferLine, nameOf: (id: string) => string): Row[] {
+  const { path, by, words, times, done, claim, digest, direction, kind } = line, other = machineName(view, line, nameOf), over = isOver(line);
+  return [
+    ["On this computer", path !== null ? <Path>{path}</Path> : kind === "files" ? "Each file has its own path, see below" : <Unknown>No path is recorded</Unknown>],
+    ["Allowed by", by ? byWords[by] : direction === "in" ? `${other} offered it` : "Nothing yet"],
+    ...direction === "out" ? [["The chat says", words === null ? <Unknown>It gave no reason</Unknown> : <span className="given"><bdi>{words}</bdi></span>] as Row] : [],
+    ["Times", <ul className="fi-closed">{transferStates.filter(item => times[item] !== undefined).sort((a, b) => times[a]! - times[b]!)
+      .map(item => <li key={item}>{timeWords[item]}: {moment(times[item]!)}</li>)}</ul>],
+    // While it runs, its line above says how far it is.
+    ...over ? [[direction === "out" ? "Sent from here" : "Arrived here", done ? `${fileCount(done.files)}, ${sizeText(done.bytes)}${done.carried === null ? "" : `. ${sizeText(done.carried)} went over the connection`}`
+      : <Unknown>Nothing is recorded</Unknown>] as Row] : [],
+    ...over || claim ? [[`${other} says`, claim ? <>{stateWords[claim.state][0]}, {fileCount(claim.files)}, {sizeText(claim.bytes)}, on {moment(claim.at)}
+      {claim.digest !== null && done && done.digest !== null && (claim.digest === done.digest ? ". Its digest of the contents is the same as the one here" : ". Its digest of the contents is another one than the one here")}</>
+      : <Unknown>It said nothing about how it ended</Unknown>] as Row] : [],
+    ...over ? [["Digest of the contents", done?.digest ? <Digest>{done.digest}</Digest> : <Unknown>Not known</Unknown>] as Row] : [],
+    ["Digest of the list", <Digest>{digest}</Digest>]
+  ];
+}
+
+function FileList({ line, detail }: { line: TransferLine; detail: TransferDetail }) {
+  return !line.listKept ? <p className="text-muted">The list of files was removed. Only the last 200 are kept.</p>
+    : <ul className="fi-files" tabIndex={0} aria-label="Files of this transfer">{detail.files.map(({ n, kind, name, path, bytes }) => <li key={n}>
+      <Path>{line.kind === "files" && path !== null ? path : inFolder(name)}</Path>{" "}
+      <span className="text-muted">{kind === "folder" ? "Folder" : sizeText(bytes)}</span></li>)}</ul>;
+}
+
+export function Details({ transfer }: { transfer: AnyTransfer }) {
+  const { view, nameOf } = useWorkspace(), title = useId();
+  const { got, loading, problem, more, again } = useDetail(transfer.machine, transfer.id, transfer.state);
+  const line = got?.line;
+  return <KeepFocus label="Details of this transfer" className="fi-details">
+    {got && !line && <p role="status">This transfer is not in the record any more.</p>}
+    {!got && loading && <p role="status" className="text-muted">Loading the details</p>}
+    {got && line && <>
+      {line.git && <p className="callout" data-tone="warn">{git[line.direction]}</p>}
+      <Facts rows={rows(view, line, nameOf)} />
+      {line.notSent !== undefined && <div>
+        <h4 className="fi-small" id={title}>{line.notSent.toLocaleString("en-GB")} {line.notSent === 1 ? "thing" : "things"} left out</h4>
+        {got.left.length > 0 ? <ul className="fi-files" aria-labelledby={title}>{got.left.map(({ name, reason }, at) => <li key={at}>
+          <GivenName name={inFolder(name)} />{" "}<span className="text-muted">{leftWords[reason]}</span></li>)}</ul>
+          : <p className="text-muted">Their names went with the list of files.</p>}</div>}
+      <FileList line={line} detail={got} />
+      {line.listKept && <p className="text-muted" aria-live="polite">{got.next === null ? `All ${line.rows.toLocaleString("en-GB")} entries of the list are shown.`
+        : `The first ${got.files.length.toLocaleString("en-GB")} of ${line.rows.toLocaleString("en-GB")} entries are shown.`}</p>}
+      {got.next !== null && !problem && <div><Button onClick={more}>{loading ? "Loading more files" : "Show more files"}</Button></div>}
+    </>}
+    {problem && <div role="alert" className="callout" data-tone="danger"><p>{got ? "More files" : "The details"} could not be loaded. {problem}</p>
+      <Button onClick={again}>Try again</Button></div>}
+  </KeepFocus>;
+}

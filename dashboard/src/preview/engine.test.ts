@@ -129,6 +129,9 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "transfer_allow", questionId: "question-river", questionVersion: 1, add: "/work", ...rules(s) }), code: "stale" },
   transfer_refuse: { from: "Your own computers", allow: () => ({ kind: "transfer_refuse", questionId: "question-river", silence: true }),
     deny: () => ({ kind: "transfer_refuse", questionId: "question-none", silence: false }), code: "unknown_target" },
+  transfer_cancel: { from: "Files on the way", allow: () => ({ kind: "transfer_cancel", machine: "studio", transferId: "way-maps" }),
+    // The id is right, but it is one of the other computer.
+    deny: () => ({ kind: "transfer_cancel", machine: "mobile", transferId: "way-maps" }), code: "unknown_target" },
   record_clear: { from: "Your own computers", allow: s => ({ kind: "record_clear", ...rules(s) }), deny: () => ({ kind: "record_clear", policyVersion: 1 }), code: "stale" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }

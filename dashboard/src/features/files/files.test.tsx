@@ -192,7 +192,7 @@ test("the dialog keeps its direction when the check changes elsewhere", async ()
 test("removing says that transfers stop, and warns when that takes the check from its files", async () => {
   const { user, sent } = await open();
   await press(user, `Remove: ${game}`, entry(game));
-  expect(dialog()).toHaveTextContent("A transfer from it that has not started ends, unless another approved folder of that chat holds its files. One that runs goes on.The folder and its files stay on the disk.");
+  expect(dialog()).toHaveTextContent("A transfer from it ends, also one that runs, unless another approved folder of that chat holds its files. One that runs stops at its next piece. What the other computer already has stays there as an unfinished part, which is deleted after seven days.The folder and its files stay on the disk.");
   expect(dialog()).not.toHaveTextContent(unchecked);
   await press(user, "Keep as is");
   await press(user, "Remove: /work/art/source", entry("/work/art/source"));
@@ -297,7 +297,7 @@ test("a change of who may send tells what it means for those who lose and get th
   await user.click(box("orchestrator"));
   expect(dialog()).not.toHaveTextContent("Whoever you add");
   await user.click(box("reviewer"));
-  expect(dialog()).toHaveTextContent("For someone whom you take off, a transfer from this folder that has not started ends, unless another approved folder of that chat holds its files. One that runs goes on.");
+  expect(dialog()).toHaveTextContent("For someone whom you take off, a transfer from this folder ends, also one that runs, unless another approved folder of that chat holds its files. One that runs stops at its next piece. What the other computer already has stays there as an unfinished part, which is deleted after seven days.");
   expect(dialog()).toHaveTextContent("Someone whom you take off can then send files in this folder without the check for passwords and keys. Another approved folder around it or in it has that check off:/work/art");
   await user.click(within(dialog()).getByRole("radio", { name: /^Every chat/ }));
   expect(dialog()).not.toHaveTextContent(unchecked);
