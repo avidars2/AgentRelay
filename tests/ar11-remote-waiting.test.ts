@@ -372,6 +372,18 @@ test("on the real channel a locked page gets the fixed refusal for a revoke, cou
   await flood.say(stop(true));
   assert.deepEqual([flood.end.ending!.by, flood.texts().length, kit.revokes, kit.acts.calls, kit.of.dump() === before], ["early", 33, [], [], true]);
   assert.deepEqual([laptop.ends, kit.running(2), kit.of.state.open], [[], true, true]);
+  // The size counts first.
+  const large = await sealed(t, false);
+  await large.say(sized({ type: "revoke_all" }, 8_192));
+  assert.deepEqual([large.end.ending, large.texts().at(-1)], [null, refusedFrame]);
+  await large.say(sized({ type: "revoke_all" }, 8_193));
+  assert.deepEqual([large.end.ending!.by, large.texts().length], ["early", 2]);
+  // An end of access is still told there.
+  const told = await signInKit(t);
+  told.of.state.signOut(phoneId);
+  const hears = told.tab();
+  told.of.state.revoke();
+  assert.deepEqual(hears.ends, ["revoked"]);
   // It takes no request for a proof away, and the operator signs in on the same connection.
   const one = await sealed(t, false);
   await one.say(signIn);

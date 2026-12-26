@@ -1,23 +1,24 @@
 // #49, step 4b. "Revoke all" from a page: what it ends, what the page may be told and when, and
 // the one thing that it may do to the work. The door, the state, the ledger and the task service
 // are the real ones. The page is written here from the design.
-import { day, laptopId, phoneId, signInKit, turn, type Frame, type Tab } from "./ar11-remote-sign-in-kit.js";
+import { day, laptopId, phoneId, signInKit, thaw, turn, type Frame, type Tab } from "./ar11-remote-sign-in-kit.js";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { test, type TestContext } from "node:test";
 import { createFreezeAll } from "../src/dashboard/actions/freeze-all.js";
+import type { BrowsersOptions } from "../src/dashboard/remote/browsers.js";
 import { refusedFrame } from "../src/dashboard/remote/proofs.js";
 import { answerMs, createRevoke, lastWordsMs, type RevokeFrame } from "../src/dashboard/remote/revoke.js";
 import { workspace } from "./ar4-actions-fixture.js";
-import { id, names, type Place } from "./ar11-remote-kit.js";
+import { id, minute, names, type Place } from "./ar11-remote-kit.js";
 
 const newRequest = () => randomBytes(16).toString("hex");
 const places = ["permit", "database", "store"] as Place[];
 
-async function revokeKit(t: TestContext, freezeAll?: (browser: string, request: string) => Promise<{ frozen: boolean }>) {
+async function revokeKit(t: TestContext, freezeAll?: (browser: string, request: string) => Promise<{ frozen: boolean }>, more: Partial<BrowsersOptions> = {}) {
   let revoke!: ReturnType<typeof createRevoke>;
-  const kit = await signInKit(t, { more: { revokeAll: asked => revoke.revokeAll(asked) } }), { of } = kit;
+  const kit = await signInKit(t, { more: { revokeAll: asked => revoke.revokeAll(asked), ...more } }), { of } = kit;
   const freezes: string[][] = [], closes: number[] = [];
   let next = 0, freeze = freezeAll ?? (() => Promise.resolve({ frozen: true }));
   const build = () => {
@@ -189,7 +190,11 @@ test("a request from before a return is answered and not carried out, and the ne
   assert.deepEqual(await of.state.letBackIn([id(1), id(2)]), { ok: true });
   const tab = kit.tab(1), epoch = of.state.epoch;
   assert.equal(tab.last("account")!.epoch, epoch);
-  // It is back and has to sign in before it can ask.
+  // It is back and has to sign in before it can ask. Until then an old request, one of now and a later one hear the same.
+  const back = of.dump(), all = [old, kit.frame(), kit.frame({ epoch: 40 })];
+  for (const sent of all) tab.send(sent);
+  await turn();
+  assert.deepEqual([tab.frames.slice(1), tab.open, of.state.epoch, of.dump() === back], [all.map(() => refusedFrame), true, epoch, true]);
   await kit.prove(tab);
   const before = of.dump();
   for (let i = 1; i <= 3; i++) {
@@ -204,6 +209,49 @@ test("a request from before a return is answered and not carried out, and the ne
   // A page can know a later epoch than an older copy of the database. That is no reason to refuse.
   const later = await revokeKit(t), page = later.tab(1);
   assert.deepEqual([await later.ask(page, { epoch: 40 }), later.of.state.open], [results(page)[0]!.request, false]);
+});
+
+test("a revoke while the proof of a sign-in is being checked is refused, and the sign-in succeeds", async t => {
+  const kit = await revokeKit(t), { of } = kit;
+  of.state.signOut(laptopId);
+  const tab = kit.tab(2), { arrived, release } = of.holdHash();
+  tab.send({ type: "prove_begin", purpose: "sign_in" });
+  tab.send(kit.answer(tab, null));
+  await arrived;
+  const request = await kit.ask(tab, { freeze: true });
+  assert.deepEqual([tab.types(), of.state.open, kit.freezes], [["account", "prove_with", "refused"], true, []]);
+  release();
+  for (let i = 0; i < 10; i++) await turn();
+  assert.deepEqual([tab.types().slice(3), tab.last("account")!.state, tab.ends, of.state.open, kit.freezes], [["proved", "account"], "signed_in", [], true, []]);
+  await kit.ask(tab, { request });
+  assert.deepEqual([results(tab), of.state.open], [[result(request, true)], false]);
+});
+
+test("the answer to a revoke leaves on a full line, also when the time after a proof has just ended", async t => {
+  for (const viewed of [true, false]) for (const over of [true, false]) {
+    const kit = await revokeKit(t, undefined, { covering: { minutes: () => ({ minutes: 5, change: 1 }), onFreeze() {} } }), { of } = kit;
+    const tab = kit.tab(1), other = kit.tab(1);
+    if (viewed) tab.view();
+    await kit.prove(tab, thaw());
+    assert.equal(kit.browsers.windows.list().length, 1);
+    // No timer has fired yet.
+    if (over) kit.move(5 * minute);
+    tab.waiting = 3_000_000;
+    const request = await kit.ask(tab, { freeze: true });
+    assert.deepEqual([results(tab), tab.ends, other.ends], [[result(request, true, true)], ["revoked"], ["revoked"]], `${viewed} ${over}`);
+    assert.deepEqual([of.state.open, kit.freezes.length, kit.browsers.windows.list()], [false, 1, []]);
+  }
+  // A request that is not carried out still brings the news of the end.
+  const kit = await revokeKit(t, undefined, { covering: { minutes: () => ({ minutes: 5, change: 1 }), onFreeze() {} } }), old = kit.frame();
+  await kit.of.state.revoke().store;
+  assert.deepEqual(await kit.of.state.letBackIn([id(1)]), { ok: true });
+  const tab = kit.tab(1);
+  await kit.prove(tab);
+  await kit.prove(tab, thaw());
+  assert.notEqual(tab.last("account")!.window, null);
+  kit.move(5 * minute);
+  tab.send(old);
+  assert.deepEqual([tab.types().slice(-2), tab.last("account")!.window], [["revoke_old", "account"], null]);
 });
 
 test("a request of another form ends the line and nothing else", async t => {

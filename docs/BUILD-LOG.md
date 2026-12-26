@@ -3392,6 +3392,9 @@ The owner decided that a remote browser whose sign-in has ended can neither free
 A signed-in browser revokes as before, without a proof, also with a request that was refused on the locked page. "Revoke all" and
 "Freeze all" at the machine are not changed. The decision is noted in ADR 0003, the brief and `channel.md`.
 
+The review found an older fault, and it is fixed. When the time after a proof had just ended and the line of the page was full, a
+revoke was carried out and its page heard `slow` in place of the answer. The revoke now comes before the look at that time.
+
 What a lost sign-in costs: in an emergency the operator signs in first, or goes to the machine.
 
 Expectations of older tests changed where they stated that such a page may revoke. The pull request names each.

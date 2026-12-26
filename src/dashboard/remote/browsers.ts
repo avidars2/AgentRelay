@@ -345,14 +345,21 @@ export function createBrowsers(options: BrowsersOptions) {
     // Nothing of such a browser counts any more, no stop either. Every beat comes here once there is a
     // view, so a clock that was set back is noticed soon.
     } else if (!look(tab.browser).signedIn) return endQuietly(tab.browser, "expired");
-    // Before anything of this text counts, and at least with every beat.
-    if (signedIn) windows.look();
     take(tab, text);
     // Last, because a database that is busy can hold this up, and a revoke must not wait for it.
     if (signedIn && !tab.over) state.noteUse(tab.browser, { connected: false, used: true });
   }
   function take(tab: Tab, text: string) {
     const frame = ownFrame(text);
+    if (frame?.type === "revoke_all") {
+      try {
+        options.revokeAll({ browser: tab.browser, frame, say: said => say(tab, said), loosen: () => loosen(tab) });
+      } catch { cut(tab); }
+      // Only now. The end of a window is told to its pages, and that would end a full line before the answer is out.
+      return windows.look();
+    }
+    // Before anything of this text counts, and at least with every beat.
+    if (tab.session) windows.look();
     if (!frame) return void tab.wrapped.receive(text);
     if (frame.type === "prove_begin") return say(tab, proofs.begin(tab.proving, frame).send);
     if (frame.type === "prove") return void prove(tab, frame).catch(() => cut(tab));
@@ -363,9 +370,6 @@ export function createBrowsers(options: BrowsersOptions) {
       return windows.end(tab.browser) ? undefined : greet(tab, look(tab.browser));
     }
     if (frame.type === "sign_out") return Object.keys(frame).length === 1 ? signOut(tab) : cut(tab);
-    try {
-      options.revokeAll({ browser: tab.browser, frame, say: said => say(tab, said), loosen: () => loosen(tab) });
-    } catch { cut(tab); }
   }
 
   return {

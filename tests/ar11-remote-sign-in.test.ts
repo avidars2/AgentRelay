@@ -748,7 +748,7 @@ test("nothing of a page whose sign-in has just ended counts, a revoke of all nei
     assert.deepEqual([page.ends, other.ends, kit.running(1), kit.acts.calls, kit.row(1).provenAt], [["expired"], ["expired"], false, [], provenAt], where);
     assert.deepEqual([page.last("reply"), page.last("prove_with"), kit.of.dump()], [undefined, undefined, dump], where);
   }
-  // Also with a revoke that would do it.
+  // Also with a revoke that would do it. It is never called.
   const kit: Kit = await signInKit(t, { more: { revokeAll({ loosen }) {
     const loose = loosen();
     kit.of.state.revoke();

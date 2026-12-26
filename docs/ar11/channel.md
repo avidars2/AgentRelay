@@ -413,6 +413,11 @@ connection, because a page can hold a request from before its sign-in ended. It 
 32 texts and does not make the ten minutes of a locked page longer. A page whose 30 days end while it is
 connected hears `expired` for it, as for everything else.
 
+This `refused` names no request, so a page cannot tell whether it belongs to a `revoke_all` or to a proof
+that is being checked. A page therefore sends no `revoke_all` before `account` says `signed_in`.
+When the clock of the machine was set back to more than five minutes before the last proof or the last use of a
+browser, that browser counts as signed out too, so it has no stop until it signs in again.
+
 No view and no history leaves before the door has started. The door decides about an
 `intent` in the same way before and after the first view.
 
