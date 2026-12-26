@@ -2415,3 +2415,19 @@ with 2,144 tests, 869 of them for `ar11`, and the dashboard's 1,242 unit tests p
 Not run: a real power cut, a browser, a phone, the real credential store and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 4b: the last small points before the merge
+
+The check of the second round found the step ready to merge and named three small things. `epic/ar11` is merged in
+with the table of moves and the glossary. Only this log conflicted, and both sides stay. No file of the rule, of the two
+stored numbers or of the view differs from the epic.
+
+- A revoke over damaged numbers is never told as saved, also when the stored mode is "on". The destroyed permit does
+  end access there after a restart, but a mode in a damaged database is worth nothing.
+- A test holds that the credential store is not asked each minute while the destroyed permit holds the end, because each
+  try can open a dialog.
+- The comment at the sync of the folder no longer says that the journal is deleted. The sync stays.
+
+Open for step 5, only at the machine: "Try again" for an access secret that the store did not delete although the
+database holds the revoke. Today only the next start tries it. And a sentence in Settings for damaged numbers without an
+address, because "Start over" needs one.

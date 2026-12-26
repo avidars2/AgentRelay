@@ -954,6 +954,39 @@ test("an epoch of 0 under a running program ends in full and is told as it is", 
   }
 });
 
+test("a revoke over damaged numbers with the mode on is not told as saved by its permit", async t => {
+  for (const change of ["epoch=0", "revision='x'", "lastEpoch=0"]) for (const act of ["revoke", "lock"] as const) for (const works of [true, false]) {
+    const of = await ready(t), label = `${change}, ${act}, ${works ? "" : "no "}store`;
+    edit(of, change);
+    assert.deepEqual(await of.restart(), no("damaged"), label);
+    assert.deepEqual([of.self().mode, of.hasPermit()], ["on", true], label);
+    if (!works) of.failing.add("store");
+    const ended = of.state[act]();
+    closed(of, label);
+    // The permit is gone, and that holds. It is only not told as if anything were sure here.
+    assert.deepEqual([of.hasPermit(), ended.permit, ended.database, await ended.store, of.state.unsaved], [false, false, false, false, true], label);
+    await of.pass();
+    assert.equal(of.state.unsaved, true, label);
+    of.db.close();
+  }
+});
+
+test("the store is not asked each minute while the permit holds the end", async t => {
+  for (const act of ["revoke", "lock"] as const) {
+    const of = await ready(t);
+    of.failing.add("database").add("store");
+    const ended = of.state[act]();
+    assert.deepEqual([ended.permit, ended.database, await ended.store, of.state.unsaved], [true, false, false, false], act);
+    const once = ["delete " + names.access(1)];
+    assert.deepEqual(of.calls, once, act);
+    for (let minutes = 0; minutes < 3; minutes++) await of.pass();
+    assert.deepEqual([of.calls, of.timers.size], [once, 1], "only the database is tried again");
+    of.failing.delete("database");
+    await of.pass();
+    assert.deepEqual([of.calls, of.timers.size, of.self().leftovers], [once, 0, names.access(1)], "the next start finds the note");
+  }
+});
+
 test("a first set-up that failed leaves an epoch of 0, and that is sound", async t => {
   const of = world(t);
   of.failing.add("store");

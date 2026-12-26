@@ -122,9 +122,12 @@ export class Permit {
     return !this.unsynced && (deleted || emptied || !there);
   }
 
-  // After the commit of an end or a removal. The database is in the same directory, and a power
-  // cut can undo a commit whose journal was deleted without this. It never opens the database
-  // file: closing a second handle on it would drop the locks of SQLite. Windows cannot sync a
+  // After the commit of an end or a removal. The journal of the database is a file in the
+  // same directory. This service empties it at a commit and keeps it, and SQLite syncs the emptied
+  // file, see src/database.ts. A connection in SQLite's default mode deletes the journal instead,
+  // and a power cut can undo such a commit as long as the directory was not synced. So this stays,
+  // whatever way the journal went. What a sync does to the cache of the drive is not shown here. It
+  // never opens the database file: closing a second handle on it would drop the locks of SQLite. Windows cannot sync a
   // directory, so the commit alone counts there. Anywhere else a sync that fails is a failure.
   syncCommit(): boolean {
     return this.syncDirectory() || this.platform === "win32";

@@ -67,7 +67,8 @@ export type Ended = { permit: boolean; database: boolean; store: Promise<boolean
 // once when the database fails. "destroyed": the next start suspends everyone.
 export type Removed = { saved: boolean; database: boolean; store: boolean; permit: "kept" | "destroyed" | "failed" };
 
-// destroyed: no valid permit is left. counts: that ends access after a restart. held: the
+// destroyed: no valid permit is left. counts: that ends access after a restart, because the
+// database says "on" and its numbers are sound. A mode in a damaged one is worth nothing. held: the
 // database had an earlier lock already. database: it has this end.
 // secrets: every access secret that this end owes the store, and whether it is gone. One could be
 // read by a restart, another one by a copy of the files. known: they are all of them, because it
@@ -359,7 +360,7 @@ export class RemoteState {
 
   // Only an epoch of 0 says that there never was anything to end, and only in a sound database. A
   // missing address or key set says nothing, because it can come back. Damaged numbers say
-  // nothing either, so there every end is made in full and told as not saved.
+  // nothing either, so there every end is made in full and told as not saved, whatever mode stands there.
   #shut(mode: "revoked" | "locked", saved?: Saved | null): Ended {
     if (this.#stopped || (this.epoch === 0 && !this.#unsound)) return this.#closedAlready();
     saved ??= this.#relied();
@@ -431,7 +432,7 @@ export class RemoteState {
     next.self.mode = mode;
     for (const [name, isGone] of secrets) if (!isGone) this.#note(next, name);
     this.#stored = next;
-    const end: End = { destroyed: this.#destroyPermit(), counts: saved?.mode === "on",
+    const end: End = { destroyed: this.#destroyPermit(), counts: saved?.mode === "on" && !this.#unsound,
       held: saved?.mode === "locked" && !this.#unsynced && !this.#unsound, database: false,
       // When nobody knows what is stored, no deletion says that access has ended.
       known: saved !== null && !this.#unsound, secrets };
