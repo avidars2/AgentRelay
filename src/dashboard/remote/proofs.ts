@@ -7,9 +7,8 @@ import type { ProofNote } from "../../../dashboard/src/live/contracts/service.js
 import type { Covering, Proof } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
 import { wholeTime } from "./records.js";
-import type { ProofMinutes } from "./minutes.js";
 import type { RemoteState, Why } from "./state.js";
-import { createWindows, type Opened, type Window } from "./window.js";
+import { createWindows, type CoveringTime, type Opened, type Window } from "./window.js";
 
 // The requests for a proof, what each one is bound to, the objects that let one kept action
 // through the door, and which actions need none. The frames are prove_begin, prove and covered, see
@@ -37,8 +36,9 @@ export type ProofOptions = {
   // What is stored now. Both are asked anew for each question, see role.ts.
   facts(): Facts;
   policy(): number;
-  // For how long a proof covers other actions, see minutes.ts. Missing means that it covers none.
-  minutes?: () => ProofMinutes;
+  // For how long a proof covers other actions, see minutes.ts, and what ends that time at a freeze. The
+  // task service has room for one listener, so give this to one caller. Missing: a proof covers no other action.
+  covering?: CoveringTime;
   clock: () => number;
   // Milliseconds since some moment. Nobody can set it.
   steady: () => number;
@@ -143,8 +143,8 @@ type Request = {
 
 export type Proofs = ReturnType<typeof createProofs>;
 
-export function createProofs({ state, read, facts, policy, minutes, clock, steady }: ProofOptions) {
-  const windows = createWindows({ state, minutes, clock, steady });
+export function createProofs({ state, read, facts, policy, covering, clock, steady }: ProofOptions) {
+  const windows = createWindows({ state, covering, clock, steady });
   // One for each owner. A new one replaces it.
   const open = new WeakMap<object, Request>();
   // Those whose password waits or is being hashed. They can ask for nothing new meanwhile.

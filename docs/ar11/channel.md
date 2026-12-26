@@ -356,7 +356,9 @@ this. They are JSON texts like all others, and the channel does not look into th
 
 `value` is 32 random bytes in base64url. The service keeps only its hash, and it never sends
 the value a second time. The page keeps it in memory, gives it to its own tabs and writes it nowhere. After a
-reload it is gone. A new `window` makes the value before it worthless.
+reload the page no longer has it. The service keeps the time until its end, and `account` goes on naming it.
+A tab that still has the value can use it until then, and `end_window` ends it. A new `window` makes
+the value before it worthless.
 
 `body` is the text of the action, as in an `intent`, with at most 16,384 bytes. `policyVersion`
 is the one of the view that the page shows. `ref` is a name of 1 to 64 letters, digits, `-` or

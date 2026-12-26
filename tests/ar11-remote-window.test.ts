@@ -18,7 +18,7 @@ import { createRequests, type Covering, type MayAct, type Proof } from "../src/d
 import type { Session } from "../src/dashboard/host/sessions.js";
 import { createMinutes, type ProofMinutes } from "../src/dashboard/remote/minutes.js";
 import { mayWait, ownFrame } from "../src/dashboard/remote/waiting.js";
-import { createWindows } from "../src/dashboard/remote/window.js";
+import { createWindows, type CoveringTime } from "../src/dashboard/remote/window.js";
 import { TaskService } from "../src/task-service.js";
 import { sessionDouble, workspace } from "./ar4-actions-fixture.js";
 import { disposable } from "./helpers.js";
@@ -50,14 +50,17 @@ const costly: Record<ProofMove, Body> = {
   device_revoke: { kind: "device", machineId: "m", action: "revoke", fingerprint: "abcd" }
 };
 
+// For windows without a task service.
+const covering = (minutes: () => ProofMinutes): CoveringTime => ({ minutes, onFreeze() {} });
+
 type Known = { work: Work | null; version: number; policy: number; facts: Partial<Facts> };
 // The sign-in of the kit, with minutes, rules and tasks that a test can change.
-async function windowKit(t: TestContext, options: { minutes?: number; now?: (() => ProofMinutes) | null; doorHas?: (door: RelayDoor) => RelayDoor } = {}) {
+async function windowKit(t: TestContext, options: { minutes?: number; now?: (() => ProofMinutes) | null; onFreeze?: CoveringTime["onFreeze"]; doorHas?: (door: RelayDoor) => RelayDoor } = {}) {
   let set: ProofMinutes = { minutes: options.minutes ?? 5, change: 1 };
   const known: Known = { work: "edit", version: 1, policy: 1, facts: {} };
-  let viewSwitched = () => {};
+  let viewSwitched = () => {}, freeze = () => {};
   const kit = await signInKit(t, { ...options.doorHas && { doorHas: options.doorHas }, more: {
-    ...options.now !== null && { minutes: options.now ?? (() => set) }, policy: () => known.policy,
+    ...options.now !== null && { covering: { minutes: options.now ?? (() => set), onFreeze: options.onFreeze ?? (run => { freeze = run; }) } }, policy: () => known.policy,
     shown: { sent: stricterSent, onChange(end) { viewSwitched = end; } },
     facts: () => ({ now: kit.of.clock.now, endOf: () => 0, agentOf: agent => ({ role: "builder", tier: agent === "looser" ? "C" : "B" }), stoppedOf: () => true, limitOf: () => "B",
       taskOf: task => ({ version: known.version, owner: task === "loose" ? "looser" : "old", hidden: false, work: known.work }), primaryOf: () => "looser", readersShown: () => true,
@@ -111,7 +114,7 @@ async function windowKit(t: TestContext, options: { minutes?: number; now?: (() 
   return { ...kit, get browsers() { return kit.browsers; }, known, at, send, outcome, cover, opened, list, over, pass,
     choose(minutes: number) { set = { minutes, change: (set.change ?? 50) + 1 }; },
     damage() { set = { minutes: 0, change: null, damaged: true }; },
-    switchView: () => { viewSwitched(); } };
+    freeze: () => { freeze(); }, switchView: () => { viewSwitched(); } };
 }
 type Kit = Awaited<ReturnType<typeof windowKit>>;
 const ok = (answer: { status: number; body: { status: string } } | undefined, what = "") => assert.deepEqual([answer?.status, answer?.body.status], [200, "confirmed"], `${what} ${JSON.stringify(answer)}`);
@@ -179,6 +182,39 @@ test("a sign-in, an action with its own touch, 0 minutes, damaged minutes and no
     await none(bareKit, only, String(now));
     assert.equal(bareKit.origins.length, 1);
   }
+});
+
+test("without the minutes and the way to hear of a freeze together there is no window or no door", async t => {
+  // Without the option every action asks for its own proof.
+  const bareKit = await windowKit(t, { now: null }), page = bareKit.at(1);
+  await bareKit.opened(page);
+  assert.deepEqual([page.last("prove_with")!.minutes, page.last("window"), bareKit.list(), bareKit.acts.calls.length], [0, undefined, [], 1]);
+  for (const value of ["", Buffer.alloc(32).toString("base64url")]) for (const body of [thaw, unpause, approve]) assert.deepEqual(await bareKit.cover(page, body, value), refusal(needsProof));
+  assert.equal(bareKit.acts.calls.length, 1);
+  // Asked for once, and before the door is taken.
+  const steps: string[] = [], doorHas = (door: RelayDoor) => { steps.push("door"); return door; };
+  await windowKit(t, { doorHas, onFreeze() { steps.push("freeze"); } });
+  assert.deepEqual(steps.splice(0), ["freeze", "door"]);
+  // A listener too many, and an option that is only half there.
+  for (const onFreeze of [() => { throw Error("The freeze has its listener already"); }, null as never]) {
+    await assert.rejects(signInKit(t, { doorHas, more: { covering: { minutes: () => ({ minutes: 5, change: 1 }), onFreeze } } }));
+    assert.deepEqual(steps, []);
+  }
+});
+
+test("no option makes a window longer than 120 minutes, and what is no whole number opens none", async t => {
+  const of = await ready(t, 1), session = { id: phoneId, transport: "relay" as const, expires: of.clock.now + 1e12 };
+  const lasts = (minutes: unknown) => {
+    const windows = createWindows({ state: of.state, covering: covering(() => ({ minutes, change: 1 }) as ProofMinutes), clock: () => of.clock.now, steady: () => of.steady.now });
+    const until = windows.open({ browser: phoneId, session, note: { method: "passkey", at: 1 }, change: 1 })?.show()?.until;
+    return [windows.now().minutes, until && (until - of.clock.now) / minute];
+  };
+  for (const minutes of [1, 120]) assert.deepEqual(lasts(minutes), [minutes, minutes]);
+  for (const minutes of [0, 121, 30 * 24 * 60, 1.5, -1, NaN, Infinity, "5", null, undefined]) assert.deepEqual(lasts(minutes), [0, undefined], String(minutes));
+  // The page is told of none either.
+  const kit = await windowKit(t, { minutes: 121 }), page = kit.at(1);
+  await kit.opened(page);
+  assert.deepEqual([page.last("prove_with")!.minutes, page.last("window"), kit.list()], [0, undefined, []]);
 });
 
 test("what changes between the prompt and the end of the proof opens nothing", async t => {
@@ -287,7 +323,7 @@ test("the value counts only in its browser and session, and a new window makes t
 
 test("a window belongs to one session object, not to its name", async t => {
   const of = await ready(t, 1), session = { id: phoneId, transport: "relay" as const, expires: of.clock.now + 1e9 };
-  const windows = createWindows({ state: of.state, minutes: () => ({ minutes: 5, change: 1 }), clock: () => of.clock.now, steady: () => of.steady.now });
+  const windows = createWindows({ state: of.state, covering: covering(() => ({ minutes: 5, change: 1 })), clock: () => of.clock.now, steady: () => of.steady.now });
   const { value } = windows.open({ browser: phoneId, session, note: { method: "passkey", at: 1 }, change: 1 })!.show()!;
   const finds = [windows.find(phoneId, session, value), windows.find(phoneId, { ...session }, value), windows.find(laptopId, session, value)];
   assert.deepEqual(finds.map(found => found !== null), [true, false, false]);
@@ -357,7 +393,7 @@ const endings: [string, (kit: Kit, page: Tab) => unknown, "stays" | "goes"][] = 
   ["lower minutes", kit => kit.choose(1), "stays"], ["higher minutes", kit => kit.choose(120), "stays"], ["the same minutes again", kit => kit.choose(5), "stays"],
   ["0 and 5 minutes", kit => { kit.choose(0); kit.choose(5); }, "stays"], ["damaged minutes", kit => kit.damage(), "stays"],
   ["a new password for the other browser", kit => { kit.of.state.guard.rise(); }, "stays"],
-  ["a freeze", kit => kit.browsers.windows.endAll(), "stays"], ["End now at the machine", (kit, page) => assert.equal(kit.browsers.windows.end(page.browser), true), "stays"],
+  ["a freeze", kit => kit.freeze(), "stays"], ["End now at the machine", (kit, page) => assert.equal(kit.browsers.windows.end(page.browser), true), "stays"],
   ["End now on the page", (_, page) => page.send({ type: "end_window" }), "stays"],
   ["another view", kit => kit.switchView(), "goes"], ["the end of the session", kit => kit.door.end(kit.begun[0]!), "goes"],
   ["a sign-out", (kit, page) => kit.of.state.signOut(page.browser), "goes"], ["a removal", (kit, page) => void kit.of.state.remove(page.browser), "goes"],
@@ -451,7 +487,7 @@ test("a clock that is set back adds no time, and a computer that slept has used 
 
 test("120 minutes end with a sign-in that has 30 left, and never reach past it", async t => {
   const of = await ready(t, 1), session = { id: phoneId, transport: "relay" as const, expires: of.clock.now + 30 * minute };
-  const windows = createWindows({ state: of.state, minutes: () => ({ minutes: 120, change: 1 }), clock: () => of.clock.now, steady: () => of.steady.now });
+  const windows = createWindows({ state: of.state, covering: covering(() => ({ minutes: 120, change: 1 })), clock: () => of.clock.now, steady: () => of.steady.now });
   const { value, until } = windows.open({ browser: phoneId, session, note: { method: "password", at: 1 }, change: 1 })!.show()!;
   assert.deepEqual([until, windows.of(phoneId)?.until, windows.list()[0]!.until, windows.nextEnd()], [session.expires, session.expires, session.expires, 30 * minute]);
   of.clock.now += 30 * minute - 1;
@@ -554,6 +590,17 @@ test("an action that something overtook says so, and one that is no longer cover
   assert.equal(kit.acts.calls.length, 1);
 });
 
+test("a page that is gone before its covered action runs takes it along, and the others keep the time", async t => {
+  for (const withOther of [true, false]) {
+    const kit = await windowKit(t), page = kit.at(1), other = withOther ? kit.at(1) : null, value = await kit.opened(page);
+    kit.send(page, unpause, value);
+    page.over();
+    await settle();
+    assert.deepEqual([kit.acts.calls.length, kit.list().map(({ count }) => count)], [1, [0]], String(withOther));
+    ok(await kit.cover(other ?? kit.at(1), unpause, value));
+  }
+});
+
 test("two covered actions of a browser can wait at once, the next is told so, and a freeze gets in", async t => {
   const kit = await windowKit(t), page = kit.at(1), laptop = kit.at(2), [value, kept] = [await kit.opened(page), await kit.opened(laptop)];
   const answers: (() => void)[] = [];
@@ -615,10 +662,13 @@ test("the two frames count only after the first view, with exactly their fields 
 
 // With the real task service and its ledger.
 async function real(t: TestContext) {
-  const kit = await windowKit(t), db = new DatabaseSync(join(disposable(t), "tasks.sqlite"));
+  const db = new DatabaseSync(join(disposable(t), "tasks.sqlite"));
   t.after(() => db.close());
-  const tasks = new TaskService(db, () => kit.of.clock.now);
-  tasks.onFreeze(kit.browsers.windows.endAll);
+  let now = () => 1;
+  const tasks = new TaskService(db, () => now());
+  // Nothing here connects the freeze. createBrowsers() does it.
+  const kit = await windowKit(t, { onFreeze: run => tasks.onFreeze(run) });
+  now = () => kit.of.clock.now;
   const minutes = createMinutes({ db });
   const provider = createActionProvider({ db, tasks, viewVersion: () => 1, invalidate() {}, remoteMinutes: minutes });
   const policy = () => Number(tasks.operator({ op: "status" }).version);
@@ -671,7 +721,7 @@ test("what throws while windows end stops no freeze and leaves none of them", as
   // Before the write, and not at the resume.
   assert.deepEqual(seen, [0]);
   const of = await ready(t, 2), clocks = { clock: () => of.clock.now, steady: () => of.steady.now };
-  const windows = createWindows({ state: of.state, minutes: () => ({ minutes: 5, change: 1 }), ...clocks }), told: string[] = [];
+  const windows = createWindows({ state: of.state, covering: covering(() => ({ minutes: 5, change: 1 })), ...clocks }), told: string[] = [];
   windows.onEnd(browser => { told.push(browser); throw Error("SECRET"); });
   for (const browser of [phoneId, laptopId]) windows.open({ browser, session: { id: browser, transport: "relay", expires: of.clock.now + 1e9 }, note: { method: "passkey", at: 1 }, change: 1 });
   windows.endAll();
@@ -707,7 +757,7 @@ test("the ledger keeps covered by name, and the history says which proof it was"
 
 test("with the stored minutes a choice ends the window, also 0 and back to 5, and none comes back", async t => {
   const { kit, minutes, here } = await real(t);
-  const windows = createWindows({ state: kit.of.state, minutes: minutes.now, clock: () => kit.of.clock.now, steady: () => kit.of.steady.now });
+  const windows = createWindows({ state: kit.of.state, covering: covering(minutes.now), clock: () => kit.of.clock.now, steady: () => kit.of.steady.now });
   const session = { id: phoneId, transport: "relay" as const, expires: kit.of.clock.now + 1e9 };
   const open = () => windows.open({ browser: phoneId, session, note: { method: "passkey", at: 1 }, change: minutes.now().change })!.show()!.value;
   for (const choice of [[5], [0, 5], [120, 5]]) {

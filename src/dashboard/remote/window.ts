@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { ProofNote } from "../../../dashboard/src/live/contracts/service.js";
 import type { Session } from "../host/sessions.js";
 import type { Ticket } from "./guard.js";
-import type { ProofMinutes } from "./minutes.js";
+import { proofMinutes, type ProofMinutes } from "./minutes.js";
 import type { RemoteState } from "./state.js";
 
 // The time after a proof in which the same browser needs no other one for the actions that
@@ -31,20 +31,28 @@ export type Opened = { show(): { value: string; until: number } | null; drop(): 
 // What pages and the machine are told of it. Never the value.
 export type WindowShown = { until: number; count: number };
 
+// What such a time needs from the service, both or none: how long it may be, and a way to hear of
+// every freeze before it is written.
+export type CoveringTime = { minutes(): ProofMinutes; onFreeze(run: () => void): void };
+
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const none: ProofMinutes = { minutes: 0, change: null, damaged: true };
 
-export function createWindows({ state, minutes = () => none, clock, steady }: {
+export function createWindows({ state, covering, clock, steady }: {
   state: Pick<RemoteState, "guard">;
-  // What is set now. Missing means 0, so no window ever opens.
-  minutes?: (() => ProofMinutes) | undefined;
+  // Missing means that no window ever opens.
+  covering?: CoveringTime | undefined;
   clock: () => number; steady: () => number;
 }) {
   const open = new Map<string, Window>();
   let ended: (browser: string) => void = () => {};
 
+  // The highest number stands here once more, whatever the option says.
   function now(): ProofMinutes {
-    try { return minutes(); } catch { return none; }
+    try {
+      const set = covering?.minutes() ?? none, { minutes } = set;
+      return set.change !== null && Number.isInteger(minutes) && minutes >= 0 && minutes <= proofMinutes.most ? { minutes, change: set.change } : none;
+    } catch { return none; }
   }
   // The clock that leaves less counts. One that gives no number leaves nothing.
   const left = ({ until, ends, session }: Window) => Math.min(until - clock(), session.expires - clock(), ends - steady());
@@ -60,6 +68,9 @@ export function createWindows({ state, minutes = () => none, clock, steady }: {
     for (const { browser } of mine) try { ended(browser); } catch { /* it is over all the same */ }
     return mine.length > 0;
   }
+  function endAll() { close([...open.values()]); }
+  // Here, so that nobody can forget it. What throws leaves the caller without windows and without a door.
+  covering?.onFreeze(endAll);
   const end = (browser: string) => close([...open.values()].filter(window => window.browser === browser));
 
   return {
@@ -92,7 +103,7 @@ export function createWindows({ state, minutes = () => none, clock, steady }: {
     // For the machine.
     list: () => [...open.values()].filter(holds).map(window => ({ browser: window.browser, until: endOf(window), count: window.count })),
     end,
-    endAll() { close([...open.values()]); },
+    endAll,
     // Ends those that are over and nobody has said so: by the time, or by other minutes.
     look() { close([...open.values()].filter(window => !holds(window))); },
     // How long until the time of the next one is up. Null: none is open.

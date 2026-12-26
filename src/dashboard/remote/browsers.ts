@@ -82,6 +82,7 @@ type Tab = {
 
 export function createBrowsers(options: BrowsersOptions) {
   const { state, clock, timers } = options;
+  // First, because it asks to be told of a freeze. Without that there is no door.
   const proofs = createProofs(options);
   const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });
   const standing = createStanding(options);
@@ -91,7 +92,7 @@ export function createBrowsers(options: BrowsersOptions) {
   const sessions = new Map<string, Session>();
   const { windows } = proofs;
   // Covered actions without an answer, one entry with its browser for each. A page that is gone frees
-  // no place, or it could connect again and start more.
+  // no place, or it could connect again and start more. One whose answer never comes keeps its place until a restart.
   const covering = new Set<{ browser: string }>();
   let stopped = false;
 
@@ -367,9 +368,9 @@ export function createBrowsers(options: BrowsersOptions) {
   }
 
   return {
-    // For the machine: which browsers have a window now, and "End now" for one of them. endAll() is for
-    // the freeze. look() is for whoever changed the minutes, so that the pages hear at once.
-    windows: { list: windows.list, end: windows.end, endAll: windows.endAll, look: windows.look },
+    // For the machine: which browsers have a window now, and "End now" for one of them. look() is for
+    // whoever changed the minutes, so that the pages hear at once. A freeze ends them by itself.
+    windows: { list: windows.list, end: windows.end, look: windows.look },
     // For the onLost of the state. In its turn the session, the pages and with them the open
     // requests of this browser end.
     lost(browser: string) { endAll(browser, reasonOf(browser)); },

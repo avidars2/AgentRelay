@@ -300,7 +300,8 @@ a one-time key.
 - **Not decided.** The other actions on the list [below](#what-one-proof-covers), which are
   [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
 - **As built.** The list, the stored minutes and the service's side of the covered time. It is
-  not joined to the program, and the pages for it are missing.
+  not joined to the program, and the pages for it are missing. At a reload the page loses the
+  value that it needs for a covered action. The service keeps the time until its end.
 
 ### 17. What has a hidden part is approved, confirmed and settled only at the machine
 
