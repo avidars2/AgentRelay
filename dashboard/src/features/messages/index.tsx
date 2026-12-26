@@ -18,6 +18,7 @@
 // from elsewhere with go("Messages", { message: id }).
 import "./messages.css";
 import type { FeatureModule } from "../../shared/registry";
+import { useWorkspace } from "../../shared/workspace";
 import { EndedChains } from "../agents";
 import { Composer } from "./composer";
 import { ConversationList } from "./list";
@@ -28,9 +29,10 @@ export { ConversationList } from "./list";
 export { DeliveryList, OmittedNotice, Thread } from "./thread";
 
 function Messages() {
+  const { view } = useWorkspace();
   return <div className="msg">
     <h1 className="msg-heading">Messages</h1>
-    <EndedChains open={false} />
+    <EndedChains open={false} button={!view.remote} />
     <div className="msg-columns">
       <ConversationList />
       <div className="msg-main"><Thread /><Composer /></div>

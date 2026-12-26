@@ -93,12 +93,12 @@ function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined, s
 
 // The same for a text that waits already. An agent that cannot receive text now
 // does not end its wait, because a new session or another primary still can.
-function barrier({ view, afar }: Pick<State, "view" | "afar">, { id, to, sender, secretConfirmed }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
+function barrier({ view, afar, letGo }: Pick<State, "view" | "afar" | "letGo">, { id, to, sender, secretConfirmed }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
   // It waits for the agent that was named, and for no other primary.
   if (secretConfirmed && to.kind === "role" && !(agent?.primary && agent.role === to.role && isActive(view, agent))) {
     return { state: "queued", reason: secretWaits(to.role) };
   }
-  const stop = barrierTo(view, to, agent, afar.includes(id) ? null : sender);
+  const stop = barrierTo(view, to, agent, afar.includes(id) && !letGo.includes(id) ? null : sender);
   return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role" && !secretConfirmed
     ? `${stop.reason} This message waits for another primary ${to.role}.` : held.lost };
 }

@@ -29,7 +29,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "inbox_hold": return `Let a look at the inbox get messages once in ${intent.minutes} minutes at a limit`;
     case "forget_folder": return "Remove a remembered folder of a chat";
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
-    case "chain_resume": return "Let agents go on writing to each other";
+    case "chain_resume": return `Let agents go on writing to each other${intent.waiting ? `, and let ${intent.waiting} waiting ${intent.waiting === 1 ? "message" : "messages"} of yours through` : ""}`;
     case "own_restarts": return intent.perHour === null ? "Let your messages from your other computers always lift a limit here"
       : `Let your messages from your other computers lift a limit here up to ${intent.perHour} ${intent.perHour === 1 ? "time" : "times"} an hour`;
     case "unattended": return intent.hours === null ? "Stop chains at their limit again"

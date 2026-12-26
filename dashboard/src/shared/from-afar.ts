@@ -39,11 +39,20 @@ const whyProof: Partial<Record<Move, string>> = {
 export const proofName = (method: Method | null) => method === null ? "your passkey or password" : `your ${method}`;
 export const proofText = (move: Move, method: Method | null) => `This needs ${proofName(method)}.${whyProof[move] ? ` ${whyProof[move]}` : ""}`;
 
+// How many messages from remote browsers wait. Null when it is not known: the view does not say it,
+// or says something that is no such number. That is never taken for none. 10,000 is the most that
+// the service takes in the action.
+export const waitsFromAfar = ({ waitingFromAfar: n }: WorkspaceView) =>
+  typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= 10_000 ? n : null;
+
 // The rules or the task are other ones than the action names, so the service would refuse it after
 // the touch.
-export const isOvertaken = (body: IntentBody, seen: WorkspaceView, view: WorkspaceView) =>
+export const isOutdated = (body: IntentBody, seen: WorkspaceView, view: WorkspaceView) =>
   ("policyVersion" in body ? body.policyVersion : seen.policyVersion) !== view.policyVersion ||
   ("taskVersion" in body && view.tasks.find(task => task.id === body.taskId)?.version !== body.taskVersion);
+// Or it names a number that the page showed, and another one holds now. He has to see that one first.
+export const isOvertaken = (body: IntentBody, seen: WorkspaceView, view: WorkspaceView) => isOutdated(body, seen, view) ||
+  (body.kind === "chain_resume" && body.waiting !== undefined && waitsFromAfar(seen) !== waitsFromAfar(view));
 // The service does not say which of the two this browser has.
 export const inOwnWords = (outcome: Outcome, method: Method | null): Outcome => outcome.status === "denied" && asksForProof(outcome.message)
   ? { ...outcome, message: outcome.message.replace(proofName(null), proofName(method)) } : outcome;

@@ -55,14 +55,16 @@ export function seed(scenario: Scenario): State {
       ...story.joined && structuredClone(story.joined), ...story.own && { own: structuredClone(story.own.settings) },
       rolePrompts: { prompts: defaultRolePrompts(), bounds: { ...rolePromptBounds } },
       remoteView: { stricter: false }, remotePlaces: { places: 10, most: 50 }, remoteMinutes: { minutes: 5, most: 120 },
+      // One scenario does not say it, so that the page can show that too.
+      ...scenario !== "Paired computers" && { waitingFromAfar: 0 },
       runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
     meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], marked: [...story.own?.marked ?? []], homes: { ...story.homes }, woken: {}, ignored: {}, looked: {},
-    depths: {}, handed: {}, written: {}, answered: {}, copies: {}, afar: [], moving: [], following: []
+    depths: {}, handed: {}, written: {}, answered: {}, copies: {}, afar: [], letGo: [], moving: [], following: []
   };
-  for (const agent of state.view.agents) agent.named = true;
+  for (const agent of state.view.agents) Object.assign(agent, { named: true, tierFromAfar: false });
   // Every other agent is a guest. Only Heron has not said how it takes text.
   for (const agent of state.view.agents) if (agent.messaging.available) agent.kind = "guest";
   // Chats join before anything happens, so their wakes are counted like later ones.

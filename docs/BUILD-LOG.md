@@ -2826,3 +2826,20 @@ preview has a double.
 - A covered action goes out beside `submit()`, with the same size, time limits and doubt. The source takes its outcome out
   by its name, because the account ends the connection at an outcome that it did not ask for.
 - What the dialog says about the touch stands below the part that scrolls, so it is in sight on a phone.
+
+## 2026-12-26 · AR11.5: what the view did not say yet
+
+Slice 4 of the page for a remote browser. Three facts are new in the view:
+
+- `waitingFromAfar`: how many messages that the operator wrote in remote browsers wait. The same query counts them for the view and for
+  `chain_resume`, so the two cannot differ. Every page gets the number, and nothing of any message with it.
+- `named`: whether the name of an agent is stored. A session that was started from a terminal has only a label. The page said "a proof"
+  for a confirmed secret to such an agent, and the service said "only at the machine". Now both say the same.
+- `tierFromAfar`: whether the tier of now was last set from a remote browser. Only the page at the machine gets it, because a tier is raised
+  only there. It shows it beside the tier and in the dialog that raises one. A partial index on `dash_actions` finds the row.
+
+What cannot be read is `null`, and the page then says that it is not known.
+
+"Let them go on" now stands beside the message box of a remote browser, with the number, and works there with a proof. The action names the
+number that the dialog shows. If the number moves meanwhile, the dialog stops and asks again with the new one. Without a known number the
+button stays off.
