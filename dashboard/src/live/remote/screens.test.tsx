@@ -1556,6 +1556,21 @@ test("with an old view nothing works before this connection has said that he is 
   expect([kit.wire.sent.filter(({ type }) => type === "intent"), kit.wires.length]).toEqual([[], 3]);
 }, 20_000);
 
+// The service always tells the account first. A double that forgets it has to be corrected, and not the guard.
+test("a view without an account before it does not let an action out: “Freeze all” is refused", async () => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.snapshot();
+  await user.click(await screen.findByRole("button", { name: "Freeze all" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "Freeze all" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(remoteText.notSignedIn);
+  expect(kit.wire.sent).toEqual([]);
+  await kit.account("signed_in");
+  await user.click(dialog.getByRole("button", { name: "Freeze all" }));
+  await waitFor(() => expect(intents(kit)).toMatchObject([{ kind: "freeze", enabled: true }]));
+});
+
 test("“Resume work” does not work with an old view", async () => {
   const kit = open();
   Object.assign(kit.view, { frozen: true });

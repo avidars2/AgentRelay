@@ -85,7 +85,11 @@ export async function serve(options: Options = {}) {
         arrived(browserKey) {
           tab.browserKey = Buffer.from(browserKey).toString("hex");
           tabs.push(tab);
-          if (first) queueMicrotask(() => snapshot(tab));
+          // As the service does: first how this browser stands, and without that the page sends no action.
+          if (first) queueMicrotask(() => {
+            say(tab, { type: "account", now: view.now, epoch: 1, state: "signed_in", expires: view.now + 9_000_000, why: null, needs: "passkey", window: null });
+            snapshot(tab);
+          });
           return "accept";
         },
         onText(text) {
