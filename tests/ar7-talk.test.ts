@@ -641,9 +641,11 @@ test("a sender waits for its turn and for the work, each only so long", long, as
 });
 
 test("nothing goes to a computer that does not count, and nothing it says is heard", long, async t => {
-  const { a, b } = await couple(t);
+  let rules = 0;
+  const { a, b } = await couple(t, {}, { host: { takes: () => { rules++; return null; } } });
   await sized(a, b.id);
   b.state.counts = false;
+  rules = 0;
   let heard = 0;
   a.devices.onMessage(() => { heard++; });
   b.devices.send(a.id, { op: "files_told", n: 99, state: "ready" });
@@ -651,8 +653,8 @@ test("nothing goes to a computer that does not count, and nothing it says is hea
   a.devices.send(b.id, { op: "files_size", n: 1, files: 1, bytes: 1 });
   a.devices.send(b.id, { op: "files_call", id: crypto.randomUUID() });
   await pause(150);
-  // No answer over the link, and no visit.
-  assert.deepEqual([heard, b.talk.channels().length, a.handed], [1, 0, []]);
+  // No answer over the link, no visit, and nobody asked the rules.
+  assert.deepEqual([heard, b.talk.channels().length, a.handed, rules], [1, 0, [], 0]);
   a.state.counts = false;
   assert.deepEqual([await a.talk.size(b.id, chats.from, size), await a.talk.open(a.allow(out(b.id)))], Array(2).fill(fails("away")));
 });
