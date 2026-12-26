@@ -25,7 +25,7 @@ export const runLimits = {
   running: 2,
   // A transfer that was not offered in this time is over, like a yes that nothing started on.
   start: 10 * minute,
-  // After a break: the first new try, and the longest time between two.
+  // After a break: half the time to the first new try, which doubles each time, and the longest time between two.
   again: 5_000, longest: 5 * minute,
   // So many tries in a row without one new file. Then only a new link begins another.
   tries: 3,

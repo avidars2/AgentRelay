@@ -94,7 +94,7 @@ The first four are looked at before the disk when a named path is in no approved
 folder, 1, 2 and 4 are looked at once a link turns out to lead out. So a chat that may not ask gets its usual answer
 there too, and 51 files in approved folders with such a link among them are answered with `leads_out`.
 
-When a tier is lowered to A, a transfer that has not started asks. Raising a tier answers no
+When a tier is lowered to A, a transfer that has not started asks. [One that runs](transfer.md#rules-at-each-piece) stops and asks too. Raising a tier answers no
 question. A freeze holds a transfer back and blocks a yes, and he can still refuse.
 
 The history and the audit list say what was done, without a path or a name of a file. Characters

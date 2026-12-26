@@ -1240,3 +1240,22 @@ service fills yet, so it appears only in the preview, in the new scenario "Files
 - **In the service.** The action to cancel a transfer exists and is always refused, until something sends files.
 - **Not run.** A real transfer, a real record through the browser, Safari, and Windows.
 - **Next.** The received folder on the same page. The service has to fill the view and answer for the record.
+
+## 2026-12-26 · AR7, fourth piece, second part: files and folders over the connection
+
+On the branch `feat/ar7-4b-files`, from `epic/ar7`. The program does not connect it, because the rules of the receiving
+side come first. [How it works](ar7/transfer.md) is on the page of the first part.
+
+- **Built.** Sending and receiving in pieces, a break and going on at the next whole file, stopping, two at a time for each computer,
+  what is left after a crash, and the action to cancel. The other computer hears that a transfer is over, also later.
+- **The rules at each piece.** A folder that is taken off the list ends what comes from it. A tier that falls to A makes a question of
+  a running transfer, and its yes goes on with the same files.
+- **When a file counts.** The reader notices a change only after the last piece. So the sender ends each file with a word of its own after
+  that look, and the receiver keeps no file without it. This came from the review of the second names.
+- **Found first.** The first part named chats by 32 characters, and a working session has another form. The two computers now use the names
+  that they use for messages.
+- **From the check of the first part.** Cleaning after a broken-off offer looks only at the folder that is still chosen. A lost answer to
+  an offer does not end it.
+- **Tested.** Two services on one Mac, each with its own store, keys and received folder, and a scripted computer that breaks each rule of the frames.
+- **Not run.** Two real computers, a file of many GB, sleep, Windows, and a browser.
+- **Next.** The rules of the receiving side. Then the program can connect this, and the first real transfer can be tried.

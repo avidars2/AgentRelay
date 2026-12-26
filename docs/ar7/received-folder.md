@@ -84,7 +84,8 @@ keeps no space and is asked about it again when it goes on. The operator can
 lower that to 5 GB. The space is looked at before a transfer is accepted, before each file and
 about every 256 MB. If it cannot be read, nothing is written.
 
-After a stop the complete files stay. The file that was being written starts again from its beginning.
+A file counts only when all its bytes are on the disk and [the sender said that it is over](transfer.md#the-files), with the same size
+and digest. After a stop the complete files stay. The file that was being written starts again from its beginning.
 
 Up to four transfers write at once, and more wait. Marking holds up no other transfer. Folders are made for one
 transfer at a time, so another one with folders waits for that, but never for a slow sender. Removing a large
