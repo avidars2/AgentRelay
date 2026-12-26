@@ -222,9 +222,17 @@ their messages on and can neither read them nor act.
 _Avoid_: Mirror, proxy, hosted dashboard
 
 **Proof**:
-The operator's passkey or password, given once for one action that asks
-for it.
+The operator's passkey, password or one-time key, given for one action that
+asks for it. For a set time it can also cover other everyday actions in the
+same remote browser.
 _Avoid_: Sign-in, approval, confirmation
+
+**One-time key**:
+A key that the operator makes at the machine. It works once, and only in the
+remote browser it is typed into. It brings that browser back after remote
+access was revoked or locked, or is a proof there in place of a passkey that is
+not working.
+_Avoid_: Recovery key, return key, one-time password, backup code
 
 **At the machine**:
 Done in the dashboard on the dashboard host itself. Some actions are
