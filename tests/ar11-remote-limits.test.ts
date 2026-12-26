@@ -233,24 +233,28 @@ test("a task sent for free to a builder of tier B still asks once the machine ra
   const f = await assembled(t), builder = await f.peer();
   await f.start(await f.peer(), "Fable", "orchestrator", { tier: "C", confirmed: true });
   const builderId = await f.start(builder, "Sable", "builder"), far = await doors(t, f);
+  const asks = async (id: string) => {
+    assert.equal(f.row(id).pending, "work_approval");
+    assert.equal((await f.step(builder, "start", id)).error, "approval_required");
+    confirmed(await f.submit(on(f, "decide", id, { approvalId: `gate-${id}-${f.row(id).version}`, approved: true, note: "Checked" })));
+    assert.equal((await f.step(builder, "start", id)).execute, true);
+  };
   const taskId = await f.create({ work: "push" });
   ran(await free(far, on(f, "deliver", taskId)));
   await f.step(builder, "accept", taskId);
   assert.equal(f.row(taskId).pending, "work_approval");
-  assert.notEqual((await f.step(builder, "start", taskId)).execute, true);
+  assert.equal((await f.step(builder, "start", taskId)).error, "approval_required");
   confirmed(await tier(f, builderId, "C"));
-  assert.equal(f.row(taskId).pending, "work_approval");
-  assert.notEqual((await f.step(builder, "start", taskId)).execute, true);
-  // A remote browser can bring the raise about itself, because it may lower the tier for free. What
-  // the raise at the machine has to say about it is a step of its own.
+  await asks(taskId);
+  // With a builder at C a remote browser can lower the tier itself, for free. Then the send is free
+  // as well, and the owner may raise the builder again without knowing of the task.
   ran(await free(far, { kind: "tier", agentId: builderId, tier: "B", confirmed: false }));
   const next = await f.create({ work: "push" });
   ran(await free(far, on(f, "deliver", next)));
   await f.step(builder, "accept", next);
   assert.equal(f.row(next).pending, "work_approval");
   confirmed(await tier(f, builderId, "C"));
-  assert.equal(f.row(next).pending, "work_approval");
-  assert.notEqual((await f.step(builder, "start", next)).execute, true);
+  await asks(next);
 });
 
 // "Send anyway" from afar.

@@ -1305,6 +1305,8 @@ test("what was sent or changed for free asks before it starts, also after the ma
   await f.step(one, "accept", sent);
   await asks(one, sent, "sent");
   await f.step(one, "acknowledge", changed);
+  // Today's tier counts for the price, not the kept one that makes the task ask.
+  assert.equal(far.move({ kind: "correct", taskId: changed, taskVersion: f.row(changed).version, instruction: "Push a third thing" }), "correct_looser");
   await asks(one, changed, "changed");
 
   // The other way to a builder at C: it takes the role from one at B.
@@ -1313,7 +1315,27 @@ test("what was sent or changed for free asks before it starts, also after the ma
   await primary(teal);
   await f.step(one, "accept", taken);
   await asks(one, taken, "taken by the new primary builder");
-  // A send to a builder at C still costs a proof, also of a task that asks anyway.
-  const next = await f.create({ work: "push" });
-  assert.equal(far.move({ kind: "deliver", taskId: next, taskVersion: f.row(next).version }), "deliver_looser");
+  // A send to a builder at C costs a proof, also of a task that asks anyway. This one was sent at B
+  // and changed before anybody accepted it, so it has to be sent again.
+  await primary(sable);
+  const again = await send();
+  await free({ kind: "correct", taskId: again, taskVersion: f.row(again).version, instruction: "Push it in another way" }, "correct");
+  await primary(teal);
+  assert.deepEqual([f.row(again).phase, f.row(again).under], ["created", { assign: "C", work: "B" }]);
+  const body = { kind: "deliver", taskId: again, taskVersion: f.row(again).version };
+  assert.deepEqual([far.move(body), far.moveOfPage(body)], ["deliver_looser", "deliver_looser"]);
+  assert.deepEqual(await far.plain(far.text(body)), refusal);
+  ran(await far.prove(far.text(body)), "deliver_looser");
+  await f.step(one, "accept", again);
+  await asks(one, again, "sent again");
+
+  // From one builder at C to another a handoff is free, and the question goes along.
+  await free({ kind: "tier", agentId: teal, tier: "B", confirmed: false }, "tier_lower");
+  const moved = await send();
+  await f.step(one, "accept", moved);
+  await tier(teal, "C");
+  await tier(sable, "C");
+  await free(handoff(f, moved, sable), "handoff_same");
+  await f.step(two, "acknowledge", moved);
+  await asks(two, moved, "handed on");
 });

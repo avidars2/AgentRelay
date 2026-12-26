@@ -269,15 +269,19 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
   tier C to another is free too, and the new one reads the note that comes with it. A task
   that asked before the handoff still asks after it. So the proof makes misuse harder and
   does not rule it out.
-- **What it did not reach, closed by #165.** Lowering a tier is free. So somebody with the
-  unlocked phone could lower a builder of tier C to B, send it a push for free and wait until
-  the owner raised it again at the machine. Then the push started without asking. Now a push
-  or merge that was sent or corrected in that way still asks after the raise, and also when a
-  builder of tier C takes the role from one of tier B. A sentence at the machine was planned
-  against this gap: before a raise to tier C, and before a builder of tier C becomes the
-  primary one, it was to say how many open tasks were sent or changed from a remote browser.
-  It is not built, and whether it stays is open for the owner, see the
-  [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
+- **What it does not reach.** A task that was sent for free while its builder had tier B
+  stays there when the machine raises the builder to tier C later. Then the builder can
+  push and merge without asking. Somebody with the unlocked phone can prepare that:
+  lowering a tier is free, so they lower a builder of tier C to B and send it a push for
+  free. Once the owner raises it again at the machine, the push starts without asking.
+  This is to be closed where the machine raises a tier, and not in the rule for a remote
+  browser. Before remote access can be turned on, the button for it has to say how many of
+  the builder's open tasks were sent or changed from a remote browser. So does the button
+  that makes a builder of tier C the primary one. Neither is built.
+- **Note to this condition, since #165.** A push or merge among those tasks now asks before it
+  starts, also after the raise. The condition stays until the owner says otherwise. It is about
+  all open tasks that were sent or changed from a remote browser, so also about work that a
+  builder of tier B or C does without asking, such as an edit.
 
 ### 16. After one proof most actions need no other for five minutes
 
@@ -377,8 +381,6 @@ These are no decisions of the owner. He can change each of them.
   the tier of the orchestrator make of it can be more tomorrow. The tiers that a task keeps
   since #165 make no move free: sending one to a builder of tier C costs a proof, also when
   the task will ask anyway.
-- **The sentence before a raise to tier C** is no longer a condition for turning remote access
-  on, because #165 closed the gap that it warned of. Whether it stays is open.
 - **A confirmed secret stays at the machine** when it would go to another computer or to a
   role that nobody holds, and when the browser did not get the name of a reader whole.
 - **What one proof covers**, see [below](#what-one-proof-covers), but for the entries that

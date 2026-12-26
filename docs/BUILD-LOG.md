@@ -2521,5 +2521,5 @@ changes for Windows. Only this log conflicted, and both sides stay.
 - **One way around the approval is closed.** Somebody with the unlocked phone could lower a builder to tier B, send it a
   push for free and wait until the owner raised it again. Now that push asks before it starts. The same holds for a free
   correction, and when a builder of tier C takes the role from one of tier B. A test does all three through the door
-  for remote browsers. A sentence at the machine was to name such tasks before a raise, as a condition for turning
-  remote access on. By a ruling of the orchestrator it is no condition any more. Whether it stays is open for the owner.
+  for remote browsers. The owner's condition in decision 15 stays: before remote access can be turned on, the
+  buttons at the machine have to say how many open tasks were sent or changed from a remote browser. Neither is built.
