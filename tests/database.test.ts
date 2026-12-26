@@ -194,7 +194,7 @@ test("after a commit and after a kill the journal keeps nothing of a text that w
   assert.equal(journalOf(file), 0);
 });
 
-test("a folder that may not be written stops the service before its store, and a store only without a journal file",
+test("in a folder that may not be written the service does not start, and an open store with a journal file goes on",
   { skip: process.platform === "win32" ? "Windows has other rules for folders" : process.getuid!() === 0 && "Root may write everywhere" }, async t => {
     const { file, open } = store(t), home = join(file, "..");
     const db = open("new"), old = open("old");
@@ -205,9 +205,15 @@ test("a folder that may not be written stops the service before its store, and a
       db.exec("INSERT INTO rows VALUES(1)");
       // The older version could not take the journal away again, and said so.
       assert.throws(() => { old.exec("INSERT INTO rows VALUES(2)"); }, /disk I\/O error|readonly|unable to open/);
-      // It committed nothing, and the newer version goes back and goes on.
+      // It committed nothing. Its journal cannot be taken away, so nobody else gets in.
+      assert.throws(() => old.prepare("SELECT x FROM rows").all(), /disk I\/O error/);
+      assert.throws(() => openDatabase(file, 0), /disk I\/O error/);
+      // Until the newer version, which has the store open, goes back and goes on.
       assert.deepEqual(db.prepare("SELECT x FROM rows").all().map(row => row.x), [1]);
       db.exec("INSERT INTO rows VALUES(3)");
+      const late = open("new");
+      assert.equal(late.prepare("SELECT count(*) AS n FROM rows").get()!.n, 2);
+      late.close();
       await assert.rejects(serveTasks(home), { code: "EACCES" });
     } finally {
       chmodSync(home, 0o700);
@@ -217,14 +223,58 @@ test("a folder that may not be written stops the service before its store, and a
     whole(db);
   });
 
+test("a store without a journal file in a folder that may not be written opens, and a write is refused",
+  { skip: process.platform === "win32" ? "Windows has other rules for folders" : process.getuid!() === 0 && "Root may write everywhere" }, t => {
+    const { file, open } = store(t), home = join(file, "..");
+    const old = open("old");
+    old.exec("CREATE TABLE rows(x); INSERT INTO rows VALUES(1)");
+    old.close();
+    assert.equal(journalOf(file), null);
+    chmodSync(home, 0o500);
+    try {
+      const db = open("new");
+      assert.throws(() => { db.exec("INSERT INTO rows VALUES(2)"); }, /attempt to write a readonly database/);
+      assert.deepEqual(db.prepare("SELECT x FROM rows").all().map(row => row.x), [1]);
+      assert.equal(journalOf(file), null);
+      whole(db);
+    } finally {
+      chmodSync(home, 0o700);
+    }
+  });
+
 test("a store that is damaged or locked is refused with the same words as before, and let go", t => {
   const { file, open } = store(t);
+  // The files that this process has open. Windows has no such list.
+  const opened = () => existsSync("/dev/fd") ? readdirSync("/dev/fd").length : 0;
   writeFileSync(file, "x".repeat(5_000));
-  assert.throws(() => openDatabase(file, 0), /file is not a database/);
+  let before = opened();
+  for (let turn = 0; turn < 20; turn++) assert.throws(() => openDatabase(file, 0), /file is not a database/);
+  assert.equal(opened(), before);
   writeFileSync(file, "");
   const holder = open("old");
   holder.exec("CREATE TABLE rows(x); BEGIN EXCLUSIVE");
-  assert.throws(() => openDatabase(file, 0), /database is locked/);
+  before = opened();
+  for (let turn = 0; turn < 20; turn++) assert.throws(() => openDatabase(file, 0), /database is locked/);
+  // SQLite closes a file only when nobody in this process holds a lock on it any more.
   holder.exec("COMMIT");
+  assert.ok(opened() <= before);
   assert.equal(modeOf(open("new")), "truncate");
+});
+
+test("a locked store is waited for as long as the caller says", async t => {
+  const { file, open } = store(t);
+  const holder = open("old");
+  holder.exec("CREATE TABLE rows(x); BEGIN EXCLUSIVE");
+  const begun = performance.now();
+  assert.throws(() => openDatabase(file, 300), /database is locked/);
+  assert.ok(performance.now() - begun >= 250);
+  holder.exec("COMMIT");
+  // What the two services ask for.
+  const waits = (db: DatabaseSync) => db.prepare("PRAGMA busy_timeout").get()!.timeout;
+  const service = await serveTasks(disposable(t));
+  t.after(() => service.close());
+  assert.equal(waits(service.db), 3_000);
+  const exchange = new Store(join(disposable(t), "relay.sqlite"));
+  t.after(() => { exchange.close(); });
+  assert.equal(waits((exchange as unknown as { db: DatabaseSync }).db), 1_000);
 });

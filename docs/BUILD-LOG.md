@@ -931,14 +931,19 @@ with their many writes had fed it. Avi decided to change the setting in the prod
   the database, so an older version would get it too, and it needs two more files. `MEMORY`
   and `OFF` can damage the store in a crash.
 - **Power cuts.** Nobody cut the power for this. SQLite's documents call all three ways of
-  ending a journal a valid commit. They also warn that `TRUNCATE` is not followed by a sync.
-  The source of the version in Node 24.19.0 does sync the emptied file when `synchronous` is
-  `FULL`, and a trace of the system calls on the Mac showed it.
+  ending a journal a valid commit. They also warn that `TRUNCATE` is not followed by a sync,
+  and they rely on the file system to empty a file in one step. The version in Node 24.19.0
+  does sync the emptied journal when `synchronous` is `FULL`, before the commit counts. On a
+  Mac this is `fsync`: it hands the data to the drive, whose own cache can still lose it in a
+  power cut. That was so before this change too.
 - **Older versions.** Tests kill a process in the middle of a write, in each version, and
   open the store with either one. It always goes back to what was committed.
-- **Windows.** SQLite holds the kept journal open there. By its source, a program in the
-  default mode then gets `disk I/O error` when it writes while the service runs, and its
-  write is undone. The services open each store once, so they do not meet this themselves.
+- **Windows.** By its source, SQLite holds the kept journal open there. If another program
+  writes in the default mode while the service runs, it gets `disk I/O error` and leaves a
+  journal that undoes its write. Until the service uses the store again or stops, every other
+  program gets the same error when it reads or opens the store. Nothing is lost. AgentRelay's
+  own programs do not cause this: a second service is refused before it opens the store.
 - **A folder without write permission.** A write to an open store now succeeds there when the
   journal file exists. Before, it failed. The task service still refuses to start there.
-- **Not run.** Windows, and a real power cut.
+- **Not run.** Windows, and a real power cut. This entry does not show that the system service
+  now stops growing: a write makes no new file any more, but it still changes files.
