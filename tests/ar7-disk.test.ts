@@ -255,6 +255,20 @@ test("reading the places of keys has limits, and what lies on top in them comes 
   assert.equal(code(disk().see(last)), "closed");
 });
 
+test("the time to read the places of keys is for all of them together", t => {
+  const { put, disk, game } = computer(t), name = join(game, "note.txt");
+  for (let n = 0; n < 4; n++) put(`users/me/.gnupg/${n}`);
+  linkSync(put("users/me/.aws/key"), name);
+  // Each look at the clock takes a millisecond here. The key is the seventh entry, and no place has more than four.
+  const after = (time: number) => {
+    let now = 0;
+    const clock = t.mock.method(Date, "now", () => now++), made = disk({ keys: { time } });
+    clock.mock.restore();
+    return code(made.see(name));
+  };
+  assert.deepEqual([after(5), after(20)], ["ok", "closed"]);
+});
+
 test("a link in a place of keys is not followed, and a place that is a link is", t => {
   const { home, put, at, disk, game } = computer(t);
   put("apart/key");

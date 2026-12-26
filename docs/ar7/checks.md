@@ -123,7 +123,12 @@ with a dot in front are known by their numbers. So are the files in a short list
 What to know about this list:
 
 - Each child reads the names there when it starts, and opens no file. It takes at most 2,000 entries of each place and four folders below each
-  other, and half a second for all. What lies on top comes first. **A file over one of these limits is not known by its number.**
+  other, and half a second for all. What lies on top comes first. **A file over one of these limits is not known by its number**, so a
+  second name of it goes. The same holds for a place that cannot be listed, for example because this user may not read it.
+- These tools can keep their files elsewhere, by settings such as `KUBECONFIG`, `GNUPGHOME`, `AWS_SHARED_CREDENTIALS_FILE`, `DOCKER_CONFIG`, `GH_CONFIG_DIR`,
+  `CLOUDSDK_CONFIG` or `AZURE_CONFIG_DIR`. AgentRelay does not look at them.
+- **The names of the sign-in files are a best guess and may be incomplete.** Only `~/.claude.json` is confirmed in this project, and that one is
+  closed as a dot file of the home folder anyway. The Google client that this project uses is Antigravity. Where it keeps its sign-in is not known here, so that file is not on the list.
 - It does not follow a link in these places. A key that is only linked from there is closed only when its own place is.
 - All of `~/Library`, `.local` or `.cache` is not on it. The stores of package managers lie there, and their files have second names in many projects.
 - A `.env` or `.netrc` in another project cannot be closed this way, because AgentRelay does not know where they are.

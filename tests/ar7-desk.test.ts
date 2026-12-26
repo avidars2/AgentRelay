@@ -1305,6 +1305,20 @@ test("a refused file does not go by its other name in a folder that waited, and 
   assert.equal(await again(f, whole, f.moss), "started");
 });
 
+test("each name of a refused file in a folder counts, also when an approval lifts another one there", long, async t => {
+  // The name that stays refused comes once before and once after the other one in the list.
+  for (const name of ["a.png", "z.png"]) {
+    const f = world(t), both = join(f.home, "work", "both"), path = f.put("users/me/work/both/sub/m.png"), whole = { kind: "folder", path: both };
+    linkSync(path, join(both, name));
+    f.refuse(await question(f, path));
+    await f.approve(join(both, "sub"));
+    assert.equal(await again(f, path), "started", name);
+    assert.equal(await again(f, whole), "refused_before", name);
+    rmSync(join(both, name));
+    assert.equal(await again(f, whole), "asked", name);
+  }
+});
+
 // What is known is the number of the folder. checks.md says so.
 test("a file of a refused folder is not known by its other name", long, async t => {
   const f = world(t), path = outside(f);
