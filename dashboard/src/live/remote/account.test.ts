@@ -779,3 +779,125 @@ test("through the real source and channel the real service finds its own challen
   account.close();
   page.source.close();
 });
+
+// --- One memory for both ways ---
+
+// The real source with this account and a password, signed in.
+async function joined() {
+  let page!: Awaited<ReturnType<typeof tab>>;
+  const account = openAccount({ browser: () => null, forget: () => page.store.clear() }, {
+    clocks: { wall: () => page.time.clocks.wall(), steady: () => page.time.clocks.steady() },
+    timers: { set: (run, ms) => page.time.timers.set(run, ms), clear: handle => page.time.timers.clear(handle) } });
+  page = await tab({ listener: account.listener });
+  page.source.watchConnection(account.connection);
+  const say = async (frame: object) => { page.wire.say(frame); await page.idle(); };
+  let refs = 0;
+  const kit = {
+    page, account, say,
+    async hello() {
+      await page.online();
+      await say({ type: "account", now: 1, epoch: 1, state: "signed_in", expires: 9, why: null, needs: "password", window: null });
+    },
+    // The connection breaks and the next one is there.
+    async again() {
+      await page.cut();
+      await page.pass(2_000);
+      await kit.hello();
+    },
+    async plain() {
+      const result = watch(page.source.submit(approve));
+      await page.idle();
+      return result;
+    },
+    async proven() {
+      const wanted = watch(account.proof.prepare(approve));
+      await page.idle();
+      await say({ type: "prove_with", ref: `r-${++refs}`, nonce: Buffer.alloc(32).toString("base64url"), expires: 9, method: "password", credential: null, minutes: 0 });
+      const result = watch((wanted.is as Prepared).touch(right));
+      await page.idle();
+      return result;
+    },
+    outcome: (status: number, body: unknown) => say({ type: "outcome", ref: `r-${refs}`, status, body })
+  };
+  await kit.hello();
+  return kit;
+}
+const uncertain = { status: "unknown", message: remoteText.uncertain }, denied = { status: "denied", code: "forbidden", message: refusal };
+
+test("an action that left without an answer is not told as not done by the other way either, and its retry has the same name", async () => {
+  const k = await joined();
+  // Without a proof first.
+  const first = await k.plain();
+  await k.again();
+  expect(first.is?.status).toBe("unknown");
+  const second = await k.proven();
+  await k.say(refused());
+  expect(second.is).toEqual(uncertain);
+  const none = watch(k.account.proof.prepare(approve));
+  await k.page.idle();
+  await k.say(refused());
+  expect(none.is).toEqual({ refused: remoteText.uncertain });
+  const third = await k.plain();
+  await k.page.answer(403, denied);
+  expect(third.is).toEqual(uncertain);
+  k.page.source.close();
+
+  // With a proof first.
+  const other = await joined(), lost = await other.proven();
+  const texts = [other.page.wire.texts.find(({ type }) => type === "prove_begin")!.body];
+  await other.again();
+  expect(lost.is?.status).toBe("unknown");
+  // Nothing goes again by itself.
+  expect(other.page.wire.texts).toEqual([]);
+  const retry = await other.plain();
+  await other.page.answer(403, denied);
+  expect(retry.is).toEqual(uncertain);
+  texts.push(other.page.wire.last("intent")!.body);
+  const proven = await other.proven();
+  texts.push(other.page.wire.texts.findLast(({ type }) => type === "prove_begin")!.body);
+  await other.outcome(409, denied);
+  expect(proven.is).toEqual(uncertain);
+  expect(texts).toEqual([textOf(approve), textOf(approve), textOf(approve)]);
+  // The answer to the action itself ends the doubt for both.
+  const done = await other.proven();
+  await other.outcome(200, confirmed);
+  expect([done.is, other.account.listener.attempts!.size]).toEqual([confirmed, 0]);
+  const fresh = await other.plain();
+  await other.page.answer(403, denied);
+  expect(fresh.is).toEqual(denied);
+  other.page.source.close();
+});
+
+test("two attempts at once, one with a proof, are both in doubt until the service answers one of them", async () => {
+  for (const refusedFirst of ["plain", "proven"] as const) {
+    const k = await joined(), plain = await k.plain(), proven = await k.proven();
+    if (refusedFirst === "plain") await k.page.answer(403, denied);
+    else await k.say(refused());
+    expect((refusedFirst === "plain" ? plain : proven).is).toEqual(uncertain);
+    if (refusedFirst === "plain") await k.outcome(200, confirmed);
+    else await k.page.answer(200, confirmed);
+    expect((refusedFirst === "plain" ? proven : plain).is).toEqual(confirmed);
+    expect(k.account.listener.attempts!.size).toBe(0);
+    k.page.source.close();
+  }
+});
+
+test("a proof that never left puts nothing in doubt, and an answer that comes too late takes nothing out", async () => {
+  const k = kit({ method: "password" }), { use } = await k.ready();
+  k.line.held = true;
+  void use.touch(right);
+  expect(k.account.listener.attempts!.size).toBe(1);
+  k.pass(accountTiming.answerMs);
+  expect(k.account.listener.attempts!.size).toBe(0);
+
+  const late = kit({ method: "password" }), told = watch((await late.ready()).use.touch(right));
+  late.pass(accountTiming.answerMs);
+  await turn();
+  expect(told.is?.status).toBe("unknown");
+  // It was done, and the operator still reads that nobody knows.
+  late.say({ type: "outcome", ref: "ref-1", status: 200, body: confirmed });
+  const retry = watch((await late.ready()).use.touch(right));
+  late.say(refused());
+  await turn();
+  expect(retry.is).toEqual(uncertain);
+});
