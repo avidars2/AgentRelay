@@ -17,7 +17,23 @@ export const filesAt = (now: number): Required<Pick<WorkspaceView, "approvedFold
   transferQuestions: [{ id: "question-river", version: 1, state: "asked", kind: "file",
     places: [{ path: "/work/game-art/river.png", given: null, outside: "place", bytes: 2_400_000, modifiedAt: now - 70 * minute }], more: 0, outside: 1, tierA: false,
     files: 1, bytes: 2_400_000, modifiedAt: now - 70 * minute, leftOut: 0, from: "sable", role: "builder", to: "heron", machine: "mobile",
-    reason: "Heron needs the river picture for the map.", add: { path: "/work/game-art", files: 38 }, noAdd: null, askedAt: now - 4 * minute, ends: now + askLimits.waits - 4 * minute }]
+    reason: "Heron needs the river picture for the map.", add: { path: "/work/game-art", files: 38 }, noAdd: null, askedAt: now - 4 * minute, ends: now + askLimits.waits - 4 * minute },
+  // One of three files is outside.
+  { id: "question-notes", version: 1, state: "asked", kind: "files",
+    places: [{ path: "/work/notes/canyon-sizes.csv", given: "/work/example-game/sizes.csv", outside: "place", bytes: 18_400, modifiedAt: now - 1_500 * minute },
+      { path: "/work/example-game/maps/canyon.map", given: null, outside: null, bytes: 6_200_000, modifiedAt: now - 35 * minute },
+      { path: "/work/example-game/maps/canyon-low.map", given: null, outside: null, bytes: 1_100_000, modifiedAt: now - 35 * minute }], more: 0, outside: 1, tierA: false,
+    files: 3, bytes: 7_318_400, modifiedAt: now - 35 * minute, leftOut: 0, from: "sable", role: "builder", to: "flint", machine: "mobile",
+    reason: null, add: { path: "/work/notes", files: 7 }, noAdd: null, askedAt: now - 2 * minute, ends: now + askLimits.waits - 2 * minute },
+  // In an approved folder. Tier A asks all the same.
+  { id: "question-maps", version: 1, state: "asked", kind: "folder",
+    places: [{ path: "/work/example-game/maps", given: null, outside: null, bytes: 48_300_000, modifiedAt: now - 35 * minute }], more: 0, outside: 0, tierA: true,
+    files: 26, bytes: 48_300_000, modifiedAt: now - 35 * minute, leftOut: 1, from: "sable", role: "builder", to: "heron", machine: "mobile",
+    reason: "These are the maps for the review.", add: null, noAdd: "tier", askedAt: now - minute, ends: now + askLimits.waits - minute },
+  { id: "question-plan", version: 2, state: "allowed", kind: "file",
+    places: [{ path: "/work/plans/canyon.md", given: null, outside: "place", bytes: 9_300, modifiedAt: now - 200 * minute }], more: 0, outside: 1, tierA: false,
+    files: 1, bytes: 9_300, modifiedAt: now - 200 * minute, leftOut: 0, from: "iris", role: "orchestrator", to: "flint", machine: "mobile",
+    reason: "Flint builds from this plan.", add: { path: "/work/plans", files: 4 }, noAdd: null, askedAt: now - 8 * minute, ends: now + askLimits.holds - 3 * minute }]
 });
 
 function files({ view }: State) {
@@ -93,7 +109,9 @@ export function allowTransfer(state: State, { questionId, questionVersion, add: 
 }
 export function refuseTransfer(state: State, { questionId, silence }: Body<"transfer_refuse">) {
   const found = question(state, questionId);
-  state.view.transferQuestions = files(state).transferQuestions.filter(item => silence ? item.from !== found.from : item !== found);
+  state.view.transferQuestions = files(state).transferQuestions.filter(item => item !== found &&
+    // A yes that he gave to another transfer of this chat stands.
+    !(silence && item.from === found.from && item.state === "asked"));
   return recordAuthority(state, "transfer_refuse", silence ? "Refused this transfer, and all questions about files from this chat in this working session."
     : "Refused this transfer.", null);
 }

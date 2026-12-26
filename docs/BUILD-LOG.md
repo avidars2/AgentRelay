@@ -1091,3 +1091,20 @@ rules and what remains are in [the received folder](ar7/received-folder.md).
   transfer that had already arrived. It now looks at the disk first. Four slow senders could keep a transfer
   with folders waiting, so making folders has a place of its own.
 - **Next.** The question to the operator, then the connection that brings the bytes.
+
+## 2026-12-26 · AR7, sixth piece, first part: the question in Approvals
+
+On the branch `feat/ar7-6a-question`, from the third piece. It changes only the page and its preview.
+No chat can ask yet, so a question appears only in the preview scenario "Your own computers".
+
+- **Built.** A transfer that asks waits in the list under Approvals with the tasks, longest waiting first. It
+  shows each named file with its real path, the size, the sender with its role, the receiver, the reason of
+  the chat and why it asks. The answers are Allow once, Allow and add the folder, and Refuse.
+- **Counted and in the bell.** The menu, the page and the overviews of all four designs count it and lead to it.
+  The bell names the file or folder, never its full path or the reason of the chat.
+- **Taking back a yes.** A yes that nothing has started on can be taken back until it ends. The service treats
+  that as a refusal of the place, and the dialog says so.
+- **Preview.** Refusing all questions of a chat no longer drops a yes for another of its transfers, as in the service.
+- **Not run.** A question from a real chat, and Windows.
+- **Known.** At 390 pixels the status bar of design A is wider than the window. This piece did not cause it.
+- **Next.** The page "Files", with the approved folders first.

@@ -16,6 +16,8 @@ import { isPreview, type PreviewSource } from "./preview";
 export type Selection = {
   agent: string | null; task: string | null; approval: string | null;
   machine: string | null; message: string | null;
+  // A transfer that asks. It stands in the same inbox as an approval, so only one of the two is chosen.
+  question: string | null;
 };
 export type TaskFilters = {
   search: string; agent: string; repository: string; machine: string;
@@ -82,7 +84,9 @@ export type Workspace = {
 };
 
 const Context = createContext<Workspace | null>(null);
-const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null };
+const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null, question: null };
+const choose = (old: Selection, next: Partial<Selection>): Selection => ({ ...old,
+  ...typeof next.approval === "string" && { question: null }, ...typeof next.question === "string" && { approval: null }, ...next });
 const noFilters: TaskFilters = {
   search: "", agent: "", repository: "", machine: "", milestone: "", priority: "", layout: "board"
 };
@@ -232,9 +236,9 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     setVariation: variation => setPlace(old => ({ ...old, variation })),
     go: (section, next) => {
       setPlace(old => ({ ...old, section }));
-      if (next) setSelection(old => ({ ...old, ...next }));
+      if (next) setSelection(old => choose(old, next));
     },
-    select: next => setSelection(old => ({ ...old, ...next })),
+    select: next => setSelection(old => choose(old, next)),
     setFilters: next => updateFilters(old => ({ ...old, ...next })),
     clearFilters: () => updateFilters(old => ({ ...noFilters, layout: old.layout })),
     setDraft: (key, item) => updateDrafts(old => {

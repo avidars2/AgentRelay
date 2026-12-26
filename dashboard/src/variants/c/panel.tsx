@@ -4,7 +4,7 @@ import type { Section } from "../../contracts";
 import { Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge } from "../../components/ui";
 import { AgentChats, AgentDetail } from "../../features/agents";
 import { roleName } from "../../features/agents/model";
-import { ApprovalDetail, FrozenWork } from "../../features/approvals";
+import { ApprovalDetail, FrozenWork, QuestionDetail } from "../../features/approvals";
 import { MachineDetail, useMachineChoice } from "../../features/machines";
 import { deriveAlerts, deriveCompletions, type Alert, type AlertKind } from "../../features/notifications/alerts";
 import { TaskDetail } from "../../features/tasks";
@@ -23,6 +23,7 @@ const headings: Record<AlertKind, string> = {
 
 function placeOf({ target: { section, selection } }: Alert): Place | null {
   return section === "Approvals" && selection.approval ? { kind: "approval", id: selection.approval }
+    : section === "Approvals" && selection.question ? { kind: "question", id: selection.question }
     : section === "Tasks" && selection.task ? { kind: "task", id: selection.task }
     : section === "Agents" && selection.agent ? { kind: "agent", id: selection.agent }
     : section === "Machines" && selection.machine ? { kind: "machine", id: selection.machine } : null;
@@ -128,6 +129,7 @@ function Body({ place, data, focus }: { place: Place; data: Chart; focus: Focus 
     case "agent": return <AgentDetail />;
     case "task": return <TaskDetail />;
     case "approval": return <ApprovalDetail />;
+    case "question": return <QuestionDetail id={place.id} />;
     case "machine": return <MachineDetail machineId={place.id} />;
     case "link": {
       const link = data.links.find(item => item.id === place.id);
@@ -137,7 +139,7 @@ function Body({ place, data, focus }: { place: Place; data: Chart; focus: Focus 
   }
 }
 const sectionOf: Record<Place["kind"], Section> = {
-  agent: "Agents", task: "Tasks", approval: "Approvals", machine: "Machines", link: "Agents"
+  agent: "Agents", task: "Tasks", approval: "Approvals", question: "Approvals", machine: "Machines", link: "Agents"
 };
 
 export function SidePanel({ data, focus }: { data: Chart; focus: Focus }) {

@@ -1,5 +1,6 @@
-import type { Agent, Approval, Role, Tier, Work, WorkspaceView } from "../../contracts";
+import type { Agent, Approval, Role, Tier, TransferQuestion, Work, WorkspaceView } from "../../contracts";
 import { isOpen } from "../../shared/format";
+import { openQuestions } from "../../shared/questions";
 
 export const tiers: Tier[] = ["A", "B", "C"];
 export const tierNames: Record<Tier, string> = { A: "Supervised", B: "Delegated", C: "Trusted" };
@@ -32,6 +33,18 @@ export const count = (amount: number, noun: string) => `${amount} ${noun}${amoun
 // Longest waiting first.
 export const waitingApprovals = (view: WorkspaceView) =>
   [...view.approvals].sort((a, b) => a.requestedAt - b.requestedAt);
+
+// Tasks and transfers wait in one list, by the time at which they asked.
+export type Waiting = { at: number } & ({ approval: Approval; question?: never } | { question: TransferQuestion; approval?: never });
+export const waitingItems = (view: WorkspaceView): Waiting[] => [
+  ...waitingApprovals(view).map(approval => ({ at: approval.requestedAt, approval })),
+  ...openQuestions(view).map(question => ({ at: question.askedAt, question }))
+].sort((a, b) => a.at - b.at);
+export const selectionOf = ({ approval, question }: Waiting) => approval ? { approval: approval.id } : { question: question.id };
+// The question that is open here: the chosen one, or the first of the list while nothing is chosen.
+export function shownQuestionId(view: WorkspaceView, { approval, question }: { approval: string | null; question: string | null }) {
+  return question ?? (approval === null ? waitingItems(view)[0]?.question?.id ?? null : null);
+}
 
 // A request gets a new id when its task changes. Task and kind stay.
 export type Followed = Pick<Approval, "id" | "taskId" | "kind"> & { changed: boolean };

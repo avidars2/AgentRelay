@@ -2,6 +2,7 @@ import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../con
 import { identity, identityCase } from "../machines/status";
 import { identityOpen } from "../../shared/attention";
 import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
+import { fileCount, openQuestions, questionTitle, sizeText, whyAsked } from "../../shared/questions";
 import { recipientOf } from "../../shared/recipient";
 import type { Selection } from "../../shared/workspace";
 
@@ -167,6 +168,12 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
       label: approval.kind === "human_check" ? "Your check needed" : "Approval needed",
       title: approval.action, detail: approval.impact, at: approval.requestedAt,
       target: { section: "Approvals", selection: { approval: approval.id, task: approval.taskId } } });
+  }
+  for (const question of openQuestions(view)) {
+    add({ key: `question:${question.id}`, kind: "approval", tone: "active", label: "Transfer asks you",
+      title: questionTitle(question, id => [...view.agents, ...view.machines].find(item => item.id === id)?.name ?? id),
+      detail: [...question.kind === "files" ? [] : [`${fileCount(question.files)}.`], `${sizeText(question.bytes)} in all.`, ...whyAsked(question)].join(" "),
+      at: question.askedAt, target: { section: "Approvals", selection: { question: question.id } } });
   }
   return alerts.sort((a, b) => alertKinds.indexOf(a.kind) - alertKinds.indexOf(b.kind) ||
     (b.at ?? 0) - (a.at ?? 0) || (a.key < b.key ? -1 : 1));

@@ -22,7 +22,7 @@ const expected: Record<Scenario, string[]> = {
   "Completed": [],
   "Joined chats": ["approval:seam-merge:work:1"],
   "Paired computers": ["approval:seam-merge:work:1"],
-  "Your own computers": ["approval:seam-merge:work:1"]
+  "Your own computers": ["question:question-maps", "question:question-notes", "question:question-river", "approval:seam-merge:work:1"]
 };
 
 test.each(scenarios)("%s raises one alert for each cause, most pressing first", scenario => {
@@ -39,7 +39,7 @@ test.each(scenarios)("%s raises one alert for each cause, most pressing first", 
     if (section === "Tasks") expect(view.tasks.map(item => item.id)).toContain(selection.task);
     if (section === "Agents") expect(view.agents.map(item => item.id)).toContain(selection.agent);
     if (section === "Machines") expect(view.machines.map(item => item.id)).toContain(selection.machine);
-    if (section === "Approvals") expect(view.approvals.map(item => item.id)).toContain(selection.approval);
+    if (section === "Approvals") expect([...view.approvals, ...view.transferQuestions ?? []].map(item => item.id)).toContain(selection.approval ?? selection.question);
     // Times come from the view, so they are never later than its clock.
     if (alert.at !== null) expect(alert.at).toBeLessThanOrEqual(view.now);
   }
