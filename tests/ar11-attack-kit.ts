@@ -2,6 +2,7 @@
 // sealed channel. The service is createRemote with the door of the host, the page is
 // openRemote. The relay in between can hold, change, repeat, swap, drop and invent messages,
 // and has a speed. It is not the real relay, so a fault of that one cannot hide an attack.
+// It leaves out what the real one does for honest people: places, rates, sizes and queues.
 // Everything here is in memory, and each computer has two clocks of its own that a test moves.
 //
 // The kit also writes down every key and number that this process seals with. A pair that
@@ -13,6 +14,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { afterEach } from "node:test";
 import { WebSocket } from "ws";
 import type { Connection, Outcome, WorkspaceView } from "../dashboard/src/contracts.js";
+import { labels, noiseName } from "../dashboard/src/live/contracts/channel.js";
 import { applyDelta, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
 import { openBrowserEnd } from "../dashboard/src/live/remote/channel.js";
 import type { BrowserRecord } from "../dashboard/src/live/remote/keys.js";
@@ -29,7 +31,13 @@ export const second = 1_000, minute = 60 * second, hour = 60 * minute;
 
 // ---- Every pair of key and number, for both ends and for what the tests seal themselves.
 
-export const seals = { count: 0, repeats: [] as string[] };
+// fails: the next seal of that end goes wrong, after it was written down.
+export const seals = { count: 0, repeats: [] as string[], fails: null as "page" | "service" | null };
+function goesWrong(end: "page" | "service") {
+  if (seals.fails !== end) return false;
+  seals.fails = null;
+  return true;
+}
 const pairs = new Set<string>();
 // The key only as its hash. All keys here are made up.
 const nameOfKey = (raw: Uint8Array) => nodeCrypto.createHash("sha256").update(raw).digest("base64");
@@ -46,6 +54,7 @@ function seal(key: string, number: Uint8Array) {
   programs.createCipheriv = (...args) => {
     const key = args[1] as KeyObject | Uint8Array;
     seal(nameOfKey(key instanceof Uint8Array ? key : key.export()), args[2] as Uint8Array);
+    if (goesWrong("service")) throw Error("No seal");
     return real(...args);
   };
   syncBuiltinESMExports();
@@ -66,7 +75,7 @@ function seal(key: string, number: Uint8Array) {
     const name = names.get(args[1] as object);
     assert.ok(name, "each key that seals was seen when it was made");
     seal(name, (args[0] as AesGcmParams).iv as Uint8Array);
-    return encrypt.apply(this, args);
+    return goesWrong("page") ? Promise.reject(Error("No seal")) : encrypt.apply(this, args);
   };
 }
 // For the one test that brings a repeat about on purpose.
@@ -292,6 +301,7 @@ export async function createWorld(given: WorldOptions = {}) {
   const uplink = pipe(relayTime);
   let link: Link | null = null;
   let last = 0;
+  const kept: (() => void)[] = [];
   // Of the tries of the service.
   let answered = 0;
 
@@ -299,8 +309,9 @@ export async function createWorld(given: WorldOptions = {}) {
     // Every message of the service that is not data, and every one that the relay gave it.
     told: [] as Exclude<FromService, { kind: "data" }>[],
     refuses: false,
-    // Takes nothing of the service from the line. Only drain() of the link does then.
+    // Leaves what the service sends in the line. passOn() then takes one message and brings it on.
     stuck: false,
+    passOn() { kept.shift()?.(); },
     // The way from the service, for a world that has an uplink. Bytes in one ms.
     speed(rate: number) { uplink.rate = rate; },
     // Leaves the service without an answer when it connects.
@@ -326,12 +337,15 @@ export async function createWorld(given: WorldOptions = {}) {
       uplink.rate = given.uplink ?? Infinity;
       last = 0;
       mine.hears.item = item => {
-        if (relay.stuck) return;
         const size = "bytes" in item ? item.bytes.length + 5 : 5;
-        uplink.push(size, () => {
+        const on = () => uplink.push(size, () => {
+          // What was on its way when the link ended is lost with it.
+          if (mine !== link) return;
           if (mine.at.held) mine.drain(1);
           arrive(item);
         });
+        if (relay.stuck) kept.push(on);
+        else on();
         // The kit keeps what it needs by itself.
         queueMicrotask(() => { mine.sent.length = 0; });
       };
@@ -347,6 +361,9 @@ export async function createWorld(given: WorldOptions = {}) {
     lose() {
       const mine = link;
       link = null;
+      // The numbers of the next link begin at 1 again.
+      kept.length = 0;
+      relay.inventions.clear();
       for (const wire of wires) wire.shut(1006);
       mine?.closed();
     },
@@ -356,7 +373,7 @@ export async function createWorld(given: WorldOptions = {}) {
     if (item.kind !== "data") relay.told.push(item);
     if (!("n" in item)) return;
     relay.inventions.get(item.n)?.(item);
-    const wire = wires.find(other => other.n === item.n);
+    const wire = relay.wireOf(item.n);
     if (!wire) return;
     if (item.kind === "data") wire.pass("down", item.bytes);
     if (item.kind === "close") wire.end();
@@ -483,6 +500,35 @@ export function createRealService(port: number, given: ServiceOptions = {}) {
   return createService({ ...given, options: { relay: "ws://localhost:443", ...given.options }, seams: { dial: undefined, port, ...given.seams } });
 }
 
+// ---- A service that is none
+
+// A right message 2 but for one thing: whoever makes it needs the private key of the service for the
+// secret of message 1, es. All else is public. From channel.md, with node:crypto.
+export function forged(first: Uint8Array, es: Uint8Array) {
+  let h: Buffer = Buffer.alloc(32), ck: Buffer;
+  h.write(noiseName, "latin1");
+  ck = Buffer.from(h);
+  const mix = (data: Uint8Array) => { h = nodeCrypto.createHash("sha256").update(h).update(data).digest(); };
+  const agree = (secret: Uint8Array) => {
+    const both = Buffer.from(nodeCrypto.hkdfSync("sha256", secret, ck, Buffer.alloc(0), 64));
+    ck = both.subarray(0, 32);
+    return both.subarray(32);
+  };
+  mix(Buffer.concat([Buffer.from(`${labels.channel}\0`), Buffer.from(room.workspace, "base64url")]));
+  mix(publicOf(exchangeKey(serviceSeed)));
+  mix(first.subarray(0, 32));
+  agree(es);
+  mix(first.subarray(32));
+  const own = nodeCrypto.generateKeyPairSync("x25519").privateKey;
+  mix(publicOf(own));
+  const cipher = nodeCrypto.createCipheriv("aes-256-gcm", agree(secretOf(own, first)), Buffer.alloc(12)).setAAD(h);
+  return Buffer.concat([publicOf(own), cipher.final(), cipher.getAuthTag()]);
+}
+// Of a private key and the public one at the start of a message.
+export const secretOf = (privateKey: KeyObject, message: Uint8Array) => nodeCrypto.diffieHellman({
+  privateKey, publicKey: nodeCrypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b656e032100", "hex"), message.subarray(0, 32)]), format: "der", type: "spki" })
+});
+
 // ---- Small things
 
 export const freeze = { operationId: "freeze-1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 } as const;
@@ -494,6 +540,8 @@ export function watched(result: Promise<Outcome>) {
 }
 export const changed = (bytes: Uint8Array, at: number) => {
   const out = Uint8Array.from(bytes);
-  out[at < 0 ? out.length + at : at]! ^= 1;
+  const place = at < 0 ? out.length + at : at;
+  assert.ok(place >= 0 && place < out.length, "there is such a byte");
+  out[place]! ^= 1;
   return out;
 };

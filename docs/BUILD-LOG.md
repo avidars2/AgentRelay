@@ -1822,8 +1822,11 @@ which got a few lines for it. It is not the real relay.
 
 No fault was found in the product. What the tests showed beside that:
 
-- A view of 1 MiB comes through 70 kbit/s and not through 68. The design says that 80 fails. The line of
-  the kit counts the bytes of the messages alone, so a real one needs somewhat more.
+- A view of 1 MiB that the page asked for comes through 70 kbit/s and not through 68. An update carries the
+  `seen` of the moment it was queued, which can be 20 seconds old, so it has only about 100 seconds left.
+  Right before a beat of the service it comes through 100 kbit/s and not through 80, and is then there with
+  the next connection. So the design is right that 80 can fail. The line of the kit counts the bytes of the
+  messages alone, and a real one needs somewhat more.
 - The page stops after five slow views only when its own clock ends the attempts. The service gives a silent
   page up after 60 seconds too. A relay that drops the view and passes that close on keeps the page trying, with
   its usual waits. This is as the protocol document says.
@@ -1832,15 +1835,42 @@ No fault was found in the product. What the tests showed beside that:
 - A relay that pings and reads no answer is let go because the `ws` library limits the answers that wait. The
   service does not set that limit itself, and the document does not name it.
 
-Checked: the three typechecks are clean and `generate.py --check` found the same files. The dashboard tests under
-`src/live` passed, 142 of 142, and the browser tests, 10 of 10. The full root suite ran once: 1,893 of 1,893. The
-four new files take about 5 seconds together, the browser test about 4. In copies, 55 changes took out one
-protection each, and a test fails for 52. The other three are the page's own check of the age of an arriving
-frame, which its deadline comes before, the bound for all pages above, and the relay's turns between browsers, which
-an older test has. After the full run a few unused lines of the kit were removed, and the four files and the root
-typecheck ran again.
+Checked: the three typechecks are clean and `generate.py --check` found the same files. The dashboard tests
+under `src/live` passed, 142 of 142, and the browser tests, 10 of 10. The full root suite ran once: 1,893 of
+1,893. The four new files take about 5 seconds together, the browser test about 4. In copies, 55 changes took
+out one protection each, and a test of this step fails for 52. The other three are the page's own check of the
+age of an arriving frame, the bound for all pages above, and the relay's turns between browsers. Older tests
+have all three: for the age they are `ends` "of several faults in a frame the first check decides" and
+`ends-vectors` "the browser's end follows the sequences". The review showed that its loss can be seen from
+outside: set a wall clock back an hour, seal a frame, and set the clock forward again. After the full run a few
+unused lines of the kit were removed, and the four files and the root typecheck ran again.
 
 Not tested here: attached to another app (step 4b), enrolments, which the service refuses until part 4 is
 joined, and the cost of memory in bytes, which is step 8.
 
-Next permitted step: the security review of this one, then a second read by another model.
+After the reviews: the security review and the second read by another model found no fault in the product.
+They found tests that proved less than their names say, and two wrong sentences in this entry, which are
+corrected above. Again only tests and text changed.
+
+- The kit gave messages to connections from before a restart of the relay. Eight tabs are now back with at
+  most three connections each.
+- The relay that lets one message through each 59 seconds now delivers it. Before, no message reached a page.
+- New cases: an update right before a beat on a slow line, the end of a large view just after 120 seconds, a
+  service that makes a right message 2 from all that is public, what the relay kept at the moment a page wakes,
+  a seal that fails, and an answer that the relay keeps past the limit.
+- Stricter: a frame that goes back to its sender has the number that is due, an invented browser is closed at
+  once and not after ten seconds, the statuses of the relay are exact, and the look at the disk covers
+  `fs.promises` too.
+
+In copies, 21 changes each put back a fault that a corrected or new test names, 19 of them in built product
+code and two in the kit. For each a test failed by an assertion, and time limits were not counted.
+
+Checked again, on the merge with the epic: three typechecks, `ar11-*` 731 of 731, `src/live` 142 of 142, the
+browser tests 10 of 10, and the full root suite once, 1,976 of 1,976. Each of the four files ran five times
+without a failure.
+
+The browser tests need `PLAYWRIGHT_BROWSERS_PATH` set to the folder that holds the project's browser. Without it
+all ten fail.
+
+Next permitted step: the pull request to `epic/ar11`. A limit of our own for the answers that wait on a relay
+that pings (`maxPendingAutoPongs`) is a product change and a step of its own.

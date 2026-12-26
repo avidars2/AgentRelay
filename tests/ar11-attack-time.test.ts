@@ -44,7 +44,7 @@ async function run(world: World, ms: number, look?: () => void, slice = 250) {
 test("an action that the relay keeps back runs after 60,000 ms and not after 60,001, by each clock alone", async t => {
   const late: [name: string, wall: number, steady: number, runs: boolean][] = [
     ["60,000 by both", 1, 1, true], ["60,001 by both", 2, 2, false], ["60,001 by the wall clock", 2, 0, false], ["60,001 by the steady clock", 0, 2, false],
-    ["the wall clock was set back", -2 * hour, 1, true]
+    ["the wall clock was set back", -2 * hour, 1, true], ["the wall clock was set back, 60,001 by the steady clock", -2 * hour, 2, false]
   ];
   for (const [name, wall, steady, runs] of late) await t.test(name, async () => {
     const world = await createWorld();
@@ -165,26 +165,28 @@ test("a view is never shown as live when it is more than 60 seconds behind, howe
   await t.test("while a large view arrives, for 120 seconds and then as updating", async () => {
     const world = await createWorld();
     const page = await world.online(), wire = wireOf(page);
-    const at = watch(world, page);
-    // A freeze, behind a change of 900 kB that comes at 80 kbit/s.
+    // A freeze, behind a change of 900 kB that would need 150 seconds.
+    wire.line.rate = 6;
     world.service.state.change({ messages: [{ id: "m", body: "m".repeat(900_000) }] as never });
-    const { frozen } = page.store.current()!;
     world.service.state.change({ frozen: true });
-    wire.line.rate = 10;
-    await run(world, 4 * minute, () => {
-      const { state } = page.now;
-      if (!page.store.current()!.frozen && state === "online") at.worst.live = Math.max(at.worst.live, world.relay.clock());
-      if (!page.store.current()!.frozen && (page.now as { connected?: boolean }).connected) at.worst.updating = Math.max(at.worst.updating, world.relay.clock());
-    });
-    assert.equal(frozen, false);
-    assert.ok(at.worst.live > ageMs - 5 * second && at.worst.live <= ageMs, `live ${at.worst.live}`);
-    assert.ok(at.worst.updating > ageMs && at.worst.updating <= largeAgeMs, `updating ${at.worst.updating}`);
+    const start = world.relay.clock();
+    let live = 0, updating = 0;
+    const look = () => {
+      const now = world.relay.clock() - start;
+      if (page.online) live = now;
+      else if ((page.now as { connected?: boolean }).connected) updating = now;
+    };
+    while (!wire.over && world.relay.clock() - start < 4 * minute) await world.pass(250, look);
+    const end = world.relay.clock() - start;
+    assert.equal(page.store.current()!.frozen, false);
+    assert.ok(live > ageMs - 5 * second && live <= ageMs, `live ${live}`);
+    assert.ok(updating > largeAgeMs - 5 * second && updating <= largeAgeMs, `updating ${updating}`);
+    assert.ok(end > largeAgeMs && end <= largeAgeMs + 250, `the end ${end}`);
     await world.end();
   });
 });
 
 test("a computer that slept knows it by either clock, without any event, and a wall clock set back gives nothing", async t => {
-  // What the relay kept while it slept comes at once when it wakes.
   for (const who of ["page", "service"] as const) for (const [name, wall, steady] of [
     ["the wall clock alone", 5 * minute, 0], ["the steady clock alone", 0, 5 * minute], ["both", 5 * minute, 5 * minute], ["set back an hour while the steady clock went on", -hour, 5 * minute]
   ] as const) await t.test(`${who}: ${name}`, async () => {
@@ -220,6 +222,23 @@ test("a computer that slept knows it by either clock, without any event, and a w
     await world.pass(minute);
     assert.ok(page.online);
     assert.equal(page.store.current()!.frozen, who === "page");
+    await world.end();
+  });
+  for (const [name, wall, steady] of [["wall", 15 * second, 0], ["steady", 0, 15 * second]] as const) await t.test(`page: what the relay kept comes at the moment it wakes, by the ${name} clock`, async () => {
+    const world = await createWorld();
+    const page = await world.online(), wire = wireOf(page);
+    wire.holds.down = true;
+    await world.pass(50 * second);
+    // The service then names a frame that is 15 seconds old. The page has heard nothing for 65.
+    void page.source.submit(cancel("1"));
+    await world.idle();
+    world.service.state.change({ name: "While it slept" });
+    page.time.sleep(wall, steady);
+    wire.release("down");
+    await world.idle();
+    assert.deepEqual([page.store.current()!.name, page.online, wire.over], ["Studio", false, true]);
+    await world.pass(2 * second);
+    assert.deepEqual([page.store.current()!.name, page.online], ["While it slept", true]);
     await world.end();
   });
   await t.test("the page sleeps and the service does not: it is told to go, and comes back", async () => {
@@ -263,7 +282,8 @@ test("before its view a page stays connected, and one owner after the other send
       for (; seen < down.length; seen++) if (down[seen]!.length === 36) times.push(world.relay.clock());
     }, gaps: () => times.slice(1).map((at, i) => at - times[i]!) };
   };
-  for (const waits of [4 * minute, 4 * minute + 7 * second]) await t.test(`the view comes after ${waits} ms`, async () => {
+  // At a beat, right after it, on both sides of ten seconds, and right before the next.
+  for (const waits of [4 * minute, 4 * minute + 1, 4 * minute + 9_999, 4 * minute + 10_000, 4 * minute + 19_999]) await t.test(`the view comes after ${waits} ms`, async () => {
     let begin = () => {};
     const world = await createWorld({ view: (_, start) => { begin = start; } });
     const page = await world.open();
@@ -274,7 +294,7 @@ test("before its view a page stays connected, and one owner after the other send
     await run(world, 2 * minute, at.look);
     assert.ok(page.online && page.wires.length === 1);
     const gaps = at.gaps();
-    assert.ok(gaps.length >= 16 && gaps.every(gap => gap >= 10 * second && gap <= 40 * second), gaps.join(" "));
+    assert.ok(gaps.length >= 16 && gaps.every(gap => gap >= 20 * second && gap <= 40 * second), gaps.join(" "));
     await world.end();
   });
   await t.test("locked for nine minutes, with an owner that asks for no view", async () => {
@@ -309,8 +329,21 @@ test("an action that hangs is told as unknown, takes only its own places, and it
     assert.deepEqual(answers.map(it => it.outcome?.status), ["unknown", "unknown", "denied"]);
     open[0]!({ status: "confirmed", duplicate: false, version: 3, summary: "Late." } as never);
     await world.pass(minute);
-    assert.ok(page.online && page.wires.length === 1);
-    assert.equal(answers[0]!.outcome?.status, "unknown", "what was told stays");
+    assert.ok(page.online && page.wires.length === 1, "the late answer is no fault");
+    await world.end();
+  });
+  await t.test("one that is done, with its answer kept back by the relay", async () => {
+    const world = await createWorld();
+    const page = await world.online(), wire = wireOf(page);
+    wire.holds.down = true;
+    const answer = watched(page.source.submit(cancel("1")));
+    await world.pass(remoteTiming.requestMs - 1);
+    assert.deepEqual([actions(world), answer.outcome], [1, null]);
+    await world.pass(1);
+    assert.ok(answer.outcome?.status === "unknown" && answer.outcome.message.includes("It can still start until"), JSON.stringify(answer.outcome));
+    wire.release("down");
+    await world.pass(minute);
+    assert.ok(page.online && page.wires.length === 1, "the late answer is no fault");
     await world.end();
   });
   await t.test("four other browsers with two each, and the freeze of a fifth", async () => {

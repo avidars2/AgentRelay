@@ -3,9 +3,10 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { test } from "node:test";
+import { remoteText } from "../dashboard/src/live/remote/source.js";
 import { newEphemeral } from "../src/dashboard/remote/seal.js";
 import {
-  cancel, changed, createWorld, freeze, minute, seals, second, takeRepeats, watched, wireOf, type World
+  cancel, changed, createWorld, forged, freeze, minute, seals, second, secretOf, takeRepeats, watched, wireOf, type World
 } from "./ar11-attack-kit.js";
 import { exchangeKey, initiator, person, publicOf, room, serviceSeed } from "./ar11-link-kit.js";
 import { made } from "./ar11-relay-kit.js";
@@ -239,18 +240,27 @@ test("frames in another order, or sent back to whoever sealed them, end the conn
   await t.test("back to its sender", async () => {
     const world = await createWorld();
     const page = await world.online(), wire = wireOf(page);
-    // The number fits: the third frame of each side is next.
-    await page.source.submit(cancel("1"));
-    wire.give("up", wire.came.down[2]!);
+    // The number of each frame that goes back is the one that is due, and its seen would pass. So
+    // only the key of the other direction is in the way.
+    wire.holds.down = true;
+    for (let i = 1; i <= 5; i++) void page.source.submit(cancel(`${i}`));
     await world.idle();
-    assert.equal(world.joinedBy(page)[0]!.closes, 1);
+    const [joined] = world.joinedBy(page);
+    assert.equal(joined!.heard.length, 5);
+    wire.give("up", wire.came.down[6]!);
+    await world.idle();
+    assert.deepEqual([joined!.closes, joined!.heard.length], [1, 5], "it did not even read it");
+    wire.release("down");
     await world.pass(2 * second);
     assert.ok(page.online);
     const next = wireOf(page);
-    await page.source.submit(cancel("2"));
-    next.give("down", next.came.up[2]!);
+    next.holds.down = true;
+    for (let i = 6; i <= 8; i++) void page.source.submit(cancel(`${i}`));
     await world.idle();
-    assert.deepEqual([page.online, actions(world)], [false, 2]);
+    next.give("down", next.came.up[4]!);
+    await world.idle();
+    // A text that it had read and not understood would be a mismatch.
+    assert.deepEqual([page.online, page.now.reason, actions(world)], [false, remoteText.lost, 8]);
     await world.end();
   });
 });
@@ -315,6 +325,8 @@ test("a browser that somebody invents gets 48 bytes, also when he knows every pu
     world.relay.link.give({ kind: "data", n, bytes: side.first });
     assert.deepEqual(back.map(bytes => bytes.length), [48]);
     world.relay.link.give({ kind: "data", n, bytes: side.third(back[0]!, shown).message });
+    // At once, and not when the ten seconds are over.
+    assert.deepEqual([back.length, closed], [1, 1], what);
     await world.pass(minute);
     assert.deepEqual([back.length, closed, world.service.joined.length], [1, 1, 0], what);
   }
@@ -331,6 +343,27 @@ test("a service that somebody invents never gets the key of the browser", async 
     for (const wire of page.wires) assert.deepEqual([wire.came.up.map(bytes => bytes.length), wire.came.down.length], [[48], 0]);
     assert.deepEqual([page.now.state, page.store.current()], ["offline", null]);
     await world.end();
+  });
+  await t.test("one that makes a right message 2 from all that is public", async () => {
+    const stranger = generateKeyPairSync("x25519").privateKey;
+    for (const [what, secret, sent] of [
+      ["a key of its own", (first: Uint8Array) => secretOf(stranger, first), [48]], ["no secret at all", () => new Uint8Array(32), [48]],
+      // Shows that nothing else is wrong with what it makes.
+      ["the real key", (first: Uint8Array) => secretOf(exchangeKey(serviceSeed), first), [48, 64]]
+    ] as const) {
+      const world = await createWorld();
+      world.relay.refuses = true;
+      const page = await world.open();
+      page.onWire = wire => { wire.change = (way, bytes, index) => {
+        if (way === "up" && index === 0) wire.give("down", forged(bytes, secret(bytes)));
+        return [];
+      }; };
+      world.relay.refuses = false;
+      await world.pass(second);
+      const [, wire] = page.wires;
+      assert.deepEqual([wire!.came.up.map(bytes => bytes.length), wire!.over], [sent, sent.length === 1], what);
+      await world.end();
+    }
   });
   await t.test("one that answers something", async () => {
     const world = await createWorld();
@@ -388,6 +421,24 @@ test("a browser that may only look sees the view and its history, and a refused 
   await world.idle();
   assert.deepEqual([nameOf(page), page.online, page.wires.length], ["Still here", true, 1]);
   assert.deepEqual(await page.source.history({}), { entries: [], next: null });
+});
+
+test("a seal that fails ends the connection, and its number is not used again", async () => {
+  const world = await createWorld();
+  const page = await world.online();
+  seals.fails = "page";
+  const answer = watched(page.source.submit(freeze));
+  await world.idle();
+  assert.deepEqual([seals.fails, wireOf(page).came.up.length, page.online, answer.outcome?.status, actions(world)], [null, 2, false, "denied", 0]);
+  await world.pass(2 * second);
+  assert.ok(page.online);
+  seals.fails = "service";
+  world.service.state.change({ name: "Not sealed" });
+  await world.idle();
+  assert.deepEqual([seals.fails, nameOf(page), page.online], [null, "Studio", false]);
+  await world.pass(3 * second);
+  assert.deepEqual([nameOf(page), page.online, page.wires.length], ["Not sealed", true, 3]);
+  await world.end();
 });
 
 test("both ends were watched while they sealed", async () => {

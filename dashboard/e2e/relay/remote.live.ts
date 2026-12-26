@@ -14,10 +14,11 @@ test("the page works through the real relay, keeps its order when Web Crypto fin
       let open = 0;
       SubtleCrypto.prototype.encrypt = async function (...args) {
         const wait = Math.max(0, 60 - 10 * open++);
-        const sealed = await encrypt.apply(this, args);
-        await new Promise(done => { setTimeout(done, wait); });
-        open--;
-        return sealed;
+        try {
+          const sealed = await encrypt.apply(this, args);
+          await new Promise(done => { setTimeout(done, wait); });
+          return sealed;
+        } finally { open--; }
       };
     });
     const key = await served.enrol(context);
@@ -54,5 +55,7 @@ test("the page works through the real relay, keeps its order when Web Crypto fin
     await served.remote.stop();
     await expect(page.getByText(remoteText.bye.shutdown![0])).toBeVisible();
     expect(served.log.some(event => event.event === "refused" || event.event === "repeatedKey")).toBe(false);
-  } finally { await served.stop(); }
+  } finally {
+    try { await Promise.all(context.pages().map(page => page.close())); } finally { await served.stop(); }
+  }
 });

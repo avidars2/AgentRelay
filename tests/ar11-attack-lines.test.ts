@@ -29,7 +29,9 @@ async function until(world: World, done: () => boolean, most: number, slice = 25
 }
 
 test("a view of 1 MiB comes through 70 kbit/s, and through 68 the page stops after five attempts", async t => {
-  // Of the messages alone, as this line has no overhead of its own. It is what fits in 120 seconds.
+  // Of the messages alone, as this line has no overhead of its own. It is what fits in 120 seconds. An
+  // asked view starts with a fresh age. The update here is made one second after the page was, which is
+  // its best moment. The next test has the worst one.
   for (const asked of [true, false]) for (const speed of [100, 70, 68]) await t.test(`${speed} kbit/s, ${asked ? "the first view" : "an update that nobody asked for"}`, async () => {
     const world = await createWorld();
     if (asked) world.service.state.change(large());
@@ -55,6 +57,21 @@ test("a view of 1 MiB comes through 70 kbit/s, and through 68 the page stops aft
   });
 });
 
+test("an update of 1 MiB right before a beat comes through 100 kbit/s, and at 80 only with the next connection", async t => {
+  // It carries the seen of the moment in which it was made, and that is nearly 20 seconds old then.
+  for (const speed of [100, 80]) await t.test(`${speed} kbit/s`, async () => {
+    const world = await createWorld();
+    const [page] = await dialIn(world, [world.service.people[0]!], kbit(speed)) as [WorldPage];
+    await world.pass(39.5 * second);
+    world.service.state.change(large());
+    const there = () => page.online && page.store.current()!.version === world.service.state.version;
+    const took = await until(world, there, 10 * minute);
+    assert.ok(there(), JSON.stringify(page.now));
+    assert.equal(page.wires.length, speed === 100 ? 1 : 2, `${took}`);
+    await world.end();
+  });
+});
+
 test("eight tabs with large views are all back after the relay went away, on 1 Mbit/s", async t => {
   const world = await createWorld({ people: eight.slice(0, 2), uplink: mbit(1) });
   t.after(world.end);
@@ -68,6 +85,8 @@ test("eight tabs with large views are all back after the relay went away, on 1 M
   assert.ok(pages.every(page => !page.online));
   const took = await until(world, () => pages.every(page => page.online), 5 * minute);
   assert.ok(pages.every(page => page.online) && took < 2 * minute, `${took}`);
+  // The first try comes before the service is back.
+  assert.ok(pages.every(page => page.wires.length <= 3), pages.map(page => page.wires.length).join(" "));
 });
 
 test("a phone on a slow line does not hold up a computer on a fast one", async t => {
@@ -164,6 +183,8 @@ test("what waits for 32 pages that the relay does not read stays below 64 MiB, a
   for (let i = 0; i < 6; i++) {
     world.service.state.change({ messages: [{ id: "m", body: `${i}`.repeat(500_000) }] as never });
     most = Math.max(most, waiting());
+    // The part in the socket counts twice here. The rest of it are the link's own messages.
+    assert.ok(waiting() + world.relay.link.waiting <= remoteBounds.totalBytes);
     for (const { line } of world.service.joined) assert.ok(line.waiting <= remoteBounds.queueBytes);
     await world.idle();
   }
@@ -189,17 +210,22 @@ test("a relay that lets one message through each 59 seconds costs a bounded memo
   world.relay.stuck = true;
   world.relay.link.at.held = true;
   const { link } = world.relay;
+  // Of both pages together: they share the one message, and most of them come too late for either.
+  const came = () => pages.flatMap(page => page.wires).reduce((sum, wire) => sum + wire.came.down.length, 0);
+  const before = came();
   let most = 0, live = 0, inARow = 0;
   for (let i = 0; i < 61; i++) {
     world.service.state.change({ messages: [{ id: "m", body: `${i % 10}`.repeat(300_000) }] as never });
     await world.pass(59 * second);
-    link.drain(1);
+    world.relay.passOn();
+    await world.idle();
     most = Math.max(most, link.waiting + world.service.joined.filter(it => !it.closes).reduce((sum, it) => sum + it.line.waiting, 0));
     if (i > 0) live += pages.filter(page => page.online).length;
     // The numbers of one link go on, so it was never a new one.
     if (world.relay.link === link) inARow++;
   }
   assert.equal(live, 0);
+  assert.ok(came() > before, `${before} then ${came()}`);
   // It is not ended, because each message that leaves starts the 60 seconds anew. The document says so.
   assert.equal(inARow, 61);
   assert.ok(most < 6 * 1_048_576, `${most}`);

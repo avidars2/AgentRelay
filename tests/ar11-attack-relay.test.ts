@@ -170,7 +170,7 @@ test("1,000 strangers at the places of browsers keep nobody out, and the service
     statuses.push(...(await wave).map(it => it.status));
   }
   assert.equal(statuses.length, 1_000);
-  assert.ok(statuses.every(status => status >= 400 && status < 504), JSON.stringify(count(statuses)));
+  assert.deepEqual(count(statuses), { 403: 1_000 });
   assert.ok(page!.online && page!.seen.length <= 4);
   assert.equal(service.joined.length, 1);
   await eventually(() => relay.counts().webSockets <= 2, "only the service and the page are left");
@@ -208,6 +208,7 @@ test("whoever has a stolen knock troubles only that browser: its open tabs stay,
   const statuses = count(await Promise.all(tries));
   // Of each knock four may be unfinished at the same time, and eight can come at once.
   assert.ok(statuses[101]! >= 2 && statuses[101]! <= 2 * (relayLimits.opensAtOnce + 2), JSON.stringify(statuses));
+  assert.deepEqual(statuses, { 101: statuses[101], 503: 40 - statuses[101]! });
   await eventually(() => codes === statuses[101], "each of them was closed");
   assert.ok(got.length > 0 && got.every(size => size === 48));
   assert.equal(service.joined.length, 3, "no wrong key got a place");
@@ -226,14 +227,16 @@ test("32 tabs come back by themselves after a restart of the relay, and it has w
   const folder = pageFolder(t);
 
   // From here on every call that could change a file is written down.
-  const files = fs as unknown as Record<string, (...args: unknown[]) => unknown>;
   const written: string[] = [];
-  const real = new Map<string, (...args: unknown[]) => unknown>();
-  for (const call of ["open", "openSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync", "createWriteStream", "mkdir", "mkdirSync", "rename", "renameSync", "copyFile", "copyFileSync"]) {
-    real.set(call, files[call]!);
+  const restore: (() => void)[] = [];
+  for (const [from, files] of Object.entries({ fs, promises: fs.promises }) as unknown as [string, Record<string, (...args: unknown[]) => unknown>][]) for (const call of ["open", "openSync", "writeFile", "writeFileSync", "appendFile", "appendFileSync", "createWriteStream", "mkdir", "mkdirSync", "rename", "renameSync", "copyFile", "copyFileSync", "mkdtemp", "mkdtempSync"]) {
+    const real = files[call];
+    // Only one of the two has the calls that end in Sync.
+    if (!real) continue;
+    restore.push(() => { files[call] = real; });
     files[call] = (...args) => {
-      if (!call.startsWith("open") || !["r", undefined].includes(args[1] as "r")) written.push(`${call} ${String(args[0])}`);
-      return real.get(call)!(...args);
+      if (!call.startsWith("open") || !["r", undefined].includes(args[1] as "r")) written.push(`${from} ${call}`);
+      return real.apply(files, args);
     };
   }
   syncBuiltinESMExports();
@@ -251,13 +254,13 @@ test("32 tabs come back by themselves after a restart of the relay, and it has w
     await eventually(() => pages.every(page => page.online), "all are back");
     assert.equal(service.joined.length - wires, 32, "with one attempt each");
   } finally {
-    for (const [call, was] of real) files[call] = was;
+    for (const back of restore) back();
     syncBuiltinESMExports();
   }
   assert.deepEqual(written, []);
 });
 
-test("one browser that asks as much as it can does not hold up the freeze of another", async t => {
+test("a freeze is confirmed while four tabs of another browser ask for 400 pages of history", async t => {
   const { port } = await relayOn(t);
   await serve(t, port);
   const noisy = await Promise.all([1, 2, 3, 4].map(() => arrive(t, port, eight[0]!)));

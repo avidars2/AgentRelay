@@ -106,9 +106,11 @@ export async function serveRelay() {
           const opening = indexedDB.open(place.database, 1);
           opening.onupgradeneeded = () => { opening.result.createObjectStore(place.store); };
           opening.onerror = () => failed(opening.error);
+          opening.onblocked = () => failed(new Error("The database is in use"));
           opening.onsuccess = () => {
             const writing = opening.result.transaction(place.store, "readwrite");
             writing.objectStore(place.store).put({ privateKey: pair.privateKey, publicKey, servicePublic: new Uint8Array(servicePublic), workspace, knock }, place.key);
+            writing.onabort = () => failed(writing.error);
             writing.oncomplete = () => { opening.result.close(); done(); };
           };
         });
@@ -120,8 +122,7 @@ export async function serveRelay() {
       return Buffer.from(shown).toString("hex");
     },
     async stop() {
-      await remote.stop();
-      await relay.stop();
+      try { await remote.stop(); } finally { await relay.stop(); }
     }
   };
 }

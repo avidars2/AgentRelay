@@ -92,12 +92,12 @@ export function createCarrier(tell: Dialled) {
         assert.ok(item, "the service keeps to the envelope");
         sent.push(item);
         const cost = bytes.length + relayLimits.messageCost;
-        hears.item?.(item);
         if (at.held) {
           waiting += cost;
           lefts.push(() => { waiting -= cost; left(); });
         }
         else left();
+        hears.item?.(item);
       },
       finish() { at.finished = true; },
       cut() { at.isCut = true; }
