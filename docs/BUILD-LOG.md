@@ -3035,6 +3035,56 @@ Not run: the unit tests of the dashboard, a joined route, a phone, a passkey, th
 
 Next permitted step: the check of this round by the reviewer.
 
+## 2026-12-26 · AR11.4 step 6c: the screens of the remote page
+
+Scope: what the page of a remote browser shows instead of the workspace, for
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49). It joins the enrolment (6b), the account (6a) and the dialogs (6d).
+
+- `dashboard/src/live/remote/page.ts` decides which screen stands there. The screens are in `dashboard/src/shell/remote-gate.tsx`, and
+  their words in `remote-words.ts`. They read `dashboard/src/shared/remote-page.ts` and never import the live client.
+- **The screen follows the account and not the store.** After a lock, a removal, a revoke, a switch-off or ten idle minutes the
+  page drops the view, the drafts, the selection and an open dialog. Before this step the last view stayed on the screen.
+- The page takes a one-time link out of the address before anything else reads it, or takes a pasted one. Each step of the
+  enrolment and each way to fail has a sentence. The operator is asked to compare all five groups.
+- The page asks the browser to keep the screen on while the fingerprint is there, and says not to lock the device when it cannot.
+- The sign-in opens no prompt by itself. The password leaves its field with each try, before any answer.
+- A sign-out that was not saved says so on the page after it.
+- The preview shows every screen with invented data, for example at `?remote&screen=compare#/A/overview`.
+- The minutes after a proof work on the page of a relay. `minutes.ts` joins them with the account and the source. Their end is the
+  one of the service's clock. An end counts only at an `account` without a time, and is asked for again on the next connection.
+- An added browser writes one fixed mark, `agentrelay.window.here`, into the storage of its tab. By it a page that is opened again
+  knows that its value is lost, and ends the time. The mark holds no time, no id and nothing of the account.
+
+Two tests expected the heading "Connection problem" in a browser without an entry. It is now "This browser has not been added yet".
+One browser check expected an empty storage of the tab. It now names the one mark. No other expectation changed.
+
+Checks: both typechecks pass, 2,374 of 2,374 root tests, 1,493 of 1,493 unit tests of the dashboard, 130 of 130 browser checks of
+the small run, 10 of 10 of the remote page and 9 of 9 of its screens, in the four designs at 360 and 1280 pixels. Of 41 planted
+faults 37 were caught at once and two after a test was corrected. The other two changed nothing that the page does.
+
+Not run: a prompt of a real browser, a real wake lock, a password manager, Safari, a phone and a real relay.
+
+The review found one thing that had to change, and it is done:
+
+- **A confirmed sign-out clears the page at once.** Before, the view and the minutes stayed until the goodbye after it, and a relay can
+  hold that back. A sign-out that was not saved says so at the same moment.
+- After another view was chosen at the machine the old view and an open dialog go at once. The new view comes by itself.
+- Without a connection the view goes when the time of the sign-in is over. The page measures it from what the service said, so a clock
+  that is set wrong changes nothing. This is a ruling of the orchestrator, listed for the owner.
+- The screens of a browser that is not added have their own sentences, so two tests look for those now. A second link during an
+  enrolment is told as dropped. A refused request empties the password field.
+
+Checks after it, with step 7c merged in: both typechecks, 2,414 of 2,414 root tests, 1,512 of 1,512 unit tests of the dashboard,
+132 of 132 browser checks of the small run, which now has two of these screens, 10 of 10 of the remote page and 9 of 9 of its screens.
+23 more planted faults: 21 were caught at once and two after a test was completed.
+
+A short check of these changes asked for three small additions. A later stop, a busy machine or too many tabs no longer takes "You are
+signed out" away, nor the warning that the sign-out was not saved. Tests now show that such a goodbye holds through a broken
+connection and ends with the next account, and that the sign-in also runs out while the clock on the wall stands still or goes back. After it:
+the typecheck of the dashboard, 1,524 of 1,524 of its unit tests and 132 of 132 of the small run. Six more planted faults were each caught.
+
+Next permitted step: the merge into `epic/ar11`, after step 5c, because two texts send the operator to "Let back in".
+
 ## 2026-12-26 · AR11.4 step 5c: the list of remote browsers
 
 Scope: the list at the machine with rename and remove, "Revoke all", "Let back in" and the last events. Before that,
