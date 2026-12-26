@@ -10,7 +10,7 @@ import { hour, minute } from "./ar4-assembly-fixture.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, becomes, cut, freeze, joins, listed, meanwhile, openRoutes, sleeps, waits, write } from "./ar12-machines-kit.js";
-import { appears, closeRoutes, mark, markBoth, own, ownOf, unmark } from "./ar12-own-kit.js";
+import { appears, closeRoutes, inStep, mark, markBoth, own, ownOf, unmark } from "./ar12-own-kit.js";
 import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
@@ -316,6 +316,7 @@ test("to forget a computer and to pair it again is a new start for its chats", s
 test("one that he starts over an ended one stays his, and what else home says still counts", slow, async t => {
   const pair = await twoMachines(t);
   const { host, away } = pair;
+  const agree = inStep([host, away]);
   const iris = await joins(away, "Iris", "reviewer");
   await until(() => listed(host, "Iris"), "the chat");
   const key = listed(host, "Iris")!.id;
@@ -323,8 +324,8 @@ test("one that he starts over an ended one stays his, and what else home says st
   await appears(host, "Iris");
   // A state that is not confirmed yet is said again when the clock moves, and the answer
   // would prolong the session that has to end here.
-  await settle(100);
-  host.time.advance(2 * hour + minute);
+  await until(agree, "the last state to be confirmed");
+  sleeps([host], 2 * hour + minute);
   const id = await host.start({ fingerprint: key }, "Iris by hand", "reviewer");
   // Nor does a start of the service take the ended one for a revoke.
   await host.restart();
@@ -334,9 +335,12 @@ test("one that he starts over an ended one stays his, and what else home says st
   await appears(host, "Wren");
   assert.deepEqual([host.agent("Iris by hand").id, host.agent("Iris by hand").home, host.agent("Iris")], [id, undefined, undefined]);
   // Its end is no revoke, so the session of home counts again.
-  host.time.advance(2 * hour + minute);
+  sleeps([host], 2 * hour + minute);
   confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: false }));
-  assert.deepEqual((await appears(host, "Iris")).home, { tier: "B", paused: false });
+  // It can come back with the pause first, when what he said last is still on its way.
+  await appears(host, "Iris");
+  await until(() => !host.agent("Iris").home!.paused, "the end of the pause");
+  assert.deepEqual(host.agent("Iris").home, { tier: "B", paused: false });
 });
 
 test("a session that this operator started himself stays his", slow, async t => {
@@ -396,8 +400,8 @@ test("a kept chat stays kept with its next session, whatever way it starts, unti
   await until(() => waiting(wren.fingerprint)?.keptBefore, "the earlier choice");
   id = await host.start(back, "Wren", "builder");
   await kept("after a revoke");
-  // Ended by the clock.
-  host.time.advance(2 * hour + minute);
+  // Ended by the clock. With advance() the other computer could hear nothing after it, see sleeps().
+  sleeps([host], 2 * hour + minute);
   await until(() => host.agent("Wren").state === "expired", "the end");
   // Home extends Iris here, which is another version of the rules.
   await settle(100);
