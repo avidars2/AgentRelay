@@ -181,6 +181,11 @@ machine.
   in" at the machine where he would have switched it on. A security review found that an
   older copy of the database could otherwise open access at the old address. This belongs to
   the same step.
+- **Changed by the owner, 26 December 2026.** A remote browser whose sign-in has ended can
+  neither freeze all work nor revoke all remote access. Both need a sign-in, and still no
+  proof of their own. Before, a locked page could revoke. The two buttons at the machine
+  stay as they are. What this means for "or revoke again" in [point 9](#open), which is not
+  built, is not said.
 - **Not said.** What wrong passwords do while access is revoked, and whether the password
   stays as it is, see [point 9](#open).
 

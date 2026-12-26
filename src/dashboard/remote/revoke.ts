@@ -3,7 +3,7 @@ import type { BrowsersOptions } from "./browsers.js";
 import type { RemoteParts } from "./guard.js";
 import type { RemoteState } from "./state.js";
 
-// "Revoke all" from a page of an enrolled browser, signed in or locked. It needs no proof. What
+// "Revoke all" from a page of a signed-in browser. It needs no proof, and browsers.ts asks for the sign-in. What
 // ends access is state.ts. This finds out what the page may be told, and freezes the work when
 // the operator chose that. Of the work it has one function, which can only freeze.
 

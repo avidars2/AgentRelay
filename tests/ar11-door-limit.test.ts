@@ -546,7 +546,7 @@ test("a repeated freeze without the name of a remote browser is refused at the d
   db.close();
 });
 
-test("with both allowances empty remote access can be ended, with its freeze: signed in, after the sign-in ended and signed out", slow, async t => {
+test("with both allowances empty remote access can be ended, with its freeze: signed in, and after the sign-in ended or a sign-out once it is signed in again", slow, async t => {
   for (const way of ["signed in", "ended", "signed out"] as const) {
     const { it, phones, pages } = await emptied(t);
     let page = pages[0]!;
@@ -562,6 +562,10 @@ test("with both allowances empty remote access can be ended, with its freeze: si
     if (way !== "signed in") {
       page = it.enter(phones[0]!);
       assert.equal(page.last("account")?.state, "locked", way);
+      // Without a sign-in it stops nothing.
+      assert.equal(await page.revoke({ freeze: true, epoch }), undefined, way);
+      assert.deepEqual([page.last("refused")?.status, page.over, isFrozen(it), it.app.remoteAccess!.link()], [403, false, false, "connected"], way);
+      await page.prove(null);
     }
     const answer = await page.revoke({ freeze: true, epoch });
     assert.deepEqual([answer?.saved, answer?.frozen, isFrozen(it), page.bye()], [true, true, true, "revoked"], way);

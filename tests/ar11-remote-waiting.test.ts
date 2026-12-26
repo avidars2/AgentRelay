@@ -7,8 +7,9 @@ import { test } from "node:test";
 import { beforeFirstView, earlyTexts } from "../dashboard/src/live/contracts/channel.js";
 import type { ServiceEnd } from "../src/dashboard/remote/channel.js";
 import type { Page } from "../src/dashboard/remote/browsers.js";
+import { refusedFrame } from "../src/dashboard/remote/proofs.js";
 import { keep, keptEvents, keptOfOne, type Entry } from "../src/dashboard/remote/records.js";
-import { enrolFrame, mayWait, ownFrame, passes, waitingMs, type Place } from "../src/dashboard/remote/waiting.js";
+import { enrolFrame, isLockedStop, mayWait, ownFrame, passes, waitingMs, type Place } from "../src/dashboard/remote/waiting.js";
 import { wrap, type Line } from "../src/dashboard/remote/wrapper.js";
 import { service, shake } from "./ar11-ends-kit.js";
 import { id, minute, type World } from "./ar11-remote-kit.js";
@@ -25,7 +26,7 @@ test("one list has the kinds before the first view, and it is the one of the cha
   const kinds = (place: Place, by?: string) => Object.entries(passes).filter(([, item]) => item.in.includes(place) && (!by || item.by === by)).map(([kind]) => kind);
   assert.deepEqual(kinds("signed_in"), [...beforeFirstView]);
   assert.deepEqual(kinds("signed_in", "door"), ["intent"]);
-  assert.deepEqual(kinds("locked"), ["revoke_all", "prove_begin", "prove"]);
+  assert.deepEqual(kinds("locked"), ["prove_begin", "prove"]);
   // Those of an enrolment pass nowhere else, and nothing else passes there.
   assert.deepEqual([kinds("enrolment"), kinds("enrolment", "enrol")], [["enrol_key", "enrol_proof", "enrol_cancel"], ["enrol_key", "enrol_proof", "enrol_cancel"]]);
   for (const type of ["enrol_key", "enrol_proof", "enrol_cancel"]) {
@@ -38,7 +39,7 @@ test("one list has the kinds before the first view, and it is the one of the cha
 test("what passes before the first view, for each place and at the limit of the size", () => {
   const table: [string, boolean, boolean][] = [
     [text({ type: "intent", id: 1, body: freeze() }), true, false], [text({ type: "sign_out" }), true, false],
-    [text({ type: "revoke_all", epoch: 1 }), true, true], [text(signIn), true, true], [text({ type: "prove", ref: "a" }), true, true],
+    [text({ type: "revoke_all", epoch: 1 }), true, false], [text(signIn), true, true], [text({ type: "prove", ref: "a" }), true, true],
     [text({ type: "prove_begin", purpose: "action", body: thaw() }), true, false], [text({ type: "prove_begin" }), true, false],
     ...["resync", "history", "beat", "enrol_key", "enrol_proof", "enrol_cancel", "account", "bye", "toString", "__proto__", ""].map(type => [text({ type }), false, false] as [string, boolean, boolean]),
     ...["", "null", "[]", "1", '"prove"', "{", '{"type":["prove"]}', "{}", "\u0000"].map(odd => [odd, false, false] as [string, boolean, boolean])
@@ -47,10 +48,13 @@ test("what passes before the first view, for each place and at the limit of the 
   for (const kind of ["revoke_all", "sign_out", "prove_begin", "prove"]) {
     const frame = { type: kind, purpose: "sign_in" };
     for (const place of ["signed_in", "locked"] as const) {
-      const passed = place === "signed_in" || kind !== "sign_out";
+      const passed = place === "signed_in" || kind.startsWith("prove");
       assert.deepEqual([mayWait(place, sized(frame, 8_192)), mayWait(place, sized(frame, 8_193))], [passed, false], kind);
     }
   }
+  // The one kind that is answered on a locked page although it does not pass there, whatever else is in it.
+  for (const [sent, answered] of [...table.map(([sent]) => [sent, sent.includes("revoke_all")] as const), [text({ type: "revoke_all" }), true], [text({ type: "revoke_all", more: [1], freeze: "yes" }), true],
+    [sized({ type: "revoke_all" }, 8_192), true], [sized({ type: "revoke_all" }, 8_193), false], ['{"type":"revoke_all","type":"intent"}', false]] as const) assert.equal(isLockedStop(sent), answered, sent.slice(0, 60));
   // An action is as large as always.
   assert.deepEqual([mayWait("signed_in", sized({ type: "intent" }, 33_000)), mayWait("locked", sized({ type: "intent" }, 33_000))], [true, false]);
 });
@@ -180,11 +184,10 @@ test("each connection has a request of its own", async t => {
 });
 
 test("a revoke can keep the line that asked for it: the door has let it go once, and the others hear the reason", async t => {
-  for (const signedIn of [true, false]) {
+  for (const viewed of [true, false]) {
     const kit = await signInKit(t);
-    if (!signedIn) kit.of.state.signOut(phoneId);
     const [asking, other] = [kit.tab(1, { stuck: true }), kit.tab()];
-    if (signedIn) { asking.view(); other.view(); }
+    if (viewed) { asking.view(); other.view(); }
     const frame = { type: "revoke_all", epoch: kit.of.state.epoch, id: "a", freeze: true };
     asking.send(frame);
     const [asked] = kit.revokes;
@@ -358,6 +361,35 @@ test("on the real channel the size, the number and the kinds hold before the fir
     assert.deepEqual([wire.left()[0]!.kind, wire.left()[0]!.body.length, texts().map(({ type, reason }) => reason ?? type)], [2, 0, ["account", "tabs"]]);
     assert.deepEqual([end.ending, kit.begun.length], [{ by: "bye", reason: "tabs" }, signedIn ? 1 : 0]);
   }
+});
+
+test("on the real channel a locked page gets the fixed refusal for a revoke, counts it among its 32 texts and still signs in", async t => {
+  const stop = (freeze: unknown) => text({ type: "revoke_all", request: "a".repeat(32), epoch: 1, freeze });
+  const flood = await sealed(t, false), { kit } = flood, laptop = kit.tab(2), before = kit.of.dump();
+  laptop.view();
+  for (let i = 0; i < 32; i++) await flood.say(stop(i % 3 ? i % 2 === 0 : "odd"));
+  assert.deepEqual([flood.end.ending, flood.texts().slice(1)], [null, Array.from({ length: 32 }, () => refusedFrame)]);
+  await flood.say(stop(true));
+  assert.deepEqual([flood.end.ending!.by, flood.texts().length, kit.revokes, kit.acts.calls, kit.of.dump() === before], ["early", 33, [], [], true]);
+  assert.deepEqual([laptop.ends, kit.running(2), kit.of.state.open], [[], true, true]);
+  // It takes no request for a proof away, and the operator signs in on the same connection.
+  const one = await sealed(t, false);
+  await one.say(signIn);
+  const asked = one.texts().at(-1)!;
+  await one.say(stop(false));
+  const page = { browser: phoneId, handshake: Buffer.from(shake.handshakeHash, "hex"), last: () => asked } as unknown as Tab;
+  await one.say(one.kit.answer(page, null));
+  assert.deepEqual(one.texts().map(({ type }) => type), ["account", "prove_with", "refused", "proved", "account"]);
+  await one.say(stop(false));
+  assert.equal(one.kit.revokes.length, 1);
+  // Refusals keep no locked page for longer than its ten minutes.
+  const late = await signInKit(t);
+  late.of.state.signOut(phoneId);
+  const waits = late.tab();
+  for (let i = 0; i < 9; i++) { late.pass(minute); waits.send(stop(true)); }
+  assert.deepEqual(waits.ends, []);
+  late.pass(minute + 1);
+  assert.deepEqual([waits.ends, late.waiting.size], [["idle"], 0]);
 });
 
 test("a revoke in any turn between the write of a proof and its answer is a change", async t => {

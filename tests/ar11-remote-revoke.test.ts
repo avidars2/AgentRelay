@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { test, type TestContext } from "node:test";
 import { createFreezeAll } from "../src/dashboard/actions/freeze-all.js";
+import { refusedFrame } from "../src/dashboard/remote/proofs.js";
 import { answerMs, createRevoke, lastWordsMs, type RevokeFrame } from "../src/dashboard/remote/revoke.js";
 import { workspace } from "./ar4-actions-fixture.js";
 import { id, names, type Place } from "./ar11-remote-kit.js";
@@ -63,23 +64,45 @@ test("the page that asked gets the answer and then its goodbye, every other page
   assert.equal(kit.tab(1).page, null);
 });
 
-test("a locked page may revoke without a proof, also with a freeze", async t => {
-  const kit = await revokeKit(t), { of } = kit;
-  kit.move(31 * day);
-  const locked = kit.tab(1), other = kit.tab(2);
-  assert.equal(locked.last("account")!.state, "locked");
-  const request = await kit.ask(locked, { freeze: true });
-  assert.deepEqual([results(locked), locked.ends, other.ends], [[result(request, true, true)], ["revoked"], ["revoked"]]);
-  assert.deepEqual([of.state.open, kit.freezes], [false, [[phoneId, request]]]);
+// The owner decided it on 26 December 2026: no stop without a sign-in.
+test("a locked page revokes and freezes nothing, and the same request works there once it has signed in", async t => {
+  for (const freeze of [false, true]) {
+    const kit = await revokeKit(t), { of } = kit, laptop = kit.tab(2), signedIn = kit.tab(1);
+    laptop.view();
+    signedIn.view();
+    // Made while it was signed in, and kept by the page over the end of the sign-in.
+    const kept = kit.frame({ freeze });
+    signedIn.send({ type: "sign_out" });
+    const locked = kit.tab(1), { epoch } = of.state, dump = of.dump(), calls = of.calls.length, seen = laptop.frames.length;
+    assert.equal(locked.last("account")!.state, "locked");
+    // The old one, a new one, and forms that no page of ours sends all hear the same.
+    const all = [kept, kit.frame({ freeze }), { type: "revoke_all" }, { ...kept, epoch: 0 }, { ...kept, more: 1 }];
+    for (const sent of all) locked.send(sent);
+    for (let i = 0; i < 10; i++) await turn();
+    await of.idle();
+    assert.deepEqual(locked.frames.slice(1), all.map(() => refusedFrame));
+    assert.deepEqual([of.state.open, of.state.mode, of.state.epoch, of.hasPermit(), of.dump() === dump, of.calls.length], [true, "on", epoch, true, true, calls]);
+    assert.deepEqual([kit.freezes, kit.closes, kit.acts.calls, locked.ends, laptop.ends, laptop.frames.length, kit.running(2)], [[], [], [], [], [], seen, true]);
+    // With a sign-in it needs no proof of its own, as before.
+    await kit.prove(locked);
+    assert.equal(locked.last("account")!.state, "signed_in");
+    locked.send(kept);
+    for (let i = 0; i < 10; i++) await turn();
+    assert.deepEqual([results(locked), locked.ends, laptop.ends], [[result(kept.request, true, freeze || null)], ["revoked"], ["revoked"]]);
+    assert.deepEqual([of.state.open, kit.freezes], [false, freeze ? [[phoneId, kept.request]] : []]);
+  }
 });
 
-test("a page whose sign-in has just ended gets its answer too", async t => {
-  const kit = await revokeKit(t);
-  const tab = kit.tab(1);
-  tab.view();
-  kit.of.clock.now += 31 * day;
-  const request = await kit.ask(tab);
-  assert.deepEqual([results(tab), tab.ends], [[result(request, true)], ["revoked"]]);
+test("a page whose sign-in has just ended revokes and freezes nothing, and hears that it has expired", async t => {
+  for (const viewed of [true, false]) for (const freeze of [false, true]) {
+    const kit = await revokeKit(t), { of } = kit, tab = kit.tab(1);
+    if (viewed) tab.view();
+    of.clock.now += 31 * day;
+    const { epoch } = of.state, dump = of.dump();
+    await kit.ask(tab, { freeze });
+    assert.deepEqual([results(tab), tab.last("refused"), tab.ends], [[], undefined, ["expired"]]);
+    assert.deepEqual([of.state.open, of.state.epoch, of.dump() === dump, kit.freezes, kit.closes], [true, epoch, true, [], []]);
+  }
 });
 
 test("the answer is the truth about a restart, for every combination of failures", async t => {
@@ -164,8 +187,11 @@ test("a request from before a return is answered and not carried out, and the ne
   const old = kit.frame({ freeze: true });
   await of.state.revoke().store;
   assert.deepEqual(await of.state.letBackIn([id(1), id(2)]), { ok: true });
-  const tab = kit.tab(1), before = of.dump(), epoch = of.state.epoch;
+  const tab = kit.tab(1), epoch = of.state.epoch;
   assert.equal(tab.last("account")!.epoch, epoch);
+  // It is back and has to sign in before it can ask.
+  await kit.prove(tab);
+  const before = of.dump();
   for (let i = 1; i <= 3; i++) {
     tab.send(old);
     await turn();
@@ -297,6 +323,8 @@ test("work is frozen each time that it is asked for anew, and said to be only wh
     if (!of.state.open) assert.deepEqual(await of.state.letBackIn([id(1), id(2)]), { ok: true });
     start();
     const tab = kit.tab(1);
+    // Let back in, it has to sign in first.
+    if (tab.last("account")!.state === "locked") await kit.prove(tab);
     await kit.ask(tab, { freeze: true, request: again });
     assert.deepEqual([results(tab), frozen()], [[result(again, true, true)], true]);
     await of.idle();
