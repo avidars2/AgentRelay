@@ -140,8 +140,10 @@ every chat holding either role and outlasts any working session.
 _Avoid_: Route, limit between roles, per-chat permission
 
 **Working session**:
-A bounded period that the operator starts for a chat, with its role,
-permission tier and end. The chat and its outstanding work can outlive it.
+A period that the operator starts for a chat, with its role, permission
+tier and end. It is bounded unless the operator chooses otherwise: for a
+chat on this computer or on one of his own computers he can start it
+without an end. The chat and its outstanding work can outlive it.
 _Avoid_: Session, conversation lifetime, subscription window
 
 **Join**:

@@ -28,6 +28,14 @@ export class SessionTasks extends TaskService {
     }
   }
 
+  // Tier C on a working session without an end needs a confirmation that this input has
+  // no place for. The operator gives it on the page.
+  private checkTier(input: object) {
+    if (!("tier" in input && input.tier === "C" && "session" in input && typeof input.session === "string")) return;
+    const grant = this.store.prepare("SELECT expires FROM task_grants WHERE session=?").get(input.session);
+    if (grant?.expires === null) throw new Denied("confirm_on_page");
+  }
+
   override request(key: string, input: unknown): Record<string, unknown> {
     const op = opOf(input);
     if (op === "usage") return this.sessions.reportUsage(key, input);
@@ -46,6 +54,7 @@ export class SessionTasks extends TaskService {
       if (typeof fingerprint !== "string" || !this.sessions.isConnected(fingerprint)) throw new Denied("not_connected");
       result = this.batch(tx => this.sessions.grant(tx, { ...request, fingerprint }));
     } else {
+      if (op === "tier") this.checkTier(input as object);
       result = super.operator(input);
     }
     if (!reads.includes(op)) {

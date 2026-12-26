@@ -14,6 +14,7 @@ import { createDeviceProvider, removalStore, type CredentialStore, type DeviceLo
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider, type Barrier, type Route } from "./messages/index.js";
+import { placeOf, type PlaceOf } from "./sessions/no-end.js";
 import { createStateProvider, type SessionFacts } from "./state/index.js";
 import { createTextLinks } from "./text-links.js";
 import { createMachineChats, type MachineChats } from "./text/chats.js";
@@ -95,10 +96,12 @@ export async function assemble(options: AssemblyOptions) {
     // The private socket comes first. Whoever holds it owns the store.
     let self: string | null = null;
     let proven = (_machine: string) => false;
+    // Nobody can start a session before these are set.
+    let place: PlaceOf = () => "unknown";
     let channel: ReturnType<typeof createTextChannel> | undefined;
     let calls: ReturnType<typeof createClientCalls> | undefined;
     const service = await serveTasks(stateDirectory, {
-      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id),
+      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id), placeOf: (asked, machine) => place(asked, machine),
       // A guest that comes before everything is ready tries again.
       text: { receive: (client, frame) => channel ? channel.receive(client, frame) : client.end(), left: client => channel?.left(client) }
     }).catch(error => {
@@ -119,7 +122,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(() => devices.close());
     self = devices.list().find(machine => machine.host)!.id;
     proven = devices.proven.bind(devices);
-    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)),
+    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, [...new Set([...chats.sessionsOf(machine), ...sessions.withoutEndOn(machine)])]),
       (...approval) => own.approved(...approval));
     await devices.start();
 
@@ -168,7 +171,7 @@ export async function assemble(options: AssemblyOptions) {
     // above holds for them, and those of their own machine hold too.
     const own = createOwnComputers({
       db, devices, tasks, sessions: sessions.mirrored, rules, clock, timers,
-      isOwnChat: session => kinds.of(session) === "client", joinedAs: key => calls?.shown().get(key)?.name, adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine),
+      isOwnChat: session => kinds.of(session) === "client", joinedAs: key => calls?.shown().get(key)?.name, adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine), withoutEndOn: sessions.withoutEndOn,
       chatOf: session => chats.chatOf(session), dropped: sessions.dropRevoked, changed: sessions.changed
     });
     const ownTasks = createOwnTasks({
@@ -188,6 +191,13 @@ export async function assemble(options: AssemblyOptions) {
       // Of a computer that is not paired any more nothing is kept.
       own.sync();
     }
+    // A client has no kind before its session. One of another machine that is no chat there
+    // is a guest, and one of this computer is known once it has said hello, which no guest can.
+    place = (asked, machine) => placeOf("agent" in asked ? kinds.of(asked.agent) : asked.remoteChat ? "remote"
+      : machine !== self ? "guest" : calls?.shown().has(asked.key) ? "client" : null, machine, self, own.agreed);
+    // The stored mark counts here and not agreed(): without pairing no mark counts, and the
+    // session still belongs to a computer of the operator. It can do nothing meanwhile.
+    sessions.endStrays(tasks, machine => machine === self || devices.marked(machine), (machine, session) => { own.leave(machine, [session]); });
     const clients = createClientTransport({ stopOf, barrierOf: route => standingOf(route) ?? chats.arrival(route) });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
@@ -256,7 +266,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      wakes, own, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      noEnd: sessions.noEnd, wakes, own, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
@@ -266,7 +276,9 @@ export async function assemble(options: AssemblyOptions) {
 
     function attachText(agent: string, send: (packet: object) => boolean, closed?: () => void) {
       // Asked first, so an agent without a session is refused as before.
-      if (isActive(agent) && !kinds.settle(agent, "guest")) throw Error("This agent takes text as a client");
+      // No guest has a session without an end, so this one began as a client.
+      const session = endOf.get(agent, clock());
+      if (session && (session.expires === null || !kinds.settle(agent, "guest"))) throw Error("This agent takes text as a client");
       const link = text.attach(agent, send, closed);
       // The agent can get text now, before its guest has said a word.
       state.invalidate();

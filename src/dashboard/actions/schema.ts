@@ -14,7 +14,9 @@ const label = z.string().trim().min(1).max(80).nullable();
 const version = z.int().positive();
 const tier = z.enum(["A", "B", "C"]);
 const role = z.enum(roles);
-const duration = z.literal(sessionPresets);
+// null is said on purpose. A missing length is refused.
+const duration = z.literal([...sessionPresets, null]);
+const noEndConfirmed = z.literal(true).optional();
 const distinct = (items: string[]) => new Set(items).size === items.length;
 const keys = z.array(key).max(8).refine(distinct);
 const task = { taskId: key, taskVersion: version };
@@ -60,16 +62,16 @@ const schema = z.discriminatedUnion("kind", [
   intent("handoff", { target: key, evidence: note, ...task }),
   intent("retire", { outcome: z.enum(["failed", "superseded"]), evidence: note, ...task }),
   intent("grant", { clientId: token, name: z.string().trim().min(1).max(40), role, tier,
-    confirmed: z.boolean(), durationMs: duration, ...policy,
+    confirmed: z.boolean(), durationMs: duration, noEndConfirmed, ...policy,
     wake: z.strictObject({ enabled: z.boolean(), perHour }).optional(), keepHere: z.boolean().optional() }),
   intent("role", { agentId: key, role, primary: z.boolean(), ...policy }),
   intent("replace", { agentId: key, replacementId: key, evidence: note, ...policy,
     tasks: z.array(z.strictObject(task)).max(50)
       .refine(items => distinct(items.map(item => item.taskId))) }),
-  intent("tier", { agentId: key, tier, confirmed: z.boolean(), ...policy }),
+  intent("tier", { agentId: key, tier, confirmed: z.boolean(), noEndConfirmed, ...policy }),
   intent("route", { from: role, to: role, tier: tier.nullable(), ...policy }),
   intent("pause", { agentId: key, paused: z.boolean(), ...policy }),
-  intent("session", { agentId: key, confirmed: z.boolean(), durationMs: duration, ...policy }),
+  intent("session", { agentId: key, confirmed: z.boolean(), durationMs: duration, noEndConfirmed, ...policy }),
   intent("revoke", { agentId: key, ...policy }),
   intent("wake", { agentId: key, enabled: z.boolean(), perHour, ...policy }),
   intent("wake_all", { enabled: z.boolean(), ...policy }),

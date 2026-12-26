@@ -1,6 +1,7 @@
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import type { End } from "../../../dashboard/src/shared/session-end.js";
 import type { OperatorConsole } from "../../task-service.js";
+import { checkTierC } from "../sessions/no-end.js";
 import type { Committed } from "./ledger.js";
 import type { TaskBar } from "./own.js";
 import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
@@ -34,6 +35,7 @@ export function tier({ tx }: Step, intent: Body<"tier">): Committed {
     need(tx.session(intent.agentId), "unknown_target", "That agent has no working session in this workspace.");
     refuse("confirmation_required", "Confirm that this agent may work with few questions.");
   }
+  if (intent.tier === "C") checkTierC(intent.tier, tx.session(intent.agentId)?.expires === null, intent);
   const result = command(tx, { op: "tier", session: intent.agentId, tier: intent.tier });
   return { target: intent.agentId, result: policyOf(result),
     summary: `The agent now works at tier ${intent.tier}.${result.raised ? stillAsks : ""} Earlier approvals must be given again.` };

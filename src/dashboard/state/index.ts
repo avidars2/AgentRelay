@@ -58,6 +58,7 @@ export type StateOptions = {
   wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
   // The role prompts of now, and their bounds.
   rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
+  noEnd?(): NonNullable<WorkspaceView["noEnd"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -135,6 +136,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
+      ...options.noEnd && { noEnd: options.noEnd() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);

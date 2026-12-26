@@ -114,19 +114,20 @@ export function workspace(t: TestContext, collaborators: Collaborators = {}) {
 export function sessionDouble(db: () => DatabaseSync, clients: Record<string, string>) {
   const paused = new Set<string>();
   const control = { paused, machines: {} as Record<string, string[]>,
-    fault: null as "crash" | "higher tier" | "too long" | "ignores pause" | null };
+    fault: null as "crash" | "higher tier" | "too long" | "ignores pause" | "no end" | null };
   const sessions: NonNullable<ActionOptions["sessions"]> = {
     start(tx, { clientId, role, tier, durationMs }) {
       const fingerprint = clients[clientId];
       if (!fingerprint) throw new Refusal("unknown_target", "That client is not waiting any more.");
-      const session = String(tx.run({ op: "grant", fingerprint, role, ttlMs: Math.min(durationMs, 7_200_000),
+      const session = String(tx.run({ op: "grant", fingerprint, role, ttlMs: Math.min(durationMs ?? 7_200_000, 7_200_000),
         tier: control.fault === "higher tier" ? "C" : tier }).session);
+      if (control.fault === "no end") db().prepare("UPDATE task_grants SET expires=NULL WHERE session=?").run(session);
       if (control.fault === "crash") throw Error("lost the client");
       return session;
     },
     extend(tx, agentId, durationMs) {
       const extra = control.fault === "too long" ? 60_000 : 0;
-      db().prepare("UPDATE task_grants SET expires=? WHERE session=?").run(tx.now + durationMs + extra, agentId);
+      db().prepare("UPDATE task_grants SET expires=? WHERE session=?").run(control.fault === "no end" ? null : tx.now + (durationMs ?? 0) + extra, agentId);
       if (control.fault === "higher tier") tx.run({ op: "tier", session: agentId, tier: "C" });
     },
     pause(_tx, agentId, on) {

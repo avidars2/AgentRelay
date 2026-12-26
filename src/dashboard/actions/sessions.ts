@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readsAsOperator, type Role, type Tier } from "../../../dashboard/src/contracts.js";
 import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { OperatorConsole } from "../../task-service.js";
+import { checkTierC } from "../sessions/no-end.js";
 import { activeSessions } from "./authority.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, need } from "./refusal.js";
@@ -17,11 +18,12 @@ export interface WorkingSessions {
   // one through tx first, so that work it left running becomes unknown. A
   // grant alone replaces the ended session without settling its work.
   start(tx: OperatorConsole, request: {
-    clientId: string; name: string; role: Role; tier: Tier; durationMs: number;
+    clientId: string; name: string; role: Role; tier: Tier; durationMs: number | null;
   }): string;
-  // Sets the end to now plus the duration, also for an ended session. Keeps
+  // Sets the end to now plus the duration, also for an ended session. null takes the
+  // end away. Both methods refuse that for a chat that may not have it. Keeps
   // the agent id, role, tier and work. Tier C was confirmed before this call.
-  extend(tx: OperatorConsole, agentId: string, durationMs: number): void;
+  extend(tx: OperatorConsole, agentId: string, durationMs: number | null): void;
   // A paused agent takes no new work. It can still report.
   pause(tx: OperatorConsole, agentId: string, paused: boolean): void;
   // False while the agent is paused or its reported usage is used up. Pass the
@@ -40,10 +42,12 @@ export const noSessions = "Working-session controls are not connected to this wo
 
 // The collaborator decides how. This checks that the service ended up with
 // exactly the authority that the operator confirmed, and not more.
-function confirmSession(tx: OperatorConsole, agentId: string, durationMs: number) {
+function confirmSession(tx: OperatorConsole, agentId: string, durationMs: number | null) {
   const session = activeSessions(tx).find(item => item.session === agentId);
-  // Compared as null too: no end is never the answer to a length, nor a time to no end.
-  if (!session || session.expires === null || session.expires > tx.now + durationMs) throw Error("Session does not match the request");
+  // Asked both ways: no end is never the answer to a length, nor a time to no end.
+  const right = session && (durationMs === null || session.expires === null ? durationMs === session.expires
+    : session.expires <= tx.now + durationMs);
+  if (!right) throw Error("Session does not match the request");
   return session;
 }
 
@@ -69,6 +73,7 @@ export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSess
   need(!readsAsOperator(name), "invalid", "Choose another name. This one could be read as you, the operator.");
   need(tier !== "C" || intent.confirmed, "confirmation_required",
     "Confirm that this agent may work with few questions.");
+  checkTierC(tier, durationMs === null, intent);
   const from = tx.holder(role);
   const before = stored(db);
   const agentId = sessions.start(tx, { clientId, name, role, tier, durationMs });
@@ -78,7 +83,7 @@ export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSess
   return {
     target: agentId, ...(session.primary ? { primary: { role, from, to: agentId } } : {}),
     result: { policyVersion: tx.policy().version, role, tier, primary: session.primary, expires: session.expires },
-    summary: `Started a working session as ${session.primary ? "primary " : ""}${role}, tier ${tier}.`
+    summary: `Started a working session as ${session.primary ? "primary " : ""}${role}, tier ${tier}.${durationMs === null ? " It has no end." : ""}`
   };
 }
 
@@ -89,11 +94,13 @@ export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingS
   // An ended session gave its authority back. Tier C returns only when asked for.
   need(held.tier !== "C" || runs(held.expires, tx.now) || intent.confirmed, "confirmation_required",
     "This working session has ended. Confirm that the agent may work with few questions again.");
+  // Also when it had none before: he confirms what holds from now on.
+  checkTierC(held.tier, intent.durationMs === null, intent);
   sessions.extend(tx, intent.agentId, intent.durationMs);
   const { expires, role, tier } = confirmSession(tx, intent.agentId, intent.durationMs);
   if (role !== held.role || tier !== held.tier) throw Error("Session does not match the request");
   return { target: intent.agentId, result: { policyVersion: tx.policy().version, expires, tier },
-    summary: "Set a new end for the working session. The agent keeps its work." };
+    summary: `${expires === null ? "The working session has no end now." : "Set a new end for the working session."} The agent keeps its work.` };
 }
 
 export function pause({ tx }: Step, intent: Body<"pause">, sessions: WorkingSessions): Committed {

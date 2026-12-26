@@ -79,7 +79,7 @@ const plain = (name: string) => name.trim().toLowerCase();
 const lower = (a: Tier, b: Tier): Tier => a < b ? a : b;
 const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
 
-export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
+export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, withoutEndOn, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
   db: DatabaseSync;
   devices: Pick<DeviceService, "list" | "proven" | "mark" | "marked" | "unmark" | "note" | "send">;
   tasks: Pick<TaskService, "batch" | "openOf">;
@@ -87,6 +87,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   rules: Pick<TextRules, "grantOf" | "grantOfKey">;
   // The sessions of the chats of a machine here, whoever started them.
   sessionsOf(machine: string): string[];
+  // Every session without an end there, also one whose chat is not known after a crash.
+  withoutEndOn(machine: string): string[];
   // The chat of another machine that has this session, whoever started it.
   chatOf(session: string): { machine: string; chat: string } | null;
   // Whether this session is of a chat that joined on this computer.
@@ -410,7 +412,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // Ends what the mark gave to that computer, and the mark itself.
   function end(machine: string) {
     stored(tx => {
-      const ids = sessionsOf(machine);
+      const ids = [...new Set([...sessionsOf(machine), ...withoutEndOn(machine)])];
       for (const session of ids) setAside(machine, session);
       for (const session of ids) tx.run({ op: "revoke", session });
       forgetChats.run(machine);

@@ -13,14 +13,10 @@ import { createTextLinks } from "../src/dashboard/text-links.js";
 import { createTextRules } from "../src/dashboard/text/rules.js";
 import { Authority, openEnds } from "../src/task-authority.js";
 import { TaskService } from "../src/task-service.js";
-import type { Outcome } from "../dashboard/src/contracts.js";
-import { confirmed } from "./ar4-actions-fixture.js";
+import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, live, minute } from "./ar4-sessions-fixture.js";
 
 const now = 1_000_000;
-function denied(outcome: Outcome, code: string) {
-  assert.equal(outcome.status === "denied" && outcome.code, code, JSON.stringify(outcome));
-}
 const key = (letter: string) => letter.repeat(32);
 const rowsOf = (db: DatabaseSync) => db.prepare("SELECT rowid AS at, * FROM task_grants ORDER BY rowid").all().map(row => ({ ...row }));
 const schemaOf = (db: DatabaseSync) => db.prepare("PRAGMA schema_version").get()!.schema_version;
@@ -170,7 +166,7 @@ test("through the real socket: it works on for years and over a restart, while t
   const other = await f.peer();
   const otherId = await f.start(other, "reviewer");
   const id = await f.running(builder);
-  denied(await f.submit(f.intent(builder.fingerprint, "builder")), "conflict");
+  refused(await f.submit(f.intent(builder.fingerprint, "builder")), "conflict");
   assert.equal(f.grantOf(builderId)!.expires, null);
   f.advance(20 * 365 * 24 * hour);
   assert.equal((await other.call({ op: "status" })).error, "unpaired");
@@ -199,7 +195,7 @@ test("no query and no comparison reads the end of a grant without the helpers", 
   // The sign-in of the page, the first relay and the life of one message have ends of their own.
   const apart = /src\/(relay|store)\.ts$|dashboard\/host\/|messages\/(coordination|transport|provider)\.ts$|shared\/session-end\.ts$|dashboard\/src\/live\//;
   // Read by hand: a time that is a number there in any case, or a NULL that must not match.
-  const known = ["session.expires === null || session.expires > tx.now + durationMs", "WHERE expires>0", "Number(row.expires) }))",
+  const known = ["session.expires <= tx.now + durationMs", "WHERE expires>0", "Number(row.expires) }))",
     'at: agent.session?.expires ?? null'];
   const wrong = [...files("src"), ...files("dashboard/src")].filter(file => !apart.test(file.replaceAll("\\", "/"))).flatMap(file =>
     readFileSync(file, "utf8").split("\n").flatMap((line, at) =>
