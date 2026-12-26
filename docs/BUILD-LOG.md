@@ -1018,7 +1018,7 @@ only a message of the primary orchestrator was work to do for its reader.
   work, the prompts of the builder and the reviewer have to say so too.
 - **The default role prompts.** A builder or a reviewer that gets work from two orchestrators that conflicts follows the primary
   one, tells both and does not do both. The primary orchestrator declines what goes against its plan or the operator's word. Work
-  counts only from an orchestrator of this workspace. The owner has not read the new words yet.
+  counts only from an orchestrator of this workspace. The owner allowed the new words into main on the same day.
 - **An orchestrator that was replaced still directs,** as a supporting one, until it is paused, revoked or gets another role, or
   its working session ends. The dialogs of the page that replace the primary orchestrator say so.
 - **A computer marked as the operator's own.** An orchestrator there has a working session here as a supporting one by
