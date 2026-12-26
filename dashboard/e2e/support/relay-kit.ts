@@ -66,7 +66,7 @@ export async function serveRelay() {
   const log: RemoteEvent[] = [];
   const remote = createRemote({
     relay: `ws://${name}`, roomKey, serviceKey, knocks: [], clocks: steady, timers, log: event => { log.push(event); },
-    takesDoor(take) { door = take({ mayAct: () => true, history: true }); },
+    takesDoor(take) { door = take({ mayAct: () => true, why: () => null, sent: { view: view => view, page: page => page, answer: outcome => outcome, search: true }, history: true }); },
     arrived(line, { browser, key }) {
       const session = door.begin({ id: `${browser}-${pages.length}`, expires: Date.now() + hourMs });
       const connection = session && door.open({ get waiting() { return line.waiting; }, send: text => line.send(text), close: () => line.finish(), cut: () => line.cut() }, session);

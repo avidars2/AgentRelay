@@ -26,6 +26,7 @@ import type { Arrival, Line, Page, RemoteOptions, RemoteSeams } from "../src/das
 import { closeCodes, type FromService } from "../relay/src/wire.js";
 import { twoClocks, webCrypto } from "./ar11-ends-kit.js";
 import { createDoors, createRig, exchangeKey, publicOf, room, serviceSeed, turn, type Browser, type Link } from "./ar11-link-kit.js";
+import { plainDoor } from "./ar11-remote-plain.js";
 
 export const second = 1_000, minute = 60 * second, hour = 60 * minute;
 
@@ -166,7 +167,7 @@ export function createService(given: ServiceOptions = {}) {
   const rig = createRig({
     ...given.people && { people: given.people }, connect: false, seams: given.seams,
     options: {
-      takesDoor(take) { door = take({ mayAct: given.mayAct ?? (() => true), history: true }); },
+      takesDoor(take) { door = take({ mayAct: given.mayAct ?? (() => true), ...plainDoor, history: true }); },
       arrived: given.owner ?? ((line, { browser }) => {
         const channel = { get waiting() { return line.waiting; }, send: (text: string) => line.send(text), close: () => line.finish(), cut: () => line.cut() };
         const old = sessions.get(browser);

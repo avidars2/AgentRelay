@@ -27,7 +27,7 @@ type At<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? T[K]
 export type Sent<T> = { readonly [K in Keys<T>]-?: Rule<At<T, K>> };
 
 // The view of a remote browser is smaller than that of the machine in three ways. Each has one place:
-// paths and hide here, and asksSearch in src/dashboard/host/requests.ts.
+// paths, hide and the search of remoteSent, all in this file.
 // Every field of the contract that holds full paths.
 const paths = { folder: "last name", wakeProgram: "leave out", codex: "leave out", runsFrom: "leave out" } as const;
 // Every text that is not an id goes through this.
@@ -117,7 +117,9 @@ export type AnyRule = string | { readonly each: AnyRule } | { readonly fields: {
 
 // A path that the view had to cut has lost its last name.
 const cutPath = /… \[\d+ more characters are not shown\]$/;
-const lastName = (path: string) => cutPath.test(path) ? null
+// The usual home folders, in which the last name is the one of the person.
+const homeFolder = /^(?:[a-z]:)?[\\/]+(?:users|home)[\\/]+[^\\/]+[\\/]*$/i;
+const lastName = (path: string) => cutPath.test(path) || homeFolder.test(path) ? null
   // Masked before as well, because a slash can be a part of a token.
   : hide(hide(path).split(/[\\/]/).filter(Boolean).at(-1) ?? "") || null;
 
@@ -174,5 +176,5 @@ export const forRemote = (view: WorkspaceView): WorkspaceView =>
 export const pageForRemote = (page: HistoryPage): HistoryPage =>
   ({ entries: page.entries.map(entry => copy(entry, { fields: sentEntry }) as HistoryEntry), next: page.next });
 export const answerForRemote = (outcome: Outcome): Outcome => copy(outcome, { fields: sentOutcome }) as Outcome;
-// All three together, so that a door cannot be given only two of them.
-export const remoteSent = { view: forRemote, page: pageForRemote, answer: answerForRemote };
+// All of it together, so that a door cannot be given only a part.
+export const remoteSent = { view: forRemote, page: pageForRemote, answer: answerForRemote, search: false };

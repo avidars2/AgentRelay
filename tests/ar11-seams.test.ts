@@ -16,6 +16,7 @@ import type { Session } from "../src/dashboard/host/sessions.js";
 import { confirmed, workspace } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { actionDouble, call, fakeTime, json, openTab, place, signIn, start, stateDouble, tab, turn } from "./ar4-host-support.js";
+import { plainDoor } from "./ar11-remote-plain.js";
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -32,7 +33,7 @@ function service(options: Partial<DoorOptions> = {}, atHome: MayAct = () => true
   provider.submit = (input, origin) => { origins.push(origin); return submit(input, origin); };
   const access = createAccess({ state: state.provider, actions: provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
   const local = access.local(atHome);
-  const relay = access.relay({ mayAct: () => true, history: true, ...options });
+  const relay = access.relay({ mayAct: () => true, ...plainDoor, history: true, ...options });
   const begin = (id: string, ms = hour) => {
     const session = relay.begin({ id, expires: time.clock() + ms });
     assert.ok(session, id);
@@ -444,7 +445,7 @@ test("one timer waits in parts for an end that is further away than a timer can 
 
 test("the relay has places of its own: four tabs for a session, and all of them full take none from the local page", async t => {
   let door!: RelayDoor;
-  const { host, time } = await start(t, { createRemote: take => { door = take({ mayAct: () => false }); } });
+  const { host, time } = await start(t, { createRemote: take => { door = take({ mayAct: () => false, ...plainDoor }); } });
   const page = await signIn(host);
   const expires = time.clock() + hour;
   assert.ok(defaults.relaySessions * defaults.relaySessionClients <= defaults.maxClients);
@@ -466,7 +467,7 @@ test("a remote transport that cannot be created ends the start and leaves no loc
   const state = stateDouble(time.clock);
   const options = { state: state.provider, actions: actionDouble(state).provider, clock: time.clock, steady: time.steady, timers: time.timers, ...place(t) };
   await assert.rejects(createHost({ ...options, createRemote: take => {
-    take({ mayAct: () => false }).begin({ id: "phone", expires: time.clock() + hour });
+    take({ mayAct: () => false, ...plainDoor }).begin({ id: "phone", expires: time.clock() + hour });
     throw Error("no relay");
   } }), /no relay/);
   assert.deepEqual([state.listeners, time.pending], [0, 0]);

@@ -24,6 +24,8 @@ export type RemoteSent = {
   view(view: WorkspaceView): WorkspaceView;
   page(page: HistoryPage): HistoryPage;
   answer(outcome: Outcome): Outcome;
+  // Whether the history may be searched. Only true allows it, and never where a text is masked.
+  search: boolean;
 };
 
 const historyQuery = z.strictObject({
@@ -157,7 +159,7 @@ export function createRequests(options: {
         if (fields.has(name)) valid = false;
         fields.set(name, value);
       }
-      if (sent && asksSearch(fields)) return { status: 403, body: { error: "search" } };
+      if (sent && sent.search !== true && asksSearch(fields)) return { status: 403, body: { error: "search" } };
       const parsed = historyQuery.safeParse(Object.fromEntries(fields));
       if (!valid || !parsed.success) return { status: 400, body: { error: "query" } };
       const page = state.history(parsed.data);

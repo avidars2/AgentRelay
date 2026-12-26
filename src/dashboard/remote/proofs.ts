@@ -144,11 +144,14 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       return need ? { move, need } : { move: null, need: "machine" };
     } catch { return { move: null, need: "machine" }; }
   }
+  // Whether an approval names a task that is not there. It is only for the machine, but nothing
+  // of it is hidden, so that reason would be wrong.
+  const noTask = (intent: Intent) => { try { return "taskId" in intent && intent.taskId !== null && facts().taskOf(intent.taskId) === null; } catch { return true; } };
   const needOf = (intent: Intent) => judge(intent).need;
   // What a signed-in page hears of it. It decides nothing.
   function told(intent: Intent): string | null {
     const { move } = judge(intent);
-    return move && intent.operationId.startsWith("relay:") ? remoteRefusalOf(move) : null;
+    return move && intent.operationId.startsWith("relay:") && !(move === "approve_hidden" && noTask(intent)) ? remoteRefusalOf(move) : null;
   }
   // Whether a rule or the task is another one than in the moment of prove_begin.
   function isOther(intent: Intent, kept: number): boolean {
@@ -238,6 +241,8 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       const sent = proveFrame.safeParse(frame);
       if (!request || !sent.success) return refuse("form");
       const { data } = sent, { stands, still, moved, wanted, ref } = request;
+      // For whoever is signed in and names the open request. It is asked before the proof is checked,
+      // so a wrong one hears it too. It tells only what the view shows.
       const other = () => moved() ? changedMeanwhile : null;
       if (data.ref !== ref) return refuse("form");
       if (!still()) return refuse("over", other());
@@ -280,8 +285,8 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
     },
 
     // What the door may tell the page after a no of allows(), in the same turn. Null: nothing
-    // but the general sentence. With a proof that is so for everything but a real one that a
-    // change has overtaken, because the page has to know that asking again helps.
+    // but the general sentence. With a proof that is so for everything but one that was
+    // checked and that a change has overtaken, because the page has to know that asking again helps.
     why(input: object, session: Session, given: Proof | null): string | null {
       try {
         const late = given !== null && overtaken.delete(given);

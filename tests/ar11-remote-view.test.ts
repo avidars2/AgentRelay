@@ -196,6 +196,8 @@ test("every listed text is masked, and a field that nobody listed stays here", (
   assert.equal(text.split(`Use ${maskMark} here`).length - 1, at("masked").length);
   assert.deepEqual([seen.agents[0]!.claims!.folder, seen.clients[0]!.claims!.folder], ["project", "project"]);
   for (const [folder, shown] of [["/", null], ["", null], ["C:\\Users\\somebody\\work\\", "work"], ["work", "work"], [null, null], [`${home}/${secret}`, maskMark],
+    // Here the last name is the one of the person.
+    ["/Users/somebody", null], ["/home/somebody/", null], ["C:\\Users\\somebody", null], ["/Users/somebody/work", "work"], ["/srv/Users/somebody", "somebody"],
     // A slash inside a secret does not make its end a last name.
     [`${home}/${"pass" + "word"}="first-half/second-half"`, maskMark],
     // The view cut it, so its last name is gone and what stands last is a folder on the way.
@@ -365,16 +367,20 @@ test("a door that fails to make the view of a remote browser ends only those pag
   let broken = false;
   const breaks = <T>(make: (value: T) => T) => (value: T) => { if (broken) throw Error("SECRET cause"); return make(value); };
   const access = createAccess({ state: state.provider, actions: actions.provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
-  const local = access.local(() => true), relay = access.relay({ mayAct: () => true, history: true, sent: { view: breaks(remoteSent.view), page: breaks(remoteSent.page), answer: breaks(remoteSent.answer) } });
+  const local = access.local(() => true), relay = access.relay({ mayAct: () => true, why: () => null, history: true, sent: { view: breaks(remoteSent.view), page: breaks(remoteSent.page), answer: breaks(remoteSent.answer), search: false } });
   const session = relay.begin({ id: "phone", expires: time.clock() + hour })!, home = access.exchange(access.mint())!.session;
   const first = follow(relay, session), desk = follow(local, home);
-  actions.answer = async () => ({ status: "confirmed", duplicate: false, version: 1, summary: `Paired ${secret}.` });
-  assert.deepEqual((await first.act("{}")).body, { status: "confirmed", duplicate: false, version: 1, summary: `Paired ${maskMark}.` });
+  const answers: Outcome[] = [{ status: "denied", code: "stale", message: `No ${secret}.` }, { status: "unknown", message: `Lost ${secret}.` },
+    { status: "confirmed", duplicate: false, version: 1, summary: `Paired ${secret}.` }];
+  for (const outcome of answers) {
+    actions.answer = async () => outcome;
+    assert.deepEqual(await first.act("{}"), { status: 200, body: JSON.parse(JSON.stringify(outcome).replace(secret, maskMark)) }, outcome.status);
+  }
   broken = true;
   const answer = await first.act("{}"), page = await first.history("");
   // The action has run, so the page hears that nobody knows.
   assert.deepEqual([answer, page], [{ status: 500, body: { status: "unknown", message: "The service could not confirm the action." } }, { status: 500, body: { error: "internal" } }]);
-  assert.equal(actions.calls.length, 2);
+  assert.equal(actions.calls.length, answers.length + 1);
   state.change({ name: `Studio ${secret}` });
   assert.deepEqual([first.ended, desk.ended, desk.view.name], [["failed"], [], `Studio ${secret}`]);
   const second = follow(relay, session);
@@ -386,6 +392,21 @@ test("a door that fails to make the view of a remote browser ends only those pag
   assert.deepEqual([third.view.name, third.gaps, third.ended], ["Other", 0, []]);
   clean([...first.raw, ...second.raw, ...third.raw], "a frame");
   access.stop();
+});
+
+test("a door of the relay cannot be taken without saying what is sent and what a refusal is told", () => {
+  const time = fakeTime(), state = stateDouble(time.clock), actions = actionDouble(state);
+  const access = createAccess({ state: state.provider, actions: actions.provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
+  const mayAct = () => true, why = () => null;
+  // @ts-expect-error Without what is sent.
+  assert.throws(() => access.relay({ mayAct, why }), /what is sent/);
+  // @ts-expect-error Without what a refusal is told.
+  assert.throws(() => access.relay({ mayAct, sent: remoteSent }), /what is sent/);
+  // Neither has taken the place of the real one.
+  // Only true lets the history be searched.
+  const door = access.relay({ mayAct, why, history: true, sent: { ...remoteSent, search: "yes" as never } }), session = door.begin({ id: "phone", expires: time.clock() + hour })!;
+  assert.equal(remoteSent.search, false);
+  assert.deepEqual([door.history(session, "search=a").status, door.history(session, "").status], [403, 200]);
 });
 
 test("a view that is cut to its size never shows the beginning of a secret", () => {
@@ -430,7 +451,7 @@ test("at the door a view that was cut shows no part of a secret either", async (
   const view = fit({ ...base, tasks }, viewBytes), listeners: Parameters<StateProvider["onDelta"]>[0][] = [];
   const provider: StateProvider = { snapshot: () => view, history: () => ({ entries: [], next: null }), invalidate() {}, close() {}, onDelta: listener => { listeners.push(listener); return () => {}; } };
   const access = createAccess({ state: provider, actions: { capabilities: () => ({}), submit: async () => { throw Error("no"); } }, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
-  const door = access.relay({ mayAct: () => false, sent: remoteSent }), phone = follow(door, door.begin({ id: "phone", expires: time.clock() + hour })!);
+  const door = access.relay({ mayAct: () => false, why: () => null, sent: remoteSent }), phone = follow(door, door.begin({ id: "phone", expires: time.clock() + hour })!);
   assert.deepEqual([phone.ended, phone.view.tasks.length], [[], 200]);
   for (const { instruction } of phone.view.tasks) assert.match(instruction, /^x{900,}( (\[redacted\][ y]*)?)?… \[\d+ more characters are not shown\]$/);
   access.stop();
@@ -492,6 +513,14 @@ test("a refusal names the machine or the proof, and is the same for an agent tha
   assert.deepEqual(await phone.act(far.text({ kind: "freeze", enabled: false })), refusal(remoteProofNeeded));
   assert.equal(remoteProofNeeded, "This needs your passkey or password. This attempt did nothing.");
   assert.deepEqual(await phone.act(far.text({ kind: "deliver", taskId, taskVersion: 1 })), refusal("Only at the machine. Settling this task is not open to a remote browser yet. This attempt did nothing."));
+  // An approval with a hidden text says so. One of a task that is not there has nothing hidden.
+  const secretive = await f.create({ instruction: `Use ${secret}` });
+  for (const [about, told] of [[secretive, refusal(remoteRefusalOf("approve_hidden")!)], ["nobody", refusal()]] as const) {
+    const body = far.text({ kind: "decide", approvalId: "a1", approved: true, note: "x", taskId: about, taskVersion: 1 }), begun = far.begin(body);
+    assert.deepEqual(await phone.act(body), told, about);
+    assert.ok(!begun.ok);
+    assert.deepEqual(begun.send, { type: "refused", ...told }, about);
+  }
   // What cannot be read, and what is no action of a remote browser, tells nothing.
   for (const body of ["{}", '{"kind":"tier"}', far.text({ kind: "tier", agentId: sable, tier: "C", confirmed: true, more: 1 }), far.text({ kind: "tier", agentId: sable, tier: "C", confirmed: true }).replace("relay:", "local:")]) {
     assert.deepEqual(await phone.act(body), refusal(), body);
@@ -552,7 +581,7 @@ test("with a proof, without a sign-in and after a removal the general sentence i
   assert.ok(slowly.ok && again.ok);
   await change();
   f.time.advance(120_001);
-  for (const answer of [await asked(done.action, done.given), refusal()]) assert.deepEqual(answer, refusal());
+  assert.deepEqual(await asked(done.action, done.given), refusal());
   const over = await far.touch(again, text);
   assert.ok(!over.ok);
   assert.deepEqual(over.send, { type: "refused", ...refusal() });
@@ -583,12 +612,12 @@ test("the door passes on a fixed sentence and nothing else, and asks only after 
   assert.deepEqual([isRefusal(sentence), isRefusal(changedMeanwhile), isRefusal(general), isRefusal(null)], [true, true, false, false]);
   const cases: [string, unknown, string][] = [["a sentence", () => sentence, sentence], ["nothing", () => null, general], ["another text", () => `Sable ${secret}`, general], ["more than one", () => `${sentence} Sable`, general],
     ["a throw", () => { throw Error("SECRET cause"); }, general], ["a promise", async () => sentence, general], ["a promise that fails", async () => { throw Error("later"); }, general],
-    ["an object", () => ({ toString: () => sentence }), general], ["a boxed text", () => Object(sentence), general], ["never", () => new Promise(() => {}), general], ["no function", undefined, general], ["a text", sentence, general]];
+    ["an object", () => ({ toString: () => sentence }), general], ["a boxed text", () => Object(sentence), general], ["never", () => new Promise(() => {}), general], ["no function", 5, general], ["a text", sentence, general]];
   for (const [what, why, message] of cases) {
     const time = fakeTime(), state = stateDouble(time.clock), actions = actionDouble(state);
     const access = createAccess({ state: state.provider, actions: actions.provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
     let asked = 0, allowed: unknown = false, ends = false;
-    const door = access.relay({ mayAct: () => { if (ends) door.end(session); return allowed as boolean; }, why: typeof why === "function" ? (...given) => { asked++; return (why as Why)(...given); } : why as Why });
+    const door = access.relay({ mayAct: () => { if (ends) door.end(session); return allowed as boolean; }, why: typeof why === "function" ? (...given) => { asked++; return (why as Why)(...given); } : why as Why, sent: remoteSent });
     const session = door.begin({ id: "phone", expires: time.clock() + hour })!, act = () => door.submit(session, { value: {} }, () => {}, null);
     assert.deepEqual(await act(), refusal(message), what);
     allowed = "true";
@@ -643,7 +672,7 @@ test("after 500 random changes of the real stores the view from deltas is the on
 test("pages that join after changes that no remote page saw follow without a gap, one or two at once", async () => {
   const time = fakeTime(), state = stateDouble(time.clock);
   const access = createAccess({ state: state.provider, actions: actionDouble(state).provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
-  const local = access.local(() => true), relay = access.relay({ mayAct: () => false, history: true, sent: remoteSent });
+  const local = access.local(() => true), relay = access.relay({ mayAct: () => false, why: () => null, history: true, sent: remoteSent });
   const session = relay.begin({ id: "phone", expires: time.clock() + hour })!, desk = follow(local, access.exchange(access.mint())!.session);
   const agent = (name: string, folder = "/work/a") => ({ id: "a", name, claims: { client: "codex", version: null, folder, wake: "none" }, capabilities: {} }) as unknown as Agent;
   let step = 0;

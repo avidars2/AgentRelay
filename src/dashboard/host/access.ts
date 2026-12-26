@@ -15,16 +15,18 @@ export type AccessBounds = {
 export type DoorOptions = {
   // Decides about every action of this transport. There is no default.
   mayAct: MayAct;
-  // What a refused action is told. Absent: the general sentence.
-  why?: Why;
-  // What a remote browser gets, see dashboard/src/shared/remote-view.ts. A history query with a
-  // search is then refused. Absent: the view, the history and the answers as they are.
-  sent?: RemoteSent;
+  // What a refused action is told. Null: the general sentence.
+  why: Why;
+  // What a remote browser gets, see dashboard/src/shared/remote-view.ts. There is no default, or a
+  // door that forgets it would send the view as it is.
+  sent: RemoteSent;
   // Whether history may travel in frames. It belongs to viewing. Off unless it is set.
   history?: boolean;
   // How often a channel proves that it is alive. Absent: never.
   heartbeatMs?: number;
 };
+// The page at this computer gets the view, the history and the answers as they are.
+type LocalOptions = Pick<DoorOptions, "mayAct"> & Partial<DoorOptions>;
 // What one transport can do for its own sessions. A session of another transport
 // gets the answers of one that is over.
 export type Door = {
@@ -82,7 +84,7 @@ export function createAccess(options: {
   const taken = new Set<Transport>();
 
   // One door for each transport. A second one could pass its actions off as those of the first.
-  function door(transport: Transport, options: DoorOptions): Door {
+  function door(transport: Transport, options: LocalOptions): Door {
     const { mayAct, why, sent, heartbeatMs } = options;
     if (heartbeatMs !== undefined && !(Number.isInteger(heartbeatMs) && heartbeatMs > 0 && heartbeatMs <= longestWait)) {
       throw Error("The heartbeat must be a whole number of milliseconds above 0.");
@@ -120,6 +122,7 @@ export function createAccess(options: {
     // The door of the page at this computer.
     local: (mayAct: MayAct) => door("local", { mayAct }),
     relay(options: DoorOptions): RelayDoor {
+      if (!options.sent || !options.why) throw Error("A door of the relay has to say what is sent and what a refusal is told.");
       return {
         ...door("relay", options),
         begin(wanted) {

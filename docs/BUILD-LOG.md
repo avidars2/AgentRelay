@@ -1913,3 +1913,31 @@ Not run: a browser, a real passkey, the browser checks, Windows, and the remote 
 program, because nothing joins them yet.
 
 Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 2: the fixes after the review
+
+Scope: the security review of `25d222a` and a second reading by another model, on the same branch, after
+`epic/ar11` with the enrolment and the attack kit was merged into it.
+
+- A door of the relay cannot be taken any more without saying what is sent and what a refusal is told. The
+  compiler asks for both, and so does the door. Until now a door without them sent the view of the machine.
+- What is sent also says whether the history may be searched. For a remote browser it says no, and only a
+  plain yes allows it.
+- An approval of a task that is not there gets the general sentence. Before, it was told that a part of the
+  request is hidden.
+- For the usual home folders no name is shown, because it is the one of the person. A home folder in
+  another place still shows it.
+- The comments and the entry above say when "something changed" needs the real proof and when the number of
+  the open request is enough. The behaviour is the same.
+- New tests: refused and unknown answers are masked at the door, and the four points above.
+
+Checks: both typechecks pass, all 748 `ar11` tests, the full root suite with 1,993 tests and none skipped,
+and all 1,241 unit tests of the dashboard. 93 faults were planted one at a time in copies, two of them for the
+compiler. 90 were caught, and for the other three a second safeguard gives the same result.
+
+Not run: the browser tests, whose kit now also says what its door sends, a real passkey and Windows.
+
+Still open: a folder name from a paired computer is cut at 200 characters before the mask, a text full of
+`eyJ-` makes the mask slow, and the shared list of shapes misses some secrets.
+
+Next permitted step: the merge into `epic/ar11`, then step 3 on top of it.

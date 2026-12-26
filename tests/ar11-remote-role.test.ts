@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { roles, sessionPresets, type IntentBody, type Outcome, type Role, type Tier } from "../dashboard/src/contracts.js";
 import { changedMeanwhile, factsOfView, moveOf, remoteRefusalOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
-import { forRemote } from "../dashboard/src/shared/remote-view.js";
+import { forRemote, remoteSent } from "../dashboard/src/shared/remote-view.js";
 import { isHidden, masked, maskMark, secretShapes } from "../dashboard/src/shared/secret.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess } from "../src/dashboard/host/access.js";
@@ -90,7 +90,7 @@ async function remote(t: TestContext, f: Service, more: Partial<ProofOptions> & 
   const proofs = createProofs({ state: of.state, read: parseIntent, ...role, clock: f.time.clock, steady: f.time.steady, ...more });
   const access = createAccess({ state: f.app.state, actions: f.app.actions, clock: f.time.clock, steady: f.time.steady, timers: f.time.timers, bounds: defaults });
   t.after(() => access.stop());
-  const door = access.relay({ mayAct: proofs.allows, history: true });
+  const door = access.relay({ mayAct: proofs.allows, why: () => null, sent: remoteSent, history: true });
   const session = door.begin({ id: id(1), expires: f.time.clock() + 30 * 24 * hour })!;
   assert.ok(session);
 
