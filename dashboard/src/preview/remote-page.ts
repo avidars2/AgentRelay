@@ -1,6 +1,6 @@
 // The double of a remote page's screens. Every one can be looked at with invented data, and the buttons
 // lead on as in a good run. Nothing here connects, opens a prompt or keeps what is typed.
-import type { EnrolFailure, EnrolStep, RemotePage, RemoteScreen } from "../shared/remote-page";
+import type { EnrolFailure, EnrolStep, RemotePage, RemoteScreen, RevokeState } from "../shared/remote-page";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 const workspace = "The workspace";
@@ -8,6 +8,9 @@ const wrong = "This was not proved. Try again.";
 const groups = ["3f0a", "91c7", "d24e", "7b58", "06ea"];
 const enrol = (now: EnrolStep, back = false): RemoteScreen => ({ at: "enrol", now, back });
 const locked = (more: Partial<Locked> = {}): Locked => ({ at: "locked", why: "expired", needs: "passkey", unsaved: false, signIn: { step: "ready", message: null }, ...more });
+const asked = Date.UTC(2026, 11, 22, 14, 3), until = asked + 600_000;
+const revoke = (now: RevokeState): RemoteScreen => ({ at: "revoke", now });
+const trying = { freeze: false, until, left: true, kept: true };
 // As a record, so that a new reason cannot be forgotten.
 const failures: Record<EnrolFailure, boolean> = {
   damaged: false, version: false, elsewhere: false, framed: false, too_old: false, tags: false, no_storage: false, unreachable: false, lost: true, late: false,
@@ -50,7 +53,25 @@ export const screens: Readonly<Record<string, RemoteScreen | null>> = {
   "Revoked": { at: "ended", reason: "revoked" },
   "Five wrong passwords": { at: "ended", reason: "locked" },
   "Switched off": { at: "ended", reason: "off" },
-  "Waited too long": { at: "ended", reason: "idle" }
+  "Waited too long": { at: "ended", reason: "idle" },
+  "Revoke all, sent": revoke({ ...trying, step: "sent" }),
+  "Revoke all with a freeze, sent": revoke({ ...trying, step: "sent", freeze: true }),
+  "Revoke all, not confirmed": revoke({ ...trying, step: "unconfirmed" }),
+  "Revoke all with a freeze, not confirmed": revoke({ ...trying, step: "unconfirmed", freeze: true }),
+  "Revoke all, not connected": revoke({ ...trying, step: "unconfirmed", left: false, kept: false }),
+  "Revoke all, never confirmed": revoke({ step: "over", freeze: false, asked }),
+  "Revoke all with a freeze, never confirmed": revoke({ step: "over", freeze: true, asked }),
+  "Revoke all, done": revoke({ step: "done", saved: true, frozen: null }),
+  "Revoke all, done and frozen": revoke({ step: "done", saved: true, frozen: true }),
+  "Revoke all, done and not frozen": revoke({ step: "done", saved: true, frozen: false }),
+  "Revoke all, not saved": revoke({ step: "done", saved: false, frozen: null }),
+  "Revoke all, not saved and not frozen": revoke({ step: "done", saved: false, frozen: false }),
+  "Revoke all, let back in since": revoke({ step: "old", freeze: false }),
+  "Revoke all with a freeze, let back in since": revoke({ step: "old", freeze: true }),
+  "Revoked, no answer": { at: "ended", reason: "revoked", revoke: { freeze: false, until: null } },
+  "Revoked, no answer about the freeze": { at: "ended", reason: "revoked", revoke: { freeze: true, until: null } },
+  "Switched off, revoke not confirmed": { at: "ended", reason: "off", revoke: { freeze: false, until } },
+  "Removed, revoke not confirmed": { at: "ended", reason: "removed", revoke: { freeze: true, until } }
 };
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z_]+/g, "-");
 
@@ -75,6 +96,7 @@ export function previewPage(wanted: string): RemotePage {
     },
     signIn: { open() {}, touch: to(workspace), close() {} },
     signOut: async () => { show("Signed out"); return null; },
+    revoke: { ask(freeze) { show(freeze ? "Revoke all with a freeze, sent" : "Revoke all, sent"); return true; }, forget: to("Sign-in ended"), leave: to("Sign-in ended") },
     reconnect: to("Sign in"),
     double: { names, get name() { return name; }, show }
   };

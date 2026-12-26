@@ -3084,3 +3084,30 @@ connection and ends with the next account, and that the sign-in also runs out wh
 the typecheck of the dashboard, 1,524 of 1,524 of its unit tests and 132 of 132 of the small run. Six more planted faults were each caught.
 
 Next permitted step: the merge into `epic/ar11`, after step 5c, because two texts send the operator to "Let back in".
+
+## 2026-12-26 · AR11.4 step 6e: "Revoke all" on the remote page
+
+Scope: a remote browser can end all remote access, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49). The service has
+had its side since step 4b, and nothing changed there.
+
+- "Revoke all" is in the menu "This browser" and on the page of the sign-in, so also after a sign-out and without a proof. It always
+  asks first, also whether to freeze all work. The button that does it never has the focus when the question opens.
+- **Only the sealed answer of the service is "Done".** It has to name the request, come on the connection on which that was said, and
+  have exactly the right form. A goodbye, a closed connection or a time that is over never says it. The page then clears the view.
+- `dashboard/src/live/remote/revoke.ts` keeps the request and sends it again on each new connection for ten minutes, also after a
+  reload. It is in the local storage: a random id, the epoch, the freeze, the time and the workspace. None of them is a secret.
+- A sealed goodbye `revoked` or `locked` without the answer stops it. The page says that access has ended, and with a freeze that
+  nobody here knows whether work is frozen. `off`, `removed` and `idle` do not stop it.
+- After ten minutes the request is gone and the page says "Not confirmed". A new one needs the question again. The design wanted "Send
+  it now?" for the old one. The orchestrator ruled that an entry older than ten minutes is dropped.
+- When access was let back in since, the service refuses the old request by its epoch, and the page says that it did nothing.
+- One line in `source.ts` lets the two answers through to their reader.
+
+No expectation of an older test changed.
+
+Not run: a real service behind a real relay with this page, Safari, a phone and a screen reader.
+
+What stays open: between a goodbye and the next connection the page says "You are signed out" or "Reconnecting" and has no "Revoke all".
+Part 5's slice 6 adds it there. A relay can hold back every request, and then only the machine helps.
+
+Next permitted step: the review of this step.

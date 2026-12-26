@@ -2,24 +2,27 @@
 // in, or access has ended. It never shows workspace data. The link, the password and the fingerprint
 // stand only where the operator needs them, and go with their screen.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { OverlayRoot } from "../components/overlay";
 import { Button, Field } from "../components/ui";
-import type { EnrolStep, RemotePage, RemoteScreen } from "../shared/remote-page";
+import type { EnrolStep, RemotePage, RemoteScreen, RevokeState } from "../shared/remote-page";
 import type { Gone } from "./gate";
 import { reloadPage } from "./reload";
-import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, signOutUnsaved, type Words } from "./remote-words";
+import { RevokeAll } from "./remote-revoke";
+import { endedWords, enrolWords, failures, linkDropped, linkHint, lockedWords, maybeReplaced, notAddedText, notAddedTitle, revokeText, revokeWords, signOutUnsaved, unansweredText, type Words } from "./remote-words";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 const wait = (reason: string) => ({ available: false as const, reason });
 
 // Another one of these is another screen, and it gets the focus.
 const nameOf = (screen: RemoteScreen) => screen.at === "enrol" ? `${screen.now.step} ${"again" in screen.now && screen.now.again} ${"replaces" in screen.now && screen.now.replaces}`
-  : `${screen.at} ${"why" in screen ? screen.why : screen.reason}`;
+  : `${screen.at} ${"why" in screen ? screen.why : "now" in screen ? screen.now.step : screen.reason}`;
 function wordsOf(screen: RemoteScreen): Words {
   switch (screen.at) {
     case "enrol": return enrolWords(screen.now);
     case "not_added": return { title: notAddedTitle[screen.why], text: [notAddedText[screen.why]] };
     case "locked": return lockedWords(screen);
     case "ended": return endedWords[screen.reason];
+    case "revoke": return revokeWords(screen.now);
   }
 }
 
@@ -35,20 +38,23 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
     if (!first || document.activeElement === document.body) main.current?.focus();
   }, [name]);
   const bad = screen.at === "enrol" && screen.now.step === "failed";
-  return <div className={`${theme} gate`}>
+  return <div className={`${theme} gate`}><OverlayRoot>
     {page.double && <label className="gate-double">Only in the preview, with invented data
       <select value={page.double.name} onChange={event => page.double!.show(event.target.value)}>
         {page.double.names.map(item => <option key={item}>{item}</option>)}</select></label>}
     <main ref={main} tabIndex={-1} className="live-gate remote-gate" aria-labelledby={`${id}title`} aria-describedby={`${id}text`}>
       <h1 id={`${id}title`}>{words.title}</h1>
-      <div id={`${id}text`} role={bad || screen.at === "ended" ? "alert" : undefined}>
+      <div id={`${id}text`} role={bad || screen.at === "ended" || screen.at === "revoke" ? "alert" : undefined}>
         {words.text.map(text => <p key={text}>{text}</p>)}
+        {screen.at === "ended" && screen.revoke && <p>{unansweredText(screen.revoke, screen.reason)}</p>}
         {screen.at !== "enrol" && gone?.texts && <p>Texts that you had not sent are gone.</p>}
         {screen.at !== "enrol" && gone?.actions && <p>An action that you sent had no answer. It may have happened. Check it at the machine.</p>}
       </div>
       {screen.at === "enrol" && screen.dropped && screen.now.step !== "failed" && <p role="alert" className="callout" data-tone="warn">{linkDropped}</p>}
       {screen.at === "enrol" ? <Enrolment key={name} page={page} now={screen.now} back={screen.back} />
-        : screen.at === "locked" ? <SignIn page={page} screen={screen} />
+        : screen.at === "locked" ? <><SignIn page={page} screen={screen} />
+            <div className="gate-actions gate-revoke"><p>{revokeText.offer}</p><RevokeAll page={page} /></div></>
+        : screen.at === "revoke" ? <Revoking page={page} now={screen.now} />
         : screen.at === "not_added" ? <>
             <LinkForm page={page} />
             {screen.why === "unreadable" && <Button onClick={reloadPage}>Reload the page</Button>}</>
@@ -56,6 +62,17 @@ export function RemoteGate({ page, screen, gone, theme }: { page: RemotePage; sc
             {screen.reason === "removed" && <LinkForm page={page} />}
             {endedWords[screen.reason].again && <Button tone="primary" onClick={() => page.reconnect()}>{endedWords[screen.reason].again}</Button>}</>}
     </main>
+  </OverlayRoot></div>;
+}
+
+function Revoking({ page, now }: { page: RemotePage; now: RevokeState }) {
+  const { step } = now;
+  if (step === "sent") return null;
+  return <div className="gate-actions">
+    {step === "unconfirmed" && <Button tone="primary" onClick={() => page.reconnect()}>Try now</Button>}
+    {step === "unconfirmed" && <Button tone="quiet" onClick={page.revoke.forget}>Stop sending it</Button>}
+    {step === "done" && <Button tone="primary" onClick={() => page.reconnect()}>Try again</Button>}
+    {(step === "over" || step === "old") && <Button tone="primary" onClick={page.revoke.leave}>Go on</Button>}
   </div>;
 }
 

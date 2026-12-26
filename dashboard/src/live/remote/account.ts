@@ -13,6 +13,7 @@ import { bytesOf, readRecord } from "./keys.js";
 import { joinMinutes, type MinutesOutside } from "./minutes.js";
 import { fromBrowser as fromTab, joinPage } from "./page.js";
 import { answerOf, challengeOf, credentialBytes, isBrowserId, promptFor, textOf, type Attempts } from "./proof.js";
+import { openRevoke, type RevokeOutside } from "./revoke.js";
 import { openRemote, remoteText, remoteTiming, type AccountFrame, type AccountLine, type AccountListener, type Outside, type RemoteSource, type RemoteStore } from "./source.js";
 
 export const accountTiming = {
@@ -628,7 +629,7 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
 
 // The source of a remote page with its account and its screens. A dialog proves through it what it shows.
 export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {}, outside: Partial<AccountOutside> = {},
-  enrolling: Partial<EnrolOutside> = {}, minding: Partial<MinutesOutside> = {}): RemoteSource & Pick<Account, "proof"> & { readonly page: RemotePage; readonly cover: Cover } {
+  enrolling: Partial<EnrolOutside> = {}, minding: Partial<MinutesOutside> = {}, revoking: Partial<RevokeOutside> = {}): RemoteSource & Pick<Account, "proof"> & { readonly page: RemotePage; readonly cover: Cover } {
   // Before anything else, because it takes a one-time link out of the address.
   const enrol = openEnrol(enrolling);
   const read = given.record ?? (timers => readRecord(indexedDB, timers));
@@ -636,13 +637,23 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
   const forget = () => { store.clear(); minutes.forget(); };
   const account = openAccount({ browser: () => browser, forget, opened: frame => minutes.opened(frame) }, outside);
   const minutes = joinMinutes({ sendEnd: () => account.endWindow(), send: (...action) => source.covered(...action) }, minding);
+  const time = { ...fromTab(), ...outside.clocks && { clocks: outside.clocks }, ...outside.timers && { timers: outside.timers } };
+  const revoke = openRevoke(() => account.current().epoch, { ...time, storage: () => localStorage, random: bytes => crypto.getRandomValues(bytes), ...revoking });
   let joined: ReturnType<typeof joinPage> | null = null;
   const listener: AccountListener = { ...account.listener, frame(frame, line) {
+    if (frame.type === "revoke_result" || frame.type === "revoke_old") {
+      // The one place at which the page says that access has ended by its own request. The goodbye after it can be held back.
+      if (!revoke.frame(frame, line)) return;
+      forget();
+      joined?.goodbye("revoked");
+      return;
+    }
     // First the account, which ends the connection at a wrong one.
     account.listener.frame(frame, line);
     if (frame.type === "account") {
       minutes.account(frame.window as { until: number; count: number } | null);
       joined?.told(frame.state === "signed_in" ? (frame.expires as number) - (frame.now as number) : null);
+      revoke.account(line);
     }
     // The session is over with this text. The goodbye after it can be held back or get lost.
     if (frame.type === "signed_out") {
@@ -651,25 +662,34 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
     }
   }, goodbye(reason) {
     const next = account.listener.goodbye(reason);
+    revoke.goodbye(reason);
     joined?.goodbye(reason);
     return next;
   } };
   const source = openRemote(store, listener, { ...given, async record(timers) {
     const found = await read(timers);
     browser = typeof found === "string" ? null : found.browser;
-    if (typeof found !== "string") minutes.start(found.workspace);
+    if (typeof found !== "string") {
+      minutes.start(found.workspace);
+      revoke.start(found.workspace);
+    }
     return found;
   } });
   // The first watcher, so the account knows of an end before any screen does.
   source.watchConnection(account.connection);
-  source.watchConnection(next => { minutes.connection(next.state === "online", next.state === "online" || "connected" in next && next.connected === true); });
-  joined = joinPage(source, account, enrol, now => now.state !== "error" ? null
-    : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null, { ...fromTab(), ...outside.clocks && { clocks: outside.clocks }, ...outside.timers && { timers: outside.timers }, forget });
+  source.watchConnection(next => {
+    const connected = next.state === "online" || "connected" in next && next.connected === true;
+    minutes.connection(next.state === "online", connected);
+    if (!connected) revoke.lost();
+  });
+  joined = joinPage(source, account, enrol, revoke, now => now.state !== "error" ? null
+    : now.reason === remoteText.notEnrolled ? "none" : now.reason === remoteText.unreadable ? "unreadable" : now.reason === remoteText.elsewhere ? "elsewhere" : null, { ...time, forget });
   const { page, watchConnection, close } = joined;
   return { ...source, proof: account.proof, cover: minutes.cover, page, watchConnection, signOut: async () => await page.signOut() === null,
     close() {
       close();
       enrol.close();
+      revoke.close();
       minutes.close();
       source.close();
       account.close();

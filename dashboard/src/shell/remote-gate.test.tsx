@@ -96,3 +96,13 @@ test("a pasted link that is not taken leaves the field and is told as dropped", 
   expect(screen.getByRole("alert")).toHaveTextContent("Another link is in use, so this one was dropped.");
   expect(field).toHaveValue("");
 });
+
+test("when the page cannot ask, the question stays open and says that nothing was sent", () => {
+  const { page } = createPreview(location.hash, "?remote&screen=sign-in-ended");
+  render(<RemoteGate page={{ ...page!, revoke: { ...page!.revoke, ask: () => false } }} screen={page!.screen()!} gone={undefined} theme="theme-plain" />);
+  fireEvent.click(screen.getByRole("button", { name: "Revoke all" }));
+  const dialog = screen.getByRole("dialog", { name: "Revoke all remote access" });
+  fireEvent.click([...dialog.querySelectorAll("button")].at(-1)!);
+  expect(dialog).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("This page cannot ask for that now. Nothing was sent.");
+});

@@ -1,6 +1,6 @@
 import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useId, useReducer, useState } from "react";
+import { useId, useReducer, useRef, useState } from "react";
 import { scenarios, variations, type Agent, type Connection, type Scenario } from "../contracts";
 import { useCover } from "../components/use-cover";
 import { useOverlay } from "../components/overlay";
@@ -14,6 +14,7 @@ import { CoverStrip } from "./cover-time";
 import { Boundary } from "./boundary";
 import { reloadPage } from "./reload";
 import { RemoteLine } from "./remote-line";
+import { RevokeDialog } from "./remote-revoke";
 
 const connectionText = {
   connecting: "Connecting", online: "Connected", reconnecting: "Reconnecting",
@@ -99,6 +100,7 @@ function Session({ source }: { source: LiveSource }) {
   const overlay = useOverlay();
   const [state, setState] = useState<"idle" | "waiting" | "failed">("idle");
   const page = pageOf(source), [why, setWhy] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState(false), chosen = useRef(false);
   async function leave() {
     setState("waiting");
     // Confirmed, the page is replaced by the signed-out one.
@@ -111,13 +113,20 @@ function Session({ source }: { source: LiveSource }) {
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="bar-button">{source.remote ? "This browser" : "Session"}</DropdownMenu.Trigger>
       <DropdownMenu.Portal container={overlay}>
-        <DropdownMenu.Content className="menu" align="end" sideOffset={4}>
+        {/* The dialog opens once the menu has given the focus back, so that it can return it there. */}
+        <DropdownMenu.Content className="menu" align="end" sideOffset={4} onCloseAutoFocus={() => {
+          if (chosen.current) setTimeout(() => setRevoking(true));
+          chosen.current = false;
+        }}>
           <DropdownMenu.Item className="menu-item" onSelect={() => void leave()}>Sign out
             <small>Signs out every tab of this browser. To return you need {source.remote ? "your passkey or password" : "a new link from the terminal"}.
               Agents keep working.</small></DropdownMenu.Item>
+          {page && <DropdownMenu.Item className="menu-item" data-danger onSelect={() => { chosen.current = true; }}>Revoke all
+            <small>Ends remote access for every browser. It asks first.</small></DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    {page && <RevokeDialog page={page} open={revoking} onOpenChange={setRevoking} />}
     <span role="status" className="sign-out">{state === "waiting" ? "Signing out"
       : state === "failed" ? why ?? "Not signed out. The service did not confirm it." : ""}</span>
   </>;

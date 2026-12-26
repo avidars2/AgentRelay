@@ -1,6 +1,7 @@
 // What the page of a remote browser says instead of the workspace, in one place. "Add" is the act, and
 // "link" is only the one-time link.
-import type { EnrolFailure, EnrolStep, RemoteScreen } from "../shared/remote-page";
+import { clock, moment } from "../shared/format";
+import type { EnrolFailure, EnrolStep, RemoteScreen, RevokeState, UnansweredRevoke } from "../shared/remote-page";
 export { signOutUnsaved } from "../shared/remote-page";
 
 export type Words = { title: string; text: readonly string[] };
@@ -77,7 +78,8 @@ export function lockedWords({ why, needs }: Pick<Locked, "why" | "needs">): Word
   }
 }
 
-const letBackIn = "It comes back only at the machine. Open Settings there and choose “Let back in”. Then try again here.";
+const onlyThere = "It comes back only at the machine. Open Settings there and choose “Let back in”.";
+const letBackIn = `${onlyThere} Then try again here.`;
 export const endedWords: Record<Extract<RemoteScreen, { at: "ended" }>["reason"], Words & { again: string | null }> = {
   removed: { title: "This browser was removed", text: ["You can add it again only at the machine. Make a new link there."], again: null },
   revoked: { title: "Remote access is revoked", text: ["It has ended for all your remote browsers. The machine shows whether this is saved.", letBackIn], again: "Try again" },
@@ -85,3 +87,40 @@ export const endedWords: Record<Extract<RemoteScreen, { at: "ended" }>["reason"]
   off: { title: "Remote access is switched off", text: ["It was switched off at the machine. Agents keep working. Switch it on again there, then try again here."], again: "Try again" },
   idle: { title: "This page has waited too long", text: ["Nobody signed in for ten minutes, so the connection was closed. Nothing was changed."], again: "Continue" }
 };
+
+// "Revoke all" on this page. The words of the machine's page are in features/settings.
+export const revokeText = {
+  title: "Revoke all remote access",
+  text: ["Remote access ends at once for every browser, also for this one.", onlyThere],
+  ask: "What about the work?",
+  only: "End remote access only",
+  onlyHint: "Agents keep working.",
+  freeze: "End remote access and freeze all work",
+  freezeHint: "No new work starts, and no message is handed over, until you resume at the machine. Work in flight is not interrupted.",
+  notNow: "This page cannot ask for that now. Nothing was sent. Use “Revoke all” at the machine.",
+  offer: "Is a device lost, or do you not trust a browser any more? You can end all remote access from here without signing in."
+} as const;
+const useMachine = "Use “Revoke all” in Settings at the machine, or another browser that you added.";
+const frozenUnknown = "Nobody here knows whether all work is frozen. The machine shows it.";
+export function revokeWords(now: RevokeState): Words {
+  switch (now.step) {
+    case "sent": return { title: "Sent, not confirmed yet", text: [`This page asked the machine to end all remote access${now.freeze ? " and to freeze all work" : ""}. It waits for the answer.`,
+      `Without one it keeps sending this until ${clock(now.until)}.`] };
+    case "unconfirmed": return { title: "Not confirmed", text: [
+      `Remote access may still be open${now.freeze ? ", and work may not be frozen" : ""}. ${now.left ? "No answer has come from the machine." : "This page is not connected, so nothing has left it yet."}`,
+      `This page is still trying. It sends the request again each time it connects, until ${clock(now.until)}.${now.kept ? "" : " Keep it open, because this browser cannot remember the request."}`,
+      useMachine] };
+    case "over": return { title: "Not confirmed", text: [`Your “Revoke all” of ${moment(now.asked)} was never confirmed. Remote access may still be open${now.freeze ? ", and work may not be frozen" : ""}.`,
+      "This page does not send it any more. The machine shows whether access has ended and whether this is saved. If it has not ended, choose “Revoke all” there, or here once more."] };
+    case "old": return { title: "Remote access was opened again", text: ["It had ended and was let back in since you asked, so this request did nothing.",
+      ...now.freeze ? [frozenUnknown] : [], "If you want to end it now, choose “Revoke all” once more."] };
+    case "done": return { title: now.saved ? now.frozen === false ? "Remote access has ended, but work is not frozen" : "Done. Remote access has ended" : "Ended for now, but not saved", text: [
+      now.saved ? "It has ended for all your remote browsers, and the machine has saved this." : "It has ended for all your remote browsers. If the machine restarts, access could come back. The machine keeps trying to save it. Look there when you can.",
+      ...now.saved ? [letBackIn] : [],
+      now.frozen === null ? "Agents keep working." : now.frozen ? "All work is frozen until you resume it at the machine." : "The machine could not confirm the freeze, so agents may still be working. Choose “Freeze all” at the machine."] };
+  }
+}
+// On the screen of a goodbye that came without an answer to it.
+export const unansweredText = ({ freeze, until }: UnansweredRevoke, reason: keyof typeof endedWords) => reason === "revoked" || reason === "locked"
+  ? `Your own “Revoke all” got no answer before that.${freeze ? ` ${frozenUnknown}` : ""}`
+  : `Your “Revoke all” is not confirmed.${until === null ? "" : ` If this page connects again before ${clock(until)}, it sends it again.`} ${reason === "off" ? "Once access is switched on again, your browsers get back in." : "Other browsers may still get in."} Use “Revoke all” in Settings at the machine.${freeze ? ` ${frozenUnknown}` : ""}`;

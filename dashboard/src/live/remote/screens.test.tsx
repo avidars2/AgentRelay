@@ -35,6 +35,7 @@ afterEach(() => {
   for (const end of ends.splice(0)) end();
   Reflect.deleteProperty(navigator, "wakeLock");
   sessionStorage.clear();
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -801,3 +802,247 @@ test("the storage of the tab holds one fixed mark and nothing else, whatever hap
   await heading("This browser has not been added yet");
   expect({ ...sessionStorage }).toEqual({});
 }, 40_000);
+
+// --- "Revoke all" ---
+
+type Asked = { type: string; request: string; epoch: number; freeze: boolean };
+const revokes = (kit: Kit) => kit.wires.flatMap(wire => wire.sent).filter(({ type }) => type === "revoke_all") as unknown as Asked[];
+const answer = (kit: Kit, saved = true, frozen: boolean | null = null) => kit.say({ type: "revoke_result", request: revokes(kit).at(-1)!.request, saved, frozen });
+const keptRevoke = () => localStorage.getItem("agentrelay.revoke");
+async function askRevoke(from: "the workspace" | "the sign-in", freeze = false) {
+  if (from === "the workspace") {
+    await user.click(button("This browser"));
+    await user.click(screen.getByRole("menuitem", { name: /^Revoke all/ }));
+  } else await user.click(button("Revoke all"));
+  const dialog = within(await screen.findByRole("dialog", { name: "Revoke all remote access" }));
+  if (freeze) await user.click(dialog.getByRole("radio", { name: /^End remote access and freeze all work/ }));
+  await user.click(dialog.getByRole("button", { name: "Revoke all" }));
+}
+const done = "Done. Remote access has ended", revokedTitle = "Remote access is revoked";
+
+test("from a signed-in page: nothing leaves before the confirmation, and only the sealed answer says that it is done", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await user.click(button("This browser"));
+  await user.click(screen.getByRole("menuitem", { name: /^Revoke all/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Revoke all remote access" }), inside = within(dialog);
+  expect(inside.getByRole("button", { name: "Keep as is" })).toHaveFocus();
+  expect(inside.getByRole("radio", { name: /^End remote access only/ })).toBeChecked();
+  // Enter in a choice is no confirmation, and leaving is none either.
+  await user.click(inside.getByRole("radio", { name: /freeze all work/ }));
+  await user.keyboard("{Enter}");
+  expect(dialog).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(button("This browser")).toHaveFocus());
+  expect([revokes(kit), keptRevoke()]).toEqual([[], null]);
+  await askRevoke("the workspace");
+  await heading("Sent, not confirmed yet");
+  expect(screen.getByRole("main")).toHaveFocus();
+  const [asked] = revokes(kit);
+  expect(asked).toEqual({ type: "revoke_all", request: expect.stringMatching(/^[a-f0-9]{32}$/), epoch: 1, freeze: false });
+  expect(screen.queryByRole("navigation")).toBeNull();
+  await answer(kit);
+  await heading(done);
+  expect(screen.getByRole("main")).toHaveTextContent("Agents keep working.");
+  for (const name of [kit.view.name, kit.view.tasks[0]!.title]) expect(everywhere(kit)).not.toContain(name);
+  expect(keptRevoke()).toBeNull();
+  await kit.bye("revoked");
+  await heading(done);
+  // Let back in: nothing is sent again.
+  await user.click(button("Try again"));
+  await kit.signedIn(2);
+  expect(await screen.findByRole("button", { name: "This browser" })).toBeInTheDocument();
+  expect(revokes(kit)).toHaveLength(1);
+}, 20_000);
+
+test("the answer clears the page also when the goodbye after it never comes", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await askRevoke("the workspace");
+  await answer(kit);
+  await heading(done);
+  // Nobody who asks now gets the view of before.
+  const late: unknown[] = [];
+  await act(async () => {
+    kit.source.snapshot().then(view => { late.push(view); }, () => {});
+    await new Promise(next => setTimeout(next, 50));
+  });
+  expect(late).toEqual([]);
+  await act(async () => { kit.wire.options.onEnd({ by: "closed" } as never); });
+  await heading(done);
+  await kit.connect(2);
+  await kit.account("locked", "no_proof");
+  await heading("Sign in");
+  expect(revokes(kit)).toHaveLength(1);
+}, 20_000);
+
+test.each([["the sign-in", "expired"], ["the signed-out page", "signed_out"]])("from %s without a proof, with the freeze", async (_, how) => {
+  const kit = open();
+  if (how === "signed_out") {
+    await kit.signedIn();
+    await user.click(button("This browser"));
+    await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+    await kit.say({ type: "signed_out", saved: true });
+    await kit.bye("signed_out");
+    await kit.connect(2);
+    await kit.account("locked", "no_proof");
+    await heading("You are signed out");
+  } else {
+    await kit.connect(1);
+    await kit.account("locked");
+    await heading("Your sign-in has ended");
+  }
+  const opener = button("Revoke all");
+  await user.click(opener);
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Keep as is" }));
+  expect(opener).toHaveFocus();
+  await askRevoke("the sign-in", true);
+  await heading("Sent, not confirmed yet");
+  expect(revokes(kit)).toMatchObject([{ freeze: true }]);
+  expect(kit.wires.flatMap(wire => wire.sent).some(({ type }) => type === "intent" || type === "prove")).toBe(false);
+  await answer(kit, true, true);
+  await heading(done);
+  expect(screen.getByRole("main")).toHaveTextContent("All work is frozen until you resume it at the machine.");
+}, 20_000);
+
+test.each([
+  [true, false, "Remote access has ended, but work is not frozen", "The machine could not confirm the freeze"],
+  [false, true, "Ended for now, but not saved", "All work is frozen"],
+  [false, false, "Ended for now, but not saved", "The machine could not confirm the freeze"]
+] as const)("the page says exactly what the answer says: saved %s, frozen %s", async (saved, frozen, title, text) => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("locked");
+  await askRevoke("the sign-in", true);
+  await answer(kit, saved, frozen);
+  await heading(title);
+  expect(screen.getByRole("main")).toHaveTextContent(text);
+});
+
+test("after a cut it is not confirmed, the same request goes again on the next connection, and that answer counts", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await askRevoke("the workspace", true);
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await act(async () => { kit.wire.options.onEnd({ by: "closed" } as never); });
+  await heading("Not confirmed");
+  expect(screen.getByRole("main")).toHaveTextContent(/Remote access may still be open, and work may not be frozen\..*This page is still trying\..*until \d\d:\d\d\./);
+  await kit.connect(2);
+  expect(revokes(kit)).toHaveLength(1);
+  await kit.account("signed_in");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(2));
+  expect(revokes(kit)[1]).toEqual(revokes(kit)[0]);
+  await answer(kit, true, true);
+  await heading(done);
+}, 20_000);
+
+test("a reload in between keeps the request, and nothing secret lies in the storage", async () => {
+  const first = open();
+  await first.signedIn();
+  await askRevoke("the workspace");
+  await waitFor(() => expect(revokes(first)).toHaveLength(1));
+  expect(Object.keys(localStorage)).toEqual(["agentrelay.revoke"]);
+  expect(JSON.parse(keptRevoke()!)).toEqual({ request: revokes(first)[0]!.request, epoch: 1, freeze: false, asked: expect.any(Number), workspace });
+  expect(keptRevoke()).not.toContain(knock);
+  cleanup();
+  first.source.close();
+  const kit = open();
+  await heading("Not confirmed");
+  await kit.connect(1);
+  await kit.account("locked");
+  await waitFor(() => expect(revokes(kit)).toEqual(revokes(first)));
+  await heading("Not confirmed");
+  await answer(kit);
+  await heading(done);
+  expect(keptRevoke()).toBeNull();
+}, 20_000);
+
+test("after ten minutes the page stops and says that it was never confirmed", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await askRevoke("the workspace");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await kit.pass(10_000);
+  await heading("Not confirmed");
+  expect(button("Try now")).toBeInTheDocument();
+  await kit.pass(589_000);
+  expect(screen.getByRole("main")).toHaveTextContent("This page is still trying.");
+  await kit.pass(1_000);
+  expect(screen.getByRole("main")).toHaveTextContent("was never confirmed. Remote access may still be open.");
+  expect(screen.getByRole("main")).toHaveTextContent("The machine shows whether access has ended and whether this is saved.");
+  expect(keptRevoke()).toBeNull();
+  await user.click(button("Go on"));
+  expect(await screen.findByRole("button", { name: "This browser" })).toBeInTheDocument();
+  await act(async () => { kit.wire.options.onEnd({ by: "closed" } as never); });
+  await kit.connect(2);
+  await kit.account("signed_in");
+  expect(revokes(kit)).toHaveLength(1);
+}, 20_000);
+
+test.each([
+  ["revoked", revokedTitle, "The machine shows whether this is saved.", true], ["locked", "Remote access is locked", "five wrong passwords", true],
+  ["off", "Remote access is switched off", "Your “Revoke all” is not confirmed.", false], ["removed", "This browser was removed", "Your “Revoke all” is not confirmed.", false],
+  ["idle", "This page has waited too long", "Your “Revoke all” is not confirmed.", false]
+] as const)("a goodbye “%s” without the answer is never told as done", async (reason, title, text, stops) => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("locked");
+  await askRevoke("the sign-in", true);
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await kit.bye(reason);
+  await heading(title);
+  expect(screen.getByRole("main")).toHaveTextContent(text);
+  expect(screen.getByRole("main")).toHaveTextContent("Nobody here knows whether all work is frozen. The machine shows it.");
+  expect(document.body).not.toHaveTextContent(/\bDone\b/);
+  expect(keptRevoke() === null).toBe(stops);
+  // In again, however that came.
+  kit.source.page.reconnect();
+  await kit.connect(2);
+  await kit.account("locked");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(stops ? 1 : 2));
+  await heading(stops ? "Your sign-in has ended" : "Not confirmed");
+}, 20_000);
+
+test("once access was let back in, the old request ends nothing and the page makes no new one of it", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await askRevoke("the workspace", true);
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await act(async () => { kit.wire.options.onEnd({ by: "closed" } as never); });
+  await kit.connect(2);
+  // The epoch of this account is a later one.
+  await kit.account("signed_in");
+  await kit.snapshot();
+  await waitFor(() => expect(revokes(kit)).toHaveLength(2));
+  expect(revokes(kit).map(({ epoch }) => epoch)).toEqual([1, 1]);
+  await kit.say({ type: "revoke_old", request: revokes(kit)[0]!.request });
+  await heading("Remote access was opened again");
+  expect(screen.getByRole("main")).toHaveTextContent(/so this request did nothing\..*Nobody here knows whether all work is frozen\./);
+  await user.click(button("Go on"));
+  expect(await screen.findByRole("button", { name: "This browser" })).toBeInTheDocument();
+  await kit.account("signed_in");
+  expect([revokes(kit).length, keptRevoke()]).toEqual([2, null]);
+  // A new one needs the dialog again, and names the epoch of now.
+  await askRevoke("the workspace");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(3));
+  expect(revokes(kit)[2]!.epoch).toBe(3);
+  expect(revokes(kit)[2]!.request).not.toBe(revokes(kit)[0]!.request);
+}, 20_000);
+
+test.each<[string, (request: string) => object]>([
+  ["a wrong id", () => ({ type: "revoke_result", request: "f".repeat(32), saved: true, frozen: null })],
+  ["one field more", request => ({ type: "revoke_result", request, saved: true, frozen: null, more: 1 })],
+  ["a freeze that nobody asked for", request => ({ type: "revoke_result", request, saved: true, frozen: true })],
+  ["no word about saving", request => ({ type: "revoke_result", request, frozen: null })],
+  ["an old one with more", request => ({ type: "revoke_old", request, saved: true })]
+])("an answer with %s ends the connection and says nothing", async (_, frame) => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("locked");
+  await askRevoke("the sign-in");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  // source.ts looks after what a listener throws: the channel ends the connection. This double hands it on.
+  expect(() => kit.wire.options.onText(JSON.stringify(frame(revokes(kit)[0]!.request)))).toThrow("does not understand");
+  await heading("Sent, not confirmed yet");
+  expect(keptRevoke()).not.toBeNull();
+});

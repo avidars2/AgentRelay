@@ -41,7 +41,7 @@ export const remoteTiming = {
 // for the rate and for what waits for the service.
 const unansweredBytes = sizes.windowBytes;
 // The kinds of #49 that the service sends. They go to its listener.
-export const accountKinds = ["account", "prove_with", "proved", "refused", "outcome", "signed_out"] as const;
+export const accountKinds = ["account", "prove_with", "proved", "refused", "outcome", "signed_out", "revoke_result", "revoke_old"] as const;
 // The time after a proof. Its frame goes to the listener too, but only with exactly this form.
 const windowType: WindowFrame["type"] = "window", endWindow: EndWindowFrame["type"] = "end_window";
 const windowValue = /^[\w-]{43}$/;
