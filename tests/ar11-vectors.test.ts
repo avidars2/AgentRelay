@@ -55,6 +55,8 @@ test("the document, the shared values and the frames of #47 name the same number
   assert.ok(flowing.includes(`\`bye\` are ${reasons.slice(0, -1).join(", ")} and ${reasons.at(-1)}.`));
   const waiting = [...text.matchAll(/^\| Its first view, with a session \| (.+?) \|/gm)].flatMap(row => row[1]!.split(", "));
   assert.deepEqual(waiting, channel.beforeFirstView.map(kind => `\`${kind}\``));
+  const later = [...text.matchAll(/^\| `\{"type":"(\w+)".*` \| Browser \| After its first view \|$/gm)].map(row => row[1]);
+  assert.deepEqual(later, [...channel.afterFirstView]);
   for (const name of [channel.noiseName, channel.enrolNoiseName, channel.claimHeader, channel.beatText, ...Object.values(channel.subprotocols)]) assert.ok(text.includes(`\`${name}\``), name);
   assert.ok(flowing.includes(`Eight may come at once, and one more for every ${channel.earlyBeats.everyMs.toLocaleString("en")} ms`));
   assert.equal(channel.earlyBeats.atOnce, 8);

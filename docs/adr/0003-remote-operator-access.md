@@ -25,7 +25,8 @@ there, and so are these parts of the next three:
   service's side of an enrolment. The screens, the page's side and the joining to the
   channel are missing, so no browser can be enrolled yet. The service's side of
   removing a browser, of the revoke and of the return is there too, after its review and
-  three rounds of fixes. This item was built on the orchestrator's
+  three rounds of fixes. So is the local route through which the page at the machine is
+  to manage all of this. No page uses it yet. This item was built on the orchestrator's
   recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
   owner answered points 10, A and B as assumed. He also confirmed that the password
   brings no access back after a revoke, and he added one-time keys as a way back besides
@@ -33,7 +34,8 @@ there, and so are these parts of the next three:
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The full view that the owner chose
   afterwards is there too, with the switch for the stricter one. The page at the machine
-  has a control for that switch. The remote page is not built.
+  has a control for that switch. The remote page is not built. The service's side of the
+  minutes in which one proof covers other actions is there as well. No page uses it.
 
 Nothing of this is joined into the shipped program, nothing is deployed, and no code of
 AR11 is in main. Items 11.6 to 11.8 are not open. They wait for the first stage of

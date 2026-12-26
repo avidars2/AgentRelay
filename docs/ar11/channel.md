@@ -404,6 +404,44 @@ before its first view, beats not counted. This table is not in the vectors.
 No view and no history leaves before the door has started. The door decides about an
 `intent` in the same way before and after the first view.
 
+### After one proof: `window`, `covered` and `end_window`
+
+A proof for one action can cover other actions of the same browser for up to the minutes that
+are set (decision 16 of [ADR 0004](../adr/0004-remote-browser-moves.md)). Three frames carry
+this. They are JSON texts like all others, and the channel does not look into them.
+
+| Frame | From | When |
+| --- | --- | --- |
+| `{"type":"window","value":…,"until":…}` | Service | Once, on the connection that gave the proof, before the `outcome` of its action |
+| `{"type":"covered","ref":…,"value":…,"policyVersion":…,"body":…}` | Browser | After its first view |
+| `{"type":"end_window"}` | Browser | After its first view |
+
+`value` is 32 random bytes in base64url. The service keeps only its hash, and it never sends
+the value a second time. The page keeps it in memory, gives it to its own tabs and writes it nowhere. After a
+reload the page no longer has it. The service keeps the time until its end, and `account` goes on naming it.
+A tab that still has the value can use it until then, and `end_window` ends it. A new `window` makes
+the value before it worthless.
+
+`body` is the text of the action, as in an `intent`, with at most 16,384 bytes. `policyVersion`
+is the one of the view that the page shows. `ref` is a name of 1 to 64 letters, digits, `-` or
+`_` that the page chooses. The answer is `{"type":"outcome","ref":…,"status":…,"body":…}`, as
+after a proof. A frame without exactly these fields gets `refused`. Status 403 with "This needs
+your passkey or password." means that this action needs a proof now, because the time is over or
+because it is never covered. Two covered actions of one browser can wait at the same time. The next one gets 429.
+
+`prove_with` has the field `minutes`: for up to how many minutes this proof also covers other
+actions, and 0 for none. `account` has the field `window`, which is null or
+`{"until":…,"count":…}`: the latest end by the clock of the service, whose time is in `now`, and
+how many actions were covered so far. It never holds the value. Every page of the browser gets an
+`account` when the time begins or ends and after each covered action. When a clock was set or the
+minutes were changed, it can come up to one beat later.
+
+When the action of the proof itself gets status 401 or 403, the time that `window` began is over again,
+and an `account` says so.
+
+`end_window` ends the time for all pages of that browser. It needs no value. An `account` answers
+it, also when there was nothing to end.
+
 ## Delay
 
 A relay can hold a frame back without breaking a seal. Beats alone do not show it: if
