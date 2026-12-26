@@ -1140,7 +1140,7 @@ test("a clock that is set back brings no session back and lengthens none", slow,
 
 test("no free action passes once access is closed or the browser is gone, in the very turn", slow, async t => {
   type End = [string, (far: Remote) => unknown];
-  const ends: End[] = [["revoke", far => far.of.state.revoke()], ["lock", far => far.of.state.lock()], ["off", far => far.of.state.turnOff()],
+  const ends: End[] = [["revoke", far => far.of.state.revoke()], ["off", far => far.of.state.turnOff()],
     ["remove", far => far.of.state.remove(id(1))], ["stop", far => far.of.state.stop()]];
   const f = await assembled(t), { builderId } = await f.team();
   for (const [what, end] of ends) {

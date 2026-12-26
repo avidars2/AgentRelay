@@ -61,7 +61,7 @@ test("every situation has its sentence, and only what fits it can be pressed", a
     ["The credential store did not answer at the start", ["On, but closed. It could not be opened when the service started."], ["Try again", "Turn off"], ["Turn on"]],
     ["No credential store", ["This computer has no credential store that can be used."], ["Set up"], ["Turn on"]],
     ["Revoked", ["Only “Let back in” opens it again"], ["Change addresses", "Start over"], [...never, "Turn off"]],
-    ["Locked after five wrong passwords", ["Locked after five wrong passwords.", "Only “Let back in” opens it again"], ["Start over"], [...never, "Turn off"]],
+    ["One browser is suspended after five wrong passwords", ["The remote browsers that you added can get in.", "Suspended after five wrong passwords. Only “Let back in” brings it back. If that was not you, somebody else has tried.", "Suspended after five wrong passwords: Kitchen tablet"], ["Turn off", "Let back in"], never],
     ["Revoked, the old key is still there", ["still has the old key of a revoke", "still has the key of a removed browser"], ["Try to delete them again"], never],
     ["Revoked, the old key is being deleted", ["is deleting old keys"], [], [...never, "Try to delete them again"]],
     ["Not saved", ["Something is not saved yet. A restart could undo it."], [], never],
@@ -81,7 +81,7 @@ test("every situation has its sentence, and only what fits it can be pressed", a
   expect(new Set(names).size).toBe(names.length);
   expect(names).toEqual(expect.arrayContaining(["On and connected", "Not set up", "Set up and off", "On, connecting to the relay",
     "The relay does not know this computer", "The relay cannot be reached", "Another copy has the place at the relay", "The connection is over",
-    "The credential store did not answer at the start", "No credential store", "Revoked", "Locked after five wrong passwords",
+    "The credential store did not answer at the start", "No credential store", "Revoked", "One browser is suspended after five wrong passwords",
     "Revoked, the old key is still there", "Revoked, the old key is being deleted", "Not saved", "Not saved, the folder does not confirm",
     "Damaged entry of a browser", "Damaged numbers", "Damaged numbers and no addresses", "Stored addresses that are refused",
     "The password does not work", "The next answer gets lost"]));

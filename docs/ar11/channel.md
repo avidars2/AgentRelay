@@ -418,6 +418,12 @@ that is being checked. A page therefore sends no `revoke_all` before `account` s
 When the clock of the machine was set back to more than five minutes before the last proof or the last use of a
 browser, that browser counts as signed out too, so it has no stop until it signs in again.
 
+**Five wrong passwords.** They end the browser they came from and no other. The owner decided this on
+26 December 2026. The count belongs to the browser, so a new connection or a second tab does not start it
+again. Every connection of that browser gets `bye` with `locked`, and no `refused` comes for the fifth try. No
+other browser is told anything. The next list for the relay leaves that browser out, so its knock is unknown
+until the operator lets it back in at the machine. No password of it is checked until then.
+
 No view and no history leaves before the door has started. The door decides about an
 `intent` in the same way before and after the first view.
 
@@ -953,7 +959,7 @@ then, and until then its knock is unknown. The new list can also have to wait fo
 is removed meanwhile, so together it can take up to 4,000 ms. Its end is not a `bye`: a page that is too slow, or that is gone
 from the list, is cut without a word. Nothing in the shipped program makes a link yet.
 
-When access ends, by "Off", a revoke or a lock, no list follows. The pages hear their goodbye, and 2,000 ms later
+When access ends, by "Off" or a revoke, no list follows. The pages hear their goodbye, and 2,000 ms later
 the service closes its connection to the relay. One that is not connected at that moment, or is lost meanwhile, is given
 up at once. After "Revoke all" from a page they count from the answer to that
 page, which can wait 8,000 ms for the credential store. Whoever turns access on again before that gets a new

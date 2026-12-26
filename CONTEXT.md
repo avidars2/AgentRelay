@@ -230,7 +230,7 @@ _Avoid_: Sign-in, approval, confirmation
 **One-time key**:
 A key that the operator makes at the machine. It works once, and only in the
 remote browser it is typed into. It brings that browser back after remote
-access was revoked or locked, or is a proof there in place of a passkey that is
+access was revoked or five wrong passwords suspended it, or is a proof there in place of a passkey that is
 not working.
 _Avoid_: Recovery key, return key, one-time password, backup code
 

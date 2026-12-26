@@ -48,7 +48,8 @@ function BrowserRow({ remote, now, row, gate, whole, heard, replace }: {
     <p>{methodText(row)}</p>
     <p className="text-muted">Added {when(row.enrolledAt)}. {row.connectedAt === null ? "Never connected." : `Last connected ${when(row.connectedAt)}.`} {
       row.usedAt === null ? "Never used." : `Last used ${when(row.usedAt)}.`}</p>
-    {row.tries > 0 && <p>{row.tries === 1 ? "One wrong password" : `${row.tries} wrong passwords`} since it last proved itself.</p>}
+    {row.state === "suspended" && row.tries >= 5 ? <p>Suspended after five wrong passwords. Only “Let back in” brings it back. If that was not you, somebody else has tried.</p>
+      : row.tries > 0 && <p>{row.tries === 1 ? "One wrong password" : `${row.tries} wrong passwords`} since it last proved itself.</p>}
     {mark && <p className="callout" data-tone="danger">{markText[mark]}</p>}
     {row.state === "suspended" && now.mode === "off" && <p>You can let it back in once access is on.</p>}
     <div className="settings-inline">

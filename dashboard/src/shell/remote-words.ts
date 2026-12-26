@@ -83,7 +83,7 @@ const letBackIn = `${onlyThere} Then try again here.`;
 export const endedWords: Record<Extract<RemoteScreen, { at: "ended" }>["reason"], Words & { again: string | null }> = {
   removed: { title: "This browser was removed", text: ["You can add it again only at the machine. Make a new link there."], again: null },
   revoked: { title: "Remote access is revoked", text: ["It has ended for all your remote browsers. The machine shows whether this is saved.", letBackIn], again: "Try again" },
-  locked: { title: "Remote access is locked", text: ["There were five wrong passwords, so it has ended for all your remote browsers. If that was not you, somebody else has tried.", letBackIn], again: "Try again" },
+  locked: { title: "This browser is suspended", text: ["There were five wrong passwords, so remote access has ended for this browser. If that was not you, somebody else has tried.", letBackIn], again: "Try again" },
   off: { title: "Remote access is switched off", text: ["It was switched off at the machine. That does not freeze the work. Switch it on again there, then try again here."], again: "Try again" },
   idle: { title: "This page has waited too long", text: ["Nobody signed in for ten minutes, so the connection was closed. Nothing was changed."], again: "Continue" }
 };
@@ -122,6 +122,6 @@ export function revokeWords(now: RevokeState): Words {
   }
 }
 // On the screen of a goodbye that came without an answer to it.
-export const unansweredText = ({ freeze, until }: UnansweredRevoke, reason: keyof typeof endedWords) => reason === "revoked" || reason === "locked"
+export const unansweredText = ({ freeze, until }: UnansweredRevoke, reason: keyof typeof endedWords) => reason === "revoked"
   ? `Your own “Revoke all” got no answer before that.${freeze ? ` ${frozenUnknown}` : ""}`
   : `Your “Revoke all” is not confirmed.${until === null ? "" : ` If this page connects again before ${clock(until)}, it sends it again.`} ${reason === "off" ? "Once access is switched on again, your browsers get back in." : "Other browsers may still get in."} Use “Revoke all” in Settings at the machine.${freeze ? ` ${frozenUnknown}` : ""}`;

@@ -14,7 +14,7 @@ export type RemoteAddresses = {
 // and "permit" can mean that access has ended already and only the rest failed.
 export type RemoteWhy =
   | "stopped" | "not_now" | "not_set_up" | "changed" | "no_store" | "store_locked" | "damaged" | "no_pin" | "altered"
-  | "database" | "permit" | "address" | "relay" | "revoked" | "locked" | "refused" | "no_password" | "busy"
+  | "database" | "permit" | "address" | "relay" | "revoked" | "refused" | "no_password" | "busy"
   | "full" | "known" | "name" | "name_taken" | "weak" | "fingerprint" | "not_connected";
 export type WeakPassword = "short" | "long" | "common" | "pattern" | "address";
 
@@ -36,11 +36,12 @@ export type ManagedBrowser = {
   // only be removed. False does not say that somebody looked. For the suspended ones "check" does.
   altered: boolean;
   enrolledAt: number; connectedAt: number | null; usedAt: number | null; removedAt: number | null;
-  // Wrong passwords since its last good proof.
+  // Wrong passwords since its last good proof. The fifth suspends it.
   tries: number;
 };
 export type RemoteAccessEvent = {
   at: number;
+  // "locked": five wrong passwords, so this one browser is out.
   event: "enrolled" | "removed" | "revoked" | "locked" | "returned" | "wrong_password" | "link_used_twice" | "counter_went_back" |
     "unchecked_password" | "session_not_ended" | "watcher_failed" | "altered";
   browser: string | null;
@@ -48,11 +49,11 @@ export type RemoteAccessEvent = {
 export type OldRemoteEntry = "access" | "browser" | "password" | "service";
 // Everything that the page shows. Without a secret, a key, a link or the id of an enrolment.
 export type RemoteAccess = {
-  mode: "off" | "on" | "revoked" | "locked";
+  mode: "off" | "on" | "revoked";
   // Whether a browser can get in now. False with the mode "on": the store did not answer at the
   // start, or something is damaged.
   open: boolean;
-  // Rises at each revoke, lock, return and change of the addresses. "Let back in" has to name the one that was shown.
+  // Rises at each revoke, return of access and change of the addresses. "Let back in" has to name the one that was shown.
   epoch: number;
   // "numbers": only "Start over" helps. Without stored addresses that would be taken today it
   // needs new ones.
@@ -92,7 +93,7 @@ export type ShownEnrolment = { id: string; replaces: string | null } & (
   | { step: "adding" }
   | { step: "ended"; browser: string | null; failed: RemoteWhy | null;
     why: "added" | "cancelled" | "another" | "unwatched" | "over" | "left" | "used_twice" | "refused" | "wrong_fingerprint" |
-      "not_added" | "revoked" | "locked" | "off" | "changed" | "stopped" });
+      "not_added" | "revoked" | "off" | "changed" | "stopped" });
 
 export type RemoteRequest =
   // Both take the addresses as one. Another one of them removes every browser and ends access.

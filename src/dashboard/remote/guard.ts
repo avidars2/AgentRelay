@@ -4,7 +4,7 @@ import type { Browser, Mode } from "./records.js";
 
 // The rule for every wait. After it, and before anything is stored, begun, sent or carried
 // out, look again. If something changed, do nothing, delete what was stored on the way and
-// answer "changed". A revoke, a removal, a lock or "off" wins over what began before it.
+// answer "changed". A revoke, a removal, five wrong passwords or "off" win over what began before.
 //
 // Where it applies, what is waited for, and what happens when the look fails:
 //
@@ -29,7 +29,7 @@ import type { Browser, Mode } from "./records.js";
 //     and the old password stays.
 // 15  Deletions that were put off: the store. Directly before each one: is the name still
 //     on the list, and is no entry of that name being made? If not, it is left alone.
-// 16  A revoke, a removal or a lock, after its first turn: the store. It wins over all that
+// 16  A revoke or a removal, after its first turn: the store. It wins over all that
 //     began before it, and not over what the operator does at the machine after it. Its
 //     repeat is bound to its epoch, that of a removal to its browser.
 // 17  A new name of a browser that is not in: the store, to read its pin. The old name stays.
@@ -50,14 +50,14 @@ export class Guard {
   // failed: a watcher threw. It is told so without what was thrown.
   constructor(private readonly look: () => Look, private readonly failed: () => void) {}
 
-  // For a revoke, a lock, on, off, a return, a new password, a new page address, starting over
+  // For a revoke, on, off, a return, a new password, a new page address, starting over
   // and a stop. It is not the epoch, because it must also count when the database fails.
   rise() {
     this.service++;
     this.tell();
   }
 
-  // For a removal, a suspension or a sign-out of one browser.
+  // For a removal, five wrong passwords, another suspension or a sign-out of one browser.
   changed(browser: string) {
     this.browsers.set(browser, this.of(browser) + 1);
     this.tell();

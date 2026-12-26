@@ -1,4 +1,4 @@
-// "Let back in", the only way back after a revoke or a lock, and only at the machine. What the operator
+// "Let back in", the only way back after a revoke, and only at the machine. What the operator
 // chooses by is only what is sealed: the name, the method and the day it was added. An edited
 // database can change when a browser was last used, so that is not shown here.
 import { useRef, useState } from "react";

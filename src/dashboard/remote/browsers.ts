@@ -8,7 +8,7 @@ import type { Session } from "../host/sessions.js";
 import { createProofs, lifeFrom, refusedFrame, type ProofChannel, type ProofOptions, type ProofResult, type Covered } from "./proofs.js";
 import type { Opened } from "./window.js";
 import type { Shown } from "./shown.js";
-import type { RemoteState } from "./state.js";
+import { mostTries, type RemoteState } from "./state.js";
 import { createStanding, type Standing } from "./standing.js";
 import { accountOf, isLockedStop, mayWait, ownFrame, waitingMs } from "./waiting.js";
 import { wrap, type Line } from "./wrapper.js";
@@ -177,14 +177,14 @@ export function createBrowsers(options: BrowsersOptions) {
     if (failed) throw Error("A page could not be ended.");
   }, () => [...tabs].some(tab => tab.session !== null && !tab.over));
 
-  // The state says whom and not why. It is written by now, so it can be asked. A suspended
-  // browser hears "signed_out", because the page takes "revoked" as the answer to its own
-  // "Revoke all".
+  // The state says whom and not why. It is written by now, so it can be asked. After five wrong passwords
+  // this browser alone is out, and it hears "locked". Another suspended one hears "signed_out", because
+  // the page takes "revoked" as the answer to its own "Revoke all".
   function reasonOf(browser: string): ByeReason {
     const { mode } = state;
     if (mode !== "on") return mode;
     const row = state.browser(browser);
-    return !row || row.state === "removed" ? "removed" : "signed_out";
+    return !row || row.state === "removed" ? "removed" : row.state === "suspended" && row.tries >= mostTries ? "locked" : "signed_out";
   }
 
   // Null when none can begin. Then the caller ends what this browser still has. The end comes

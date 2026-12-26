@@ -168,7 +168,7 @@ const lost: [string, string, (kit: Kit) => Promise<void>][] = [
   ["locked", "Your sign-in has ended", kit => kit.account("locked")],
   ["removed", "This browser was removed", kit => kit.bye("removed")],
   ["revoked", "Remote access is revoked", kit => kit.bye("revoked")],
-  ["five wrong passwords", "Remote access is locked", kit => kit.bye("locked")],
+  ["five wrong passwords", "This browser is suspended", kit => kit.bye("locked")],
   ["off", "Remote access is switched off", kit => kit.bye("off")],
   ["idle", "This page has waited too long", kit => kit.bye("idle")],
   ["expired", "Your session has ended", kit => kit.bye("expired")],
@@ -300,7 +300,7 @@ test("a refused request is asked for again only at the operator's tap", async ()
 test.each<[ByeReason, string | null, string[]]>([
   ["removed", null, ["only at the machine"]],
   ["revoked", "Try again", ["The machine shows whether this is saved.", "Let back in"]],
-  ["locked", "Try again", ["five wrong passwords", "Let back in"]],
+  ["locked", "Try again", ["remote access has ended for this browser", "five wrong passwords", "Let back in"]],
   ["off", "Try again", ["Switch it on again there"]],
   ["idle", "Continue", ["Nobody signed in for ten minutes"]]
 ])("%s says what he can do, and the page connects again only when he asks", async (reason, again, texts) => {
@@ -988,7 +988,7 @@ test("after ten minutes the page stops and says that it was never confirmed", as
 }, 20_000);
 
 test.each([
-  ["revoked", revokedTitle, "The machine shows whether this is saved.", true], ["locked", "Remote access is locked", "five wrong passwords", true],
+  ["revoked", revokedTitle, "The machine shows whether this is saved.", true], ["locked", "This browser is suspended", "Your “Revoke all” is not confirmed. Other browsers may still get in.", true],
   ["off", "Remote access is switched off", "Your “Revoke all” is not confirmed.", false], ["removed", "This browser was removed", "Your “Revoke all” is not confirmed.", false],
   ["idle", "This page has waited too long", "Your “Revoke all” is not confirmed.", false]
 ] as const)("a goodbye “%s” without the answer is never told as done", async (reason, title, text, stops) => {

@@ -277,7 +277,7 @@ test("Revoke all goes out while something else waits, and an unsaved one can be 
   await act(async () => held[0]!());
   await situation("Not saved");
   expect(isOff(button("Revoke all"))).toBe(false);
-  for (const [name, isThere] of [["Set up and off", true], ["Not set up", false], ["Revoked", false], ["Locked after five wrong passwords", true]] as const) {
+  for (const [name, isThere] of [["Set up and off", true], ["Not set up", false], ["Revoked", false], ["One browser is suspended after five wrong passwords", true]] as const) {
     await situation(name);
     expect(names().includes("Revoke all"), name).toBe(isThere);
   }

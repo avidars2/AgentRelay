@@ -168,7 +168,7 @@ test("a plain action that needs a proof runs in no state, before, during and aft
 
 type Event = [string, (kit: Kit, page: Tab) => unknown, string];
 const events: Event[] = [
-  ["revoke", ({ of }) => { of.state.revoke(); }, "revoked"], ["lock", ({ of }) => { of.state.lock(); }, "locked"], ["off", ({ of }) => { of.state.turnOff(); }, "off"],
+  ["revoke", ({ of }) => { of.state.revoke(); }, "revoked"], ["off", ({ of }) => { of.state.turnOff(); }, "off"],
   ["remove", ({ of }, page) => { void of.state.remove(page.browser); }, "removed"], ["sign out", ({ of }, page) => { of.state.signOut(page.browser); }, "signed_out"],
   ["stop", ({ browsers }) => { void browsers.stop(); }, "shutdown"]
 ];
@@ -571,8 +571,66 @@ test("the fifth wrong password is told by the end of the page alone", async t =>
   of.state.signOut(laptopId);
   const page = tab(2), phone = tab(1);
   for (let i = 0; i < 5; i++) await kit.prove(page, null, wrong);
-  assert.deepEqual([page.ends, phone.ends, of.state.mode], [["locked"], ["locked"], "locked"]);
+  assert.deepEqual([page.ends, phone.ends, of.state.mode], [["locked"], [], "on"]);
   assert.deepEqual(page.frames.filter(({ type }) => type === "refused"), [refused, refused, refused, refused]);
+});
+
+test("five wrong passwords end every page of that browser, and another browser goes on as if nothing was", async t => {
+  const kit = await signInKit(t), { of, tab, acts } = kit;
+  const phone = tab(1), first = tab(2), signedIn = tab(2);
+  phone.view();
+  signedIn.view();
+  await kit.prove(phone);
+  const before = { row: kit.row(1), frames: phone.frames.length, begun: kit.begun.length, ended: kit.ended.length };
+  // One in each way in which the count could begin anew: a second tab, a page that connects again and the
+  // proof of an action.
+  await kit.prove(first, null, wrong);
+  await kit.prove(signedIn, null, wrong);
+  first.over();
+  const again = tab(2);
+  await kit.prove(again, null, wrong);
+  assert.equal(kit.row(2).tries, 3);
+  await kit.prove(signedIn, thaw(), wrong);
+  assert.deepEqual([kit.row(2).tries, signedIn.ends, again.ends, of.state.mode], [4, [], [], "on"]);
+  await kit.prove(again, null, wrong);
+
+  assert.deepEqual([again.ends, signedIn.ends, kit.row(2).state, kit.row(2).provenAt], [["locked"], ["locked"], "suspended", 0]);
+  assert.deepEqual([kit.running(2), kit.ended.length, kit.ended.at(-1)!.id], [false, before.ended + 1, laptopId]);
+  // It has no place at the service now, so a password of it reaches nobody.
+  const hashed = of.hashes.count;
+  assert.deepEqual([tab(2).page, of.hashes.count], [null, hashed]);
+  // The phone was told nothing. Its connection, its session, its sign-in and its proof time are the same.
+  assert.deepEqual([phone.ends, phone.frames.length, kit.row(1), kit.running(1), of.state.open], [[], before.frames, before.row, true, true]);
+  // An action that needs a proof runs there, and it is the only one that ran.
+  await kit.prove(phone, thaw());
+  assert.deepEqual([phone.last("outcome")!.status, acts.calls.length, kit.begun.length], [200, 1, before.begun]);
+
+  // Back at the machine, that one alone. It starts with no proof and no tries.
+  assert.deepEqual(await of.state.letBackOne(laptopId), { ok: true });
+  assert.deepEqual([phone.ends, kit.row(2).tries], [[], 0]);
+  const back = tab(2);
+  assert.deepEqual([back.last("account")!.state, back.last("account")!.why], ["locked", "no_proof"]);
+  await kit.prove(back, null, wrong);
+  assert.deepEqual([back.ends, kit.row(2).tries], [[], 1]);
+  await kit.prove(back);
+  assert.equal(back.last("account")!.state, "signed_in");
+});
+
+test("a try that was hashed when its browser went out ends nothing more, and one of another browser goes on", async t => {
+  const kit = await signInKit(t, { count: 4 }), { of, tab } = kit;
+  for (const number of [2, 4]) of.state.signOut(id(number));
+  const page = tab(2), other = tab(4);
+  for (let i = 0; i < 4; i++) await kit.prove(page, null, wrong);
+  const { arrived, release } = of.holdHash();
+  kit.ask(page);
+  page.send(kit.answer(page, null, wrong));
+  await arrived;
+  // It waits behind the fifth.
+  kit.ask(other);
+  other.send(kit.answer(other, null));
+  release();
+  for (let i = 0; i < 10; i++) await turn();
+  assert.deepEqual([page.ends, other.ends, other.last("account")!.state, kit.row(4).tries], [["locked"], [], "signed_in", 0]);
 });
 
 test("a browser has four pages, locked ones and ending ones included, and the fifth is told so", async t => {
