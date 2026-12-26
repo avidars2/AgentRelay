@@ -222,4 +222,19 @@
     .c-panel { border-right: 0; border-bottom: 1px solid var(--line); max-height: 26rem; }
     .c-chart { height: 44rem; }
   }
+
+  @media (max-width: 48rem) {
+    /* Eight tabs of one size, like the sheets of a chart. */
+    .c-top { padding: 0; }
+    .c-top nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+    .c-tab { flex-direction: column; justify-content: center; gap: 0; padding: .125rem 0 .25rem; font-size: .8125rem; line-height: 1.3; }
+    .c-tab .count { position: absolute; top: .125rem; left: calc(50% + .625rem); min-width: 1.0625rem; padding: 0 .25rem; line-height: 1.0625rem; }
+    .c-panel { max-height: none; }
+    .c-chart { grid-template-columns: minmax(0, 1fr); height: auto; padding-inline: .75rem; }
+    .c-chart > * { grid-area: auto; }
+    .c-tools { flex-wrap: wrap; margin-top: .5rem; }
+    /* Never higher than what is left of a phone's window, so all of it can be in sight at once. */
+    .c-frame { height: min(26rem, 45dvh); }
+    .c-list-columns { grid-template-columns: minmax(0, 1fr); }
+  }
 }

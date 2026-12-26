@@ -154,4 +154,35 @@
   /* All six columns of the board fit beside the rail. */
   .cc .task-column { flex-basis: 11rem; }
   .cc .task-flags li { border-radius: var(--round); }
+
+  /* With less than 1200px the current work of an agent has no room in the middle. The parts then follow each
+     other and the page scrolls. */
+  @media (max-width: 1199px) {
+    .cc > .section:has(> .cc-overview) { position: relative; overflow: auto; }
+    .cc-overview { grid-template-columns: minmax(0, 1fr); height: auto; }
+    .cc-center { grid-template-rows: none; }
+    .cc-overview .cc-scroll { overflow: visible; background: none; }
+  }
+  /* The rail stays at the side: it takes no height, and a phone has more of that. */
+  @media (max-width: 48rem) {
+    .cc { grid-template-columns: 4.25rem minmax(0, 1fr); }
+    .cc-nav { align-content: center; padding-inline: 0; }
+    .cc-strip { flex-direction: column; gap: 1px; background: var(--line); }
+    .cc-strip > * { background: var(--bg); }
+    .cc-readouts { flex-wrap: wrap; overflow: visible; }
+    .cc-readout { flex: 1 0 auto; min-width: 0; padding-inline: clamp(.25rem, 1.1vw, .75rem); border-left: 0; }
+    .cc-machines { position: relative; }
+    .cc-machines li { flex: none; }
+    .cc-machines button { min-height: 2.75rem; }
+    .cc-head { flex-wrap: wrap; padding-block: .25rem; }
+    .cc-head .btn { margin-right: 0; }
+  }
+  /* A row folds: who and how first, then where and what. */
+  @container (max-width: 28rem) {
+    .cc-agent { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); row-gap: .25rem; padding-block: .375rem; }
+    .cc-agent > :nth-child(2) { justify-items: end; }
+    .cc-task { grid-template-columns: minmax(0, 1fr) auto; min-height: 2.75rem; padding-block: .25rem; }
+    .cc-task > :nth-child(-n + 2) { grid-column: 1 / -1; }
+    .cc-columns { display: none; }
+  }
 }

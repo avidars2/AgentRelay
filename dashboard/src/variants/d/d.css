@@ -175,4 +175,40 @@
   .theme-d :is(.section, .tasks-main) { position: relative; }
   .theme-d :is(.agents, .history, .machines, .settings, .ap-page, .tasks, .msg) h1 { font-weight: 700; font-size: 1.625rem; }
   .theme-d .btn-quiet:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: transparent; }
+
+  /* Below about 1030px the three groups do not fit side by side. */
+  @media (max-width: 1099px) {
+    .theme-d .d-layout { grid-template-columns: minmax(0, 1fr); }
+    .d-nav { flex-wrap: wrap; row-gap: 0; }
+  }
+  /* One column of strips, in the order they have on a desk. */
+  @media (max-width: 60rem) {
+    .d-bays { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    .d-bays > div:nth-child(2) { grid-area: auto; }
+  }
+  @media (max-width: 48rem) {
+    .theme-d .d-layout > .section { padding: 1rem .75rem 1.5rem; }
+    .d-nav { gap: 0 .5rem; padding: 0 .375rem; }
+    .d-nav-group { padding-top: .25rem; }
+    .d-nav-group + .d-nav-group { padding-left: 0; border-left: 0; }
+    .d-nav-group > div { gap: 0; }
+    .d-nav-name { padding-inline: .375rem; }
+    .d-nav-item { padding: .125rem .375rem .25rem; }
+    .d-nav-item > svg { display: none; }
+    /* So the first two groups share a line on the smallest phones too. */
+    @media (max-width: 24rem) { .d-nav { gap: 0 .25rem; padding: 0 .25rem; } .d-nav-item { padding-inline: .25rem; } }
+    .d-line { align-items: center; padding-inline: .75rem; }
+    .theme-d .d-lede h1 { font-size: 1.625rem; }
+    .d-tape { padding-inline: .75rem; }
+    .d-scale { flex-wrap: wrap; gap: 0 1rem; }
+
+    /* The time of a strip moves from its side to its top edge. */
+    .d-strip { grid-template-columns: minmax(0, 1fr); gap: 0; padding-right: 0; }
+    .d-strip-side { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .75rem; padding: .375rem .75rem; border-right: 0; border-bottom: 1px solid var(--line); }
+    .d-strip-main { padding: .5rem .75rem .625rem; }
+    .d-strip > .btn { justify-self: start; margin: 0 .75rem .75rem; }
+    .d-change-top { grid-template-columns: minmax(0, 1fr) auto; gap: 0 .75rem; }
+    .d-change-top > .d-time { grid-column: 1 / -1; text-align: left; }
+    .d-quiet > li { grid-template-columns: minmax(0, 1fr); }
+  }
 }

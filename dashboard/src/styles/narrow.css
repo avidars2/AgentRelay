@@ -1,0 +1,57 @@
+/* A phone, and any screen that is touched. Each design stacks its own layout. This is what the four share.
+   A layer after the others, so these sizes also reach the small buttons of a design. With a mouse and more
+   than 48rem nothing here applies. */
+@layer narrow {
+  /* Large enough for a finger. A link inside a sentence keeps its line. */
+  @media (max-width: 48rem), (pointer: coarse) {
+    :is(.skip, .btn, .bar-button, .control, .nav-item, .cc-nav, .c-tab, .d-nav-item, .menu-item, .check, .ap-flag, .agent-pick, .agent-check, .alerts-done, .cc-closed, .cc-row:not(.cc-columns), .b-name, .c-list-row,
+      .designs label, .c-forms label, .task-layouts label, .agent-toggle label, .agent-clients label, .history-views label),
+    .scenario select, .gate-double select, .field :is(textarea, select, input:not([type=checkbox], [type=radio])) { min-height: 2.75rem; }
+    .shell-bar :is(.ap-freeze .btn, .ap-flag, .bar-button), .scenario select { min-height: 2.75rem; }
+    /* The phone zooms into a field with smaller letters and leaves the page wider than its window. */
+    .control, .scenario select, .gate-double select, .field :is(input, textarea, select) { font-size: 1rem; }
+    .menu-item { align-content: center; }
+    :is(.designs, .c-forms, .task-layouts, .agent-toggle, .agent-clients, .history-views) label { display: inline-flex; align-items: center; }
+    :is(.check, .agent-check) { align-items: center; }
+    .facts > div { align-items: baseline; }
+    :is(.btn, .c-tools .btn, .ap-tiers .btn, .task-card .btn, .bar-button) { min-width: 2.75rem; }
+    .task-card .btn { margin: -.5rem -.5rem -.25rem 0; }
+    summary { min-height: 2.75rem; padding-block: max(0px, (2.75rem - 1lh) / 2); }
+    :is(.alerts-done, .cc-closed, .d-change summary) { align-items: center; }
+    :is(.agent-link, .task-link, .ap-link, .msg-link, .machine-pick, .history-task, .b-link, .c-link, .c-list-open, .d-link, .d-jump):not(p *, .agent-meta *) {
+      display: inline-flex; align-items: center; min-height: 2.75rem;
+    }
+  }
+
+  @media (max-width: 48rem) {
+    .bar-end { flex-wrap: wrap; justify-content: flex-end; }
+    .shell-bar { gap: .375rem .5rem; padding-inline: .5rem; }
+    .shell-bar > :is(.stale, .remote-line, .cover-time) { margin-inline: -.5rem; }
+    .synthetic { overflow-wrap: anywhere; min-width: 0; }
+    .dialog-actions { flex-wrap: wrap; }
+
+    .facts > div { grid-template-columns: 6.5rem minmax(0, 1fr); }
+    :is(.facts, .agents, .machines) .chip { white-space: normal; }
+
+    /* The page scrolls, so the tasks are not squeezed into what the filters leave. */
+    .tasks { height: auto; grid-template-rows: none; }
+    .tasks-body[data-side] { grid-template-rows: none; }
+    .task-filter { flex: 1 1 9.5rem; }
+    .task-filter .control { min-width: 0; }
+    .task-filter-search { flex-basis: 100%; max-width: none; }
+    .task-new-pair { grid-template-columns: minmax(0, 1fr); }
+
+    .session-row { grid-template-columns: minmax(0, 1fr); }
+    :is(.session-note, .session-row .session-actions) { grid-column: 1; grid-row: auto; justify-content: flex-start; }
+    .ap-guide > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .ap-table tbody th { white-space: normal; }
+    /* A row with buttons becomes a block: who and what first, then the buttons. */
+    .ap-table:has(.ap-tiers) { display: block; }
+    .ap-table:has(.ap-tiers) :is(thead, tbody) { display: block; }
+    .ap-table:has(.ap-tiers) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .ap-table:has(.ap-tiers) tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+    .ap-table:has(.ap-tiers) tbody tr[aria-current=true] { padding-left: .625rem; }
+    .ap-table:has(.ap-tiers) tbody :is(th, td) { padding: 0; border: 0; }
+    .ap-table:has(.ap-tiers) tbody :is(td:has(.ap-tiers), td:not(:has(button, .chip)) ~ td:not(:has(button, .chip))) { flex-basis: 100%; }
+  }
+}

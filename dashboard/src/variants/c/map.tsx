@@ -231,7 +231,9 @@ function Canvas({ data, focus, onList }: { data: Chart; focus: Focus; onList(): 
     </div>
     {large && <p className="c-large" role="status">This map is too large to read in one piece. Zoom in and move it, or{" "}
       <Button tone="quiet" onClick={onList}>show the list</Button></p>}
-    <div className="c-frame" ref={root} onKeyDown={move} data-still={connection.state !== "online" || undefined}>
+    {/* In a narrow window part of the map can be below the page, and the keyboard must see where it is. */}
+    <div className="c-frame" ref={root} onKeyDown={move} data-still={connection.state !== "online" || undefined}
+      onFocus={event => { if (event.target.matches(":focus-visible")) root.current?.scrollIntoView?.({ block: "nearest" }); }}>
       <PointerContext value={{ current, shown, open: focus.open, enter: key => { setLast(key); reveal(key); } }}>
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           aria-label="Map of delegation. Arrow keys move between agents, machines and lines. Enter opens details."
