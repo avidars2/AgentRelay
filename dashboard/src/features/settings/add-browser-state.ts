@@ -3,15 +3,14 @@
 import type { ShownEnrolment } from "../../live/contracts/remote";
 import { plainLine } from "../../shared/plain-text";
 import type { RemoteStore } from "../../shared/remote-access";
-import { gone, saidOfAdd, saidOfClose, saidOfEnd, saidOfLink } from "./add-browser-words";
-import type { Said } from "./remote-words";
+import { gone, saidOfAdd, saidOfClose, saidOfEnd, saidOfLink, type AddSaid } from "./add-browser-words";
 
 type Open = Exclude<ShownEnrolment, { step: "ended" }>;
 export type Adding =
   | { at: "making" }
   // seconds: what is left. heard: the service answers.
-  | { at: "open"; shown: Open; link: string | null; seconds: number | null; heard: boolean; sending: boolean; said: Said | null }
-  | { at: "over"; said: Said }
+  | { at: "open"; shown: Open; link: string | null; seconds: number | null; heard: boolean; sending: boolean; said: AddSaid | null }
+  | { at: "over"; said: AddSaid }
   // lost: the service says that it is added, and the answer to "Add" never came.
   | { at: "added"; name: string; permit: "destroyed" | "failed" | null; lost: boolean };
 
@@ -23,7 +22,7 @@ const mostMs = 5 * 60_000;
 
 let made = 0;
 // later: for what the operator has to hear when the dialog is closed already.
-export function createAdding(store: Pick<RemoteStore, "ask" | "aside">, replaces: string | null, later: (text: string) => void) {
+export function createAdding(store: Pick<RemoteStore, "ask" | "aside" | "read">, replaces: string | null, later: (text: string) => void) {
   let state: Adding = { at: "making" }, id: string | null = null, isClosed = false, isUncertain = false;
   let timer: ReturnType<typeof setInterval> | undefined, asking = false, silent = 0;
   let life = { expires: NaN, until: 0 }, name = "";
@@ -57,7 +56,11 @@ export function createAdding(store: Pick<RemoteStore, "ask" | "aside">, replaces
       if (state.sending) return;
       if (!shown) return stop({ at: "over", said: gone(isUncertain) });
       const { why } = shown;
-      return stop(why === "added" ? { at: "added", name, permit: null, lost: true } : { at: "over", said: saidOfEnd({ ...shown, why }, replaces !== null) });
+      if (why === "added") return stop({ at: "added", name, permit: null, lost: true });
+      const said = saidOfEnd({ ...shown, why }, replaces !== null);
+      stop({ at: "over", said });
+      // Whether the old browser is still there stands in the list, which can be some seconds old.
+      return said.old ? void store.read() : undefined;
     }
     const old = state.shown;
     draw(shown.step !== "confirm" ? shown : { ...shown, name: plainLine(shown.name, 80),

@@ -209,14 +209,14 @@ test("each end has its words, and a replacement that changed says what to do fir
     const at = world("a".repeat(32));
     await at.link();
     await at.show(over(why, failed));
-    expect(said(at.state())).toContain("Remove it first");
+    expect(said(at.state())).toContain("Make a new link to try again");
   }
   const at = world("a".repeat(32));
   await at.link();
   await at.show(confirm());
   void at.adding.add("b85e4d19", "Phone");
   await at.last("enrol_confirm").say({ ok: false, why: "changed" });
-  expect(said(at.state())).toContain("Remove it first");
+  expect(said(at.state())).toContain("Make a new link to try again");
   const store = world();
   await store.link();
   await store.show(over("not_added", "store_locked"));

@@ -386,3 +386,120 @@ test("nothing is added while the service is silent", async () => {
   await pass(1);
   expect(isOff(button("Add"))).toBe(false);
 });
+
+// What the service says to the dialog. The rest is the double's, with more over what the page reads.
+type Answers = Partial<Record<RemoteRequest["do"], (wanted: RemoteRequest) => object | null>>;
+const answers = (own: Answers, more: () => Partial<RemoteAccess>) => (wanted: RemoteRequest | undefined, double: SendRemote) => {
+  const mine = wanted && own[wanted.do]?.(wanted);
+  return mine ? double().then(now => ({ status: 200, body: { now: { ...now!.body as RemoteAccess, ...more() }, answer: mine } })) : over(more)(wanted, double);
+};
+const buttons = () => within(dialog()).getAllByRole("button").map(item => item.textContent);
+const oldId = "1".padStart(32, "0"), place = "It takes the place of";
+const wasRemoved = "The browser that this one should replace was removed meanwhile, so this one was not added. Close this, and then use “Add a browser”.";
+const hasChanged = "The browser that this one should replace has changed meanwhile, so this one was not added. Make a new link to try again.";
+const rowsNow = async () => ((await source.remoteAccess!())!.body as RemoteAccess).browsers;
+const endedBy = (why: string) => (wanted: RemoteRequest) => ({ ok: true, shown: { id: (wanted as { enrolment: string }).enrolment, replaces: oldId, step: "ended", why, failed: null, browser: null } });
+
+test("a replacement whose old browser was removed meanwhile says so, and offers only to close", async () => {
+  for (const isKept of [true, false]) {
+    let more: Partial<RemoteAccess> = {}, isOver = false;
+    await show(undefined, answers({ enrol_show: wanted => isOver ? endedBy("changed")(wanted) : null }, () => more), true);
+    const rows = await rowsNow();
+    await press(button("Replace Pocket phone", panel()));
+    expect(dialog()).toHaveTextContent(place);
+    // The list of removed browsers has it, or has let it go. The page has not looked again until the end comes.
+    more = { browsers: isKept ? rows.map(row => row.id === oldId ? { ...row, state: "removed", removedAt: Date.now() } : row) : rows.filter(row => row.id !== oldId) };
+    isOver = true;
+    await pass(1);
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent(wasRemoved);
+    expect(within(dialog()).queryByRole("button", { name: "Make a new link" })).toBeNull();
+    expect(buttons()).toEqual(["Close"]);
+    expect(dialog()).not.toHaveTextContent(place);
+    await shut("Close");
+    expect(button("Add a browser", panel())).toHaveFocus();
+    cleanup();
+    source.close();
+  }
+});
+
+test("no link for a replacement whose old browser is gone says the same", async () => {
+  let more: Partial<RemoteAccess> = {};
+  await show(undefined, answers({ enrol: () => ({ ok: false, why: "not_now" }) }, () => more), true);
+  const rows = await rowsNow();
+  more = { browsers: rows.filter(row => row.id !== oldId) };
+  await press(button("Replace Pocket phone", panel()));
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent(wasRemoved);
+  expect(buttons()).toEqual(["Close"]);
+  // The old one is still there, so it was something else.
+  await shut("Close");
+  more = {};
+  await look();
+  await press(button("Replace Pocket phone", panel()));
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("No link was made. Access may be closed, or the browser that you want to replace is gone.");
+  expect(buttons()).toEqual(["Close", "Make a new link"]);
+});
+
+test("a replacement whose old browser was signed out or suspended meanwhile offers a new link", async () => {
+  let more: Partial<RemoteAccess> = {}, isOver = false;
+  const { sent } = await show(undefined, answers({ enrol_show: wanted => isOver ? endedBy("changed")(wanted) : null }, () => more), true);
+  const rows = await rowsNow();
+  await press(button("Replace Pocket phone", panel()));
+  more = { browsers: rows.map(row => row.id === oldId ? { ...row, state: "suspended" } : row) };
+  isOver = true;
+  await pass(1);
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent(hasChanged);
+  expect(dialog()).not.toHaveTextContent(place);
+  expect(buttons()).toEqual(["Close", "Make a new link"]);
+  isOver = false;
+  await press(button("Make a new link"));
+  expect(sent.filter(item => item.do === "enrol")).toEqual([{ do: "enrol", replaces: oldId }, { do: "enrol", replaces: oldId }]);
+  expect(dialog()).toHaveTextContent(place);
+  expect(linkNow()).not.toBeNull();
+});
+
+test("when the connection goes while the link is still asked for it says so, and shows the link when it is back", async () => {
+  let more: Partial<RemoteAccess> = {}, answer = () => {};
+  const { sent } = await show(undefined, (wanted, double) => wanted?.do === "enrol"
+    ? new Promise<void>(done => { answer = done; }).then(() => double(wanted)).then(told => ({ status: 200, body: { ...told!.body as object, now: { ...(told!.body as { now: RemoteAccess }).now, ...more } } }))
+    : over(() => more)(wanted, double), true);
+  await open();
+  expect(dialog()).toHaveTextContent("Asking for a link.");
+  expect(buttons()).toEqual(["Cancel"]);
+  more = { link: "waiting" };
+  await look();
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("The relay cannot be reached.");
+  expect(dialog()).not.toHaveTextContent("Asking for a link.");
+  expect(buttons()).toEqual(["Close"]);
+  await act(async () => { answer(); });
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("The relay cannot be reached.");
+  expect([linkNow(), code()]).toEqual([null, null]);
+  more = {};
+  await look();
+  expect(within(dialog()).queryByRole("alert")).toBeNull();
+  expect(linkNow()).not.toBeNull();
+  expect(sent.filter(item => item.do !== "enrol_show").map(item => item.do)).toEqual(["enrol"]);
+});
+
+test("when the connection goes after “Add” it says that the answer can still come, also after one that got lost", async () => {
+  const still = "The answer to “Add” can still come. The list shows whether the browser was added.", back = "you can go on here";
+  for (const isLost of [false, true]) {
+    let more: Partial<RemoteAccess> = {}, answer = () => {};
+    await show(undefined, (wanted, double) => wanted?.do !== "enrol_confirm" ? over(() => more)(wanted, double)
+      : isLost ? Promise.resolve(null) : new Promise<void>(done => { answer = done; }).then(() => double(wanted)), true);
+    await open();
+    await pass(16);
+    await type(typed(), "b85e4d19");
+    await press(button("Add"));
+    more = { link: "waiting" };
+    await look();
+    const alert = within(dialog()).getByRole("alert");
+    expect(alert).toHaveTextContent(`The relay cannot be reached. The service tries again by itself. ${still} Closing this ends the link.`);
+    for (const text of [back, noAdding]) expect(alert).not.toHaveTextContent(text);
+    if (!isLost) {
+      await act(async () => { answer(); });
+      expect(within(dialog()).getByRole("alert")).toHaveTextContent("Safari on iPhone is added.");
+    }
+    cleanup();
+    source.close();
+  }
+});

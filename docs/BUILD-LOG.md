@@ -3285,3 +3285,24 @@ costs 7 statements again. In a flood of one minute no try of the operator at the
 Not run: a browser, a phone, a real passkey, the real credential store, a real relay and Windows.
 
 Next permitted step: the check of this round by the reviewer.
+
+## 2026-12-26 · AR11.4 step 5d: the page after its review
+
+- "Replace" said "Remove it first" whatever had happened to the old browser. When that one was removed meanwhile, the
+  dialog now says so and offers only to close, because a new link for it would be refused. When it was signed out or
+  suspended, it offers a new link. The page reads the list again at that end, since its copy can be 10 seconds old.
+- "It takes the place of …" goes when the link is over.
+- When the connection goes after "Add" was pressed, the dialog says that the answer can still come and that the list
+  shows whether the browser was added. Until now it said that no browser can be added.
+- A new test covers a connection that goes while the link is still asked for. That already worked.
+
+Not built: "stopped" still always reads as a fault, also when the service is only being stopped. The service tells them
+apart by the link in its answer, "broken" only after a fault, and the page leaves that out. No service answers this page
+yet, so it belongs to the step that joins them. The link also stays on the page after 90 seconds without an answer,
+when the service has ended it.
+
+Two older expectations changed, both for the sentence "Remove it first". Checks: both typechecks, 1,685 of 1,685 unit
+tests of the dashboard, 132 of 132 browser checks of the small run. Four planted faults in a copy were each caught. The root
+tests were not run, because the change is only in the page.
+
+Next permitted step: the merge into `epic/ar11`.

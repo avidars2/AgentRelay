@@ -4,7 +4,12 @@ import { hasNoLink, type Known, type Told } from "../../shared/remote-access";
 import { knowsLink, linkText, noAdding, relayText, removedText, saidOf, type Said } from "./remote-words";
 
 type Ended = Extract<ShownEnrolment, { step: "ended" }>;
-const removeFirst = "The browser that this one should replace has changed meanwhile, so this one was not added. Remove it first, and then add this one as a new browser.";
+// old: it is about the browser that this one should replace. Whether that one is still there can
+// change after this was said, so the dialog asks oldIsGone() when it draws.
+export type AddSaid = Said & { old?: true };
+const oldChanged = "The browser that this one should replace has changed meanwhile, so this one was not added. Make a new link to try again.";
+export const oldGone = "The browser that this one should replace was removed meanwhile, so this one was not added. Close this, and then use “Add a browser”.";
+export const oldIsGone = (now: Pick<Known, "browsers">, id: string) => !now.browsers.some(row => row.id === id && row.state !== "removed");
 const noneWorks = "No password can be used now, so the browser was not added.";
 
 const whys: Partial<Record<RemoteWhy, string>> = {
@@ -17,23 +22,25 @@ const whys: Partial<Record<RemoteWhy, string>> = {
 const wrong = (left: number | undefined) => `These are not the last two groups. ${left === undefined ? "" : left === 1 ? "One try is left. " : `${left} tries are left. `}Read them from the browser again.`;
 
 // Why there is no link.
-export function saidOfLink(told: Told<"enrol">, replaces: boolean): Said {
+export function saidOfLink(told: Told<"enrol">, replaces: boolean): AddSaid {
   // Also an answer without a link that can be used.
   if (told.kind !== "answer" || told.answer.ok) return { tone: "unknown", text: told.kind === "nothing" ? saidOf("enrol", told)!.text
     : `No answer. A link may have been made, but this page does not have it. ${told.kind === "unknown" && told.unread
       ? "The page could not look again either, so it does not know how things stand now." : "The page has looked again."} A new link ends the old one.` };
   const { why } = told.answer;
-  return why === "not_now" ? { tone: "warn", text: replaces ? "No link was made. Access may be closed, or the browser that you want to replace is gone." : "No link was made. Access may be closed." }
+  if (why === "not_now" && replaces) return { tone: "warn", text: "No link was made. Access may be closed, or the browser that you want to replace is gone.", old: true };
+  return why === "not_now" ? { tone: "warn", text: "No link was made. Access may be closed." }
     : { tone: "danger", text: whys[why] ?? saidOf("enrol", told)!.text };
 }
 // Why the browser is not added after "Add". Null when it is.
 // uncertain: an answer before this one never came.
-export function saidOfAdd(told: Told<"enrol_confirm">, replaces: boolean, uncertain = false): Said | null {
+export function saidOfAdd(told: Told<"enrol_confirm">, replaces: boolean, uncertain = false): AddSaid | null {
   if (told.kind !== "answer") return saidOf("enrol_confirm", told);
   const answer: RemoteAnswer<"enrol_confirm"> = told.answer;
   if (answer.ok) return null;
   if (uncertain && answer.why === "not_now") return gone(true);
-  return { tone: "danger", text: answer.why === "fingerprint" ? wrong(answer.left) : answer.why === "changed" && replaces ? removeFirst
+  if (answer.why === "changed" && replaces) return { tone: "danger", text: oldChanged, old: true };
+  return { tone: "danger", text: answer.why === "fingerprint" ? wrong(answer.left)
     : answer.why === "not_now" ? "The service does not wait for this any more, so the browser was not added." : whys[answer.why] ?? saidOf("enrol_confirm", told)!.text };
 }
 
@@ -54,10 +61,10 @@ const ends: Record<Exclude<Ended["why"], "added">, string> = {
   changed: `Something else about remote access changed meanwhile. ${none}`,
   stopped: `${linkText.broken} ${none}`
 };
-export function saidOfEnd({ why, failed }: Ended & { why: keyof typeof ends }, replaces: boolean): Said {
-  const isReplaced = replaces && (why === "changed" || failed === "changed");
+export function saidOfEnd({ why, failed }: Ended & { why: keyof typeof ends }, replaces: boolean): AddSaid {
+  if (replaces && (why === "changed" || failed === "changed")) return { tone: "warn", text: oldChanged, old: true };
   return { tone: why === "used_twice" || why === "wrong_fingerprint" ? "danger" : "warn",
-    text: isReplaced ? removeFirst : failed ? saidOfAdd({ kind: "answer", answer: { ok: false, why: failed } }, replaces)!.text : ends[why] };
+    text: failed ? saidOfAdd({ kind: "answer", answer: { ok: false, why: failed } }, replaces)!.text : ends[why] };
 }
 // uncertain: the answer to "Add" never came.
 export const gone = (uncertain: boolean): Said => uncertain
@@ -65,8 +72,10 @@ export const gone = (uncertain: boolean): Said => uncertain
   : { tone: "warn", text: `The service does not know this link any more, for example after a restart. ${none}` };
 
 // The connection went away while the dialog is open. Nothing is ended for it, so it can come back in time.
-export const lostText = (now: Known) => [now.open || now.link !== "connected" ? relayText(now) : linkText.none, ...knowsLink(now) ? [noAdding] : [],
-  ...now.open && !hasNoLink(now) ? ["If the connection comes back in time, you can go on here."] : [], "Closing this ends the link."].join(" ");
+// pressed: "Add" was pressed and its answer did not come yet. Then the browser may still be added.
+export const lostText = (now: Known, pressed: boolean) => [now.open || now.link !== "connected" ? relayText(now) : linkText.none,
+  ...pressed ? ["The answer to “Add” can still come. The list shows whether the browser was added."] : knowsLink(now) ? [noAdding] : [],
+  ...!pressed && now.open && !hasNoLink(now) ? ["If the connection comes back in time, you can go on here."] : [], "Closing this ends the link."].join(" ");
 // The removal of the replaced browser may not outlast a restart. The same words as for a removal.
 export const removedOld = (permit: "destroyed" | "failed") => removedText({ ok: true, saved: false, database: permit === "destroyed", store: false, permit }, true);
 export const permitUnknown = "The answer to “Add” did not come. So it is not known whether the removal of the old browser outlasts a restart.";

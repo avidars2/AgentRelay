@@ -10,7 +10,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { QrCode } from "./add-browser-code";
 import "./add-browser.css";
 import { createAdding, type Adding, type AddingStore } from "./add-browser-state";
-import { lostText, permitUnknown, removedOld } from "./add-browser-words";
+import { lostText, oldGone, oldIsGone, permitUnknown, removedOld, type AddSaid } from "./add-browser-words";
 import type { Remote } from "./remote-forms";
 import { synchronised, weaker } from "./remote-words";
 
@@ -65,6 +65,10 @@ function Steps({ adding, now, replaces, again, busy, close }: {
   const can = canAddBrowser(now), isLost = !can && (state.at === "making" || state.at === "open");
   // Without a connection nothing of it can be used. It stands here again when the connection is back.
   const open = state.at === "open" && can ? state : null, waits = open?.shown.step === "confirm" ? open.shown : null;
+  // An answer that never came counts too: the page says so until the next try.
+  const isPressed = state.at === "open" && (state.sending || state.shown.step === "adding" || state.said?.tone === "unknown");
+  const isGone = (said: AddSaid) => said.old === true && replaces !== null && oldIsGone(now, replaces.id);
+  const textOf = (said: AddSaid) => isGone(said) ? oldGone : said.text;
   const permit = state.at === "added" && state.permit ? removedOld(state.permit) : null;
   const offline = connection.state === "online" ? undefined : no("Reconnect to the workspace service first.");
   const given = name ?? waits?.name ?? "", letters = waits ? waits.toType * (waits.groups[0]?.length ?? 4) : 0;
@@ -80,11 +84,11 @@ function Steps({ adding, now, replaces, again, busy, close }: {
   }
   return <form onSubmit={event => { event.preventDefault(); void add(); }}>
     <div className="dialog-body">
-      {replaces && state.at !== "added" && <p>It takes the place of <bdi>{replaces.name}</bdi>, which stays until the new one is added.</p>}
+      {replaces && (state.at === "making" || state.at === "open") && <p>It takes the place of <bdi>{replaces.name}</bdi>, which stays until the new one is added.</p>}
       <p role="status" className={statusText(state) && can ? "" : "sr-only"}>{can && statusText(state)}</p>
-      {isLost && <p role="alert" className="callout" data-tone="warn">{lostText(now)}</p>}
+      {isLost && <p role="alert" className="callout" data-tone="warn">{lostText(now, isPressed)}</p>}
       {open && !open.heard && <p role="alert" className="callout" data-tone="unknown">The service does not answer. What you see here is from before. The page asks again every second.</p>}
-      {open?.said && <p role="alert" className="callout" data-tone={open.said.tone}>{open.said.text}</p>}
+      {open?.said && <p role="alert" className="callout" data-tone={open.said.tone}>{textOf(open.said)}</p>}
       {open?.shown.step === "link" && <LinkStep link={open.link} />}
       {waits && <>
         <p>{waits.name ? <>It calls itself <bdi>{waits.name}</bdi>. </> : ""}It uses {waits.method === "passkey" ? "a passkey." : "the password."}</p>
@@ -101,7 +105,7 @@ function Steps({ adding, now, replaces, again, busy, close }: {
         {preview?.remoteSituations?.phone && <p className="text-muted">Only in the preview: the invented phone shows {preview.remoteSituations.phone}.</p>}
       </>}
       {open && open.seconds !== null && <p>Time left: <span role="timer" className="tabular-nums">{timeText(open.seconds)}</span></p>}
-      {state.at === "over" && <p role="alert" className="callout" data-tone={state.said.tone}>{state.said.text}</p>}
+      {state.at === "over" && <p role="alert" className="callout" data-tone={state.said.tone}>{textOf(state.said)}</p>}
       {state.at === "added" && <>
         <p role="alert" className="callout" data-tone="ok">{state.name ? <><bdi>{state.name}</bdi> is added.</> : "The browser is added."}{replaces && <> <bdi>{replaces.name}</bdi> is removed.</>}</p>
         {permit && <p className="callout" data-tone={permit.tone}>{permit.text}</p>}
@@ -110,7 +114,7 @@ function Steps({ adding, now, replaces, again, busy, close }: {
     <div className="dialog-actions">
       <Button tone="quiet" onClick={close}>{open || state.at === "making" && can ? "Cancel" : "Close"}</Button>
       {waits && <Button type="submit" tone="primary" gate={gate}>{open!.sending ? "Waiting for the answer" : "Add"}</Button>}
-      {state.at === "over" && can && <Button tone="primary" gate={offline ?? (busy ? no("Wait for the answer to the last change.") : undefined)} onClick={again}>Make a new link</Button>}
+      {state.at === "over" && can && !isGone(state.said) && <Button tone="primary" gate={offline ?? (busy ? no("Wait for the answer to the last change.") : undefined)} onClick={again}>Make a new link</Button>}
     </div>
   </form>;
 }
