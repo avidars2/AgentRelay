@@ -2,10 +2,10 @@
 // one of the service, asked with the facts of the view. It only labels buttons: the service decides.
 import type { Capability, IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts.js";
 import type { Method } from "./proof.js";
-import { changedMeanwhile, factsOfView, machineOnly, moveOf, remoteProofNeeded, type Move } from "./remote-role.js";
+import { changedMeanwhile, factsOfView, machineOnly, moveOf, remoteProofNeeded, ruleOf, type Move } from "./remote-role.js";
 
-// proof: the move, when it costs one.
-export type May = { available: true; proof?: Move } | Extract<Capability, { available: false }>;
+// proof: the move, when it costs one. covered: an earlier proof can be enough for it. alone: why it never is.
+export type May = { available: true; proof?: Move; covered?: boolean; alone?: string | undefined } | Extract<Capability, { available: false }>;
 
 export function mayFromAfar(able: Capability, body: IntentBody, view: WorkspaceView, now: number): May {
   if (!able.available || !view.remote) return able;
@@ -13,7 +13,12 @@ export function mayFromAfar(able: Capability, body: IntentBody, view: WorkspaceV
   // A move that the service did not name is at the machine.
   const need = Object.hasOwn(view.remote, move) ? view.remote[move] : "machine";
   if (need === "nothing") return { available: true };
-  if (need === "proof") return { available: true, proof: move };
+  if (need === "proof") {
+    const { covered } = ruleOf(body, facts), work = "taskId" in body && body.taskId ? facts.taskOf(body.taskId)?.work ?? null : null;
+    // With 0 minutes every proof is for one action, so there is nothing to tell apart.
+    const alone = covered || !view.remoteMinutes?.minutes ? undefined : whyAlone[move] ?? (work ? `Work of the kind “${work}” needs a touch of its own each time.` : ownTouch);
+    return { available: true, proof: move, covered, alone };
+  }
   const cut = "taskId" in body && body.taskId ? facts.taskOf(body.taskId)?.cut : false;
   return { available: false, reason: machineOnly(move, cut) };
 }
@@ -40,9 +45,18 @@ export const isOvertaken = (body: IntentBody, seen: WorkspaceView, view: Workspa
   ("policyVersion" in body ? body.policyVersion : seen.policyVersion) !== view.policyVersion ||
   ("taskVersion" in body && view.tasks.find(task => task.id === body.taskId)?.version !== body.taskVersion);
 // The service does not say which of the two this browser has.
-export const inOwnWords = (outcome: Outcome, method: Method | null): Outcome => outcome.status === "denied" && outcome.message === remoteProofNeeded
+export const inOwnWords = (outcome: Outcome, method: Method | null): Outcome => outcome.status === "denied" && asksForProof(outcome.message)
   ? { ...outcome, message: outcome.message.replace(proofName(null), proofName(method)) } : outcome;
 export const saysChanged = (message: string) => message === changedMeanwhile;
+
+// Why no earlier proof counts for it.
+const ownTouch = "This needs a touch of its own each time.";
+const whyAlone: Partial<Record<Move, string>> = {
+  later_end: "A later end of a working session needs a touch of its own each time.",
+  chain_resume: "Letting stopped agents go on needs a touch of its own each time.",
+  message_secret: "What was sent cannot be taken back, so this needs a touch of its own each time."
+};
+export const asksForProof = (message: string | null) => message === remoteProofNeeded;
 
 // Limits that a remote browser may only turn down.
 const onlyDown: ReadonlySet<IntentKind> = new Set(["wake", "wake_total", "chain", "write_limit", "own_restarts", "remote_places", "remote_minutes"]);
