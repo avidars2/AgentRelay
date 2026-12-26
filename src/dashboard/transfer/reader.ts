@@ -2,7 +2,6 @@
 // job has a child process of its own, which is ended when a step takes too long, when the
 // job is stopped and when it is over.
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TransferAsk, TransferRefusal, TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
@@ -95,20 +94,23 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     });
     const end = () => { child.kill("SIGKILL"); };
     running.add(child);
+    // How the child ended, and the step that waits for it. A step never waits on a promise that lives as long
+    // as the job: that would keep each piece of a file in memory until the end.
+    let ended: TransferRefusal | null = null, waits: ((said: TransferRefusal) => void) | null = null;
+    const over = (said: TransferRefusal) => { ended ??= said; waits?.(ended); };
     let stop = () => {};
-    const stopped = new Promise<TransferRefusal>(done => { stop = () => { end(); done(refusal("stopped")); }; });
+    const stopped = new Promise<TransferRefusal>(done => { stop = () => { end(); over(refusal("stopped")); done(refusal("stopped")); }; });
     signal?.addEventListener("abort", stop, { once: true });
-    const gone = new Promise<TransferRefusal>(done => {
-      child.once("error", () => { running.delete(child); done(refusal("failed")); });
-      child.once("exit", () => { running.delete(child); done(refusal(signal?.aborted ? "stopped" : "failed")); });
-    });
-    const step: Step = async (ask, limit, late) => {
-      let timer: NodeJS.Timeout | undefined;
-      const answer = once(child, "message").then(([said]) => said, () => refusal("failed"));
-      const over = new Promise<TransferRefusal>(done => { timer = setTimeout(() => done(refusal(late)), limit); });
+    child.once("error", () => { running.delete(child); over(refusal("failed")); });
+    child.once("exit", () => { running.delete(child); over(refusal(signal?.aborted ? "stopped" : "failed")); });
+    const step: Step = <T extends Answer | ReceivedAnswer>(ask: Ask | ReceivedAsk, limit: number, late: TransferRefusalCode) => new Promise<T | TransferRefusal>(done => {
+      if (ended) return done(ended);
+      const settle = (said: T | TransferRefusal) => { clearTimeout(timer); child.off("message", settle); waits = null; done(said); };
+      const timer = setTimeout(() => settle(refusal(late)), limit);
+      waits = settle;
+      child.once("message", settle);
       child.send(ask, error => { if (error) end(); });
-      try { return await Promise.race([stopped, answer, gone, over]); } finally { clearTimeout(timer); }
-    };
+    });
     try {
       const rules = { places, mounts: system === "darwin" ? await mounts(mount) : [] };
       const ready = await step<{ ok: true }>({ do: "start", rules }, most.start, "slow");
