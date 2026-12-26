@@ -35,12 +35,14 @@ export type StoredRequest = RequestFacts & {
 export const live = ["open", "allowed", "clear"] as const satisfies readonly RequestState[];
 const hour = 3_600_000, day = 86_400_000;
 
-export function openRequests(db: DatabaseSync, system: System) {
+// covering: the ids of the approved folders that are for this chat now and hold a path.
+export function openRequests(db: DatabaseSync, system: System, covering: (session: string, path: string) => readonly string[]) {
   db.exec(`CREATE TABLE IF NOT EXISTS dash_transfer_requests (
     id TEXT PRIMARY KEY, session TEXT NOT NULL, state TEXT NOT NULL, version INTEGER NOT NULL, under TEXT NOT NULL,
     made INTEGER NOT NULL, asked INTEGER, ends INTEGER NOT NULL, over INTEGER, notice TEXT, told INTEGER NOT NULL DEFAULT 0, facts TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS dash_transfer_by_state ON dash_transfer_requests (state, session);
+  CREATE TABLE IF NOT EXISTS dash_transfer_lifted (request TEXT NOT NULL, place INTEGER NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (request, place, folder)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS dash_transfer_silence (session TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS dash_transfer_failed_looks (session TEXT NOT NULL, at INTEGER NOT NULL)`);
   const request = (row: Record<string, unknown>): StoredRequest => ({
@@ -52,6 +54,14 @@ export function openRequests(db: DatabaseSync, system: System) {
   const count = (where: string, ...values: (string | number)[]) =>
     Number(db.prepare(`SELECT count(*) AS n FROM dash_transfer_requests WHERE ${where}`).get(...values)!.n);
   const waiting = "state IN ('open','allowed') AND asked IS NOT NULL";
+
+  // A refused place stops to count while a folder that the operator approved after it holds it for this chat. Which folder
+  // that is was stored when he approved it, so nothing that happens later by itself lifts a refusal.
+  const lifted = (request: string, place: number) => db.prepare("SELECT folder FROM dash_transfer_lifted WHERE request=? AND place=?").all(request, place).map(row => String(row.folder));
+  const refusals = (session: string) => rows("state='refused' AND session=?", session).flatMap(({ id, places }) => places.filter((was, at) => {
+    const by = lifted(id, at);
+    return !by.length || !covering(session, was.real).some(folder => by.includes(folder));
+  }));
 
   // Most of the time there is nothing here, and this is asked after each commit of the service.
   // Only this file writes these rows. It stays false after a step that was undone, which costs a look.
@@ -82,12 +92,16 @@ export function openRequests(db: DatabaseSync, system: System) {
     cleared: (session: string) => count("state='clear' AND session=?", session),
     // Whether the operator refused one of these places to this chat, or one in it or around it,
     // or the same file under another name. It holds as long as the working session, also when
-    // the tier is raised or the folder is approved later.
-    refused: (session: string, places: readonly Pick<Place, "real" | "file">[]) => rows("state='refused' AND session=?", session)
-      .some(old => old.places.some(was => places.some(now => was.file === now.file || touches(was.real, now.real, system)))),
+    // the tier is raised, and until he approves a folder that holds the place.
+    refused: (session: string, places: readonly Pick<Place, "real" | "file">[]) => refusals(session)
+      .some(was => places.some(now => was.file === now.file || touches(was.real, now.real, system))),
     // The same for paths as the chat wrote them, before the disk is asked.
-    refusedText: (session: string, paths: readonly string[]) => rows("state='refused' AND session=?", session)
-      .some(old => old.places.some(was => paths.some(path => touches(was.real, path, system) || touches(was.given, path, system)))),
+    refusedText: (session: string, paths: readonly string[]) => refusals(session)
+      .some(was => paths.some(path => touches(was.real, path, system) || touches(was.given, path, system))),
+    // Each refused place of each chat, with the folders that lift it. The refused request itself never changes.
+    allRefused: () => empty ? [] : rows("state='refused'").flatMap(({ id, session, places }) => places.map(({ real }, place) => ({ request: id, session, place, real, by: lifted(id, place) }))),
+    lift(request: string, place: number, folder: string) { db.prepare("INSERT OR IGNORE INTO dash_transfer_lifted VALUES (?,?,?)").run(request, place, folder); },
+    unlift(request: string, place: number, folder: string) { db.prepare("DELETE FROM dash_transfer_lifted WHERE request=? AND place=? AND folder=?").run(request, place, folder); },
     // Looks outside the approved folders that ended in a refusal. Each one tells a chat something
     // about a place, so there is a limit for each hour. At most so many rows are kept.
     failedLook(session: string, at: number) {
@@ -106,6 +120,7 @@ export function openRequests(db: DatabaseSync, system: System) {
     sweep(now: number) {
       db.prepare(`DELETE FROM dash_transfer_requests WHERE over IS NOT NULL AND over<? AND (state IN ('used','ended')
         OR session NOT IN (SELECT session FROM task_grants))`).run(now - day);
+      db.prepare("DELETE FROM dash_transfer_lifted WHERE request NOT IN (SELECT id FROM dash_transfer_requests)").run();
       db.prepare("DELETE FROM dash_transfer_silence WHERE session NOT IN (SELECT session FROM task_grants)").run();
     }
   };

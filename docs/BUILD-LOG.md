@@ -1043,6 +1043,8 @@ On the branch `epic/ar7`, after the checks. [The rules](ar7/approved-folders.md)
 - **A yes gets no looser.** A secret check that was on at the question runs at the start, also when it was switched
   off or its entry was removed meanwhile. Found on the way: a wish for two files, one from an entry with the check on and one
   from an entry with it off, never started.
+- **An approval after a refusal counts.** The owner decided that a folder which he approves later lifts what he
+  refused in it before. A folder that was in place at the refusal lifts nothing, and when it is removed the refusal counts again.
 - **Not run.** A real transfer, Windows, and a browser.
 - **Next.** The received folder.
 
