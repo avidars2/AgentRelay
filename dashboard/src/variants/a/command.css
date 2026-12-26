@@ -35,7 +35,7 @@
   .cc-machines, .cc-readouts { display: flex; }
   .cc-machines { min-width: 0; overflow-x: auto; }
   .cc-readouts { flex: none; }
-  @media (max-width: 40rem) { .cc-readouts { flex: 0 1 auto; min-width: 0; overflow-x: auto; } }
+  @media (max-width: 40rem) { .cc-readouts { position: relative; flex: 0 1 auto; min-width: 0; overflow-x: auto; } }
   .cc-machines li { min-width: 5.5rem; border-right: 1px solid var(--line); }
   .cc-machines .cc-rest { flex: none; }
   /* A shortened name opens up under the keyboard, and the others give way. */
