@@ -366,8 +366,8 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 | `listen` | Nothing. Its notice stays fixed. The chat then calls `inbox` |
 
 `role` also says in fixed words whether the chat is the primary one of its role or a supporting one, in the field `standing`. When that changes, the chat gets the full
-prompt again. A supporting orchestrator is told that these words come before its role prompt, that it directs work here too, within what the operator and the primary orchestrator have set, and that it says so when it gives
-work to a chat. The field `primary` of `status` says the same. A chat that was told another place before is also told that its place has changed since it connected and that this replaces
+prompt again. For a supporting orchestrator only what limits it comes before its role prompt. That it may direct work here, within what the operator and the primary orchestrator have set, is said as what the service allows, and its role prompt
+can take that away. The field `primary` of `status` says the same. A chat that was told another place before is also told that its place has changed since it connected and that this replaces
 the earlier words. In the third try with real clients a chat that became the primary orchestrator went on as a supporting one.
 
 With the role prompt in full, the field `workingSession` says that the chat has a working session now and that an earlier answer which said that it has none is out of date. The answer to `join` can come before that.

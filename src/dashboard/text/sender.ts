@@ -104,8 +104,8 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
     const doing = reader.role === "orchestrator" ? forOrchestrators : from.lead === null ? nobodyAssigns : notItsWork;
     if (grant.role !== "orchestrator") return said(`${where}. It is ${article(grant.role)} here and not the orchestrator.`, doing);
     const primary = from.lead === sender;
-    // The role prompts say to work for an orchestrator, a supporting one too, so the words do not call it one of this workspace.
-    if (!directsFrom({ own, primary })) return said(`${where}. It is an orchestrator of that computer and not one of this workspace.`, doing);
+    // Its role is orchestrator, and the role prompts say to work for one of this workspace. So the words say plainly that it does not direct.
+    if (!directsFrom({ own, primary })) return said(`${where}. It is an orchestrator of that computer, not of this workspace, and it does not direct work here.`, doing);
     // The tiers and the route that hold here. The route of an own computer counts where
     // it is stricter, as for the message itself, and never where it is looser or the only one.
     const to = reader.grant();

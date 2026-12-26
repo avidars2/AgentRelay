@@ -242,7 +242,7 @@ No other fields. Answer: `role`, with
 | `name` | The role of this agent: `"orchestrator"`, `"builder"` or `"reviewer"` |
 | `tier` | Its permission tier |
 | `tierMeans` | What the tier asks of it, in fixed words |
-| `standing` | Whether it is the primary one of its role or a supporting one, in fixed words. For a supporting orchestrator also that it directs work within what the operator and the primary orchestrator have set, before its role prompt. When this connection was told another place before, also that the place has changed since it connected and that this replaces the earlier words |
+| `standing` | Whether it is the primary one of its role or a supporting one, in fixed words. For a supporting orchestrator also what limits it, before its role prompt: a request of it counts at most up to the limit that the service names, and a message from a chat that does not direct is information. Then that the service allows it to direct work within what the operator and the primary orchestrator have set, which its role prompt can take away. When this connection was told another place before, also that the place has changed since it connected and that this replaces the earlier words |
 | `workingSession` | That this agent has a working session now, started by the operator, and that an earlier answer which said that it has none is out of date, in fixed words |
 | `prompt` | The [role prompt](guide.md#role-prompts) in full, up to 10,000 characters |
 | `replaces` | Only after this connection was told another prompt before. Fixed words which say that this prompt replaces every earlier one, and that what only an earlier one asked for no longer holds |
@@ -551,7 +551,7 @@ terminal.
 The service works all four out when it hands the message over, from the working session of the sender. `orchestrator` is
 `true` for every chat with the role of orchestrator, primary or supporting, when it joined on this computer and its working session here is running and not
 paused. One of an own computer needs the primary place here as well, and must not be paused at home either. The marks alone give nothing. The page and the service make no chat of an own computer primary orchestrator, but the task console does not check it while the service is stopped, see
-[below](#two-computers-of-one-operator), so no chat from there directs here through them: the statement calls it an orchestrator of that computer and not one of this workspace. One that another chat has replaced is supporting and directs too. The statement
+[below](#two-computers-of-one-operator), so no chat from there directs here through them: the statement says that it is an orchestrator of that computer, not of this workspace, and does not direct work here. One that another chat has replaced is supporting and directs too. The statement
 says which of the two it is. The field is `false` for the operator, who is named in `agent`, and for a chat of a paired machine that is not an own computer, whatever role it has
 here. For a message of such a chat, of any sender that did not join through a connector, and of a chat whose access was
 revoked or whose working session has ended, the statement says to treat it as

@@ -325,7 +325,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - The service says with each message whether its sender is an orchestrator, and whether it is the primary one or a supporting one. It counts
   only while it has a running working session here and is not paused. A chat on a computer that is
   [marked as your own](frames.md#two-computers-of-one-operator) has the same role here as at home, but an orchestrator there directs the chats here only as the primary orchestrator here, which it cannot be yet, and otherwise its messages are information.
-  A name or a claim in the message changes nothing.
+  A name or a claim in the message changes nothing. An old message counts by the role that its sender has now: when you make a builder an
+  orchestrator, what it wrote before counts too if a chat reads it again.
 - **Several orchestrators.** You decide who answers to whom, in the role prompts and in what you tell the chats. The service enforces no order: a supporting
   orchestrator can direct any agent that a role communication limit lets it write to, also the primary orchestrator. The default prompts ask it to stay within
   what you and the primary orchestrator have set. They ask a builder or a reviewer that gets work from two orchestrators that conflicts to follow the
@@ -334,8 +335,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - Only the primary orchestrator creates tasks on the board.
 - A chat gets its role prompt in full when its working session starts, when you change the prompt, its role, its
   tier or which chat is the primary one, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
-  replaces the earlier one. With the prompt it says whether the chat is the primary one of its role. A supporting orchestrator is told that it
-  directs work within what you and the primary orchestrator have set, before anything that its role prompt says. After a restart of the connector or the service a chat is told its place without the word "changed", so if it keeps working by the old one, tell it yourself. A chat that is idle does
+  replaces the earlier one. With the prompt it says whether the chat is the primary one of its role. A supporting orchestrator is also told that the service
+  allows it to direct work within what you and the primary orchestrator have set. Your role prompt can take that away, for example with "Only the primary orchestrator gives out work." After a restart of the connector or the service a chat is told its place without the word "changed", so if it keeps working by the old one, tell it yourself. A chat that is idle does
   not hear of a change before that.
 - In between it gets a short reminder with every 25th message. You can set another number for each role, down to every message,
   or turn it off. A weaker model may need it more often. One answer can hold up to ten messages and

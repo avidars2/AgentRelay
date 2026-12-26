@@ -999,10 +999,11 @@ only a message of the primary orchestrator was work to do for its reader.
 - **The words.** A message of a supporting orchestrator says that it is one and not the primary one, and that its request still
   counts. It names the same limit as before: the lowest of the two tiers and the role communication limit. A chat that is told that
   its sender does not direct is now told that "an orchestrator" assigns work.
-- **A supporting orchestrator** is told, before its role prompt, that it directs within what the operator and the primary
-  orchestrator have set, and to say that it is a supporting one when it gives work.
+- **A supporting orchestrator** is told that the service allows it to direct within what the operator and the primary orchestrator
+  have set. Its role prompt can take that away. Only what limits it stands before the role prompt.
 - **The default role prompts.** A builder or a reviewer that gets work from two orchestrators that conflicts follows the primary
-  one, tells both and does not do both. The owner has not read the new words yet.
+  one, tells both and does not do both. The primary orchestrator declines what goes against its plan or the operator's word. Work
+  counts only from an orchestrator of this workspace. The owner has not read the new words yet.
 - **An orchestrator that was replaced still directs,** as a supporting one, until it is paused, revoked or gets another role, or
   its working session ends. The dialogs of the page that replace the primary orchestrator say so.
 - **A computer marked as the operator's own.** An orchestrator there has a working session here as a supporting one by
@@ -1014,4 +1015,6 @@ Unchanged: tiers, role communication limits, wakes, chains and copies. Only the 
 
 Not run: a try with real chats. The page was not looked at in a browser by a person.
 
-Next permitted step: the security review, then the owner reads the role prompts and decides about the merge.
+The security review found no fault in the rule. Its four points about words are in.
+
+Next permitted step: the owner reads the role prompts and decides about the merge.
