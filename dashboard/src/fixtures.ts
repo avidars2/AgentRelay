@@ -54,6 +54,7 @@ export function seed(scenario: Scenario): State {
         ...story.routes ?? []],
       ...story.joined && structuredClone(story.joined), ...story.own && { own: structuredClone(story.own.settings) },
       rolePrompts: { prompts: defaultRolePrompts(), bounds: { ...rolePromptBounds } },
+      remoteView: { stricter: false }, remotePlaces: { places: 10, most: 50 }, remoteMinutes: { minutes: 5, most: 120 },
       runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }

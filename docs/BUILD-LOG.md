@@ -2453,6 +2453,20 @@ is still not joined to the service, and nothing in this slice reports a lock or 
 - The page at the machine works as before: it covers the workspace, and drafts survive a new sign-in.
 - The page behind a dialog no longer scrolls where the policy of a served page stops the style of the dialog library.
 
+## 2026-12-26 · AR11.5: the settings for remote browsers at the machine
+
+Scope: a further slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50). Settings has a
+group "Remote access" with three settings: what remote browsers see, how long one proof counts, and how many of their
+messages may wait for one chat. The service had all three already. It does not report the first two before remote access
+is joined, and until then the group is not shown. The preview shows it.
+
+- The price of the minutes stands beside the number and again in the dialog, for the number that is typed: after one
+  touch, somebody with the unlocked phone has up to that many minutes for every covered action.
+- A stored value that could not be read is reported, with the strictest value that counts instead. It can be saved
+  again.
+- When another page changes the view while the dialog is open, the dialog says so and nothing can be saved before a new
+  choice.
+
 ## 2026-12-26 · AR11.5: what the page of a remote browser says about each action
 
 Scope: the slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50) in which the buttons
