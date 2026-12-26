@@ -807,6 +807,7 @@ costs it no more than this:
 | Bytes of `data` that wait in the socket | 262,144. Beyond that nothing is sealed | The browsers' messages wait in front of the seal |
 | Bytes of all other messages that wait there | 1,048,576 | The link ends |
 | Time in which no whole message leaves, while one waits | 60,000 ms | The link ends |
+| Answers to WebSocket pings that wait to be written | 10 | The next ping ends the link |
 | Bytes that wait for one browser's page, and for all together | 2 MiB, and 64 MiB | That page is told `slow`. For all together, the page with most is cut |
 | A goodbye behind a full window | 10,000 ms | The page is cut |
 | Goodbyes to the browsers of digests that are gone, before the new list leaves | 2,000 ms | They are cut, and the list leaves |
@@ -821,6 +822,12 @@ The bound is therefore twice the worst that 8 browsers can do through a relay th
 Each has 26 connections in 10 seconds with 120 messages at once, and 60 a second in its 4 places. The 200
 refused `open` add two messages each. The design had 1,000 here, which 9 connections of one browser passed
 in about a second.
+
+The relay of this project sends no WebSocket pings to the service, only `beat`. A proxy in between may send some.
+Pings that arrive together count together, also when their answers are read. On a slow line an answer waits behind
+the service's own data, for less than 120 seconds: what is being written and what is written next have less than 60
+each. So a proxy that pings every 12 seconds or less often does not reach the bound that way. If the line to the
+service also stalls, for less than 60 seconds, and then brings its pings at once, the same holds from 18 seconds on.
 
 `beat` has no bound. It costs the service a clock reading, and a relay that sends nothing else gains
 nothing by it.
