@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
+import type { LocalRemote } from "../../../dashboard/src/live/contracts/remote.js";
 import { limits, paths } from "../../../dashboard/src/live/contracts/wire.js";
 import { createAccess, type DoorOptions, type RelayDoor } from "./access.js";
 import { createApi, send } from "./api.js";
@@ -69,6 +70,9 @@ export type HostOptions = {
   // The one function that creates the remote transport. Only it can take the door for
   // that, once. The service passes none, so no such door exists there.
   createRemote?: (door: (options: DoorOptions) => RelayDoor) => void;
+  // Remote access as the page at this computer manages it. The service passes none, and then
+  // the route answers 404.
+  localRemote?: LocalRemote;
 };
 
 export type Host = {
@@ -145,7 +149,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
   const door = access.local(atThisComputer);
   const events = createEvents({ door, clientFrameBytes: bounds.clientFrameBytes });
   const gate = createGate(origin, access);
-  const api = createApi({ gate, exchange: access.exchange, door });
+  const api = createApi({ gate, exchange: access.exchange, door, localRemote: options.localRemote });
 
   const headers = {
     "content-security-policy": [

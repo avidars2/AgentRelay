@@ -77,7 +77,9 @@ export type Shown = { id: string; replaces: string | null } & (
     method: "passkey" | "password"; synchronised: boolean }
   | { step: "adding" }
   | { step: "ended"; why: Ended; browser: string | null; failed: Why | null });
-export type Confirmed = { ok: true; browser: string } | { ok: false; why: Why | "fingerprint" | "not_connected"; left?: number };
+// permit: a browser was replaced and its removal is not sure to last. "destroyed": the next
+// start suspends everyone. See Enrolled in state.ts.
+export type Confirmed = { ok: true; browser: string; permit?: "destroyed" | "failed" } | { ok: false; why: Why | "fingerprint" | "not_connected"; left?: number };
 
 type Life = ReturnType<typeof lifeFrom>;
 type Request = { challenge: Buffer; fresh: () => boolean };
@@ -354,7 +356,7 @@ export function createEnrolments(options: EnrolmentsOptions) {
       const { passkey, provenAt, replaces, browser } = of;
       const result = await state.enrol(browser, { name: stored, key: of.owner!, passkey, provenAt, replaces },
         () => current === of && of.tab === tab && !tab.over && flaw(of) === null, () => end(of, "added"));
-      if (result.ok) return { ok: true, browser: browser.id };
+      if (result.ok) return { ok: true, browser: browser.id, ...result.permit && { permit: result.permit } };
       // Nothing was added, and the link ends with it. What ended it meanwhile is the better reason.
       if (standing() === of) end(of, "not_added", result.why);
       return { ok: false, why: result.why };

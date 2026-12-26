@@ -1,11 +1,12 @@
-import { beatMs } from "../../../dashboard/src/live/contracts/channel.js";
+import { beatMs, type WindowFrame } from "../../../dashboard/src/live/contracts/channel.js";
 import type { ByeReason } from "../../../dashboard/src/live/contracts/ends.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
-import type { DoorOptions, RelayDoor } from "../host/access.js";
-import type { Ending } from "../host/channels.js";
+import { oneWait, type DoorOptions, type RelayDoor } from "../host/access.js";
+import { sessionRunning, tooMany, type Ending } from "../host/channels.js";
 import type { Timers } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
-import { createProofs, lifeFrom, refusedFrame, type ProofChannel, type ProofOptions, type ProofResult } from "./proofs.js";
+import { createProofs, lifeFrom, refusedFrame, type ProofChannel, type ProofOptions, type ProofResult, type Covered } from "./proofs.js";
+import type { Opened } from "./window.js";
 import type { Shown } from "./shown.js";
 import type { RemoteState } from "./state.js";
 import { createStanding, type Standing } from "./standing.js";
@@ -23,6 +24,9 @@ export const mostPages = 4;
 // Of one browser, with those that were told to go and are not gone yet. channel.md has the
 // same number for one knock, but a hostile relay need not keep to it.
 export const mostLines = 8;
+// Covered actions of one browser that wait for an answer at the same time. The same number as for the
+// actions that a page sends to the door by itself, and counted apart from those, so a freeze always gets in.
+export const mostCovered = sessionRunning;
 // For a goodbye that the browser keeps waiting. After it the line is cut.
 const goodbyeMs = 2_000;
 // For a line that "Revoke all" took away from the door: its answer and its goodbye.
@@ -55,6 +59,8 @@ export type BrowsersOptions = ProofOptions & {
   revokeAll(asked: { browser: string; frame: object; say(frame: object): void; loosen(): Loose }): void;
 };
 
+// An action that proofs.ts lets through, with the object that says so.
+type Allowed = Extract<ProofResult, { purpose: "action" }> | Extract<Covered, { ok: true }>;
 type Tab = {
   browser: string; line: Line; wrapped: ReturnType<typeof wrap>;
   // One object for each connection. The open request for a proof hangs on it.
@@ -76,6 +82,7 @@ type Tab = {
 
 export function createBrowsers(options: BrowsersOptions) {
   const { state, clock, timers } = options;
+  // First, because it asks to be told of a freeze. Without that there is no door.
   const proofs = createProofs(options);
   const door = options.takeDoor({ mayAct: proofs.allows, why: proofs.why, sent: options.shown.sent, history: true, heartbeatMs: beatMs });
   const standing = createStanding(options);
@@ -83,6 +90,10 @@ export function createBrowsers(options: BrowsersOptions) {
   for (const row of state.browsers()) standing(row);
   const tabs = new Set<Tab>();
   const sessions = new Map<string, Session>();
+  const { windows } = proofs;
+  // Covered actions without an answer, one entry with its browser for each. A page that is gone frees
+  // no place, or it could connect again and start more. One whose answer never comes keeps its place until a restart.
+  const covering = new Set<{ browser: string }>();
   let stopped = false;
 
   const of = (browser: string) => [...tabs].filter(tab => tab.browser === browser);
@@ -128,6 +139,8 @@ export function createBrowsers(options: BrowsersOptions) {
   // What the door says when it ends a page by itself.
   function doorEnds(tab: Tab, why: Ending) {
     leave(tab, why === "expired" ? tab.reason ?? "expired" : why === "shutdown" || why === "slow" ? why : null);
+    // The session of the window is over, whoever ended it.
+    if (why === "expired" || why === "shutdown") windows.end(tab.browser);
   }
   function say(tab: Tab, frame: object) {
     if (tab.over) return;
@@ -147,6 +160,7 @@ export function createBrowsers(options: BrowsersOptions) {
     if (session) try { door.end(session); } catch { failed = true; }
     // Those without a session, and any that the door did not reach.
     for (const tab of mine) leave(tab, reason);
+    windows.end(browser);
     if (failed || mine.some(tab => tab.failed)) throw Error("A page could not be ended.");
   }
   // The same where nobody could do anything about a failure.
@@ -181,6 +195,8 @@ export function createBrowsers(options: BrowsersOptions) {
     if (held && door.renew(held, expires)) return held;
     const made = door.begin({ id: browser, expires });
     if (made) sessions.set(browser, made);
+    // It belongs to the session before.
+    windows.end(browser);
     return made;
   }
   function enter(tab: Tab, session: Session) {
@@ -193,8 +209,30 @@ export function createBrowsers(options: BrowsersOptions) {
 
   const greet = (tab: Tab, now: Standing) => {
     const row = state.browser(tab.browser);
-    if (row) say(tab, accountOf(now, row, clock(), state.epoch));
+    if (row) say(tab, accountOf(now, row, clock(), state.epoch, windows.of(tab.browser)));
   };
+  const greetAll = (browser: string, now: Standing) => { for (const tab of of(browser)) greet(tab, now); };
+  // Only the pages with a session, because a locked one shows nothing of a window.
+  const greetIn = (browser: string) => { for (const tab of of(browser)) if (tab.session) greet(tab, look(browser)); };
+
+  // The one timer for the time of all windows.
+  let windowTimer: unknown;
+  function followWindows() {
+    timers.clear(windowTimer);
+    const next = stopped ? null : windows.nextEnd();
+    windowTimer = next === null ? undefined : timers.set(() => {
+      windows.look();
+      followWindows();
+    }, oneWait(next));
+  }
+  // Every page of the browser hears of each end, or one would show time that is no longer there.
+  windows.onEnd(browser => {
+    followWindows();
+    greetIn(browser);
+  });
+  // A new password, for example, ends no session of a browser with a passkey. This is called before the
+  // change is complete, so it looks in the next turn. Until then the ticket of the window refuses.
+  state.guard.watch(() => { queueMicrotask(windows.look); });
 
   function waitLocked(tab: Tab, ms = waitingMs + 1) {
     tab.timer = timers.set(() => {
@@ -207,34 +245,64 @@ export function createBrowsers(options: BrowsersOptions) {
     let result: ProofResult | null = null;
     try { result = await proofs.prove(tab.proving, frame); } catch { /* refused below */ }
     // From here until the session is there or the door has the action, nothing may wait.
-    if (tab.over) return;
-    if (!result?.ok) return say(tab, result?.send ?? refusedFrame);
-    if (!result.holds()) return result.purpose === "action" ? say(tab, refusedFrame) : leave(tab, "expired");
-    const now = look(tab.browser), first = tab.session === null;
-    const session = now.signedIn ? sessionOf(tab.browser, now.expires) : null;
-    // Its action does not run then either.
-    if (!session || (!first && session !== tab.session)) return endQuietly(tab.browser, "expired");
-    if (result.purpose === "action") {
-      const { action, given } = result;
-      let stop = () => {};
-      const answer = door.submit(session, { value: action }, end => { tab.running.add(stop = end); }, given);
-      for (const other of of(tab.browser)) greet(other, now);
-      const { status, body } = await answer.catch(() => ({ status: 500, body: { error: "internal" } }));
-      tab.running.delete(stop);
-      return say(tab, { type: "outcome", ref: frame.ref, status, body });
+    const opened = result?.ok && result.purpose === "action" ? result.window : null;
+    let shown: ReturnType<Opened["show"]> = null;
+    try {
+      if (tab.over) return;
+      if (!result?.ok) return say(tab, result?.send ?? refusedFrame);
+      if (!result.holds()) return result.purpose === "action" ? say(tab, refusedFrame) : leave(tab, "expired");
+      const now = look(tab.browser), first = tab.session === null;
+      const session = now.signedIn ? sessionOf(tab.browser, now.expires) : null;
+      // Its action does not run then either.
+      if (!session || (!first && session !== tab.session)) return endQuietly(tab.browser, "expired");
+      if (result.purpose === "action") {
+        // Here and nowhere else. The page gives it to its own tabs.
+        shown = opened?.show() ?? null;
+        if (shown) say(tab, { type: "window", ...shown } satisfies WindowFrame);
+        followWindows();
+        // The door asks once more. When it refuses, the proof counted for nothing, so it covers nothing either.
+        const outcome = carry(tab, frame.ref, result, status => { if (status === 401 || status === 403) opened?.drop(); });
+        // Its line broke with the value. The others are not told of a time that nobody can use.
+        if (tab.over) opened?.drop();
+        greetAll(tab.browser, now);
+        return outcome;
+      }
+      say(tab, result.send);
+      if (!first) return greetAll(tab.browser, now);
+      greet(tab, now);
+      // Other locked pages of this browser connect again by themselves and are in then.
+      for (const other of of(tab.browser)) if (other !== tab) leave(other, "expired");
+      try { if (!tab.over) enter(tab, session); } catch { cut(tab); }
+      // A page that ended in here leaves no session, and the others have just been ended. The proof
+      // is stored, so the next page gets one.
+      if (tab.over && sessions.get(tab.browser) === session) endQuietly(tab.browser, "expired");
+    } finally {
+      // In the same turn. Nobody has the value, or nobody is there any more.
+      if (!shown || tab.over) opened?.drop();
     }
-    say(tab, result.send);
-    if (!first) {
-      for (const other of of(tab.browser)) greet(other, now);
-      return;
-    }
-    greet(tab, now);
-    // Other locked pages of this browser connect again by themselves and are in then.
-    for (const other of of(tab.browser)) if (other !== tab) leave(other, "expired");
-    try { if (!tab.over) enter(tab, session); } catch { cut(tab); }
-    // A page that ended in here leaves no session, and the others have just been ended. The proof
-    // is stored, so the next page gets one.
-    if (tab.over && sessions.get(tab.browser) === session) endQuietly(tab.browser, "expired");
+  }
+  // To the door, and its answer to the page. answered() is called in the turn of the answer, also when
+  // the page is gone.
+  async function carry(tab: Tab, ref: unknown, { session, action, given }: Allowed, answered: (status: number) => void = () => {}) {
+    let stop = () => {};
+    const answer = door.submit(session, { value: action }, end => { tab.running.add(stop = end); }, given);
+    const { status, body } = await answer.catch(() => ({ status: 500, body: { error: "internal" } }));
+    tab.running.delete(stop);
+    answered(status);
+    say(tab, { type: "outcome", ref, status, body });
+  }
+  // An action that an earlier proof in this browser covers. It moves neither the end of the sign-in
+  // nor that of the window.
+  function cover(tab: Tab, frame: object) {
+    const asked = proofs.cover(tab.proving, frame);
+    if (!asked.ok) return say(tab, asked.send);
+    const { browser } = tab, mine = { browser };
+    if ([...covering].filter(other => other.browser === browser).length >= mostCovered) return say(tab, { type: "outcome", ref: asked.ref, ...tooMany });
+    covering.add(mine);
+    void carry(tab, asked.ref, asked, () => {
+      covering.delete(mine);
+      greetIn(browser);
+    }).catch(() => cut(tab));
   }
 
   // Takes a line out of everything that ends the pages of its browser.
@@ -277,6 +345,8 @@ export function createBrowsers(options: BrowsersOptions) {
       if (!mayWait("locked", text)) return cut(tab);
     // Such a browser may still revoke everything, as a locked page may.
     } else if (ended && ownFrame(text)?.type !== "revoke_all") return endQuietly(tab.browser, "expired");
+    // Before anything of this text counts, and at least with every beat.
+    if (signedIn) windows.look();
     take(tab, text);
     // A line that was taken away for the answer is not touched by this.
     if (ended) return endQuietly(tab.browser, "expired");
@@ -288,6 +358,12 @@ export function createBrowsers(options: BrowsersOptions) {
     if (!frame) return void tab.wrapped.receive(text);
     if (frame.type === "prove_begin") return say(tab, proofs.begin(tab.proving, frame).send);
     if (frame.type === "prove") return void prove(tab, frame).catch(() => cut(tab));
+    if (frame.type === "covered") return cover(tab, frame);
+    if (frame.type === "end_window") {
+      if (Object.keys(frame).length !== 1) return cut(tab);
+      // The other pages hear of it too. When there was none any more, this one still gets an answer.
+      return windows.end(tab.browser) ? undefined : greet(tab, look(tab.browser));
+    }
     if (frame.type === "sign_out") return Object.keys(frame).length === 1 ? signOut(tab) : cut(tab);
     try {
       options.revokeAll({ browser: tab.browser, frame, say: said => say(tab, said), loosen: () => loosen(tab) });
@@ -295,6 +371,9 @@ export function createBrowsers(options: BrowsersOptions) {
   }
 
   return {
+    // For the machine: which browsers have a window now, and "End now" for one of them. look() is for
+    // whoever changed the minutes, so that the pages hear at once. A freeze ends them by itself.
+    windows: { list: windows.list, end: windows.end, look: windows.look },
     // For the onLost of the state. In its turn the session, the pages and with them the open
     // requests of this browser end.
     lost(browser: string) { endAll(browser, reasonOf(browser)); },

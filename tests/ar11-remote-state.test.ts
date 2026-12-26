@@ -2002,7 +2002,7 @@ test("no file of the remote folder gets the action layer or a store of the platf
   // The files that may name what the host hands out. Each later step adds its own on purpose.
   const mayName: Record<string, string[]> = {
     createAccess: [], RelayDoor: ["browsers.ts", "index.ts"], DoorOptions: ["browsers.ts", "index.ts"], mayAct: ["browsers.ts"], MayAct: [],
-    Proof: ["proofs.ts"], createRemote: ["index.ts"]
+    Proof: ["proofs.ts"], Covering: ["proofs.ts"], createRemote: ["index.ts"]
   };
   // Comments may speak of the seams. Only the code counts.
   const code = new Map(here.map(file => [file, textOf(file).replace(/^\s*\/\/.*$/gm, "")]));

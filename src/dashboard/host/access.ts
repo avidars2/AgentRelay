@@ -2,7 +2,7 @@ import type { ActionProvider, StateProvider, Transport } from "../../../dashboar
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { createChannels, type Channel, type Connection, type Ways } from "./channels.js";
 import {
-  createRequests, parseBody, type Answer, type Body, type MayAct, type Proof, type RemoteSent, type Timers, type Why
+  createRequests, parseBody, type Answer, type Body, type Covering, type MayAct, type Proof, type RemoteSent, type Timers, type Why
 } from "./requests.js";
 import { createSessions, type Session, type Wanted } from "./sessions.js";
 
@@ -35,7 +35,7 @@ export type Door = {
   // channel. Otherwise it listens to its channel first and then calls start().
   open(channel: Channel, session: Session): Connection | null;
   // proof comes from code of the service only. An action in a frame has no way to bring one.
-  submit(session: Session, body: Body, onGone: (stop: () => void) => void, proof: Proof | null): Promise<Answer>;
+  submit(session: Session, body: Body, onGone: (stop: () => void) => void, proof: Proof | Covering | null): Promise<Answer>;
   history(session: Session, query: string): Answer;
   // Signs a browser out, with all its channels.
   end(session: Session): void;

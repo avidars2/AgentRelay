@@ -2573,6 +2573,103 @@ refuses what needs one.
 - The preview shows the page as a remote browser gets it, with `?remote` or `?remote=stricter` in the address or with
   "Simulate". It asks for no proof.
 
+## 2026-12-26 · AR11.4 step A: one proof covers other actions for the set minutes
+
+Scope: the service's side of decision 16 in [ADR 0004](adr/0004-remote-browser-moves.md). It is not joined to the program
+and no page uses it. The frames are in [channel.md](ar11/channel.md).
+
+- After a proof for a covered action, the browser that gave it can do other covered actions for up to the set minutes.
+  `window.ts` keeps that time in memory. It is bound to a random value that only the connection of the proof gets.
+- Each covered action is asked twice, when it arrives and directly before it runs. A new list of what is covered was not
+  needed: `proofs.ts` now asks only `ruleOf`.
+- The time ends with either clock, the end of the sign-in, every end of access, another view, any choice of the minutes,
+  "End now", a restart, a refused proof in that browser, and every freeze. The task service calls the end before it
+  writes the freeze, and what throws there stops no freeze.
+- A receipt says `covered` with the earlier proof and never `proven`. The history of actions names that proof. The history
+  of tasks does not, so for an approval only the receipt has it.
+- Two covered actions of one browser can wait at the same time. A freeze is counted apart from them.
+
+For the joining step: the stored minutes, the call of the freeze, a look after a change of the minutes, and the list with
+"End now" at the machine. Remote access must not be turned on before the freeze is connected.
+
+Checks: both typechecks pass, all 2,193 tests of the full root suite, 918 of them `ar11`, none skipped, and all 1,244 unit
+tests of the dashboard. 44 planted faults, one at a time in a copy of the built files, were each caught by a failed
+assertion, four of them only after tests or the planted fault itself were corrected.
+
+Not run: a browser, a phone, a real passkey, the real credential store, Windows, and anything in the assembled program.
+
+Next permitted step: the security review of this step, then the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step A: fixes after the security review
+
+Scope: the findings of the review of step A and of a second reader. It is still not joined to the program.
+
+- The minutes and the listener for a freeze are now one option, `covering`. The windows register the listener themselves
+  before the door is taken. Without the option there are no windows, and a registration that throws leaves no door. This
+  replaces the note in the entry of step A that the joining step has to connect the freeze.
+- 120 minutes are the most in `window.ts` too. Any other value than a whole number from 0 to 120 counts as 0.
+- When the door refuses the proven action itself with 401 or 403, the time that this proof began ends. When only the action
+  layer denies the action, the time stays.
+- The shown end never says more than the steady clock leaves. Before, a clock that was set back made it too late.
+- At a reload the page loses the value, and the service keeps the time until its end. The page slice has to send
+  `end_window` after a reload, so that a reload ends the minutes as decision 16 says.
+
+Checks: both typechecks pass, all 2,199 tests of the full root suite, 924 of them `ar11`, none skipped, and all 1,271
+unit tests of the dashboard. 18 planted faults, one at a time in a copy of the built files, were each caught by a failed
+assertion.
+
+Not run: a browser, a phone, a real passkey, the real credential store, Windows, and anything in the assembled program.
+
+Next permitted step: the check of these fixes, then the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 5a: the local route for remote access
+
+Scope: the way from the page at the machine to the stored state and the enrolments. There is no page yet,
+and the assembly does not join it. The shipped program answers 404 on its path, as for one that nobody knows.
+
+- `/api/remote` stands behind the same checks as the other local routes: the address, the origin and the proof of a
+  sign-in at the machine. They are asked again once the body has arrived. No door and no frame is given this route, so a
+  remote browser cannot name what it does. A body that is no request is refused without saying what was wrong in it.
+- Each answer to a request also says how remote access stands after it. The link of an enrolment is in one answer only.
+- "Let back in" names the epoch that the page showed. After a later revoke it does nothing.
+- **"Try again" for an old key.** When the credential store did not delete the secret of a revoke, the state says so. One
+  request makes one attempt and ends at the first failure, because each can open a dialog. It says "done"
+  only when the store has confirmed all of it. The same attempt covers the secrets of removed browsers and old passwords.
+- The address of the relay is brought into one form before it is stored. It needs TLS and a hostname. Before, another
+  spelling counted as another relay and removed every browser, and `file:///etc` was taken.
+- When a replaced browser cost the permit, the answer of the confirmation says so.
+
+How the connection to the relay stands is given from outside. The joining step has to give it.
+
+Checks: both typechecks, 2,184 of 2,184 root tests, 909 of 909 in the AR11 files, 1,244 of 1,244 unit tests of the
+dashboard and 130 of 130 browser checks of the small run. 56 planted faults in a copy were each caught, among them a missing
+check of the machine for each of the 17 changing requests. One of them made a test wait without end, so it was run
+again with only the tests that check it.
+
+Not run: this route from a real page, a phone, a passkey, the real credential store, Windows and the full browser run.
+
+**After the security review.** The review found no way in and nothing that had to be fixed first. A second model read
+the step too, and four of its points were right. What changed:
+
+- A changed address raises the epoch also when access had ended before. A page that still shows the old addresses can
+  then let nobody back in at the new ones. This changes step 4b in the stricter direction, and one expectation there.
+- A deletion that is under way is told apart from one that failed. The store is asked once for each, whoever wants it.
+- "Start over" refuses stored addresses that would not be taken today. "Set up" writes nothing over a damaged row.
+- The request `start` says ok only when access is open, and does nothing unless the mode is "on".
+- A link whose state cannot be read is told as broken, so a revoke that worked never ends in an error for that reason. A
+  session that ended while its request waited gets no answer to it.
+
+Checks after the merge of `epic/ar11`: both typechecks, 2,191 of 2,191 root tests and 916 of 916 in the AR11 files. 18
+planted faults for these changes were each caught.
+
+Checks after step 7a was merged in as well: both typechecks, 2,212 of 2,212 root tests, 937 of 937 in the AR11 files,
+1,272 of 1,272 unit tests of the dashboard and 130 of 130 browser checks of the small run.
+
+The short check of the changes found nothing more. With main and the page of a remote browser merged in, both typechecks
+pass, 2,281 of 2,281 root tests and 1,328 of 1,328 unit tests of the dashboard. The browser checks were not run again.
+
+Next permitted step: the merge into `epic/ar11`.
+
 ## 2026-12-26 · AR11.4, step 7b: enrolments on the link to the relay
 
 Scope: the step of [issue #49](https://github.com/avidars2/AgentRelay/issues/49) that lets a browser with a one-time
