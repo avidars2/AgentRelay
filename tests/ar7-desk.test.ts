@@ -1195,10 +1195,15 @@ test("many refusals do not make the service stand still", { timeout: 240_000 }, 
   db.exec("COMMIT");
   const many = await all(2);
   assert.equal(await again(f, f.put("users/me/work/many/d1/0-1.png")), "waiting");
+  // A wish for the folder around all of it has to look at every lift.
+  await f.approve(join(f.home, "work", "many"));
+  many.push(await cost(async () => assert.equal(await again(f, { kind: "folder", path: join(f.home, "work", "many") }), "waiting")));
   t.diagnostic(JSON.stringify({ few, many }));
   // The number of queries does not grow with the refusals. One more wait is there after the first round, and each place that changes is one write.
   assert.ok(many[0]!.asked <= few[0]!.asked + 5, JSON.stringify({ few, many }));
   assert.ok(many[1]!.asked <= few[1]!.asked + 10, JSON.stringify({ few, many }));
-  // About 0.1 s each on a Mac. Before, one look took 1.5 s and a wish up to 5 s.
+  // This one was about 110. One query for each lift would be 4,000.
+  assert.ok(many[3]!.asked <= 200, JSON.stringify({ few, many }));
+  // At most 0.8 s each on a Mac. Before, one look took 1.5 s and a wish up to 5 s.
   for (const { ms } of many) assert.ok(ms < 3_000, JSON.stringify(many));
 });
