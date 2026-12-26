@@ -162,9 +162,9 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     await Promise.all(working.map(({ over }) => over));
     // Whoever asked heard that nothing was changed. What was stopped can go on.
     if (signal?.aborted) return receivedRefusal("stopped");
-    // One came whole meanwhile, or a folder was approved.
-    if (unnamed()) return receivedRefusal("unnamed");
+    // A folder was approved meanwhile, or a transfer came whole.
     if (nearby().approved.some(path => touches(path, real, system))) return receivedRefusal("approved");
+    if (unnamed()) return receivedRefusal("unnamed");
     store.choose(real);
     return { ok: true, path: real, left: old === real ? null : old };
   }

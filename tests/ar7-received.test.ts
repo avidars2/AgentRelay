@@ -805,13 +805,20 @@ test("a move that is given up while the other folder is tested stops no transfer
 
 test("what came whole or was approved while the new folder was tested holds the move back", slow, async t => {
   let asked = () => {};
-  const approved: string[] = [], { received, place, home } = await ready(t, { nearby: () => { asked(); return { approved: [...approved], chats: [] }; } }), next = join(home, "work", "In");
+  const approved: string[] = [], { received, place, home, db } = await ready(t, { nearby: () => { asked(); return { approved: [...approved], chats: [] }; } }), next = join(home, "work", "In");
   const f = stuck([file(9, "a")]), { id } = need(await received.accept(offer(f.rows))), writing = received.write(id, f.rows, f.source);
   await f.started;
   asked = f.go;
   assert.equal(code(await received.choose(next, false, { running: true })), "unnamed");
   need(await writing);
   assert.equal(received.parts()[0]!.state, "full");
+  // The same in the last moment, when the new folder was tested already.
+  const state = (now: string) => { db.prepare("UPDATE dash_received_parts SET state=?").run(now); };
+  state("open");
+  asked = () => { asked = () => state("full"); };
+  assert.equal(code(await received.choose(next, false, { running: true })), "unnamed");
+  asked = () => {};
+  assert.deepEqual([received.setting().path, received.parts().length], [place, 1]);
   need(await received.finish(id, f.rows));
   // The first question is that of the look.
   asked = () => { asked = () => { approved.push(join(next, "deep")); }; };
@@ -833,8 +840,8 @@ test("a move is one step in the store", slow, async t => {
 });
 
 test("the cleaning of the old folder stops when it is chosen again, and takes nothing new", slow, async t => {
-  // Each round removes for a moment only, so others get their turn in between.
-  const { received, place, home } = await ready(t, { limits: { erase: 1 } }), next = join(home, "work", "In");
+  // A round has no time to remove much, so there is always another one to come, and others get their turn in between.
+  const { received, place, home, again } = await ready(t, { limits: { erase: 1 } }), next = join(home, "work", "In");
   need(received.setReserve(5_000_000_000));
   const many = [...Array.from({ length: 3_000 }, (_, at) => folder("n" + String(at).padStart(5, "0"))), file(1, "x")];
   const old = need(await received.accept(offer(many, { kind: "folder", first: "Rock" })));
@@ -845,12 +852,13 @@ test("the cleaning of the old folder stops when it is chosen again, and takes no
   await new Promise(done => setTimeout(done, 1_500));
   assert.ok(parts(place).includes(fresh.id));
   need(await received.write(fresh.id, [file(1, "a")], honest));
-  need(await received.clean());
+  // With the usual time the next cleaning removes the old part.
+  need(await again({ limits: {} }).clean());
   assert.deepEqual([parts(place), received.parts().map(({ id }) => id)], [[fresh.id], [fresh.id]]);
 });
 
 test("the cleaning after a broken offer leaves the transfers of another folder alone", slow, async t => {
-  const { received, place, home } = await ready(t, { limits: { erase: 1 } }), next = join(home, "work", "In");
+  const { received, place, home } = await ready(t, { limits: { erase: 10 } }), next = join(home, "work", "In");
   need(received.setReserve(5_000_000_000));
   const many = Array.from({ length: 6_000 }, (_, at) => folder("n" + String(at).padStart(5, "0"))), going = received.accept(offer([...many, file(1, "x")], { kind: "folder", first: "Rock" }));
   const made = () => parts(place).filter(id => id.length === 36).reduce((sum, id) => sum + readdirSync(inPart(place, id)).length, 0);
