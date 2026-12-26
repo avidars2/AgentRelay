@@ -246,9 +246,9 @@ test("reading the places of keys has limits, and what lies on top in them comes 
   // Without any time nothing is known by its number, and the rest works.
   assert.equal(code(disk({ keys: { time: -1 } }).see(top)), "ok");
   assert.equal(code(disk({ keys: { time: -1 } }).see(join(game, "rock.txt"))), "ok");
-  // More than the most in one place.
+  // More than the most in one place, and the one after it is read all the same.
   for (let n = 0; n < keyLimits.entries + 10; n++) put(`users/me/.docker/many/${n}`);
-  const last = link(".config/gh/hosts.yml");
+  const last = link(".config/gcloud/key");
   assert.equal(code(disk().see(last)), "closed");
 });
 
