@@ -151,7 +151,7 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
   // What a signed-in page hears of it. It decides nothing.
   function told(intent: Intent): string | null {
     const { move } = judge(intent);
-    return move && intent.operationId.startsWith("relay:") && !(move === "approve_hidden" && noTask(intent)) ? remoteRefusalOf(move) : null;
+    return move && intent.operationId.startsWith("relay:") && !(["approve_hidden", "verify_hidden", "resolve_hidden"].includes(move) && noTask(intent)) ? remoteRefusalOf(move) : null;
   }
   // Whether a rule or the task is another one than in the moment of prove_begin.
   function isOther(intent: Intent, kept: number): boolean {

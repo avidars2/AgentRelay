@@ -11,6 +11,7 @@ import { diff, eventsProtocol, paths, proofHeader, type Delta, type ServerFrame 
 import { createHost, type Host, type HostOptions, type Timers } from "../src/dashboard/host/index.js";
 import { applicationData } from "../src/paths.js";
 import { disposable } from "./helpers.js";
+import { temporaryHome } from "./temp-home.js";
 
 // A clock that only moves when the test says so, with the timers it drives. set() moves
 // the clock on the wall alone, as when somebody sets it. steady and the timers do not follow.
@@ -119,20 +120,29 @@ const page = `<!doctype html><html><head><meta charset="UTF-8" />
 <meta name="agentrelay-mode" content="preview" /><script type="module" src="/assets/app.js"></script>
 </head><body><div id="root"></div></body></html>`;
 
-// A built dashboard, a private state directory and one file that must
-// never be served, reachable from the built directory only through a link.
-// asHome: where a program looks that gets root as its home directory.
-export function place(t: Pick<TestContext, "after">, asHome = false) {
-  const root = disposable(t);
+// A built dashboard and one file beside it that must never be served, reachable from the
+// built directory only through a link.
+function build(root: string) {
   const assets = join(root, "dist");
-  const stateDirectory = asHome ? join(applicationData("darwin", {}, root), "ar3") : join(root, "state");
   mkdirSync(join(assets, "assets"), { recursive: true });
-  mkdirSync(stateDirectory, { mode: 0o700, recursive: asHome });
   writeFileSync(join(assets, "index.html"), page);
   writeFileSync(join(assets, "assets", "app.js"), "console.log('app')");
   writeFileSync(join(assets, "assets", "app.css"), "body{margin:0}");
   writeFileSync(join(root, "outside.txt"), "outside the build");
   symlinkSync(join(root, "outside.txt"), join(assets, "leak.txt"));
+  return assets;
+}
+// One for all tests of this process that only have it served. It goes when the process ends.
+let served: string | undefined;
+
+// A built dashboard and a private state directory.
+// asHome: where a program looks that gets root as its home directory.
+// shared: takes the dashboard that nobody may change, which saves seven files.
+export function place(t: Pick<TestContext, "after">, asHome = false, shared = false) {
+  const root = disposable(t);
+  const assets = shared ? served ??= build(temporaryHome()) : build(root);
+  const stateDirectory = asHome ? join(applicationData("darwin", {}, root), "ar3") : join(root, "state");
+  mkdirSync(stateDirectory, { mode: 0o700, recursive: asHome });
   return { root, assets, stateDirectory };
 }
 
