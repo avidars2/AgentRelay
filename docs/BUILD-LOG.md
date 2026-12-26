@@ -2872,14 +2872,17 @@ Scope: what the page of a remote browser shows instead of the workspace, for
 - The sign-in opens no prompt by itself. The password leaves its field with each try, before any answer.
 - A sign-out that was not saved says so on the page after it.
 - The preview shows every screen with invented data, for example at `?remote&screen=compare#/A/overview`.
+- The minutes after a proof work on the page of a relay. `minutes.ts` joins them with the account and the source. Their end is the
+  one of the service's clock. An end counts only at an `account` without a time, and is asked for again on the next connection.
+- An added browser writes one fixed mark, `agentrelay.window.here`, into the storage of its tab. By it a page that is opened again
+  knows that its value is lost, and ends the time. The mark holds no time, no id and nothing of the account.
 
 Two tests expected the heading "Connection problem" in a browser without an entry. It is now "This browser has not been added yet".
-No other expectation changed.
+One browser check expected an empty storage of the tab. It now names the one mark. No other expectation changed.
 
-Checks: both typechecks pass, 2,374 of 2,374 root tests, 1,431 of 1,431 unit tests of the dashboard, 130 of 130 browser checks of
-the small run, 10 of 10 of the remote page and 9 of 9 of its screens, in the four designs at 360 and 1280 pixels. Of 28 planted
-faults 26 were caught at once. One showed a missing test, which was added and then caught it. One did nothing where it was
-planted, and a right one in its place was caught.
+Checks: both typechecks pass, 2,374 of 2,374 root tests, 1,493 of 1,493 unit tests of the dashboard, 130 of 130 browser checks of
+the small run, 10 of 10 of the remote page and 9 of 9 of its screens, in the four designs at 360 and 1280 pixels. Of 41 planted
+faults 37 were caught at once and two after a test was corrected. The other two changed nothing that the page does.
 
 Not run: a prompt of a real browser, a real wake lock, a password manager, Safari, a phone and a real relay.
 
