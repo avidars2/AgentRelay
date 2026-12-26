@@ -66,6 +66,10 @@ export async function meanwhile(services: Service[], check: () => unknown, what:
 // confirmed it is sent again every 30 seconds, nobody can answer in the middle of advance(),
 // and the service stores the time once a minute. So 80 hours were 4800 commits on the disk
 // for each computer, which took from 1 second to minutes.
+// With advance() a test can also hang. When the last state before the long time is still
+// unconfirmed, as easily happens on a slow machine, two hours of repeats reach the other
+// computer in one minute of its clock. It reads no more than that in a minute, so it hears
+// nothing else until its clock moves, and until() moves no clock.
 export function sleeps(services: Service[], ms: number) {
   for (const f of services) {
     f.time.jump(ms);
