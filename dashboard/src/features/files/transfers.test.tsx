@@ -5,10 +5,10 @@ import { afterEach, expect, test } from "vitest";
 import type { Connection, Intent, Outcome, WorkspaceSource, WorkspaceView } from "../../contracts";
 import { fixture, seed } from "../../fixtures";
 import { previewSource } from "../../preview/source";
-import { detailOf, recordPage } from "../../preview/transfers";
+import { filesOf, recordPage } from "../../preview/transfers";
 import type { State } from "../../preview/types";
-import { transferStates } from "../../shared/transfer";
-import { allowedBy, leftReasons } from "../../shared/transfer-shown";
+import { leftReasons, transferStates } from "../../shared/transfer";
+import type { AllowedBy } from "../../shared/transfer-record";
 import { isOver } from "../../shared/transfers";
 import { App } from "../../shell/app";
 import { deriveAlerts, deriveCompletions } from "../notifications/alerts";
@@ -16,7 +16,7 @@ import { byWords, gitText, leftWords, timeWords } from "./transfer-detail";
 
 const sources: { close: () => void }[] = [];
 afterEach(() => { cleanup(); for (const source of sources.splice(0)) source.close(); });
-const scenario = "Files on the way";
+const scenario = "Files on the way", allowedBy: AllowedBy[] = ["folder", "once", "added"];
 
 // A source that the test drives. asked: each question about the record. hold: answers wait for free().
 async function open(state: State = seed(scenario), record = true) {
@@ -34,7 +34,7 @@ async function open(state: State = seed(scenario), record = true) {
     snapshot: async () => structuredClone(state.view), subscribe: call => { views.add(call); return () => { views.delete(call); }; },
     watchConnection: call => { lines.add(call); call({ state: "online" }); return () => { lines.delete(call); }; },
     submit: intent => { sent.push(intent); return control.reply(); }, history: async () => ({ entries: [], next: null }), close: () => {},
-    ...record && { transferLines: before => answer(`before ${before}`, () => recordPage(state, before)), transferDetail: ({ machine, id }, from) => answer(`${machine} ${id} from ${from}`, () => detailOf(state, machine, id, from)) }
+    ...record && { transferRecord: query => answer(`before ${query.before ?? null}`, () => recordPage(state, query)), transferFiles: query => answer(`${query.machine} ${query.id} from ${query.from ?? 0}`, () => filesOf(state, query)) }
   };
   sources.push(source);
   render(<App source={source} />);
@@ -174,7 +174,7 @@ test("the older lines go when the record was cleared, and when the new page does
   await user.click(screen.getByRole("button", { name: "Load older lines" }));
   expect(await within(past()).findByText("many-0.png")).toBeVisible();
   // As if lines came right after the record was cleared.
-  await push(({ view, record }) => { record.lines = record.lines.filter(line => line.seq > 60 && line.seq !== 100); record.cleared = { at: view.now, lines: 60 }; view.recordVersion!++; });
+  await push(({ view, record }) => { record.lines = record.lines.filter(line => line.seq > 60 && line.seq !== 100); record.cleared = [{ at: view.now, lines: 60 }]; view.recordVersion!++; });
   await waitFor(() => expect(within(past()).queryByText("many-0.png")).toBeNull());
 });
 
@@ -240,7 +240,7 @@ test("with nothing over there is nothing to clear, and an empty record says so",
   state.record.lines = state.record.lines.filter(line => !isOver(line));
   const { push } = await open(state);
   expect(screen.getByRole("button", { name: "Clear the record" })).toHaveAttribute("aria-disabled", "true");
-  await push(({ view, record }) => { record.lines = []; record.cleared = { at: view.now, lines: 1 }; view.transfers = []; view.recordVersion!++; });
+  await push(({ view, record }) => { record.lines = []; record.cleared = [{ at: view.now, lines: 1 }]; view.transfers = []; view.recordVersion!++; });
   expect(await screen.findByText("The record has no other line. Each transfer that a chat asks for gets one.")).toBeVisible();
   expect(screen.getByText("No transfer is on its way now. One that waits for your answer or has not started yet stands in the record below.")).toBeVisible();
   expect(screen.getByText(/^You cleared the record on .+ 1 line was removed\.$/)).toBeVisible();
@@ -269,7 +269,7 @@ test("the details give the path here, what allowed it, the times and what both c
 
 test("details of one that came in, of one with another digest, and of one whose list is gone", async () => {
   const state = seed(scenario);
-  lineOf(state, "sent-tools").claim!.digest = "0".repeat(64);
+  lineOf(state, "sent-tools").claimOfOther!.digest = "0".repeat(64);
   const { user } = await open(state);
   const plugin = row(past(), "map-plugin"), tools = row(past(), "canyon-tools");
   await user.click(button(plugin, /^Details/));
@@ -331,7 +331,7 @@ test("a transfer from the bell that is not loaded or not kept is named as such",
   await user.click(screen.getByRole("button", { name: /^Alerts/ }));
   await user.click(screen.getByRole("button", { name: /Transfer failed/ }));
   expect(await screen.findByText("The transfer that you opened is not among the lines that are loaded. Load older ones to find it.")).toBeVisible();
-  await push(({ view, record }) => { record.lines = record.lines.slice(-3); record.cleared = { at: view.now, lines: 60 }; view.recordVersion!++; });
+  await push(({ view, record }) => { record.lines = record.lines.slice(-3); record.cleared = [{ at: view.now, lines: 60 }]; view.recordVersion!++; });
   expect(await screen.findByText("The transfer that you opened is not in the record any more.")).toBeVisible();
 });
 
@@ -371,16 +371,16 @@ test("in the preview a transfer is cancelled, arrives, breaks off, and the recor
   sources.push(source);
   const act_ = async (body: { kind: "transfer_cancel"; machine: string; transferId: string } | { kind: "record_clear"; policyVersion: number }) =>
     source.submit({ ...body, operationId: crypto.randomUUID(), expectedVersion: 1 } as Intent);
-  const stateOf = async (id: string) => (await source.transferDetail!({ machine: id === "way-build" || id === "way-sheet" ? "mobile" : "studio", id }, 0)).line!.state;
+  const stateOf = async (id: string) => (await source.transferFiles!({ machine: id === "way-build" || id === "way-sheet" ? "mobile" : "studio", id })).line!.state;
   expect(await act_({ kind: "transfer_cancel", machine: "studio", transferId: "way-maps" })).toMatchObject({ status: "confirmed" });
   expect(await act_({ kind: "transfer_cancel", machine: "studio", transferId: "way-maps" })).toMatchObject({ status: "denied", code: "unknown_target" });
   source.endTransfer("mobile", "way-build", true);
   source.endTransfer("mobile", "way-sheet", false);
   expect(await Promise.all(["way-maps", "way-build", "way-sheet"].map(stateOf))).toEqual(["cancelled", "arrived", "failed"]);
-  const before = (await source.transferLines!(null)).lines.length, { policyVersion } = await source.snapshot();
+  const before = (await source.transferRecord!({})).lines.length, { policyVersion } = await source.snapshot();
   expect(before).toBe(50);
   expect(await act_({ kind: "record_clear", policyVersion })).toMatchObject({ status: "confirmed", summary: expect.stringContaining("61 lines") });
-  const page = await source.transferLines!(null);
+  const page = await source.transferRecord!({});
   expect(page.lines.every(line => !isOver(line))).toBe(true);
   expect(page).toMatchObject({ next: null, cleared: { lines: 61 } });
 });
@@ -442,14 +442,14 @@ test("after a read that failed, the next change of the record asks again, once f
 test("open details follow the state and the record, and keep the files that were loaded", async () => {
   const { user, push, asked, state } = await open(), tools = row(past(), "canyon-tools"), build = row(now(), "canyon-build.zip");
   const details = () => asked.filter(item => item.includes(" from "));
-  lineOf(state, "sent-tools").claim = null;
+  lineOf(state, "sent-tools").claimOfOther = null;
   await user.click(button(tools, /^Details/));
   expect(await within(tools).findByText("It said nothing about how it ended")).toBeVisible();
   await user.click(button(tools, /^Show more files$/));
   await within(tools).findByText("The first 1,000 of 1,260 entries are shown.");
   await push(({ view, record }) => {
     const line = record.lines.find(item => item.id === "sent-tools")!;
-    line.claim = { state: "arrived", files: line.files, bytes: line.bytes, digest: line.done!.digest, at: view.now };
+    line.claimOfOther = { state: "arrived", files: line.files, bytes: line.bytes, digest: line.done!.digest, at: view.now };
     view.recordVersion!++;
   });
   expect(await within(tools).findByText("Its digest of the contents is the same as the one here", { exact: false })).toBeVisible();
@@ -474,13 +474,13 @@ test("open details follow the state and the record, and keep the files that were
 
 test("when newer details fail, the page says so, and one try brings the facts and not the next files", async () => {
   const { user, push, asked, control, state } = await open(), tools = row(past(), "canyon-tools");
-  lineOf(state, "sent-tools").claim = null;
+  lineOf(state, "sent-tools").claimOfOther = null;
   await user.click(button(tools, /^Details/));
   await user.click(await within(tools).findByRole("button", { name: "Show more files" }));
   await within(tools).findByText("The first 1,000 of 1,260 entries are shown.");
   control.fail = "No answer.";
   await push(({ view, record }) => {
-    record.lines.find(item => item.id === "sent-tools")!.claim = { state: "failed", files: 3, bytes: 4, digest: null, at: view.now };
+    record.lines.find(item => item.id === "sent-tools")!.claimOfOther = { state: "failed", files: 3, bytes: 4, digest: null, at: view.now };
     view.recordVersion!++;
   });
   expect(await within(tools).findByText("The newest details could not be loaded, so these may be old. No answer.")).toBeVisible();
@@ -536,4 +536,55 @@ test("files that were loaded before a transfer arrived are read again, because o
   await push(({ view, record }) => { Object.assign(record.lines.find(item => item.id === "way-sheet")!, { state: "arrived", path: "/work/received/sizes" }); view.recordVersion!++; });
   await within(sheet).findByText("The first 500 of 700 entries are shown.");
   expect(sheet).not.toHaveTextContent("No path is recorded");
+});
+
+test("a line whose name is gone says so, and an end that nobody chose is not called a cancel", async () => {
+  const state = seed(scenario);
+  Object.assign(lineOf(state, "sent-sound"), { name: null, path: null, listKept: false });
+  Object.assign(lineOf(state, "way-ready"), { state: "cancelled", reason: "own_limit", since: state.view.now });
+  Object.assign(lineOf(state, "sent-video"), { state: "cancelled", reason: null, saidBy: "other_computer" });
+  await open(state);
+  const gone = within(past()).getByText("Its name is not kept any more").closest("li")!;
+  expect(gone).toHaveTextContent("From Sable to Flint on Build laptop");
+  const limited = row(past(), "river.map");
+  expect(limited).toHaveTextContent("Cancelled");
+  expect(limited).toHaveTextContent("because the limit of transfers in a row was reached. The operator has to let the agents go on.");
+  expect(limited).not.toHaveTextContent("It was cancelled on");
+  expect(row(past(), "flight.mp4")).toHaveTextContent("It was cancelled on Build laptop.");
+});
+
+test("each time that the record was cleared is there, and names that were cut are counted", async () => {
+  const state = seed(scenario), { now: at } = state.view;
+  state.record.cleared = [{ at, lines: 3 }, { at: at - 86_400_000, lines: 1 }];
+  lineOf(state, "sent-tools").notSent = 900;
+  const { user } = await open(state), tools = row(past(), "canyon-tools");
+  expect(screen.getByText(/3 lines were removed\.$/)).toBeVisible();
+  await user.click(screen.getByText("Cleared before that"));
+  expect(within(screen.getByRole("list", { name: "Earlier times that you cleared the record" })).getAllByRole("listitem").map(item => item.textContent)).toEqual([expect.stringMatching(/1 line was removed\.$/)]);
+  await user.click(button(tools, /^Details/));
+  expect(await within(tools).findByText("Only the first 2 are named here.")).toBeVisible();
+});
+
+test("a service that has a record and sends nothing yet shows the record alone", async () => {
+  const state = seed(scenario);
+  delete state.view.transfers;
+  await open(state);
+  expect(screen.queryByRole("region", { name: "Transfers now" })).toBeNull();
+  expect(past()).toBeVisible();
+});
+
+test("the parts stand in their order, and the top leads to the received folder only when it needs somebody", async () => {
+  const { user, push } = await open();
+  const parts = [...screen.getByRole("main", { name: "Files" }).querySelectorAll("h2")].map(item => item.textContent);
+  expect(parts.slice(0, 4)).toEqual(["Transfers now", "Received folder", "Approved folders", "Record of transfers"]);
+  expect(screen.queryByRole("button", { name: "See the received folder" })).toBeNull();
+  const part = seed("Your own computers").view.received!.unnamed[0]!;
+  await push(({ view }) => { view.received!.state = "blocked"; for (const item of view.receives!) item.on = false; });
+  expect(screen.queryByRole("button", { name: "See the received folder" })).toBeNull();
+  await push(({ view }) => { view.receives![0]!.on = true; });
+  expect(screen.getByText("No files can arrive on this computer.")).toBeVisible();
+  await push(({ view }) => { view.received!.state = "ready"; view.received!.unnamed = [part]; });
+  expect(screen.getByText("A transfer is here without a final name.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "See the received folder" }));
+  expect(screen.getByRole("region", { name: "Received folder" })).toHaveFocus();
 });

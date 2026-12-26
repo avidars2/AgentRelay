@@ -11,7 +11,7 @@ import { OutsideTools } from "./tools";
 import { ReceivedFolder } from "./received";
 import { CurrentTransfers, PastTransfers } from "./transfers";
 
-// A service that sends no transfers yet gets neither of their two parts.
+// A service that sends no transfers yet gets no list of them. It can have a record already, because each question gets a line.
 function Files() {
   const { view, source } = useWorkspace(), folder = useRef<HTMLElement>(null);
   const { received, receives, transfers } = view;
@@ -38,7 +38,7 @@ function Files() {
       <p className="text-muted">A chat at tier B or C sends from these without asking you. For most other files it asks under Approvals.</p>
       <ApprovedFolders />
     </section>
-    {transfers && source.transferLines && <section aria-label="Record of transfers" className="fi-block">
+    {view.recordVersion !== undefined && source.transferRecord && <section aria-label="Record of transfers" className="fi-block">
       <h2 className="fi-heading">Record of transfers</h2>
       <PastTransfers />
     </section>}

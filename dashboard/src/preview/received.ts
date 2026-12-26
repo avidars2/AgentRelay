@@ -3,7 +3,7 @@
 import type { Capability, IntentBody, ReceivedView, StoppedTransfer, WorkspaceView } from "../contracts";
 import { receivedLimits, receivedRefusal, receivedRefusals, stateOfRefusal, type ReceivedRefusalCode } from "../shared/received";
 import { barText, receivingPath } from "../shared/receiving";
-import { transferLimitBounds } from "../shared/transfer-limit";
+import { transferLimitBounds } from "../shared/transfer";
 import { recordAuthority } from "./people";
 import { need, type State } from "./types";
 

@@ -4,7 +4,6 @@
 import type { TransferProgress } from "./shared/progress.js";
 import type { NearCode, ReceivedState } from "./shared/received.js";
 import type { TransferFilePage, TransferFileQuery, TransferLinePage, TransferLineQuery } from "./shared/transfer-record.js";
-import type { TransferDetail, TransferRecordPage } from "./shared/transfer-shown.js";
 import type { AddBar, OutsideReason, TransferKind } from "./shared/transfer.js";
 
 export const variations = ["A", "B", "C", "D"] as const;
@@ -842,10 +841,6 @@ export interface WorkspaceSource {
   // machine can ask. Absent: this source has none.
   transferRecord?(query: TransferLineQuery): Promise<TransferLinePage>;
   transferFiles?(query: TransferFileQuery): Promise<TransferFilePage>;
-  // ASSUMED, no service answers these two. The page Files was built against them in the preview, and is
-  // still to be moved to the two above. See transfer-shown.ts.
-  transferLines?(before: number | null): Promise<TransferRecordPage>;
-  transferDetail?(key: { machine: string; id: string }, from: number): Promise<TransferDetail>;
   close(): void;
 }
 

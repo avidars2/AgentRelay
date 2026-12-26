@@ -2,8 +2,6 @@
 import type { StoppedTransfer, TransferLimit, WorkspaceView } from "../contracts";
 import type { TransferKind } from "./transfer";
 
-// ASSUMED as in the service: what a new computer starts with, and the most that he can set.
-export const transferLimitBounds = { first: 100, most: 1_000 } as const;
 export const limitReached = (limit: TransferLimit | undefined) => !!limit && limit.count >= limit.limit;
 export const transfers = (count: number) => `${count.toLocaleString("en-GB")} ${count === 1 ? "transfer" : "transfers"}`;
 // The same words as the service has for a yes that comes then.

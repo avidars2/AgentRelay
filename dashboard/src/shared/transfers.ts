@@ -3,12 +3,16 @@
 import type { WorkspaceView } from "../contracts";
 import type { Tone } from "./format";
 import { endWords, type TransferEnd, type TransferProgress } from "./progress";
+import type { TransferLine } from "./transfer-record";
 import { fileCount, sizeText } from "./questions";
 import { receivedTold } from "./received";
 import { endedTransfer, transferNotices, transferRefusals, type TransferState } from "./transfer";
 
 type NameOf = (id: string) => string;
-export type AnyTransfer = Pick<TransferProgress, "machine" | "id" | "direction" | "from" | "to" | "kind" | "name" | "reason" | "saidBy"> & { state: TransferState };
+export type AnyTransfer = Pick<TransferProgress, "machine" | "id" | "direction" | "from" | "to" | "kind" | "reason" | "saidBy"> & { state: TransferState; name: string | null };
+// A line of the record, with the way that the files went. The computer that sends made its number.
+export type ShownLine = TransferLine & Pick<TransferProgress, "direction">;
+export const shownLine = (line: TransferLine): ShownLine => ({ ...line, direction: line.factsFrom === "this_computer" ? "out" : "in" });
 
 export const keyOf = ({ machine, id }: Pick<AnyTransfer, "machine" | "id">) => `${machine} ${id}`;
 export const isOver = ({ state }: Pick<AnyTransfer, "state">) => endedTransfer.includes(state);
@@ -67,7 +71,8 @@ export function stateNotes(view: WorkspaceView, transfer: AnyTransfer & { space?
     case "paused": return [whyPaused(view, transfer, space, nameOf), partGoes];
     // The sending computer knows of an arrival only what the other one reports.
     case "arrived": return direction === "in" ? [] : [saidBy === "other_computer" ? `${other} says that everything arrived.` : `${other} did not confirm this.`];
-    case "cancelled": return [...saidBy ? [`It was cancelled on ${saidBy === "this_computer" ? "this computer" : other}.`] : [],
+    // Many reasons end one here that nobody cancelled. The other computer is always named.
+    case "cancelled": return [...saidBy === "other_computer" ? [`It was cancelled on ${other}.`] : saidBy && (!reason || reason === "stopped") ? ["It was cancelled on this computer."] : [],
       ...why && !(saidBy && reason === "stopped") ? [why] : saidBy ? [] : [noReason]];
     case "refused": case "failed": return [why ?? noReason];
     case "outcome_unknown": return [`Nobody can tell whether it arrived. Look into the received folder${direction === "out" ? ` on ${other}` : ""} before ${direction === "out" ? "you send it again" : "it is sent again"}.`];
