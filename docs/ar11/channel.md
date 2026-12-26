@@ -328,8 +328,12 @@ a beat is made. If it joined later, a message with a newer `seen` could leave be
 before `seen` is read or after the place is taken. Nothing holds the queue while the page
 waits for the operator, for example for a passkey, or no beat would be answered. What he then
 gives is a new message with a `seen` of its own. For an action with such a proof the 60
-seconds therefore count from the touch, or from sending the password, and from the first
-press it is at most about three minutes. The exact rule belongs to the document of #49.
+seconds therefore count from the touch, or from sending the password. The page asks for the
+challenge with `prove_begin` when the dialog opens and not at a press, because the prompt of the
+device has to open directly in the tap. It asks again when the action changes and when a request
+gets old. From the last of these requests it is at most about three minutes: 60 seconds until the
+service has it, and the 120 seconds that a request lives. The exact rule belongs to the document
+of #49.
 
 Beats of the service wait their turn in this queue too, also behind a full window.
 
