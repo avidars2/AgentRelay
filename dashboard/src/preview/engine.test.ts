@@ -766,12 +766,18 @@ test("an approval that was not confirmed: keeping ends only the warning, and the
   expect(state.replacedKeys).toEqual({});
 });
 
-test("while pairing is off only keeping the identity goes through", () => {
+test("while pairing is off the identity can be kept, trust removed and a machine forgotten, and nothing else", () => {
   const state = shown(seed("Normal day"), "mobile");
   state.view.capabilities.device = { available: false, reason: "Machine pairing is off." };
   const { fingerprint } = warningOf(state, "mobile");
   refused(state, decideKey(state, "mobile", fingerprint), "unavailable");
-  refused(state, { kind: "device", machineId: "mobile", action: "revoke", fingerprint: null }, "unavailable");
+  refused(state, { kind: "device", machineId: "mobile", action: "own", fingerprint: "b83f-1d06-ce47" }, "unavailable");
+  refused(state, { kind: "device", machineId: "mobile", action: "forget", fingerprint: null }, "conflict");
+  const removed = done(state, { kind: "device", machineId: "mobile", action: "revoke", fingerprint: null });
+  expect(machine(removed, "mobile").trust).toBe("revoked");
+  refused(removed, { kind: "device", machineId: "mobile", action: "trust", fingerprint: "b83f-1d06-ce47" }, "unavailable");
+  const forgotten = done(removed, { kind: "device", machineId: "mobile", action: "forget", fingerprint: null });
+  expect(forgotten.view.machines.some(item => item.id === "mobile")).toBe(false);
   refused(state, decideKey(state, "mobile", "b83f-1d06-ce47", { fingerprint, firstAt: 1 }), "stale");
   expect(machine(done(state, decideKey(state, "mobile", "b83f-1d06-ce47")), "mobile").identityWarning).toBeNull();
 });
@@ -809,8 +815,8 @@ test("devices need a matching fingerprint and never bring a session", () => {
   state = done(state, act("remote", "forget"));
   expect(state.view.machines.some(machine => machine.id === "remote")).toBe(false);
   expect(agent(state, "moss").machine).toBeNull();
-  const night = seed("Overnight");
-  refused(night, act("render", "revoke"), "unavailable");
+  // Its credential store does not answer. Trust can be taken away all the same.
+  expect(machine(done(seed("Overnight"), act("render", "revoke")), "render").trust).toBe("revoked");
 });
 
 test("messages report each recipient honestly", () => {

@@ -12,7 +12,7 @@ import { Identity } from "../src/wire.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { joins, meanwhile, openRoutes, waits, write } from "./ar12-machines-kit.js";
+import { joins, meanwhile, openRoutes, sleeps, waits, write } from "./ar12-machines-kit.js";
 import { own } from "./ar12-own-kit.js";
 import { marked, open } from "./ar12-own-liar-kit.js";
 import { chat, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
@@ -50,7 +50,7 @@ test("his message from the other computer wakes past both limits so often in an 
   assert.deepEqual([away.agent("Iris").textsWaiting, away.agent("Iris").textsFromOwn], [1, 1]);
   assert.equal(spent(away), 3);
   const { entries } = await away.history("?search=your+other+computers");
-  assert.ok(entries.some(item => /^Iris: No wake through Codex\. It had 1 wake .* Your messages from your other computers have lifted limits here as often as you allow/.test(item.summary)),
+  assert.ok(entries.some(item => /^Iris: No wake-up through Codex\. It had 1 wake-up .* Your messages from your other computers have lifted limits here as often as you allow/.test(item.summary)),
     JSON.stringify(entries));
   // For what he writes on this page nothing has changed, and it takes the other along.
   // Later, so that its wake still fills both limits when there is room for one from there.
@@ -284,7 +284,7 @@ test("a message that woke past a limit does not do it again as long as it can wa
   says(first, "His");
   assert.equal((await at.answer()).end, "waiting");
   assert.equal(spent(f), 2);
-  f.time.advance(48 * hour - 10 * minute);
+  sleeps([f], 48 * hour - 10 * minute);
   assert.equal(roomAt(f), null);
   const line = await open(f, other);
   await line.inTime({ mark: first.mark });

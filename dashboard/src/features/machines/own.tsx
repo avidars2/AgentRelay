@@ -47,7 +47,7 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
           <li>You can write from this page to the chats of {name}, and from there to the chats here. A chat sees from which computer
             you wrote.</li>
           <li>A role communication limit on either computer is enough for a message between the two. Where both have one, the stricter counts.</li>
-          {restarts !== undefined && <li>Your messages from {name} let chats go on here that the loop limit stopped, and wake chats past the limits on wakes, {restarts === null ? "every time"
+          {restarts !== undefined && <li>Your messages from {name} let chats go on here that the loop limit stopped, and wake chats past the limits on wake-ups, {restarts === null ? "every time"
             : restarts === 1 ? "once an hour at most" : `${restarts} times an hour at most together`}. You can change that in Agents.</li>}
           <li>You can hand a task to a builder of {name} and make it the primary builder here. The task stays on this computer: you approve and check
             it here. A freeze or a pause on either computer also stops what such a builder reports.</li>

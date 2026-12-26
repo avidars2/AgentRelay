@@ -9,7 +9,7 @@ import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { Elsewhere, hereOnly, WayChip } from "./chats";
-import { waitingCount } from "./reach";
+import { lastHourText, showsWakes, waitingCount } from "./reach";
 import { count, findAgent, ownedWork, replacements, roleName, sessionGate, touched } from "./model";
 
 // Marks a place that takes the dragged agent. The drop only opens the preview.
@@ -61,6 +61,7 @@ export function AgentCard({ agent, detail = false, note }: {
   const menu = useAgentMenu(agent);
   const place = elsewhere(view, agent);
   const waiting = waitingCount(view, agent);
+  const woken = showsWakes(view, agent);
   return <div className="agent-card" {...drop} draggable={movable}
     data-dragging={dragging === agent.id || undefined}
     onDragStart={event => {
@@ -82,8 +83,9 @@ export function AgentCard({ agent, detail = false, note }: {
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
     <Menu label={`Actions for ${agent.name}`} trigger={<MoreHorizontal aria-hidden="true" size={16} />}
       items={menu} />
-    {agent.reach && <p className="agent-meta agent-row"><WayChip agent={agent} />
-      {waiting > 0 && `${count(waiting, "message")} waiting`}</p>}
+    {(agent.reach || woken) && <p className="agent-meta agent-row">{agent.reach && <WayChip agent={agent} />}
+      {woken && <span>{lastHourText(agent.wakes!)}</span>}
+      {agent.reach && waiting > 0 && `${count(waiting, "message")} waiting`}</p>}
     {place !== null && <div className="agent-meta agent-row"><Elsewhere place={place} mine={onOwn(view, agent)} />
       {agent.home?.paused && <Chip tone="warn">Paused there</Chip>}
       {agent.unlisted && <Chip tone="warn">Not listed there any more</Chip>}

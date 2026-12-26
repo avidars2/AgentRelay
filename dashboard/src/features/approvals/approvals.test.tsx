@@ -243,7 +243,7 @@ test("Freeze all is in the bar of every section and design, and freezing is one 
   await user.click(bar().getByRole("button", { name: "Freeze all" }));
   expect(screen.getByRole("dialog", { name: "Freeze all" })).toBeVisible();
   expect(dialog().getByText("New dispatch stops.")).toBeVisible();
-  expect(dialog().getByText("Messages and wakes stop too.").parentElement)
+  expect(dialog().getByText("Messages and wake-ups stop too.").parentElement)
     .toHaveTextContent("No message is handed to an agent and no chat is woken until you resume. New messages wait");
   expect(dialog().getByText("Reporting still works.")).toBeVisible();
   expect(dialog().getByText("Work in flight is not interrupted.").parentElement)

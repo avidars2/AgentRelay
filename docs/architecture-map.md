@@ -1,8 +1,8 @@
 # System map
 
 One picture of the parts of AgentRelay and how they connect, as built on this
-branch. On `epic/ar12` that includes the existing chats of
-[AR12](milestones/AR12.md), which are not accepted yet. Every pull request and every work proposal copies it and marks what it
+branch. That includes the existing chats of
+[AR12](milestones/AR12.md), which is in main and accepted for macOS. Every pull request and every work proposal copies it and marks what it
 adds, changes or removes. The names stay the same from one change to the next,
 so two pictures can be compared.
 
@@ -30,7 +30,7 @@ flowchart LR
         sessions["Working sessions<br/>length, pause, usage"]
         devices["Machines<br/>pairing, trust, revoke"]
         text["Messages to agents<br/>and their deliveries, limits,<br/>calls of joined chats"]
-        wake["Wake<br/>a fixed notice, counted and limited"]
+        wake["Wake-ups<br/>a fixed notice, counted and limited"]
       end
     end
     subgraph services["Separate programs, not in the dashboard"]
@@ -92,7 +92,7 @@ flowchart LR
 | Working sessions | `sessions` | `src/dashboard/sessions/index.ts` | How long an agent may work, pause, reported usage, who is connected |
 | Machines | `devices` | `src/dashboard/devices/`, `src/lan-discovery.ts` | Pairs, trusts and revokes other computers and keeps the links to them |
 | Messages to agents | `text` | `src/dashboard/text/`, `src/dashboard/messages/` | Stores messages and delivers them to guests here and on paired machines. Hands them to joined chats when they ask, and applies role communication limits and the other limits to messages between agents. For chats of a paired machine both machines apply theirs |
-| Wake | `wake` | `src/dashboard/wake/` | Decides whether an idle chat may be woken, starts `codex queue` or ends an open `listen`, and counts each wake |
+| Wake-ups | `wake` | `src/dashboard/wake/` | Decides whether an idle chat may be woken, starts `codex queue` or ends an open `listen`, and counts each wake-up |
 | Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | Separate from the dashboard, which does not read it |
 | LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts` | The AR5 and AR6 programs, still separate |
 | SQLite files | `stores` | `src/store.ts`, `src/task-socket.ts` | `ar1/relay.sqlite` for the exchange, `ar3/tasks.sqlite` for the dashboard |
@@ -104,7 +104,8 @@ flowchart LR
   task service.
 - `tasks.js operator` still runs the task service in its own process when the
   dashboard is not running. The two exclude each other.
-- The service uses the credential store and the machine link only with `--lan`.
+- The service uses the machine link only with `--lan`. The same holds for the credential store, with one
+  exception: when the operator removes trust in a machine or forgets it, its secret is deleted there.
   The connector uses the store by itself, and only for a join with a name.
 - Antigravity has no part of its own here. Its chat holds `listen` open, and the
   end of that call starts a turn.

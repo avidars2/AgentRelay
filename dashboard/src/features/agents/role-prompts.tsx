@@ -6,7 +6,7 @@ import { elsewhere } from "../../shared/elsewhere";
 import { everyOf, promptKey, reminderKey, stored, type Often, type PromptDraft, type ReminderDraft } from "../../shared/role-prompt-drafts";
 import { defaultPrompts, defaultReminder, promptProblem, tidyPrompt } from "../../shared/role-prompts";
 import { plainText } from "../../shared/plain-text";
-import { textChanges } from "../../shared/text-changes";
+import { canCompare, textChanges } from "../../shared/text-changes";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { capital, hasActiveSession } from "./model";
 
@@ -71,8 +71,9 @@ function Heard({ seen, role, reminder = false }: { seen: WorkspaceView; role: Ro
 }
 
 function Changes({ before, after }: { before: string; after: string }) {
-  const { changes, same } = textChanges(before, after);
   if (before === after) return <p>The text stays as it is.</p>;
+  if (!canCompare(before, after)) return <p>The changes are not listed, because one of the two texts is too long or has too many lines.</p>;
+  const { changes, same } = textChanges(before, after);
   if (!changes.length) return <p>Only spaces or empty lines change.</p>;
   return <>
     <ul className="agent-diff" aria-label="Changed lines">{changes.map(({ kind, text }, index) => <li key={index} data-kind={kind}>

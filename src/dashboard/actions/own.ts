@@ -16,8 +16,8 @@ export function ownRestarts({ tx }: Step, { perHour, policyVersion }: Body<"own_
   need(perHour === null || perHour <= restartLimits.most, "invalid", `Choose at most ${restartLimits.most} an hour, or no limit.`);
   own.setRestarts(perHour);
   return { target: null, result: { perHour }, summary: perHour === null
-    ? "Your messages from another computer of yours let stopped chains here go on, and wake chats past the limits on wakes, every time."
-    : `Your messages from another computer of yours let stopped chains here go on, or wake chats past the limits on wakes, ${perHour === 1 ? "once" : `${perHour} times`} an hour at most.` };
+    ? "Your messages from another computer of yours let stopped chains here go on, and wake chats past the limits on wake-ups, every time."
+    : `Your messages from another computer of yours let stopped chains here go on, or wake chats past the limits on wake-ups, ${perHour === 1 ? "once" : `${perHour} times`} an hour at most.` };
 }
 
 // Home decides about the role and the end of such a session. The next state from

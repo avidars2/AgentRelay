@@ -29,10 +29,11 @@ served on this computer only.
                  only AgentRelay uses, or leave this out.
   --lan ADDRESS  Turn on pairing with other machines, on this private IPv4 address
                  of this computer. Uses the credential store of this computer.
+                 Without it you can still remove trust and forget machines.
   --codex PROGRAM  The Codex program that wakes idle Codex chats, as a full
                  path, or as a name that is looked up in the PATH. Without it "codex" is looked up in the PATH, then
                  in the Codex extension of VS Code. The page shows which one is
-                 used. Each wake uses the Codex sign-in of this computer.
+                 used. Each wake-up uses the Codex sign-in of this computer.
   --link         Ask the dashboard that already runs for a new sign-in link. It is
                  printed in the terminal where the dashboard was started, never
                  here. An earlier link that was not used stops working. Browsers
@@ -84,9 +85,12 @@ async function startDemo(port: number) {
 const show = (link: string) =>
   console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
 
+// The store of the platform is not even looked for before the operator removes trust
+// in a machine or forgets one.
+const unpairing = { delete: (name: string) => platformCredentialStore().delete(name) };
 const startLive = (port: number, lan: string | undefined, codex?: string) => assemble({
   stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex: codexNamed(codex), runsFrom: runsFrom(),
-  ...(lan === undefined ? {} : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
+  ...(lan === undefined ? { unpairing } : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
   showLink(link) {
     console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");
     show(link);

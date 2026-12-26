@@ -1,5 +1,6 @@
 // Device trust under hostile connections, slow or broken stores and a
 // database that refuses to write. Loopback and in-memory stores only.
+import "./no-store.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, createServer, Socket, type AddressInfo } from "node:net";

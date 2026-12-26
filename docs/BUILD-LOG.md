@@ -717,3 +717,201 @@ Outstanding:
   changed in another tab is refused as out of date.
 
 Next permitted step: the owner's gate. No merge into main without him.
+
+## 2026-12-25 · AR12 accepted for macOS
+
+Avi ran the gate himself on this Mac, in the VS Code panel, with the built
+plugin, connector and service of `epic/ar12` at `4c4cbec` (code as at
+`8ccd519`). He reported each step by voice while he did it. No output was
+captured.
+
+- **Clients.** The Claude Code extension 2.1.358 and the Codex extension
+  26.1218.51550, each signed in as he uses it. How each is signed in was not
+  recorded. No API key of this project was used.
+- **Setup.** He started the dashboard from the built copy and set a chain of 50
+  and 200 messages per agent in his existing workspace. In a test folder the
+  setup prompt from "Add an agent" wrote the plugin for Claude Code over an
+  older copy. For Codex the prompt stopped, because the folder's configuration
+  still named the connector of an older build. He removed that entry and ran
+  the prompt again.
+- **Join.** After a window reload, a new Claude Code chat and a new Codex chat
+  joined. He started a working session for each at tier B, Claude Code as
+  orchestrator and Codex as builder, with a role communication limit in each
+  direction. The role prompts and the reminder were the defaults.
+- **Messages and wake-ups.** The Claude Code chat sent a message to the Codex
+  chat. The idle Codex chat was woken, answered, and the Claude Code chat got
+  the answer. Then the Codex chat sent one to the idle Claude Code chat. Asked
+  whether he had to type into that chat first, he said: "It happened
+  automatically. I didn't need to send anything extra." He saw the messages in
+  the history.
+- **Freeze.** After "Freeze all" he asked each chat to write to the other. Both
+  said they could not, because the operator has frozen AgentRelay.
+
+Avi then said: "Yep, this is accepted. Please merge it." Pull request #104
+merged `epic/ar12` into main with the admin override, as for AR4.
+
+Not run, by anyone: in the VS Code panel a window reload with a chat that has a
+name, Stop followed by a message, `/clear`, a join with a name and the
+Keychain, and hours of idle time with the built parts. Messages between two
+real computers. Everything on Windows, which follows on the branch
+`fix/windows-by-reading` and in #119. The list of rulings made while building
+waits for the owner to confirm or turn back.
+
+Next permitted step: the follow-ups above, and the owner's decision on opening
+AR11. Its items 11.1 and 11.2 were started early on `epic/ar11` with his
+approval, and nothing of them is in main.
+
+## 2026-12-25 · AR11 opened
+
+After he accepted AR12 for macOS, Avi opened AR11 by voice and allowed part 3
+([#48](https://github.com/avidars2/AgentRelay/issues/48)) to be designed and
+built on the branch `epic/ar11`. Later the same day he allowed part 4
+([#49](https://github.com/avidars2/AgentRelay/issues/49)) there too.
+
+- **Where the work is.** On the branch `epic/ar11`. Parts 1 and 2 were built
+  there earlier the same day, as an early start with his approval. Nothing
+  built for AR11 on that branch is in main, and nothing is merged into main
+  without his approval.
+- **Part 3.** It starts with a written design proposal for the sealed channel,
+  the relay and the secret that lets only the service claim its room. A
+  security review and a second read come before any code. The relay will run
+  on loopback only. Nothing is deployed.
+- **Part 4.** The open points that it needs are not settled. Three of them are
+  listed in the decision record, `docs/adr/0003-remote-operator-access.md` on
+  that branch, as points 7, 9 and 10. Two more came from building part 2 and
+  are listed in
+  [a comment on #47](https://github.com/avidars2/AgentRelay/issues/47#issuecomment-8061153393):
+  whether remote browsers count toward the limit of sign-ins, and whether a
+  launch link may be used through the relay. Part 4 will be designed and built
+  on the orchestrator's recommendations for these five, each marked as an
+  assumption. Avi confirms or changes them later, and what he changes is
+  redone.
+- **Not allowed yet.** Any deployment, a real host, spending, and parts 5 to 8.
+- **Next permitted step.** Design, review and then build parts 3 and 4 on
+  `epic/ar11`.
+
+## 2026-12-25 · Role prompts of up to 10,000 characters
+
+While going through the rulings of AR12, Avi said that a role prompt should
+not be capped at 2,000 characters and asked for at least 10,000. This entry
+records the change that raises it.
+
+- **The number.** A role prompt may have 10,000 characters. The reminder and
+  every other limit stay as they were.
+- **What had to follow.** An action that changes a role prompt may now carry a
+  larger body than other actions. The frame between the service and a chat's
+  connector stays at 32,768 bytes, because connectors of older builds stay in
+  use until their client restarts and cannot read more.
+- **What that means for a chat.** When a long prompt is due and messages wait,
+  the answer may bring the prompt alone. The messages stay waiting and are not
+  marked as handed over. The chat is told how many wait and to call `inbox`
+  again. A look that brings only the prompt counts as no wake-up.
+- **Found in review.** The first build raised the frame instead. A chat with an
+  older connector could then be handed messages it never saw. The rule above
+  replaced that. Later rounds closed a sentence that could say "0 messages
+  wait", a wait that could have spun after a later change of a number, and a
+  prompt counted as told before its answer was sent.
+- **Checks.** Root tests 1,194, dashboard unit tests 1,145 and the browser
+  smoke run 130 at the last commit before main was merged in. A security
+  reviewer checked three rounds and a second reader one.
+- **Not run.** A real client, an old connector in a real client, and whether a
+  model follows the new sentences.
+- **For the owner.** After a role prompt changes, a chat hears it with its next
+  look at messages, its next status or its next answer. Until then it can
+  still send one message or go on with a task under the old prompt. Tiers,
+  pause and freeze hold at once. This was so before the change.
+
+## 2026-12-25 · Trust can be removed without `--lan`
+
+On 24 December Avi decided that AR4 stays accepted as built, and that removing
+trust from a machine and forgetting it must also work without `--lan`. Both now
+do, on the Machines page.
+
+- **Network.** It stays closed without `--lan`. The other computer is not told.
+  It is refused when it next tries to connect.
+- **Credential store.** Without `--lan` the service uses it only to delete the
+  secret of that machine, when the operator asks for it, and never at a start.
+  It can delete no other kind of entry. If deleting fails, the machine stays listed
+  without trust, and the page and the history say so.
+- **Own computers.** The page also shows the mark of an own computer without
+  `--lan`, and it can be removed there.
+- **Tests.** Every test that runs the real command, the real connector or the
+  assembled service now has a stand-in for the store. Before, wrong code could
+  have reached the real Keychain from a test. During the work this happened a
+  few times with faults put in on purpose. By reading the code, the calls named
+  only entries that do not exist.
+- **Reviews.** A security review and a second read by Gemini are worked in.
+- **Checks on one Mac.** Root tests 1197 of 1197, dashboard unit tests
+  1152 of 1152, e2e smoke 130 of 130, all with a stand-in store.
+- **Not run.** The real Keychain, Windows, and two real computers.
+
+## 2026-12-25 · A choice of settings when a computer is approved again
+
+After a lost approval the stricter of the stored and the current setting holds for
+a chat of an own computer. Avi kept that and asked for a toggle, so that he can
+agree to the current setting when he approves the machine again.
+
+- **The dialog.** It lists each chat for which something stricter was kept, with
+  both settings and the result of each choice. The toggle is off at the start. When
+  nothing differs, or the key is another one, there is none.
+- **Limits.** The page sends the version of the list that it showed, and the service
+  reads the chats from its own store. If its list is another one, it refuses the
+  approval. The choice is stored in the same transaction as the approval,
+  counts for that approval alone, and gives no more than the current setting. Tier C
+  does not come back. Approving still needs `--lan`.
+- **"Current".** It is what the running working session of the chat had when the
+  approval was lost. A chat without a running one then, or one that was revoked, is
+  not part of the choice and keeps the stricter setting.
+- **Store.** One new table, `dash_own_differs`. Triggers in the database remove its
+  rows when the setting they belong to is written, or when the approval or the key of
+  the machine changes. So a row counts for one loss only, also when an earlier build
+  ran in between.
+- **History.** The summary of an action was cut at 400 characters. For actions on a
+  machine the bound is now 4,000, so that all chats of a choice fit. This also keeps
+  the end of the text about removed trust when the name of the machine is very long.
+  Other actions keep the old bound.
+- **Reviews.** A security review and a second read by Gemini are worked in. They found
+  the cut history, a missing test for tier A, rows that could outlive an approval by an
+  earlier build, and a toggle that was not bound to the list on screen.
+- **Tests.** Each limit has a test that failed once with its protection taken out,
+  in a process with the stand-in for the credential store. The five tests of device
+  trust now load that stand-in too, and the device provider has no default store any more.
+- **Not run.** Two real computers, a real credential store, and Windows.
+
+## 2026-12-25 · Tests that ran out of time on a busy machine
+
+Several tests of AR12 failed now and then on a busy Mac or on GitHub's Linux runner
+and passed when run alone. Avi allowed a fix that changes tests only.
+
+- **Most of the time went to the disk.** SQLite makes, syncs and deletes a journal file for
+  every commit. With other agents at work a commit took 11 ms on average, and two of the tests
+  make about 2,300 writes. Tests that run the assembled service in their own process, and those
+  of the view, now keep the journal in memory, and syncing is off for their databases. The store
+  is still a file. Tests that kill a service run it in another process, with the journal of the
+  product.
+- **A failure of the kind seen on the Linux runner had another cause.** A test moved
+  both clocks three hours while a state was still unconfirmed. Its repeats used up what the
+  other computer reads in a minute, and its clock then stood still. The time now passes at
+  once there, and in four tests with the same steps.
+- **Waits.** The common wait of the tests now ends only when this process also had its turns in
+  that time, and for the usual 5 seconds it ends after 20 at the latest. Two tests let time pass
+  after a fixed 100 or 200 ms, whether or not the service had the call. One now follows the
+  call. The other, about the role prompt, lets time go on until the answer comes. Two tests of a
+  locked store wait 50 ms for the lock, where the product waits 3 seconds. The test of the live
+  page waits until the page has loaded its parts. A test of the Neon guest gave it two real
+  seconds to live, and its provider could take longer to start. That test now ends the time
+  itself. One wait for a program got 20 seconds, where it had 5, and a search on the page got
+  10, where it had 1 or 3.
+- **Two full root suites side by side, on one Mac.** Before, they took 335 seconds with 2
+  failed tests each, and in a second round, with more running beside them, 896 seconds with
+  19 and 22. After, three rounds in a row took 63 to 68 seconds, and every test passed in
+  each suite.
+- **Faults.** Each test whose steps changed failed with a fault in the rule that it guards.
+  No test was removed or skipped, and no time limit of a test was raised.
+- **A provider that outlives its guest.** When the time of a guest ends while its provider is
+  still starting, nothing stops that provider. The old guest test ran into this once, and the
+  whole suite hung until the provider was ended by hand. The code is unchanged.
+- **Still open.** With four root suites and the dashboard suite at once, one or two tests
+  failed in some of them. They depend on real limits of milliseconds or type through many pages.
+- **Not run.** GitHub's Linux runner. The product commits with SQLite's default journal, and
+  whether to change that is a question of its own.

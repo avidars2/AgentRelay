@@ -11,9 +11,12 @@ import type { PreviewSource } from "../../shared/preview";
 import { useWorkspace, WorkspaceProvider, type Workspace } from "../../shared/workspace";
 import { Notices } from "../../shell/notices";
 
-function fixed(view: WorkspaceView): WorkspaceSource {
+// show() puts another view in its place, as an update of the service does.
+function fixed(view: WorkspaceView): WorkspaceSource & { show(next: WorkspaceView): void } {
+  const listeners = new Set<(view: WorkspaceView) => void>();
   return {
-    snapshot: async () => view, subscribe: () => () => {}, close() {},
+    show(next) { for (const listener of listeners) listener(next); },
+    snapshot: async () => view, subscribe(call) { listeners.add(call); return () => { listeners.delete(call); }; }, close() {},
     watchConnection(call) { call({ state: "online" }); return () => {}; },
     submit: async () => ({ status: "unknown", message: "This test has no service." }),
     history: async () => ({ entries: [], next: null })
@@ -44,7 +47,7 @@ export function closeSources() {
 // answers are returned instead of asking the source, oldest first.
 export async function open<Start extends Scenario | WorkspaceView>(start: Start, ui: ReactNode) {
   const source = (typeof start === "string" ? previewSource(start) : fixed(start)) as
-    Start extends Scenario ? PreviewSource : WorkspaceSource;
+    Start extends Scenario ? PreviewSource : ReturnType<typeof fixed>;
   sources.push(source);
   const sent: Intent[] = [];
   const answers: Outcome[] = [];

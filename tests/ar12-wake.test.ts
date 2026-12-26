@@ -16,6 +16,7 @@ import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
+import { shortLockWait } from "./quick-store.js";
 import { fakeProvider, grant, guest } from "./ar4-assembly-text-kit.js";
 import { alive, claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf, writer } from "./ar12-wake-kit.js";
 
@@ -140,7 +141,7 @@ test("a Codex chat that leaves two wakes in a row unread gets no more before it 
     f.time.advance(hour);
   }
   f.settled("two wakes that nobody read");
-  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wakes/);
+  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wake-ups/);
   await tell(f, id, "Text 3");
   f.time.advance(hour);
   await tell(f, id, "Text 4");
@@ -155,7 +156,7 @@ test("a Codex chat that leaves two wakes in a row unread gets no more before it 
   quiet(f);
   await tell(f, id, "Text 5");
   await codex.ran(2);
-  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wakes/);
+  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wake-ups/);
   await back.reads();
   f.settled("a look");
   assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
@@ -197,12 +198,12 @@ test("the hourly limit refuses, and when it lifts there is one wake for all that
   for (const count of [3, 4, 5]) await quill.writes(id, `Text ${count}`);
   await codex.ran(2);
   assert.deepEqual(counts(f, "Sable"), { "codex read": 2, "codex refused": 3 });
-  assert.match(wayOf(f, "Sable").reason!, /2 wakes in the last hour/);
+  assert.match(wayOf(f, "Sable").reason!, /2 wake-ups in the last hour/);
   assert.equal(f.agent("Sable").textsWaiting, 3);
   f.time.advance(58 * minute + 1);
   f.settled("a limit that lifted");
   await codex.ran(3);
-  assert.match(wayOf(f, "Sable").reason!, /2 wakes in the last hour/);
+  assert.match(wayOf(f, "Sable").reason!, /2 wake-ups in the last hour/);
   f.time.advance(2 * minute);
   await codex.ran(3);
   assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
@@ -768,6 +769,7 @@ test("a program that cannot start, while that cannot be stored, leaves the wake 
 });
 
 test("a store that cannot be read right after a program did not start loses no later try", slow, async t => {
+  shortLockWait(t);
   const { f, join } = await desk(t);
   f.setup.codex = path(f.stateDirectory, "no-such-program");
   // Locks the store at the first look at the clock after the refused wake is in it.
@@ -798,6 +800,7 @@ test("a store that cannot be read right after a program did not start loses no l
 });
 
 test("a store that cannot be read when a timer looks does not end the service, and it looks again", slow, async t => {
+  shortLockWait(t);
   const { f, codex, join } = await desk(t);
   const { who, id } = await join("Sable", codexHello("sable"));
   await who.reads();
@@ -890,7 +893,7 @@ test("a store from before failures were kept opens, and its wakes stay as they w
   // A refused wake never left, so it keeps its own reason.
   for (const seq of [1, 2]) store.fail(seq);
   assert.deepEqual(store.days("s"), [{ ...row, outcome: "asked", failed: 1 }, { ...row, outcome: "refused" }]);
-  assert.match(store.history({}).entries[1]!.summary, /No wake through Codex\. No\.$/);
+  assert.match(store.history({}).entries[1]!.summary, /No wake-up through Codex\. No\.$/);
   db.close();
 });
 

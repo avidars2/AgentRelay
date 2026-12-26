@@ -444,15 +444,41 @@ test("while nothing is asked there is no statement and no turn", slow, async t =
 test("a guest stops trying after its waits, comes back when told to, and ends after its time", slow, async t => {
   const f = await assembled(t);
   const line = await relay(t, f);
-  const neon = await guest(t, f, fakeProvider(t).binary, { directory: line.directory, retryAfter: [], lifetimeMs: 2_000 });
+  // The time of a guest runs from before its provider starts, and that start is
+  // a real program. The test ends the time by hand, after what comes before it.
+  // A timer that the guest has cleared is gone here too, so it cannot end anything.
+  const lifetimeMs = hour + 1;
+  const ends = new Map<unknown, () => void>();
+  const { setTimeout: set, clearTimeout: clear } = globalThis;
+  let planned = 0;
+  // Or a guest that does not clear its timer would keep this process for an hour.
+  t.after(() => { for (const timer of ends.keys()) clear(timer as NodeJS.Timeout); });
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    const timer = set(run, ms);
+    if (ms === lifetimeMs) {
+      ends.set(timer, run);
+      planned++;
+    }
+    return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((timer?: NodeJS.Timeout) => {
+    ends.delete(timer);
+    clear(timer);
+  }) as typeof clearTimeout);
+  const neon = await guest(t, f, fakeProvider(t).binary, { directory: line.directory, retryAfter: [], lifetimeMs });
   await neon.registered();
   line.cut();
   await until(() => neon.seen("waiting").length, "the end of the tries");
   assert.equal(neon.status().connected, false);
   neon.reconnect();
   await neon.registered(2);
+  assert.equal(neon.seen("time_over").length, 0);
+  assert.equal(ends.size, 1, "a guest that came back still has the one end of its time");
+  assert.equal(planned, 1, "its time does not start again when it comes back");
+  for (const end of ends.values()) end();
   await within(neon.done, "the end of its time");
   assert.equal(neon.seen("time_over").length, 1);
+  assert.equal(ends.size, 0, "a guest that ended keeps no timer");
   await until(() => f.view().clients.length === 0, "the ended guest");
 });
 

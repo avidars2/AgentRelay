@@ -8,9 +8,9 @@ The [interview](docs/design-interview.md) records Avi's decisions.
 ## Scope and authority
 
 - Avi approves milestones individually through AR2. This repository’s primary orchestrator
-  coordinates and verifies. A dedicated Astra 6.3 session built AR1.
+  coordinates and verifies. A dedicated Astra 6.3 chat built AR1.
   Preserve the specified model. Report unavailable capabilities or missing
-  evidence. Never silently substitute another session or model.
+  evidence. Never silently substitute another chat or model.
 - Check the current branch, HEAD and dirty paths. Preserve existing work.
   Limit edits and commits to the authorized slice. Report what changed,
   what was tested, remaining risks and the commit ID when applicable.
@@ -61,7 +61,7 @@ The [interview](docs/design-interview.md) records Avi's decisions.
 Use the [decision and escalation rules](CONTRIBUTING.md#work-without-routine-check-ins).
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [registry](.github/contributors.json)
 from trusted upstream main before choosing work. The contributor milestone
-runs independently. AR5 and AR6 were accepted, and AR4 for macOS. AR12 is active under [#57](https://github.com/avidars2/AgentRelay/issues/57). Use the current
+runs independently. AR5 and AR6 were accepted, and AR4 and AR12 for macOS. AR11 is open under [#45](https://github.com/avidars2/AgentRelay/issues/45), for parts 3 and 4 only, on the branch `epic/ar11`, with no deployment, no spending and no merge into main without the owner. Use the current
 [checklists](docs/ROADMAP.md) to determine scope and completion.
 Keep routine issue evidence on the PR. The orchestrator maintains the
 milestone log. No contributor may grant itself authority.

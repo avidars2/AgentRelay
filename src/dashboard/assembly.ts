@@ -8,7 +8,7 @@ import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
 import { Refusal } from "./actions/refusal.js";
-import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
+import { createDeviceProvider, removalStore, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider, type Barrier, type Route } from "./messages/index.js";
@@ -34,9 +34,12 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   name: string;
   // This computer as the operator and other machines see it.
   machine: { name: string; platform: Machine["platform"] };
-  // Absent: no listener for other machines and no credential store at all. The
-  // store has no default here, so only a caller that names one can reach it.
+  // Absent: no listener for other machines, and no credential store but for unpairing.
+  // The store has no default here, so only a caller that names one can reach it.
   pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
+  // Without pairing: deletes the stored secret of a machine when the operator removes
+  // trust in it or forgets it. It can read and write nothing, and no start uses it.
+  unpairing?: Pick<CredentialStore, "delete">;
   // The Codex program that wakes a chat of Codex, by name or absolute path. It
   // has no default here, so only a caller that names one, or says how to find
   // one, can start it.
@@ -65,12 +68,6 @@ const held = {
   untrusted: "The machine of this agent is not trusted now.",
   frozen: "The machine of this agent is frozen. It is sent after its operator resumes."
 };
-const noStore: CredentialStore = {
-  capability: () => ({ available: false, reason: pairingOff }),
-  get: () => Promise.reject(Error(pairingOff)),
-  set: () => Promise.reject(Error(pairingOff)),
-  delete: () => Promise.reject(Error(pairingOff))
-};
 // Nothing that waits may keep a stopping process alive.
 const systemTimers: Timers = {
   set: (run, ms) => setTimeout(run, ms).unref(),
@@ -78,7 +75,7 @@ const systemTimers: Timers = {
 };
 
 export async function assemble(options: AssemblyOptions) {
-  const { stateDirectory, pairing, timers = systemTimers } = options;
+  const { stateDirectory, pairing, unpairing, timers = systemTimers } = options;
   // What was started, in order. A stop and a failed start undo it backwards.
   // Only the identity of this computer stays in the credential store when a
   // first start with pairing fails later on. The next start uses it.
@@ -112,14 +109,16 @@ export async function assemble(options: AssemblyOptions) {
 
     // Built before any client can connect, so each one gets its machine.
     const devices = createDeviceProvider({
-      db, self: options.machine, address: pairing?.address ?? loopback, credentials: pairing?.credentials ?? noStore,
+      db, self: options.machine, address: pairing?.address ?? loopback,
+      credentials: pairing?.credentials ?? removalStore(pairingOff, unpairing),
       clock, discover: pairing?.discover, log: pairing?.log,
       schedule(run, ms) { const timer = timers.set(run, ms); return () => timers.clear(timer); }
     });
     started.push(() => devices.close());
     self = devices.list().find(machine => machine.host)!.id;
     proven = devices.proven.bind(devices);
-    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)));
+    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)),
+      (...approval) => own.approved(...approval));
     await devices.start();
 
     const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +

@@ -9,15 +9,16 @@ to the version before AR12. Where to look for the rest:
   tools, the name and the key.
 - [Waking](wake.md): how an idle chat is woken and the rules for it.
 
-**AR12 is on the branch `epic/ar12` and is not accepted.** What was tested and how
+**AR12 is in main and was accepted for macOS on 2026-12-25.** What was tested and how
 is in the [evidence](evidence.md).
 
 **How to read this page.** A step marked *seen* was done with a real client, in a
 terminal session on one Mac. A step marked *not tried* follows from the code and
 from tests with simulated clients. In the VS Code panel the owner [tried](evidence.md#the-owners-first-try-in-the-vs-code-panel)
-a join, a working session and messages between a Claude Code chat and a Codex chat, once, with an earlier
-state of the branch. **Nobody has tried the other steps there**, or any step on Windows, on Linux or with
-two real computers.
+the setup prompt, a join, a working session and messages between a Claude Code chat and a Codex chat, first with an
+earlier state and again on 2026-12-25, when he also tried "Freeze all". The [build log](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos)
+names what was not run there. Nothing is recorded about the other steps in the panel, and Antigravity was not tried there.
+**Nobody has tried any step** on Windows, on Linux or with two real computers.
 
 ## Install
 
@@ -191,16 +192,16 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
    | the plugin does not listen | Claude Code: was the chat joined through the plugin, and not through a connector of its own? Did you press Esc there? Then write in it. Otherwise the client may have refused the plugin, which it does not show. [Look for the reason](wake.md#the-plugin), write the plugin again with `install.mjs`, reload the window and join again |
    | does not listen now | Antigravity: ask the chat to call `listen` and end its turn. A freeze, a pause and a stop of the service do not end the listening. The end of its working session does |
    | no way to wake it | The client is not known, or Claude Code gave itself another name. The chat reads when you ask it |
-   | did not read its last two wakes | Codex: write in the chat and ask it to look at its inbox |
+   | did not read its last two wake-ups | Codex: write in the chat and ask it to look at its inbox |
    | not clear whose chat this is, or the same chat | [A contested Codex chat](#two-agents-name-one-codex-chat) |
    | every agent with an active working session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
    | the Codex program could not be started | Start the dashboard with `--codex "<absolute path>"`. It tries again after 10 minutes |
-   | wakes in the last hour, of this agent | Its limit, 30 at the start. Wait, or raise it, to 120 at most |
-   | wakes in the last hour, of the whole workspace | The total of all agents, 100 at the start. Wait, or raise it, to 600 at most. Your own message still wakes the chat |
+   | wake-ups in the last hour, of this agent | Its wake limit, 30 at the start. Wait, or raise it, to 120 at most |
+   | wake-ups in the last hour, of the whole workspace | The total of all agents, 100 at the start. Wait, or raise it, to 600 at most. Your own message still wakes the chat |
    | turned waking off | You did, for this agent or for the workspace. Agents, "Waking and chains" |
    | frozen, paused, usage, trust or an ended working session | Lift that first |
 
-2. The page says "wakes" and the wake is shown as not read:
+2. The page says "wakes" and the wake-up is shown as not read:
    - Did you press Stop or Esc in that chat? No client is woken after that before you
      write in it again. AgentRelay cannot see it. *Seen with the test kit in all three
      clients.*
@@ -265,7 +266,7 @@ read its inbox. The button does not help there.
 Under Agents, "Waking and chains", "Work without you", press "Let them work until …" and give 1 to 24 whole hours.
 Until then no chain is stopped. *Tested with simulated clients, not tried with real ones.*
 
-- **What still holds:** the number of messages of each agent, how long a message waits, both limits on wakes, pauses and
+- **What still holds:** the number of messages of each agent, how long a message waits, both limits on wake-ups, pauses and
   role communication limits. With 200 messages for each agent a busy night can end early, so look at that number first.
 - It ends at its time, when you end it, and when you press "Freeze all". A resume does not bring it back.
 - Starting it counts as taking part: agents that a limit had stopped go on, and all counts start at 0.
@@ -273,7 +274,7 @@ Until then no chain is stopped. *Tested with simulated clients, not tried with r
 
 ### A chat spends turns without a message
 
-This should not happen. In the last run with real clients it did not. The dashboard counts wakes, and
+This should not happen. In the last run with real clients it did not. The dashboard counts wake-ups, and
 not such turns.
 
 - **Claude Code with the plugin:** was the plugin written by an earlier version of AR12? The client refuses the first one, and a
@@ -284,7 +285,7 @@ not such turns.
 
 ### Something looks wrong
 
-**"Freeze all" stops every message and every new wake at once.** A turn that already runs
+**"Freeze all" stops every message and every new wake-up at once.** A turn that already runs
 in a chat goes on, because AgentRelay does not control the client. Stop it there.
 Revoking one agent does the same for that one and ends its connection.
 
@@ -292,8 +293,9 @@ Revoking one agent does the same for that one and ends its connection.
 
 A role prompt tells a chat what its role does with the messages it receives. There is one for each role: orchestrator,
 builder and reviewer. AgentRelay comes with a default for each. You can edit them in the dashboard and
-bring the default back. Each change is in History. *Tested with simulated clients, and [tried
-three times](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions, not in the VS Code panel.*
+bring the default back. Each change is in History. *Tested with simulated clients, and tried six times
+with Claude Code and Codex in terminal sessions, three of them [written up](evidence.md#role-prompts-with-real-clients). The
+owner ran the [gate](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos) with the defaults in the VS Code panel.*
 
 **An example.** On 24 December 2026 the owner let a Claude Code chat ask a Codex chat a question in the VS Code
 panel. The message arrived and Codex was woken. It showed him the question and waited, because the connector called every
@@ -325,6 +327,9 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   or turn it off. A weaker model may need it more often. One answer can hold up to ten messages and
   brings one reminder at most.
 
+- It can have 10,000 characters. A long one can cost the chat one more call: when it leaves no room for the messages in the same
+  answer, they go on waiting, and the chat is told to call `inbox` again at once. *Tried with a simulated client.*
+
 ### What it cannot do
 
 - **It cannot force a chat.** The service can only tell a chat what you want. Whether it follows is up to the model.
@@ -351,7 +356,7 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   working session has ended.
 - **It does not make a message safe.** An orchestrator that a web page or a file has misled can ask a builder for the wrong
   thing, and the builder is told to do what the primary orchestrator asks. So keep the tier of a builder as low as the work
-  allows. The limits on wakes and chains, and "Freeze all", still end a run that goes wrong.
+  allows. The limits on wake-ups and chains, and "Freeze all", still end a run that goes wrong.
 - It holds no password or token. The dashboard refuses a text that looks like one.
 
 **When a chat seems to have forgotten its role,** ask it to call `status`. That happens after the client has
@@ -397,10 +402,31 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
   [Two computers of one operator](frames.md#two-computers-of-one-operator).
 - **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. On a computer of your own a builder can be the primary one. It can be the
   primary reviewer, and then gets the messages for that role. Each computer has its own orchestrator for the copies.
-- **Waking.** The computer of a chat wakes it, with its own switch and limit.
+- **Waking.** The computer of a chat wakes it, with its own switch and wake limit.
 - **Role prompts.** Each computer tells its own to the chats that joined there.
 - **Ids and paths.** The other computer sees the client, its version and the last name of the folder. It never sees the
   whole path, or the id of the conversation.
+
+### An own computer needs approval again
+
+This happens when the entry of that computer in the credential store of this one is missing or damaged. Its chats then have no
+working session here until you approve it again, and you mark it as your own once more on both computers.
+
+A tier A and a pause that you had set here for its chats come back with them, when it is the same key. A tier C does not. You may
+have set something stricter for a chat before and then started it here by hand with less. The dialog then lists that chat with
+what was kept from before, what is current, and what it gets in each case. "Current" is what its working session had when the
+approval was lost, which AgentRelay notices when it starts with `--lan`.
+
+- **With the box "Use the current settings" clear**, as it is at the start, the stricter of the two holds.
+- **With the box ticked** the current settings hold for the chats in the list, and what was kept from before is dropped for them. A
+  chat that had tier C gets tier B at most. The answer and the history say for how many
+  chats you chose this, and name them. With more than 32 they name the first 32 and say how many more there are.
+
+The choice counts for this approval only and for the list that you saw. When the list changes while the dialog is open, the box is
+clear again. If the service has another list than the page, it refuses the approval and changes nothing. Look at the machine and decide again.
+
+For a chat that is not in the list the stricter setting holds as well. If its working session had ended when the approval was lost,
+that may not be the last one you set. A chat that you revoked here stays out in any case. *Tested with simulated computers and a simulated credential store.*
 
 ### Tasks on two computers of your own
 
@@ -525,19 +551,23 @@ it again afterwards with the same agents, messages and tasks.
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. The older version always fails a waiting message after two hours, whatever you
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
-- **Thirty-two tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
+- **Thirty-three tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
   `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
-  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and six that begin with `dash_own_`. They hold settings, counts, times and ids of
-  agents, machines and messages, and no word of a message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
-  `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose working session you
-  started with a choice about keeping them on this computer. Leave them. When you come back, the counts
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and seven that begin with `dash_own_`. They hold settings, counts, times and ids of
+  agents, machines and messages, and no word of a message and no secret key. Four hold more: `dash_role_prompts` the role prompts that you edited,
+  `dash_wake_folders` the paths of the folders where chats said they work, `dash_own_kept_keys` the names of chats whose working session you
+  started with a choice about keeping them on this computer, and `dash_own_differs` the names of chats for which you can choose the
+  [current settings](#an-own-computer-needs-approval-again). Leave them. When you come back, the counts
   and switches are as they were.
-- **What the older version does not know:** the limits of chains and of wakes, the switches of
+- **What the older version does not know:** the limits of chains and of wake-ups, the switches of
   waking, how long you let a message wait, and what a chat said about itself. It has no messages between agents, so
   nothing is unprotected by that, except for a message that you confirmed, see [above](#before-you-stop-the-new-version).
 - **Role prompts.** A build from before them opens a workspace with edited role prompts, leaves the changes to them out of
   History, keeps your edits for the next update, and its chats hear the old fixed line again. *Tried with a build of
-  AR12 from before role prompts.*
+  AR12 from before role prompts.* A build that allows only 2,000 characters reads a longer prompt in full. You have to shorten it there
+  before you can save an edit of it. That build does not hold messages back when the prompt leaves no room for them. The chat's
+  connection then ends, and messages can be lost, so shorten the prompt before you go back. *Reading was tried with the store only.
+  The loss was tried with a simulated client on a build that did not hold them back either.*
 - Working sessions, tiers, pauses, the freeze and all tasks are as before.
 
 **A paired computer that stays on the new version** shows the chats of this one as not connected. Its messages

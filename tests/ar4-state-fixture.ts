@@ -1,5 +1,6 @@
 // A real task service on a disposable store, with small doubles for the
 // modules that the state provider only reads: devices, messages and clients.
+import "./quick-store.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";

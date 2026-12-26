@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { notice } from "../src/connector/chat.js";
@@ -20,6 +20,8 @@ import { twoMachines } from "./ar4-assembly-text-kit.js";
 import { threadId } from "./ar12-connector-kit.js";
 import { admits, becomes, freeze, listed, openRoutes, waits } from "./ar12-machines-kit.js";
 import { route, settle, stateOf, tell } from "./ar12-text-kit.js";
+import { noStore } from "./helpers.js";
+import { temporaryHome } from "./temp-home.js";
 import { counts, desk, fakeCodex, modClient, quiet, reported, says, wayOf } from "./ar12-wake-kit.js";
 
 type Texts = { texts: { message: string; text: string; from: { name: string; role: string; tier: string } }[] };
@@ -28,11 +30,18 @@ type Texts = { texts: { message: string; text: string; from: { name: string; rol
 async function start(t: TestContext, home: string, folder: string, name: string, env: Record<string, string>, meta?: Record<string, unknown>) {
   const cwd = join(home, folder);
   mkdirSync(cwd);
-  const transport = new StdioClientTransport({ command: process.execPath, args: [resolve("dist/src/connector/main.js")], cwd,
+  // A folder of its own, because the home is removed before the connector is closed.
+  const kept = temporaryHome(), asked = join(kept, "store");
+  const transport = new StdioClientTransport({ command: process.execPath, args: [...noStore(`?log=${encodeURIComponent(asked)}`), resolve("dist/src/connector/main.js")], cwd,
     env: { HOME: home, ...env }, stderr: "ignore" });
   const client = new Client({ name, version: "1.2.3" });
   await client.connect(transport);
-  t.after(() => client.close());
+  t.after(async () => {
+    await client.close();
+    const store = existsSync(asked);
+    rmSync(kept, { recursive: true });
+    assert.equal(store, false, "The credential store of this computer was asked for");
+  });
   async function call(tool: string, args: object = {}) {
     const result = await client.callTool({ name: tool, arguments: { ...args }, ...(meta ? { _meta: meta } : {}) }, undefined, { timeout: 60_000 });
     const [{ text }] = result.content as [{ text: string }];
@@ -154,7 +163,7 @@ test("two chats join, write to each other while idle, are woken, reach the limit
     await sable.ok("send", { toRole: "reviewer", text: "Over the limit" });
     await settle(100);
     assert.equal(mod.seen.submits.length, submits);
-    assert.match(wayOf(f, "Iris").reason!, /9 wakes in the last hour/);
+    assert.match(wayOf(f, "Iris").reason!, /9 wake-ups in the last hour/);
     assert.equal(f.agent("Iris").textsWaiting, 1);
     await wakes(30);
     assert.deepEqual((await irisWoken()).map(item => item.text), ["Over the limit"]);

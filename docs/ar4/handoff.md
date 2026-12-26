@@ -10,7 +10,7 @@ For the owner, who decides whether AR4 is accepted, and for later contributors.
 draft pull request is [#55](https://github.com/avidars2/AgentRelay/pull/55). The
 [hosted checks](#hosted-checks) found one fault of the service and two tests that
 depended on timing. All three are corrected. Nothing has run on Windows. No real
-credential store, second computer or model was used.
+credential store, second computer or model was used. The owner accepted AR4 for macOS on 2026-12-24.
 
 "Run" below means run on one Mac with macOS 26.5, Node 24.19.0 and headless
 Chromium. Everything else is marked **not run here**.
@@ -248,11 +248,24 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
 
 **Machines**
 
-5. Pairing is off without `--lan`. Then no change to a machine is possible,
-   not even removing trust. The one exception is "Keep current identity".
+5. Pairing is off without `--lan`. Then no machine can be paired, approved or
+   marked as your own computer, and there is no connection to or from one.
+   **Changed by the owner on 24 December 2026**: you can still remove trust and
+   forget a machine. "Keep current identity" and "Remove the mark" of your own
+   computer work too. The other computer is not
+   told. It still lists this one as paired, and is refused when it next tries to
+   connect. Removing trust and forgetting delete the secret of that machine from the
+   credential store. Nothing else uses the store then, and the start does not touch
+   it. If the secret cannot be deleted, the machine stays listed without trust, and
+   the page and the history say so. An older version shows that entry of the history
+   under the label "Another key shown", with the right sentence.
 6. A warning about another key does not cut off a machine that proves its old
    key. Only you end the warning.
 7. Accepting another key ends all working sessions of that machine.
+   **Added by the owner on 25 December 2026**: when you approve the same key again
+   after its approval was lost, and stricter settings are kept for its chats than
+   the current ones, a toggle lets you use the current ones. It is off at the
+   start. See the [guide](../ar12/guide.md#an-own-computer-needs-approval-again).
 8. A replaced key needs revoke, forget and a new pairing. After forget, a
    revoked key may be paired again.
 
@@ -517,7 +530,7 @@ The merge also adds one dependency to the root, `ws`, and its types,
 | | macOS | Windows (not run here) |
 | --- | --- | --- |
 | Workspace of AR3 and the dashboard | `~/Library/Application Support/AgentRelay/ar3` | `%LOCALAPPDATA%\AgentRelay\ar3` |
-| Keys, only after `--lan` | Keychain, service `agentrelay.devices` | `%LOCALAPPDATA%\AgentRelay\credentials` |
+| Keys, stored only with `--lan` | Keychain, service `agentrelay.devices` | `%LOCALAPPDATA%\AgentRelay\credentials` |
 
 The browser keeps the proof of the tab, which ends with the sign-in, some state
 of the page and your notification preferences.
@@ -537,10 +550,16 @@ table. Not run here.
 
 These steps are the ones in [verification](verification.md#rollback-to-main-with-tasks),
 where the rollback was tried with tasks at `04b6f9a`. Root `src/` has not changed
-since. Step 1 is only for `--lan`.
+since. Step 1 is only for a computer that was paired.
 
-1. If you used `--lan`: remove trust and forget each machine in the dashboard.
-   This deletes its key here. Not run here with a real store.
+1. If you paired a machine: remove trust and forget each machine in the dashboard.
+   This also works without `--lan`. It deletes the secret of that machine here, and
+   the system may ask you to unlock the credential store. Without `--lan` the other
+   computer is not told, so remove this one there too. Not run here with a real store.
+   If the system asks you to unlock the store and the page answers "Machine pairing
+   did not answer", the delete may still be carried out and is then recorded, so look
+   at the history. AgentRelay takes the store's word that the secret is deleted and
+   does not read it again.
 2. Finish or stop running work and reconcile it.
 3. Revoke every agent that must not work. Do not rely on a pause or
    on used-up usage. `main` ignores both.

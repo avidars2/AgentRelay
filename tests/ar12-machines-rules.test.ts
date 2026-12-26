@@ -14,7 +14,7 @@ import { threadId } from "./ar12-connector-kit.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { across, admits, becomes, freeze, joins, liar, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
+import { across, admits, becomes, freeze, joins, liar, lied, meanwhile, sleeps, token, waits, write } from "./ar12-machines-kit.js";
 import { chat, opId, route, settle, stateOf, tell, type Chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 90_000 };
@@ -172,11 +172,11 @@ test("a text waits while the session of its reader is over on the sender's machi
   await extend(away, iris.id);
   await extend(away, away.agent("Sable").id);
   await extend(host, sable.id);
-  for (const f of [host, away]) f.time.advance(100 * minute);
+  sleeps([host, away], 100 * minute);
   await write(sable, irisThere, "Late one");
   await waits(away, "Late one");
   await waits(host, "Late one");
-  for (const f of [host, away]) f.time.advance(25 * minute);
+  sleeps([host, away], 25 * minute);
   // Nobody has looked at that machine since.
   await becomes(away, "Late one", "queued", /holds this message back/);
   assert.deepEqual(await iris.reads(), []);
@@ -191,10 +191,10 @@ test("the end of the sender's own session leaves its text on its way, as on one 
   for (const [f, agentId] of [[away, iris.id], [away, away.agent("Sable").id], [host, irisThere]] as const) {
     confirmed(await f.submit({ kind: "session", agentId, durationMs: 8 * hour, confirmed: false }));
   }
-  for (const f of [host, away]) f.time.advance(100 * minute);
+  sleeps([host, away], 100 * minute);
   await write(sable, irisThere, "Written in time");
   await waits(away, "Written in time");
-  for (const f of [host, away]) f.time.advance(25 * minute);
+  sleeps([host, away], 25 * minute);
   await settle();
   assert.equal(host.agent("Sable").state, "expired");
   assert.deepEqual(await iris.reads(), ["Written in time"]);
@@ -238,6 +238,19 @@ test("a service that starts again speaks first to a machine whose chats had a se
   await until(() => line.socket.destroyed, "the end of the old link");
   const second = await other.open();
   await until(() => second.last("chat_state")?.ask, "its question");
+});
+
+test("a state that the other machine does not confirm is still sent again after an hour", slow, async t => {
+  const { f, line, iris, malloryId } = await lied(t);
+  await write(iris, malloryId, "Nobody confirms");
+  await until(() => line.asked().length === 1, "the text");
+  // From here on the other machine reads and says nothing.
+  const sent = counted(f);
+  f.time.advance(hour);
+  const before = sent.chat_state!;
+  assert.ok(before > 100, `${before} states in the hour`);
+  f.time.advance(31_000);
+  assert.ok(sent.chat_state! > before, "no state after the hour");
 });
 
 test("the end of a freeze comes after what the same state holds or takes back", slow, async t => {

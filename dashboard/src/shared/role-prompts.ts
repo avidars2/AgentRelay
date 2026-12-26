@@ -5,7 +5,7 @@ import { roles, type Role, type RolePrompt } from "../contracts.js";
 import { secretsIn } from "./secret.js";
 
 // prompt and reminder: characters, as string.length counts them. every: messages.
-export const rolePromptBounds = { prompt: 2_000, reminder: 300, mostEvery: 1_000 } as const;
+export const rolePromptBounds = { prompt: 10_000, reminder: 300, mostEvery: 1_000 } as const;
 export const firstEvery = 25;
 
 const held = "It holds until the service tells you otherwise.";

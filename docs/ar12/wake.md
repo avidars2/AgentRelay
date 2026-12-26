@@ -11,9 +11,10 @@ and `plugins/agentrelay/`.
 Antigravity 1.6.4 were woken, and **no client started a turn without a message**.
 [What was seen](#what-was-seen) has the details, also of an earlier run that found faults.
 In the VS Code panel the owner saw a Claude Code chat and a Codex chat woken
-[once](evidence.md#the-owners-first-try-in-the-vs-code-panel). What is still untried is [at the end](#to-be-tried).
+[once](evidence.md#the-owners-first-try-in-the-vs-code-panel), and [again](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos)
+on 2026-12-25. What is still untried is [at the end](#to-be-tried).
 
-## What a wake is
+## What the wake notice says
 
 One fixed sentence, `notice` in `src/connector/chat.ts`:
 
@@ -33,35 +34,35 @@ last route and follows the same rules, but the dashboard promises nothing for it
 
 ## Rules
 
-- **One wake for each message.** One wake covers every message that waits. A message
+- **One wake-up for each message.** One wake-up covers every message that waits. A message
   that was asked for and not read is not asked for again, also after a restart.
   Only a chat that itself calls `listen` again may hear of it once more. No message
   is told of more than twice.
 - **Codex gets no second notice behind one that nobody has read.** It would only
   queue. A later message waits until the chat looks or an hour has passed.
-- **No wake for a Codex chat in a turn.** While its connector has made a call in
+- **No wake-up for a Codex chat in a turn.** While its connector has made a call in
   the last 20 seconds, the notice would queue behind that turn, and the chat reads
   its messages within it anyway. The service looks again after that.
 - **No third notice for a Codex chat that left two in a row unread.** Notices would
   collect in Codex and run one after another at the user's next turn. The chat is
   woken again after it has called `inbox` itself. The dashboard gives this as the reason.
 - **One Codex program for each agent.** It runs in a process group of its own. The
-  whole group ends after 15 seconds, at the next wake of that agent, when the agent may no
+  whole group ends after 15 seconds, at the next wake-up of that agent, when the agent may no
   longer be woken, and when the service stops. A launcher that ends before its program leaves
   that running, because the service then takes both for ended. The launcher of the npm package waits
   for its program.
-- **Limit.** 30 wakes in any 60 minutes for each agent at first. The operator can
+- **Wake limit.** 30 wake-ups in any 60 minutes for each agent at first. The operator can
   set 1 to 120 for each agent, for example for an orchestrator that hears from many builders. A
-  wake costs the chat a turn of two or three model calls and covers all messages that wait. The plugin of
+  wake-up costs the chat a turn of two or three model calls and covers all messages that wait. The plugin of
   Claude Code submits one notice a minute at most, so such a chat is woken about 60 times an hour at most,
-  whatever its limit. The page says so.
-- **Limit of the workspace.** 100 wakes in any 60 minutes for all agents together at first.
+  whatever its wake limit. The page says so.
+- **Limit of the workspace.** 100 wake-ups in any 60 minutes for all agents together at first.
   The operator can set 1 to 600. See [below](#the-limit-of-the-workspace).
 - **A message of the operator is not held back by the two limits.** See [below](#the-operators-own-message). One that he writes on
   another computer of his passes them only so often in an hour. See [below](#his-message-from-another-computer-of-his).
 - **Switches.** Waking can be turned off for one agent and for the workspace.
-- **A `wait` that hands messages over counts like a wake.** See [below](#a-message-for-a-chat-that-waits).
-- **A notice also pays for the first look at the inbox after it.** Any other look that gets a new message counts like a wake. At a limit it gets such messages
+- **A `wait` that hands messages over counts like a wake-up.** See [below](#a-message-for-a-chat-that-waits).
+- **A notice also pays for the first look at the inbox after it.** Any other look that gets a new message counts like a wake-up. At a limit it gets such messages
   once in ten minutes. See [below](#a-look-at-the-inbox).
 - **None** while everything is frozen, or the agent is paused, has used up its
   usage, is on a machine without trust, or has no running working session.
@@ -70,59 +71,59 @@ last route and follows the same rules, but the dashboard promises nothing for it
   it ends with one notice. See [connector.md](connector.md#tools).
 - **Never a chat that is in doubt.** See below.
 - **Only by the machine where the chat joined.** A message from a chat of a paired machine
-  wakes its reader like any other, within the reader's limit and switches there, and
+  wakes its reader like any other, within the reader's wake limit and switches there, and
   not while the sender's machine holds it or has taken it back. The notice does not
   say where the message comes from. A chat of another machine cannot be woken from here,
-  and a wake setting for it is refused. Its claims never name a target.
-- A refused wake leaves its message waiting, and the agent shows the reason. When it
-  is allowed again and a message still waits, there is one wake for all of them.
-- A wake never lifts a limit on writing. `chain_ended` and `write_limit` stay.
+  and a setting for waking it is refused. Its claims never name a target.
+- A refused wake-up leaves its message waiting, and the agent shows the reason. When it
+  is allowed again and a message still waits, there is one wake-up for all of them.
+- A wake-up never lifts a limit on writing. `chain_ended` and `write_limit` stay.
 
 ## The limit of the workspace
 
-One count for all agents, from the same stored wakes as the count of each agent and over the same
+One count for all agents, from the same stored wake-ups as the count of each agent and over the same
 sliding hour. So it survives a restart too.
 
 | Counts | Does not count |
 | --- | --- |
-| A notice that the service had Codex start | A refused wake, also one whose Codex program could not be started |
-| An open `listen` that ended because a message waits, of the plugin or of the chat itself, also when the chat has just called it | The first `inbox` that gets messages after a notice or an open `listen` that ended for a message, and one that gets only messages which a wake was asked for, or none, or old ones with `repeat` |
+| A notice that the service had Codex start | A refused wake-up, also one whose Codex program could not be started |
+| An open `listen` that ended because a message waits, of the plugin or of the chat itself, also when the chat has just called it | The first `inbox` that gets messages after a notice or an open `listen` that ended for a message, and one that gets only messages which a wake-up was asked for, or none, or old ones with `repeat` |
 | A `wait` that hands messages over, once for each call | A `wait` that ends without a message |
 | Any other `inbox` that gets a message, once for each call | An `inbox` that is held back at a limit |
-| Wakes of an agent whose access was revoked since | A `listen` that ended for another reason, see [Known points](#known-points) |
+| Wake-ups of an agent whose access was revoked since | A `listen` that ended for another reason, see [Known points](#known-points) |
 
-- **When it is reached** no wake starts for a message of an agent, and such messages wait as they do at the limit of an agent. The page
+- **When it is reached** no wake-up starts for a message of an agent, and such messages wait as they do at the wake limit of an agent. The page
   names the number and the time of day at which there is room again. A `listen` stays open.
-- **Order.** The reasons before it stay first: freeze, pause, the switches and the limit of the agent.
+- **Order.** The reasons before it stay first: freeze, pause, the switches and the wake limit of the agent.
   Then this limit, then what holds only for Codex.
-- **When room comes back** each agent whose message still waits gets one wake at most, whatever the
-  room is. When there is less room than agents, those with the fewest wakes in the last hour go
+- **When room comes back** each agent whose message still waits gets one wake-up at most, whatever the
+  room is. When there is less room than agents, those with the fewest wake-ups in the last hour go
   first, and among equals the one whose message has waited longest. The same holds after a freeze. An agent
   that cannot be woken at that moment, for example a Codex chat in a turn or a chat between two
   calls of `listen`, does not keep its place. Others take it. A chat that itself calls `listen`, with a
   message it has not read, is answered at once when there is room. So after a start of the service the
-  first chat to connect again gets the room, and not the one with the fewest wakes. An agent with a
+  first chat to connect again gets the room, and not the one with the fewest wake-ups. An agent with a
   message of the operator goes before all of them, because that one is not held back and takes room.
-- **1 to 600.** 600 is twenty agents at the start value, or five at the highest limit of an agent. A
-  total stops nothing when it is as high as the limits of all agents that may be woken now, added up. The
+- **1 to 600.** 600 is twenty agents at the start value, or five at the highest wake limit of an agent. A
+  total stops nothing when it is as high as the wake limits of all agents that may be woken now, added up. The
   page says so, also before it is saved, but not while the total is reached. Five agents at 120 make 600, so
   above that sum even the highest total still holds.
 - **Only the operator** changes it, with the action `wake_total` on the page. It is no authority over
   tasks, so approvals stay valid. No call of a chat and no frame of another machine names it.
-- **Each machine has its own.** A wake counts only on the machine where the chat joined. Two paired
+- **Each machine has its own.** A wake-up counts only on the machine where the chat joined. Two paired
   computers with 100 each may have 200 together.
 
 ## The operator's own message
 
-A message that the operator writes on the signed-in page wakes its chat even when the limit of
-the agent or that of the workspace is reached. That is the owner's choice.
+A message that the operator writes on the signed-in page wakes its chat even when the wake limit of
+the agent or the total of the workspace is reached. That is the owner's choice.
 
 - **What counts as his.** Only a message that came through the action `message` of the page, to one
   agent, to several or to a role. The service knows it by the name under which it stored the message, which only
   that action writes. It does not go by the sender alone. A message of an agent, the copy for the
   orchestrator and a message from a paired machine are never his, also when they answer him or use his name. For a machine
   that he marked as his own computer, see [the next part](#his-message-from-another-computer-of-his).
-- **It is counted** in both counts, like any other wake. So the count can go above the limit, and agents get room later.
+- **It is counted** in both counts, like any other wake-up. So the count can go above the limit, and agents get room later.
 - **Only the two limits are lifted.** What still holds it back, and what the page says then:
 
 | Rule | On the page |
@@ -136,9 +137,9 @@ the agent or that of the workspace is reached. That is the owner's choice.
 | No Codex program | That reason, and what to do |
 | A chat that does not listen now | How messages reach it instead |
 
-- **One wake hands over everything.** When his message waits together with messages of agents, the one wake
+- **One wake-up hands over everything.** When his message waits together with messages of agents, the one wake-up
   is for all of them, and the chat reads all with `inbox`. So his message can bring in a message that a limit held back.
-- **It lifts a limit once.** After a wake was asked for it, it no longer counts, also while it is unread. A later message of an
+- **It lifts a limit once.** After a wake-up was asked for it, it no longer counts, also while it is unread. A later message of an
   agent then waits for room, and so does a chat that only calls `listen` again. For an `inbox` and a `wait` his message lifts
   a limit as long as it waits, and they hand it over.
 
@@ -153,17 +154,17 @@ message is only its word: whoever takes it over can write in his name. So the ow
   later, its time in the count moves to then, and after an hour it counts anew. When he lowers the number, only as many of the newest as it allows can still do that. So in any 60 minutes there are never more uses than the number.
 - **Below the limits, and while no chain is stopped, it uses nothing up.** Then it wakes like a message of an agent. It gets no place before others when there is little room.
 - **Every way counts:** a notice, an open `listen`, a `wait` that hands it over and an `inbox` that no notice paid for. The uses are
-  spent only when the wake leaves. A freeze, a pause, waking turned off or a chat in a turn spends none. A Codex program that could
+  spent only when the wake-up leaves. A freeze, a pause, waking turned off or a chat in a turn spends none. A Codex program that could
   not be started spends one, and the same message may use that again. A `wait` and an `inbox` hand over ten messages at most, the oldest first. When his is not among
   them it has still used its one time up, and it goes on waiting like any other.
 - **When the number is used up** it waits at a limit like the message of an agent. The next look at the inbox after the ten minutes
-  gets it, and so does a wake for something else. The page of this computer says why and at what time the next one can. When that time comes
+  gets it, and so does a wake-up for something else. The page of this computer says why and at what time the next one can. When that time comes
   or he raises the number, it wakes by itself. **A limit of this part:** the computer where he wrote
   it says only that the message waits there, and neither this reason nor the time.
 - **What he writes on this page** wakes as before, whatever is used up.
 - **While agents [work without the operator](frames.md#work-without-the-operator)** the same number holds. That window lifts the limit of
-  a chain and gives no message a further wake.
-- The count is stored, so a restart of the service gives nothing back. A use is stored before its wake. After a crash in between that use is lost and never doubled. What a message has lifted is kept for 49 hours after its last use. That is an hour more than
+  a chain and gives no message a further wake-up.
+- The count is stored, so a restart of the service gives nothing back. A use is stored before its wake-up. After a crash in between that use is lost and never doubled. What a message has lifted is kept for 49 hours after its last use. That is an hour more than
   any message can wait, so it is never forgotten too early, also when the operator sets a longer waiting time meanwhile.
 - **No limit** means that a computer in wrong hands can wake chats here without end. Then a pause, waking turned
   off, removing the mark or Freeze stop it. The page says so before he saves it.
@@ -171,9 +172,9 @@ message is only its word: whoever takes it over can write in his name. So the ow
 ## A message for a chat that waits
 
 A chat that does not end its turn but calls `wait` again and again gets its messages without a notice. Each still
-costs its usage, so the owner chose that such a call counts like a wake.
+costs its usage, so the owner chose that such a call counts like a wake-up.
 
-- **One `wait` call that hands messages over is one wake**, however many messages are in it, ten at most. It is in both counts and in the
+- **One `wait` call that hands messages over counts as one wake-up**, however many messages are in it, ten at most. It is in both counts and in the
   same table, with the route `wait` and the outcome `read`. It says nothing about an earlier notice. That
   one still needs a look at the inbox to count as read.
 - **When a limit is reached** the call hands nothing over and stays open for its full time, 45 seconds at most and 25 in
@@ -201,10 +202,10 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   counted pays for none. What was used is stored, so a restart or a new connection brings nothing back. An answer holds ten messages at most:
   when more waited at the paid look, the next looks get the rest of those for nothing. That holds for exactly those messages: not for one that came later, and
   not for an older one that a pause of its sender kept back at that look.
-- **Messages that a wake was asked for are always handed over,** also at a limit, and cost nothing more.
+- **Messages that a wake-up was asked for are always handed over,** also at a limit, and cost nothing more.
   A message that waits and is older than one of them goes along. When nobody was woken for that older one, the look counts, also
   inside the ten minutes. So this counts one more and never one less.
-- **Any other look that gets a message counts like a wake,** once for each call. It is in both
+- **Any other look that gets a message counts like a wake-up,** once for each call. It is in both
   counts, with the route `inbox` and the outcome `read`. For example the second look in one turn, when a message came after the first.
 - **At a limit** messages for such a look are handed over once in ten minutes for each agent, and that is counted too, above the
   limit. In between the look gets none of them. The answer says that messages wait and at what time a look gets them, and nothing
@@ -212,7 +213,7 @@ that the user asked for in the chat, and that look must work at a limit too. So 
 - **The time is a setting of the operator,** 5 to 60 minutes, under "Waking and chains" on the page, action `inbox_hold`. It trades one thing for
   another: "look now" in a chat always works at least this often, and a chat that loops gets at most this many extra
   hand-overs, six an hour with ten minutes. **They take room from others:** they count in the total of the workspace, so when that is reached the messages of agents
-  wake no other chat either. **Why not less than 5:** each extra one is a wake of the workspace too. With five
+  wake no other chat either. **Why not less than 5:** each extra one counts as a wake-up of the workspace too. With five
   minutes one loop takes 12 of its 100, with one minute it would take 60, and two such loops would keep all other chats
   from being woken. **Why not more than 60:** a message that waits fails after the time that the
   operator sets, two hours at the start and one hour at least. A look must come around before that.
@@ -221,6 +222,8 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   the look of the ten minutes.
 - **A look that is held back is still a look.** An earlier notice counts as read, because the chat did call `inbox`, and a Codex chat
   that had left two unread may be woken again when there is room.
+- **A look that brings only the role prompt,** because that left no room for a message, counts nothing. The wake-up before it stays
+  open and pays for the next look, so the prompt and the messages cost one wake-up together. A `wait` that ends this way counts nothing either.
 - **Freeze and pause come first.** They refuse an `inbox`, as before.
 - **Waking turned off** does not stop a look, as with `wait`. What it gets is counted, and the limits hold.
 
@@ -229,7 +232,7 @@ that the user asked for in the chat, and that look must work at a limit too. So 
 - **`inbox` with `repeat`** gives only messages that were handed over before. Such a call costs usage of that chat, and only the 120 calls
   a minute bound it. It brings no new message.
 - **Calls that bring no message:** an empty `inbox` or `wait`, one that is held back, `status`, and the task tools. The same 120 bound them. A task is no message.
-- **A managed guest** of AR3 gets its messages one turn at a time through its own program. It is no chat that joined and has no wake setting.
+- **A managed guest** of AR3 gets its messages one turn at a time through its own program. It is no chat that joined and has no setting for waking.
 - **The `listen` of an Antigravity chat that ends for good,** and a chat that goes on calling `listen` after it was told not
   to. See [Known points](#known-points).
 
@@ -307,7 +310,7 @@ chat has said its folder, no `node` is taken from the checkout, where `npm run` 
 **What is read.** The names in the extension folders, the owner and permissions of what was found, and those version
 files. No search over the home folder, nothing else inside the extensions, and no state of Codex. Nothing is changed.
 The service looks at its start, at most once a minute while a Codex chat is connected and something happens, and
-before each wake. Without a program it looks again after ten minutes at most while a message waits.
+before each wake-up. Without a program it looks again after ten minutes at most while a message waits.
 
 **What the page shows.** Under "Waking and chains" each program with its path, its version and where it was found,
 which folder of a chat keeps one from being started and whose it is, those that were refused with the reason, or that none was found and what to do. In the details of a
@@ -328,21 +331,21 @@ rights of the operator. It was so before the search too. The page says it there.
 
 ## Outcomes
 
-Each wake is stored with its agent, day, route and outcome, and is in the history.
+Each wake-up is stored with its agent, day, route and outcome, and is in the history.
 
 | Outcome | Meaning |
 | --- | --- |
 | `asked` | The notice was sent, or handed to the open `listen`. This proves nothing |
-| `read` | The chat called `inbox` afterwards, or a `wait` or a look without a wake handed messages over, which is a row of its own. For an earlier notice a `wait`, a new `listen` and `inbox` with `repeat` do not count |
+| `read` | The chat called `inbox` afterwards, or a `wait` or a look without a wake-up handed messages over, which is a row of its own. For an earlier notice a `wait`, a new `listen` and `inbox` with `repeat` do not count |
 | `unread` | It did not within an hour. A later look does not change that |
 | `refused` | A rule, a switch or a limit forbade it, or the Codex program could not be started. Counted once for each message. It spends nothing of either limit |
 
-The wake is stored before it is sent. After a crash in between it is missing, never
+The wake-up is stored before it is sent. After a crash in between it is missing, never
 doubled. A Codex program that could not be started is tried again after 10 minutes. One that
 ran and failed is not, because nobody knows what it did. When the service cannot store that a
-program did not start, the wake stays counted, and the service tries to store it again each
+program did not start, the wake-up stays counted, and the service tries to store it again each
 minute until that works, an hour has passed or the service stops. When a program that ran ended
-by itself with a failure, or by a signal that the service did not send, the wake keeps its
+by itself with a failure, or by a signal that the service did not send, the wake-up keeps its
 outcome and stays counted, and the page and the history say that the program failed.
 
 An `inbox` answer holds ten messages at most, and `waiting` in it says how many still
@@ -378,7 +381,7 @@ time and without a restart, also a private chat that never joined. It then stand
 alone and can have that chat woken, within its limits. It has to know the thread
 id, which AgentRelay shows to no agent. A program that can read such ids can
 probably run `codex queue` itself. The other chat would get the fixed notice and
-nothing else, and the wakes are shown under the agent that named it.
+nothing else, and the wake-ups are shown under the agent that named it.
 
 **After a restart of the service** no chat is connected, and the dashboard says so.
 The connector of a chat that had joined connects again by itself while its client runs. It tries after
@@ -448,28 +451,29 @@ with `claude --debug`, or with `--debug-file <path>`, and look for a line such a
 `claude plugin validate <checkout>/plugins/agentrelay` finds the same without a session and
 without a model. In 2.1.358 it accepted the plugin of issue #62 and refused the one before. The plugin has since got a hook
 for a [shortened conversation](connector.md#the-role-prompt). The check accepted that version too, and the one that puts the line under
-the notice. Claude Code loaded the last one in a terminal session, and the line came with a wake.
+the notice. Claude Code loaded the last one in a terminal session, and the line came with a wake-up.
 
 `plugins/install.mjs` writes only into a folder of a project. It refuses the user's
-own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a link.
+own `.claude`, `.codex` and `.gemini` folders, and a link: the plugin folder, a folder on the way
+to it from the project folder, or a file that it would write.
 
 ## Known points
 
 - When listening ends for good, because the working session ended, the agent was revoked, its key is
   that of a guest or another conversation of the window called `join`, the open `listen` of an
   Antigravity chat returns too, and that starts a turn. It happens once for each open
-  `listen`. It is not counted as a wake.
-- `dash_wakes`, the table of all wakes, is never shortened. An agent can add at most
-  120 wakes an hour, one for each message of the operator, twelve looks at a limit, and one refusal for each message.
+  `listen`. It is not counted as a wake-up.
+- `dash_wakes`, the table of all wake-ups, is never shortened. An agent can add at most
+  120 wake-ups an hour, one for each message of the operator, twelve looks at a limit, and one refusal for each message.
 - The plugin may submit a notice for a message that the chat has read meanwhile, for example
   while the notice waited for its minute. That costs one turn that finds nothing, and
-  the wake counts as read.
+  the wake-up counts as read.
 - **Two messages during one long turn of Claude Code can give two notices, and the second finds
   nothing.** The mod listens while its first notice waits for the end of the turn, so it hears of the second
   message and submits another notice a minute later, although one `inbox` call read both. That costs one
   turn. It could be avoided if `$.prompt.submit` resolves when the turn starts, which nobody has seen yet.
-- **Both limits count wakes, not turns.** Two more kinds of turn are in neither count. The first is
-  the `listen` of an Antigravity chat that ends for good, as in the first point above. By decision that is no wake.
+- **Both limits count wake-ups, not turns.** Two more kinds of turn are in neither count. The first is
+  the `listen` of an Antigravity chat that ends for good, as in the first point above. By decision that is no wake-up.
   The second is a chat that goes on calling `listen` after it was told not to. Each call is answered at once
   with the same words. If its client starts a turn for each such answer, that is a loop which only the
   user can stop. It spends the usage of that chat alone. Nobody has tried it with a real client.
@@ -485,7 +489,7 @@ about the VS Code panel of any client.** The seconds are from the message to the
 | Idle with no message | **No turn in almost 13 minutes** with default settings. Each `listen` ended after 80 s, the next one began within 10 ms, and the screen showed nothing | No turn | No turn. One `listen` stayed open for more than 15 minutes |
 | A message after about 12 idle minutes | 0.9 | Not tried in this run | 4.2 |
 | Other messages | 0.8 | 5 after the notice | 2.9 to 3.3 |
-| Freeze, with a message meanwhile | No turn, then one wake | Not tried in this run | No turn, `listen` stayed open, then one wake |
+| Freeze, with a message meanwhile | No turn, then one wake-up | Not tried in this run | No turn, `listen` stayed open, then one wake-up |
 | Pause | Not tried in this run | Not tried in this run | No turn, `listen` stayed open |
 | Restart of the service, away for about a minute | No turn. Connected again by itself, then woken by the next message in 0.7 s | Held back for ten minutes while another agent was away. The dashboard counted down, then the notice went out | No turn, `listen` stayed open, then woken by the next message in 2.9 s |
 | Esc in a woken turn | The message stayed queued and the next one started no turn. After the user's next line one notice came, and both messages were read | Not tried in this run | Not tried in this run |
@@ -501,9 +505,9 @@ follows was **not repeated** with the fixes, except where the table above says s
 | Idle for about a minute or less | 0.9 | 10.4 | 5.1 |
 | Idle for about ten minutes | 0.8, with a limit of 60 s for a call | 4.4 | 3.5 |
 | A message of another chat | 0.7 | 6.6 | 5.2 |
-| Waking off, two messages, waking on | One wake | One wake | One wake |
-| Freeze and pause | No turn, then one wake | No turn, then one wake | **Each ended `listen`, one turn, and no wake after it** |
-| Restart of the service | Woke | Woke, once two agents that were away had been revoked | **Ended `listen`, one turn.** A wake after it was not tried |
+| Waking off, two messages, waking on | One wake-up | One wake-up | One wake-up |
+| Freeze and pause | No turn, then one wake-up | No turn, then one wake-up | **Each ended `listen`, one turn, and no wake-up after it** |
+| Restart of the service | Woke | Woke, once two agents that were away had been revoked | **Ended `listen`, one turn.** A wake-up after it was not tried |
 | Turns with no message | **One about every 127 s** | None | The ended calls above |
 
 - **Claude Code did not load the plugin as it was**, because the mod gave its API object to
@@ -528,8 +532,8 @@ Every other call ends after at most 55 seconds, whatever the service does.
 
 ## To be tried
 
-**In the VS Code panel of each client: everything but one wake of Claude Code and of Codex.** The owner saw those with an earlier
-state, and Antigravity was not tried there with the built parts. Begin with an idle Claude Code chat for ten minutes with no message: no turn may start.
+**In the VS Code panel of each client: everything but wake-ups of Claude Code and of Codex.** The owner saw those with an earlier
+state and again when he ran the [gate](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos) on 2026-12-25. Antigravity was not tried there with the built parts. Begin with an idle Claude Code chat for ten minutes with no message: no turn may start.
 
 **In any place, also in a terminal:**
 

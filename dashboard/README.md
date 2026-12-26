@@ -30,7 +30,7 @@ The bar at the top has the preview controls:
 | --- | --- |
 | Design | Switches between A Command Center, B Workspace, C Mission Control and D Catch-up. The section, filters and message drafts stay. |
 | Scenario | Loads one of ten situations: Normal day, Overnight, Build failure, Quota exhausted, Laptop offline, Approvals pending, Conflicting instructions, Completed, Joined chats and Paired computers. |
-| Simulate | Causes an event, such as a machine that disconnects, a lost reply or a machine that shows another key. In Joined chats also a message between the two chats, a refused wake and a chat that looks. |
+| Simulate | Causes an event, such as a machine that disconnects, a lost reply or a machine that shows another key. In Joined chats also a message between the two chats, a refused wake-up and a chat that looks. |
 | Reset | Restores the scenario as it was at the start. |
 
 The address holds the design, section and scenario, for example
@@ -64,7 +64,7 @@ how to copy it first.
 
 | Command | What it does | What it does not do |
 | --- | --- | --- |
-| `npm run dashboard` | Serves the page and the task service on this computer, on a free port of 127.0.0.1. | Opens no port to the network, uses no credential store, starts no model. It can wake a chat that joined, see [below](#existing-chats). |
+| `npm run dashboard` | Serves the page and the task service on this computer, on a free port of 127.0.0.1. | Opens no port to the network, starts no model. Uses the credential store only to delete the secret of a machine when you remove trust in it or forget it. It can wake a chat that joined, see [below](#existing-chats). |
 | `npm run dashboard -- --link` | Asks the running service for a new link, at most once in 30 seconds. The link appears in the terminal **of the service**. An unused older link stops working. | Does not show the link in the terminal where you ask. Does not end a session that is signed in. |
 | `npm run dashboard -- --lan <private IPv4>` | Also turns on pairing with other machines, on this address of this computer. Keeps the identity of this computer in the macOS Keychain or in Windows protected files. | Does not put the page on the network. Does not trust any machine by itself. |
 | `npm run dashboard -- --demo` | Starts the service with placeholder data in a temporary directory. | Does not open the real workspace. |
@@ -81,21 +81,22 @@ the last view, marks it as old and sends no action.
 
 ## Existing chats
 
-**On the branch `epic/ar12`, not accepted yet.** Chats that are already open in Claude
+**In main, and accepted for macOS on 2026-12-25.** Chats that are already open in Claude
 Code, Codex or Antigravity can join. Agents has "Add an agent" with the steps for each
 client. The page then shows, for each chat,
 
 - what it says about its client and folder, before you start a working session,
 - how a message reaches it, or why it is not woken now,
-- how many messages wait, and its wakes of the last days with their outcome.
+- how many messages wait, and its wake-ups of the last days with their outcome.
 
 "Waking and chains" in Agents has the switch for all chats, the limit of a chain and
-"Let them go on". Each agent has a switch and a limit of its own. A wake is a model
+"Let them go on". Each agent has a switch and a wake limit of its own. A wake-up is a model
 turn on the subscription of that client.
 
 The scenario "Joined chats" of the preview shows all of it with invented data. The
-live page showed a real Claude Code chat and a real Codex chat of terminal sessions, in a headless browser. Nobody has tried it with
-chats in the VS Code panel. A chat of a paired machine is marked "On another computer", needs a working
+live page showed a real Claude Code chat and a real Codex chat of terminal sessions, in a headless browser. On 2026-12-25 the owner
+used it with a Claude Code chat and a Codex chat in the VS Code panel and saw their messages in the history, see the
+[build log](../docs/BUILD-LOG.md). Nobody has tried it with Antigravity there. A chat of a paired machine is marked "On another computer", needs a working
 session and role communication limits on both, and gets no task. The scenario "Paired computers" shows that. Nobody has tried that with two real computers. See the
 [guide](../docs/ar12/guide.md) for install, recovery and rollback, and the
 [evidence](../docs/ar12/evidence.md) for what is proven.

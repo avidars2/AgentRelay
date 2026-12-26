@@ -76,6 +76,10 @@ const entry = (row: Record<string, unknown>): AuditEntry => ({
   detail: JSON.parse(String(row.detail)), summary: String(row.summary)
 });
 
+// The answer to a device action can name each chat that a choice was for. The only other
+// one that can pass 400 is that of removed trust in a machine with a very long name.
+const longest = (kind: IntentKind) => kind === "device" ? 4_000 : 400;
+
 // One row is both the receipt of an operation and its audit record. It is
 // written in the transaction of the action, so it exists exactly when the
 // action happened.
@@ -98,7 +102,7 @@ export function openLedger(db: DatabaseSync) {
       db.prepare(`INSERT INTO dash_actions
         (operation, request, at, actor, kind, target, detail, summary) VALUES (?,?,?,?,?,?,?,?)`)
         .run(intent.operationId, request, at, "operator", intent.kind, done.target,
-          JSON.stringify({ ...redact(intent), result: done.result }), done.summary.slice(0, 400));
+          JSON.stringify({ ...redact(intent), result: done.result }), done.summary.slice(0, longest(intent.kind)));
     },
 
     // Newest first. Pass the last seq of a page to read the page before it.
