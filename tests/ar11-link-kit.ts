@@ -4,7 +4,7 @@
 import "./no-store.js";
 import assert from "node:assert/strict";
 import { createCipheriv, createDecipheriv, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, type KeyObject } from "node:crypto";
-import { beatText, kinds, labels, noiseName } from "../dashboard/src/live/contracts/channel.js";
+import { beatText, enrolNoiseName, kinds, labels, noiseName } from "../dashboard/src/live/contracts/channel.js";
 import { createAccess } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
 import { createRemote, type Arrival, type Knock, type Line, type Page, type RemoteEvent, type RemoteOptions, type RemoteSeams } from "../src/dashboard/remote/index.js";
@@ -21,23 +21,26 @@ const publicKeyOf = (raw: Uint8Array) => createPublicKey({ key: Buffer.concat([B
 
 export const room = roomKey("link");
 export const serviceSeed = made("service link");
-export type Browser = { name: string; knock: Buffer; digest: Buffer; key: KeyObject; entry: Extract<Knock, { purpose: "browser" }> };
+// psk: it has the link of an enrolment, and this is the shared key.
+export type Browser = { name: string; knock: Buffer; digest: Buffer; key: KeyObject; psk?: Buffer; entry: Extract<Knock, { purpose: "browser" }> };
 export function person(name: string): Browser {
   const knock = made(`knock ${name}`), key = exchangeKey(made(`browser ${name}`));
   const digest = sha256(knock);
   return { name, knock, digest, key, entry: { purpose: "browser", digest, key: publicOf(key), browser: name } };
 }
 
-// Messages 1 and 3 of Noise XK, and the two keys. In one turn, unlike the product's browser end.
-export function initiator(key: KeyObject, workspace = Buffer.from(room.workspace, "base64url"), service = publicOf(exchangeKey(serviceSeed))) {
+// Messages 1 and 3 of Noise XK, or with a shared key of XKpsk3, and the two keys. In one turn, unlike the
+// product's browser end.
+export function initiator(key: KeyObject, psk?: Buffer, workspace = Buffer.from(room.workspace, "base64url"), service = publicOf(exchangeKey(serviceSeed))) {
   let h: Buffer = Buffer.alloc(32), ck: Buffer, k = Buffer.alloc(32), n = 0;
-  h.write(noiseName, "latin1");
+  h.write(psk ? enrolNoiseName : noiseName, "latin1");
   ck = Buffer.from(h);
   const own = generateKeyPairSync("x25519").privateKey;
   const mac = (secret: Uint8Array, ...data: Uint8Array[]) => createHmac("sha256", secret).update(Buffer.concat(data)).digest();
   const mix = (data: Uint8Array) => { h = sha256(h, data); };
-  const mixKey = (privateKey: KeyObject, theirs: Uint8Array) => {
-    const t = mac(ck, diffieHellman({ privateKey, publicKey: publicKeyOf(theirs) }));
+  const mixKey = (privateKey: KeyObject, theirs: Uint8Array) => mixBytes(diffieHellman({ privateKey, publicKey: publicKeyOf(theirs) }));
+  const mixBytes = (input: Uint8Array) => {
+    const t = mac(ck, input);
     ck = mac(t, Uint8Array.of(1));
     k = mac(t, ck, Uint8Array.of(2));
     n = 0;
@@ -50,9 +53,10 @@ export function initiator(key: KeyObject, workspace = Buffer.from(room.workspace
     return out;
   };
   const none = Buffer.alloc(0);
-  mix(Buffer.concat([Buffer.from(`${labels.channel}\0`), workspace]));
+  mix(Buffer.concat([Buffer.from(`${psk ? labels.enrol : labels.channel}\0`), workspace]));
   mix(service);
   mix(publicOf(own));
+  if (psk) mixBytes(publicOf(own));
   mixKey(own, service);
   const first = Buffer.concat([publicOf(own), seal(none)]);
   return {
@@ -61,11 +65,20 @@ export function initiator(key: KeyObject, workspace = Buffer.from(room.workspace
     third(second: Uint8Array, shown = publicOf(key)) {
       const theirs = second.subarray(0, 32);
       mix(theirs);
+      if (psk) mixBytes(theirs);
       mixKey(own, theirs);
       createDecipheriv("aes-256-gcm", k, iv()).setAAD(h).setAuthTag(second.subarray(32)).final();
       mix(second.subarray(32));
       const name = seal(shown);
       mixKey(key, theirs);
+      if (psk) {
+        const t = mac(ck, psk);
+        ck = mac(t, Uint8Array.of(1));
+        const middle = mac(t, ck, Uint8Array.of(2));
+        k = mac(t, middle, Uint8Array.of(3));
+        n = 0;
+        mix(middle);
+      }
       const message = Buffer.concat([name, seal(none)]);
       const t = mac(ck, none), toService = mac(t, Uint8Array.of(1));
       return { message, hash: h, toService, toBrowser: mac(t, toService, Uint8Array.of(2)) };
@@ -141,7 +154,7 @@ export function createDial() {
 // A page of a browser on such a link. It answers nothing by itself.
 export function openPage(link: Link, n: number, who: Browser, key = who.key) {
   const texts: string[] = [];
-  const side = initiator(key);
+  const side = initiator(key, who.psk);
   let keys: ReturnType<typeof side.third> | null = null;
   let looked = 0, opened = 0, said = 0, welcome = false;
   let parts: Buffer[] = [];

@@ -10,6 +10,7 @@ import type { Clocks, Ending, Timers } from "../contracts/ends.js";
 import { limits, protocolVersion, type ClientFrame, type ReplyFrame, type RequestFrame, type ServerFrame } from "../contracts/wire.js";
 import { openBrowserEnd, type BrowserEnd, type Said } from "./channel.js";
 import { bytesOf, readRecord, type BrowserRecord, type Found } from "./keys.js";
+import { relayId } from "./proof.js";
 import type { Bytes } from "./seal.js";
 
 export const remoteTiming = {
@@ -579,8 +580,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
   }
   // cover: it goes without a touch, in the time after a proof. The doubt about an action is one for both ways.
   function act(intent: Intent, cover?: { value: string; policyVersion: number; refused(message: string): void }): Promise<Outcome> {
-    // The service takes an action of a relay only under such a name.
-    const operationId = intent.operationId.startsWith("relay:") ? intent.operationId : `relay:${intent.operationId}`;
+    const operationId = relayId(intent.operationId);
     const stops = intent.kind === "freeze" || intent.kind === "pause";
     const known = operations.get(operationId);
     const unknown = (message: string): Outcome => ({ status: "unknown", message });

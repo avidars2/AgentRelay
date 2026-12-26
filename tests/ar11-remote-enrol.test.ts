@@ -634,20 +634,22 @@ test("a line that breaks under its first message leaves the link with its key", 
   assert.deepEqual(phone.connect().types(), ["enrol_wait"]);
 });
 
-test("a last message that nobody reads is cut after two seconds, and its knock stays until then", async t => {
+test("a last message that nobody reads is cut after two seconds, and the knock of the next link takes the place of its own then", async t => {
   const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link), on = phone.connect({ stuck: true });
   kit.enrolments.cancel(link.id);
   assert.deepEqual([on.ends, kit.enrolments.digests().length, phone.connect().met], [["finish"], 1, false]);
-  const next = kit.start();
-  assert.equal(kit.enrolments.digests().length, 2);
+  // One knock at any time. The next link opens when the last word of this one is out.
+  const next = kit.start(), listed = () => kit.enrolments.digests().map(item => Buffer.from(item));
+  assert.deepEqual([listed(), kit.phone(next.link).connect().met, kit.why(next.id)], [[readLink(link.link).digest], false, "link"]);
   kit.pass(1_999);
   assert.deepEqual(on.ends, ["finish"]);
   const { changes } = kit;
   kit.pass(1);
-  assert.deepEqual([on.ends, kit.enrolments.digests().map(item => Buffer.from(item)), kit.changes], [["finish", "cut"], [readLink(next.link).digest], changes + 1]);
+  assert.deepEqual([on.ends, listed(), kit.changes], [["finish", "cut"], [readLink(next.link).digest], changes + 1]);
+  assert.equal(kit.phone(next.link).connect().types().join(), "enrol_ready");
   // A text that comes meanwhile is nothing.
   on.page!.onText(JSON.stringify(phone.password));
-  assert.equal(kit.why(next.id), "link");
+  assert.equal(kit.why(next.id), "browser");
 });
 
 test("on the real channel: the welcome first, 8,192 bytes, 32 texts, and a refusal without a word", async t => {
