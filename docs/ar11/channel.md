@@ -965,6 +965,34 @@ nothing by it.
 The service lets in 8 browsers with 4 pages each. A fifth page takes the place of the page that has been silent
 longest, if that is more than 30,000 ms, and is told `tabs` otherwise.
 
+### Actions without a proof of their own
+
+The limits above count what runs at the same time, and most actions take a few milliseconds. So the service also
+counts them over time, before it asks whether the action is allowed and before it records anything.
+
+| Limit | Value | Beyond it |
+| --- | --- | --- |
+| One browser, all its pages and sign-ins | 10 at once, and one more for every 12 seconds | 429 |
+| All browsers together | 15 at once, and one more for every 6 seconds | 429 |
+
+The numbers are the constant `freeActions` in `src/dashboard/host/access.ts`. An action takes one from each, or from
+neither when one of the two is empty. The connection stays. The answer names which of the two it was, and that this
+attempt did nothing. An earlier attempt of the same action may have worked.
+
+- **What counts:** every action that brings no proof of its own, so also one that an earlier proof covers, one that the
+  rule refuses, one that cannot be read, a repeat, and one from before the first view. Pausing or revoking one chat counts.
+- **What never counts and is never refused for this:** "Freeze all", an action with its own proof, and `revoke_all`, which
+  does not come this way. "Freeze all" and `revoke_all` keep their places.
+- The steady clock fills both. A clock that goes back, stands still or gives no number adds nothing. A start of the
+  service fills everything.
+- The page at the machine has no such limit.
+
+**The same value again.** Each change of a tier, of a role communication limit or of the freeze raises the version of the
+access rules, and that ends the approvals given before it. A remote browser that sends the tier or the limit that is
+stored already gets its receipt, and the version stays. "Freeze all" while everything is frozen leaves no row in the
+history either. It still ends every time after a proof, and the messages are still told. So "Revoke all" with a freeze
+leaves only the record of the revoke when everything was frozen before.
+
 ### Limits of the relay
 
 | Limit | Value | Beyond it |

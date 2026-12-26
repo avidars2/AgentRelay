@@ -13,6 +13,9 @@ export function activeSessions(tx: OperatorConsole) {
 }
 
 const policyOf = (result: Record<string, unknown>) => ({ policyVersion: result.version });
+// Such an action needs no proof, and it comes again as often as somebody likes. When the value
+// stays the same it must not end approvals, or the operator at the machine could give none.
+const isFromAfar = (operationId: string) => operationId.startsWith("relay:");
 
 export function freeze({ tx }: Step, intent: Body<"freeze">): Committed {
   // Stopping must always work, also from a view that is out of date.
@@ -33,14 +36,23 @@ export function tier({ tx }: Step, intent: Body<"tier">): Committed {
     need(tx.session(intent.agentId), "unknown_target", "That agent has no working session in this workspace.");
     refuse("confirmation_required", "Confirm that this agent may work with few questions.");
   }
+  // The row is still written. It is the receipt, and it says who chose the tier last.
+  if (isFromAfar(intent.operationId) && tx.session(intent.agentId)?.tier === intent.tier) {
+    return { target: intent.agentId, result: policyOf(tx.policy()), summary: `The agent works at tier ${intent.tier} already. Nothing changed.` };
+  }
   const result = command(tx, { op: "tier", session: intent.agentId, tier: intent.tier });
   return { target: intent.agentId, result: policyOf(result),
     summary: `The agent now works at tier ${intent.tier}.${result.raised ? stillAsks : ""} Earlier approvals must be given again.` };
 }
 
-export function route({ tx }: Step, intent: Body<"route">): Committed {
+// limitOf reads the stored limit in the transaction of the action.
+export function route({ tx }: Step, intent: Body<"route">, limitOf: (from: Role, to: Role) => Tier | null): Committed {
   checkPolicy(tx, intent.policyVersion);
   const { from, to } = intent;
+  if (intent.tier && isFromAfar(intent.operationId) && limitOf(from, to) === intent.tier) {
+    return { target: `${from}>${to}`, result: policyOf(tx.policy()),
+      summary: `The role communication limit from ${from} to ${to} is tier ${intent.tier} already. Nothing changed.` };
+  }
   const result = command(tx, { op: "route", from, to, tier: intent.tier });
   return { target: `${from}>${to}`, result: policyOf(result),
     summary: (intent.tier ? `The role communication limit from ${from} to ${to} is tier ${intent.tier} now.`

@@ -313,7 +313,7 @@ test("work is frozen each time that it is asked for anew, and said to be only wh
 });
 
 test("whoever has the freeze can only freeze, whatever they give it", async t => {
-  const { real, frozen, make } = work(t);
+  const { real, frozen, thaw, make } = work(t);
   const freezeAll = make(() => 3), before = real.stored();
   const values = ["", "x", "../x", id(1) + " ", id(1).toUpperCase().replace(/0/g, "A"), `${id(1)}","enabled":false,"x":"`, null, undefined, 7, {}, [id(1)], { toString: () => id(1) }] as string[];
   for (const value of values) {
@@ -334,7 +334,8 @@ test("whoever has the freeze can only freeze, whatever they give it", async t =>
   const broken = () => { throw Error("SECRET"); };
   assert.deepEqual(await createFreezeAll({ submit: broken, epoch: () => 1, frozen: () => false })(id(1), id(2)), { frozen: false });
   assert.deepEqual(await createFreezeAll({ submit: async () => ({ status: "confirmed" }), epoch: () => 1, frozen: broken })(id(1), id(2)), { frozen: false });
-  // The longest name still fits the ledger.
+  // The longest name still fits the ledger. While everything is frozen it would leave no row.
+  await thaw();
   assert.deepEqual(await make(() => 2 ** 48)(id(1), newRequest()), { frozen: true });
   assert.match(real.actions.audit(null, 1)[0]!.operationId, /^relay:revoke-281474976710656-/);
 });

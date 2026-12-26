@@ -3034,3 +3034,27 @@ three more faults, each caught. No program code changed, and only the `ar11-remo
 Not run: the unit tests of the dashboard, a joined route, a phone, a passkey, the real credential store and Windows.
 
 Next permitted step: the check of this round by the reviewer.
+
+## 2026-12-26 · AR11.5: a limit for actions without a proof
+
+A remote browser could send free actions as fast as they were done. The worst case was setting an agent to the tier that
+it already had. Each one raised the version of the access rules, so approvals ended and the operator at the machine was
+refused each time as out of date: 116 of 116 tries in one minute.
+
+- The door of the relay counts actions without a proof of their own: 10 at once and 5 a minute for one browser, 15 and
+  10 a minute for all together. The strict numbers, until the owner has chosen. They stand in one constant.
+- "Freeze all", ending remote access and an action with its own proof are never refused by it. What an earlier proof
+  covers counts.
+- The same tier or role communication limit from a remote browser keeps its row and raises no version.
+- "Freeze all" while everything is frozen raises no version, whoever sends it. From a remote browser it also leaves no
+  row, so "Revoke all" with a freeze then leaves only the record of the revoke. At the machine it leaves its row.
+
+"Freeze on" costs one statement more, 8 in place of 7. Six older test files changed in how they are set up, because they send
+more than ten free actions on a clock that stands still. One test resumes work first, because the freeze after it left no
+row otherwise. The rules are in
+[the channel document](ar11/channel.md#actions-without-a-proof-of-their-own).
+
+Open for the owner: the numbers, whether pausing or revoking one chat should count, whether a message that no chat has a
+place for should be refused, and whether the machine should show that a browser ran into the limit.
+
+Next permitted step: the reviews of this step.
