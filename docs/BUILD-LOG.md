@@ -1877,3 +1877,76 @@ that pings (`maxPendingAutoPongs`) is a product change and a step of its own.
 
 Later the same day, `feat/ar11-link-pongs`: `link.ts` now sets that limit itself, to the relay's own 10 in place of
 the library's 60, `channel.md` names it, and a test holds the tenth and the eleventh ping.
+
+## 2026-12-25 · AR11.5 step 2: what a remote browser gets
+
+Scope: section E of the design of #50, on `feat/ar11-50-step2-sent`, for `epic/ar11`. Nothing in the
+program turns remote access on.
+
+- `dashboard/src/shared/remote-view.ts` lists every field of the view, of a history entry and of the
+  answer of an action. Each is sent, masked, sent as it is or left out. A field that is added to
+  the contract without a decision stops the build, also inside an object or a list.
+- Free texts are masked, a confirmed message among them. Full paths are left out. Of a folder only
+  the last name is sent.
+- The door of the relay applies this to the snapshot, the deltas, the history pages and the answers.
+  The deltas lead from one masked view to the next. The page at this computer gets the same bytes as
+  before.
+- A history query with the field `search` is refused from afar, also when it is blank. Its hits
+  would tell what the mask hides.
+- A text that is too long for the view is never cut inside something that looks like a secret. This
+  is the one change that the page at this computer can see.
+- A refused action hears whether it is only at the machine or needs a proof. When a rule or the task
+  changed after the page had asked for a proof, it hears that something changed. At the door that needs
+  the real proof. Before it, the number of the open request is enough. Everything else gets the general
+  sentence.
+- The view tells the remote page what each move needs, and has a field for a frozen computer. Nothing
+  fills that field yet, so handing work on from another computer asks for a proof.
+
+The mask knows shapes. It does not stop somebody who can write to an agent from asking it to spell a
+secret in another way.
+
+Checks: both typechecks pass, all 577 `ar11` tests, and all 1,236 unit tests of the dashboard. The full
+root suite passed 1,821 of 1,822 tests, none skipped. The other one, "one message of his pays for one
+call only, also when others stand before it" of AR12, waited too long for an answer while the computer
+was busy. Its file alone passed, 20 of 20. 83 faults were planted one at a time in copies, four of them
+in the contract for the compiler, and 80 were caught. For the other three a second safeguard gives the
+same result.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the remote view in the assembled
+program, because nothing joins them yet.
+
+Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 2: the fixes after the review
+
+Scope: the security review of `25d222a` and a second reading by another model, on the same branch, after
+`epic/ar11` with the enrolment and the attack kit was merged into it.
+
+- A door of the relay cannot be taken any more without saying what is sent and what a refusal is told. The
+  compiler asks for both. The door does too, and it looks for each part. Until now a door without them sent the view of the machine.
+- What is sent also says whether the history may be searched. For a remote browser it says no, and only a
+  plain yes allows it.
+- An approval of a task that is not there gets the general sentence. Before, it was told that a part of the
+  request is hidden.
+- For the usual home folders no name is shown, because it is the one of the person. A home folder in
+  another place still shows it.
+- The comments and the entry above say when "something changed" needs the real proof and when the number of
+  the open request is enough. The behaviour is the same.
+- New tests: refused and unknown answers are masked at the door, and the four points above.
+
+Checks: both typechecks pass, all 748 `ar11` tests, the full root suite with 1,993 tests and none skipped,
+and all 1,241 unit tests of the dashboard. 93 faults were planted one at a time in copies, two of them for the
+compiler. 90 were caught, and for the other three a second safeguard gives the same result.
+
+The reviewer ran the ten browser tests at `32149de`: all passed, the one through the real relay too.
+
+After one more merge of `epic/ar11` and the look at each part of what is sent: both typechecks pass, all 749
+`ar11` tests and all 1,241 unit tests of the dashboard. Six more planted faults were each caught. The full root
+suite was not run again on that revision.
+
+Not run: a real passkey and Windows.
+
+Still open: a folder name from a paired computer is cut at 200 characters before the mask, a text full of
+`eyJ-` makes the mask slow, and the shared list of shapes misses some secrets.
+
+Next permitted step: the merge into `epic/ar11`, then step 3 on top of it.

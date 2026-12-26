@@ -1,6 +1,8 @@
 // Shared view data. Never accept a client snapshot as proof of authority.
 // Both adapters (isolated preview and local service) implement WorkspaceSource.
 // Null always means "not reported". Show it as unknown, never as zero or fine.
+import type { Move, Need } from "./shared/remote-role.js";
+
 export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
@@ -273,7 +275,10 @@ export type Machine = {
   // differing: only while the approval of its key is lost. Chats for which the operator had
   // set something stricter than what held when it was lost. version is another one after
   // each change of the list and each loss. See currentSettings of the device intent.
-  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean; differing?: { version: string; chats: DifferingSetting[] } };
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean; differing?: { version: string; chats: DifferingSetting[] };
+    // Whether everything is frozen there, as it says over the link of now. Null or absent: not known,
+    // and then nobody may take it for a computer that works.
+    frozen?: boolean | null };
 };
 // before: what was kept from an earlier working session of this chat. now: what its working
 // session had when the approval was lost.
@@ -469,6 +474,9 @@ export type WorkspaceView = {
   runsFrom?: { node: string; checkout: string };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
+  // Only for a remote browser: what each move needs there. A move that is missing is only at
+  // the machine. The service decides again when the action comes. See shared/remote-role.ts.
+  remote?: Readonly<Partial<Record<Move, Need>>>;
 };
 
 // Validated operator intents. No generic command string and no actor field.
