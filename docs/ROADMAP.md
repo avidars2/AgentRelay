@@ -190,6 +190,9 @@ of the parts are on that branch.
 
 - [ ] **AR7 · Items** List the copies of an item, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
+  **Early start.** On 26 December 2026 the owner allowed the pieces of AR7 that
+  touch only one computer to be built beside AR11, on the branch `epic/ar7`.
+  This does not open the milestone, and nothing of it is in main.
 - [ ] **AR8 · Claude** Verify supported delivery, budget enforcement, simulated
   exhaustion and a safe handoff. Spending needs separate approval.
 - [ ] **AR9 · Remote sync** Simulate partitions, conflicts and superseded tasks.

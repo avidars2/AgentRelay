@@ -20,6 +20,17 @@ export const secretShapes: readonly { name: string; shape: RegExp }[] = [
   { name: "a password or key in quotes", shape: /(?:password|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["'][^"']{12,}["']/gi }
 ];
 
+// Names of files that are kept for secrets. A name is compared without upper and lower
+// case. An example file is let through by its name, and its text is still looked at.
+const secretNames: readonly { name: string; shape: RegExp }[] = [
+  { name: "a file with settings that are often secret", shape: /^\.env(?:\.(?!example$).*)?$/ },
+  { name: "a file with sign-in data", shape: /^(?:\.npmrc|\.pypirc|[._]netrc|\.pgpass|\.git-credentials|\.htpasswd)$/ },
+  { name: "a private key file", shape: /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|.*\.(?:pem|key|p12|pfx|ppk|jks|keystore|kdbx))$/ }
+];
+// file: the last part of a path, in lower case.
+export const secretsInName = (file: string): string[] =>
+  secretNames.flatMap(({ name, shape }) => shape.test(file) ? [name] : []);
+
 // The kinds that a text seems to hold, each once. Never the matching part itself.
 export const secretsIn = (text: string): string[] =>
   [...new Set(secretShapes.flatMap(({ name, shape }) => text.search(shape) < 0 ? [] : [name]))];

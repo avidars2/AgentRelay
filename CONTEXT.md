@@ -118,6 +118,19 @@ _Avoid_: Whole disk, machine storage, message history
 An item explicitly excluded from routine cleanup.
 _Avoid_: Protected artifact, latest build, permanent backup
 
+**Approved folder**:
+A folder that the operator allowed chats to send from, until he removes it.
+_Avoid_: Trusted folder, bank
+
+**Transfer**:
+One file, several named files or one folder, sent together from one of the
+operator's computers to the other.
+_Avoid_: Upload, sync
+
+**Received folder**:
+The folder of a computer where arriving files land. Chats there move them on.
+_Avoid_: Inbox, item folder
+
 **Paired machine**:
 A device Avi has approved to connect to AgentRelay. Its chats still
 need permission to act in a workspace.
