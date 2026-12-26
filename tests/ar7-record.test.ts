@@ -5,7 +5,11 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { paths, proofHeader } from "../dashboard/src/live/contracts/wire.js";
-import { askRefusals, endedTransfer, transferStates, type TransferRow, type TransferState } from "../dashboard/src/shared/transfer.js";
+import { endForChat, endWords, endWordsForChat, isTransferEnd, toldStates, wireEnds, type ToldState } from "../dashboard/src/shared/progress.js";
+import { receivedRefusals, receivedTold, stateOfRefusal, type ReceivedRefusalCode } from "../dashboard/src/shared/received.js";
+import {
+  askRefusals, endedTransfer, transferNotices, transferRefusals, transferStates, type TransferRow, type TransferState
+} from "../dashboard/src/shared/transfer.js";
 import { listDigest } from "../src/dashboard/transfer/contract.js";
 import { openRecord, recordLimits, refusedEvery, type NewLine, type TransferRecord } from "../src/dashboard/transfer/record.js";
 import { TaskService } from "../src/task-service.js";
@@ -467,4 +471,22 @@ test("clearing in the service is for the page at the machine alone, and leaves r
   assert.deepEqual(f.away.app.files.record.page(), []);
   for (const view of [host.view(), f.away.view()]) assert.ok(!Object.keys(view).some(name => /record/i.test(name)));
   await until(() => !JSON.stringify(f.away.view()).includes("river"), "the other page");
+});
+
+test("why a transfer ended is one of the fixed codes, and a chat hears of the received folder only what the other computer hears", t => {
+  const f = store(t), families = [Object.keys(transferNotices), Object.keys(transferRefusals), Object.keys(wireEnds)].flat();
+  // One word stands for two ends only here, and the words that are used fit both.
+  assert.deepEqual(families.filter((end, at) => families.indexOf(end) !== at), ["changed"]);
+  for (const end of [...families.filter(end => end !== "allowed"), ...Object.keys(receivedRefusals).map(code => `here_${code}`), ...toldStates.map(state => `there_${state}`)]) {
+    assert.ok(isTransferEnd(end), end);
+    assert.ok(endWords(end).length > 10 && endWordsForChat(endForChat(end)).length > 10, end);
+  }
+  for (const end of ["allowed", "here_", "here_nothing", "there_denied", "there_ready", "here_toString", "denied", "", "constructor"]) assert.ok(!isTransferEnd(end), end);
+  Object.keys(receivedRefusals).forEach((code, n) => {
+    const state = stateOfRefusal(code as ReceivedRefusalCode);
+    f.add(n, { state: "allowed", by: "once" });
+    f.step(it => it.move(key(n), "failed", 5, { reason: `here_${code as ReceivedRefusalCode}` }));
+    assert.deepEqual([f.line(n)!.reason, f.record.ofChat(f.chat, key(n))!.line.reason, f.record.lastOfChat(f.chat)[0]!.reason], [`here_${code}`, `here_${state}`, `here_${state}`]);
+    assert.ok(receivedTold(state) !== null && !/\d/.test(endWordsForChat(`here_${state as ToldState}`)));
+  });
 });
