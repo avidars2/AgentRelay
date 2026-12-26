@@ -41,7 +41,8 @@ const refused = { type: "refused", status: 403, body: { status: "denied", code: 
 async function remote(method: "passkey" | "password" = "passkey", id: string | undefined = browser) {
   const wires: Wire[] = [], prompts: { challenge: string; signal: AbortSignal; touch(): void }[] = [];
   let refs = 0;
-  const source = openRemotePage(createViewStore(), {
+  const store = createViewStore();
+  const source = openRemotePage(store, {
     framed: () => false, able: () => true, random: () => 0,
     page: () => ({ querySelectorAll: (name: string) => [{ getAttribute: () => name.includes("agentrelay-relay") ? "wss://agents.example.com" : "A".repeat(43) }] }) as never,
     record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43), ...id && { browser: id } }),
@@ -82,7 +83,7 @@ async function remote(method: "passkey" | "password" = "passkey", id: string | u
   ends.push(() => source.close());
   const view = { ...plainSent.view(fixture("Approvals pending")), mode: "live" as const };
   const kit = {
-    source, prompts, wires, view,
+    source, store, prompts, wires, view,
     get wire() { return wires.at(-1)!; },
     // Everything that this page sent, over all its connections.
     get sent() { return wires.flatMap(wire => wire.sent); },
@@ -226,6 +227,8 @@ test("a password is typed in the dialog, goes only with the proof, and nothing o
   fireEvent.submit(confirm().closest("form")!);
   expect(k.proofs).toEqual([]);
   expect(field()).toHaveAttribute("type", "password");
+  // Browsers ignore "off" at a password.
+  expect(field()).toHaveAttribute("autocomplete", "new-password");
   // Another text in the meantime leaves what he has typed.
   await user.type(field(), right);
   write("Seen it all");
@@ -239,6 +242,7 @@ test("a password is typed in the dialog, goes only with the proof, and nothing o
   expect(field()).toHaveValue("");
   expect(field()).toBeDisabled();
   expect(within(dialog()).getByRole("button", { name: /^Waiting/ }).textContent).toBe("Waiting for confirmation");
+  expect(within(dialog()).getByRole("button", { name: /^Waiting/ })).toHaveFocus();
   await k.outcome(200, { status: "confirmed", duplicate: false, version: 2, summary: "Approved." });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.documentElement.outerHTML + JSON.stringify(logs.map(log => log.mock.calls.map(call => call.map(String))))).not.toContain(right);
@@ -278,6 +282,13 @@ test("without the id of this browser a passkey is refused in words, and no promp
   expect(isOff(confirm())).toBe(true);
   fireEvent.submit(confirm().closest("form")!);
   expect([k.prompts.length, k.proofs.length]).toEqual([0, 0]);
+});
+
+test("when the account says that the page is locked, nothing of the view is kept", async () => {
+  const k = await remote();
+  expect(k.store.current()).not.toBeNull();
+  await k.say({ type: "account", now: 1_000, epoch: 1, state: "locked", expires: null, why: "expired", needs: "passkey", window: null });
+  expect(k.store.current()).toBeNull();
 });
 
 test("only a page of a relay has the account: not the local one, and in the preview it is the double", async () => {
