@@ -8,13 +8,14 @@ export const notHere = "Not part of this version yet.";
 export const synchronised = "May be on your other devices too.";
 export const weaker = "Weaker than a passkey. A false page or a program that records keys can take it, and it is not tied to one approval.";
 export const unknown = "No answer. It may have happened. The page has looked again, so check what it says now before you repeat this.";
+const unread = "No answer. It may have happened. The page could not look again either, so it does not know how things stand now.";
 
 export const stateText = (now: Known): string => {
   if (now.damaged) return "Something stored is damaged. No remote browser gets in.";
   switch (now.mode) {
     case "off": return now.addresses ? "Off. No remote browser gets in." : "Not set up.";
     case "on": return now.open ? "On. The remote browsers that you added can get in."
-      : "On, but closed. The credential store did not answer when the service started. No remote browser gets in.";
+      : "On, but closed. It could not be opened when the service started. No remote browser gets in.";
     case "revoked": return "Ended, by a revoke or by other addresses. No remote browser gets in.";
     case "locked": return "Locked after five wrong passwords. No remote browser gets in.";
   }
@@ -59,7 +60,7 @@ const whys: Partial<Record<RemoteWhy, string>> = {
 };
 // Null when all of it was done.
 export function saidOf(wanted: RemoteDo, told: Told): Said | null {
-  if (told.kind === "unknown") return { tone: "unknown", text: unknown };
+  if (told.kind === "unknown") return { tone: "unknown", text: told.unread ? unread : unknown };
   if (told.kind === "nothing") return { tone: "warn", text: "The service did not take this, so nothing was done." };
   const answer: RemoteAnswer = told.answer;
   if (!answer.ok) return { tone: "danger", text: answer.why === "weak" && answer.weak ? weak[answer.weak]

@@ -102,6 +102,11 @@ export function remoteDouble(isOnline: () => boolean) {
         now = { ...now, open: true, link: "connected", workspace: id, password: { ...now.password, works: now.password.set } };
         return ok;
       case "off":
+        // Closed already, and damaged numbers stay damaged. Only "Start over" helps.
+        if (now.damaged === "numbers") {
+          now = { ...now, ...closed, unsaved: true };
+          return { ok: true, saved: false } as RemoteAnswer;
+        }
         now = { ...now, ...closed, password: { ...now.password, works: false }, damaged: null, mode: now.mode === "on" ? "off" : now.mode };
         return { ok: true, saved: true } as RemoteAnswer;
       case "delete_old": now = { ...now, undeleted: [], deleting: [] }; return ok;

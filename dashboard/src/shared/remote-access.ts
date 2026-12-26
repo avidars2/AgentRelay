@@ -24,8 +24,8 @@ export type Known = Readonly<{
 }>;
 // "absent": this service has no such route. "unread": the last try failed, and now is from before.
 export type RemoteState = { now: Known | null; status: "reading" | "read" | "unread" | "absent"; busy: RemoteDo | null };
-// "unknown": it may have been carried out. "nothing": it was not.
-export type Told<K extends RemoteDo = RemoteDo> = { kind: "answer"; answer: RemoteAnswer<K> } | { kind: "unknown" } | { kind: "nothing" };
+// "unknown": it may have been carried out. "nothing": it was not. unread: the look after it failed too.
+export type Told<K extends RemoteDo = RemoteDo> = { kind: "answer"; answer: RemoteAnswer<K> } | { kind: "unknown"; unread?: true } | { kind: "nothing" };
 
 // How often a page that is in sight looks again. A remote browser can have ended access meanwhile.
 export const lookAgainMs = 10_000;
@@ -43,7 +43,7 @@ function knownOf(value: unknown): Known | null {
   return {
     mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers,
     undeleted: [...value.undeleted], deleting: [...value.deleting],
-    addresses: addresses && { page: addresses.page, relayAddress: addresses.relayAddress, way: addresses.way },
+    addresses: addresses && { page: plainLine(addresses.page, 500), relayAddress: plainLine(addresses.relayAddress, 500), way: addresses.way },
     password: { set: password.set, works: password.works },
     browsers: value.browsers.map(({ id, name, method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
       ({ id, name: plainLine(name, 80), method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }))
@@ -92,7 +92,8 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
       return { kind: "answer", answer: reply!.answer as RemoteAnswer<K> };
     }
     await read();
-    return { kind: answer && notTaken.includes(answer.status) ? "nothing" : "unknown" };
+    if (answer && notTaken.includes(answer.status)) return { kind: "nothing" };
+    return { kind: "unknown", ...state.status !== "read" && { unread: true } };
   }
 
   function begin() {

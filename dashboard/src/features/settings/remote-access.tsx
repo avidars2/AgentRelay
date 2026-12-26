@@ -30,17 +30,25 @@ export function RemoteAccess() {
   </>;
 }
 
-function Managed({ remote, now }: { remote: Remote; now: Known }) {
+function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
   const { connection } = useWorkspace();
-  const [said, setSaid] = useState<Said | null>(null), [isUnfinished, setUnfinished] = useState(false);
+  const [said, setSaid] = useState<Said | null>(null), [wasUnfinished, setUnfinished] = useState(false);
+  // What was said about the last request ends with the next one, wherever that is pressed.
+  const remote: Remote = { ...store, async ask(wanted) {
+    setSaid(null);
+    const told = await store.ask(wanted);
+    if (told.kind === "answer" && told.answer.ok && wanted.do === "set_up") setUnfinished(false);
+    return told;
+  } };
   const open: Capability | undefined = connection.state !== "online" ? no("Reconnect to the workspace service first.")
     : remote.busy ? no("Wait for the answer to the last change.") : undefined;
   const whole = open ?? (now.damaged ? no("Something stored is damaged. That comes first.") : undefined);
   const stored = whole ?? (now.store ? undefined : no("This computer has no credential store that can be used."));
   const ready = stored ?? (now.addresses ? undefined : no("Set up remote access first."));
   // off, start and delete_old say what they do on the button, and none of them lets anybody new in.
-  const press = (wanted: "off" | "start" | "delete_old") => { setSaid(null); void remote.ask({ do: wanted }).then(told => setSaid(saidOf(wanted, told))); };
+  const press = (wanted: "off" | "start" | "delete_old") => { void remote.ask({ do: wanted }).then(told => setSaid(saidOf(wanted, told))); };
   const here = now.browsers.filter(row => row.state !== "removed");
+  const isUnfinished = wasUnfinished && !here.length;
   const isOver = now.mode === "revoked" || now.mode === "locked";
   // The end never waits for the answer to something else.
   const ending = connection.state !== "online" ? open : undefined;
@@ -56,7 +64,7 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
         <p>The service connects to the relay at <code>{now.addresses.relayAddress}</code></p>
         <p>{trust[now.addresses.way]}</p></RemoteDialog>}
       {now.mode === "on" && !now.open && !now.damaged && <Button gate={stored} onClick={() => press("start")}>Try again</Button>}
-      {now.mode === "on" && now.damaged !== "rows" && <Button gate={ending} onClick={() => press("off")}>Turn off</Button>}
+      {now.mode === "on" && (now.open || !now.damaged) && <Button gate={ending} onClick={() => press("off")}>Turn off</Button>}
       {now.damaged === "rows" && <RemoteDialog trigger="Clear the damaged entry" title="Clear the damaged entry" confirm="Turn off and clear" gate={open}
         send={async () => saidOf("off", await remote.ask({ do: "off" }))}>
         <p>The browser with the damaged entry has to be added again. The others stay. If access was on, it is off afterwards.</p></RemoteDialog>}
