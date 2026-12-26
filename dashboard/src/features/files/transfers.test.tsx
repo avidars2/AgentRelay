@@ -249,10 +249,11 @@ test("with nothing over there is nothing to clear, and an empty record says so",
 test("the details give the path here, what allowed it, the times and what both computers say", async () => {
   const { user } = await open(), tools = row(past(), "canyon-tools");
   await user.click(button(tools, /^Details/));
-  for (const text of ["/work/example-game/canyon-tools", "An approved folder held all of it", "Heron needs the tools for the check.", "Asked: ", "1,204 files, 312 MB. 208 MB went over the connection",
+  for (const text of ["/work/example-game/canyon-tools", "An approved folder held all of it", "Heron needs the tools for the check.", "Asked: ",
     "Arrived, 1,204 files, 312 MB, on", "Its digest of the contents is the same as the one here", "2 things left out", "canyon-tools/bin/latest", "A link. What it leads to was not sent.",
-    "canyon-tools/engine/.git", "A file that only says where a repository lies on the computer that sent.", "A .git folder went with it, with the whole history of the repository.",
+    "canyon-tools/engine/.git", "A file that only says where a repository lies on the computer that sent.", "A Git repository went with it, in a .git folder or in a folder with another name. Its whole history went too",
     "The first 500 of 1,260 entries are shown."]) expect(await within(tools).findByText(text, { exact: false })).toBeVisible();
+  expect(within(tools).getByText("1,204 files, 312 MB")).toBeVisible();
   const files = () => within(within(tools).getByRole("list", { name: "Files of this transfer" })).getAllByRole("listitem");
   const more = () => button(tools, /^Show more files$/);
   expect(files()).toHaveLength(500);
@@ -363,7 +364,7 @@ test("the seed has a line for each state in both directions where both can be, a
   const { view, record } = seed(scenario);
   expect(new Set(record.lines.map(line => line.state))).toEqual(new Set(transferStates));
   expect(new Set(view.transfers!.map(item => item.direction))).toEqual(new Set(["in", "out"]));
-  for (const { id, state, machine, direction } of view.transfers!) expect(record.lines.find(line => line.id === id)).toMatchObject({ state, machine, direction });
+  for (const { id, state, machine, direction } of view.transfers!) expect(record.lines.find(line => line.id === id)).toMatchObject({ state, machine, factsFrom: direction === "out" ? "this_computer" : "other_computer" });
 });
 
 test("in the preview a transfer is cancelled, arrives, breaks off, and the record is cleared", async () => {
@@ -382,7 +383,7 @@ test("in the preview a transfer is cancelled, arrives, breaks off, and the recor
   expect(await act_({ kind: "record_clear", policyVersion })).toMatchObject({ status: "confirmed", summary: expect.stringContaining("61 lines") });
   const page = await source.transferRecord!({});
   expect(page.lines.every(line => !isOver(line))).toBe(true);
-  expect(page).toMatchObject({ next: null, cleared: { lines: 61 } });
+  expect(page).toMatchObject({ next: null, cleared: [{ lines: 61 }] });
 });
 
 // The service says that a transfer is over. The line in the record says the same, or the record is still to be read.

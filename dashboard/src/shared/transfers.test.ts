@@ -71,7 +71,7 @@ test("the other sentences below a state", () => {
   expect(notes({ ...out, state: "allowed", reason: null })).toBe("It starts when Build laptop is ready.");
   expect(notes({ ...out, state: "cancelled", reason: "stopped", saidBy: "this_computer" })).toBe("It was cancelled on this computer.");
   expect(notes({ ...out, state: "cancelled", reason: "stopped", saidBy: "other_computer" })).toBe("It was cancelled on Build laptop.");
-  expect(notes({ ...out, state: "cancelled", reason: "over", saidBy: "this_computer" })).toBe(`It was cancelled on this computer. ${transferNotices.over}`);
+  expect(notes({ ...out, state: "cancelled", reason: "over", saidBy: "this_computer" })).toBe(transferNotices.over);
   expect(notes({ ...out, state: "outcome_unknown", reason: null })).toBe("Nobody can tell whether it arrived. Look into the received folder on Build laptop before you send it again.");
   expect(notes({ ...into, state: "outcome_unknown", reason: null })).toBe("Nobody can tell whether it arrived. Look into the received folder before it is sent again.");
   for (const state of ["offered", "running", "checking"] as const) expect(notes({ ...out, state, reason: null })).toBe("");

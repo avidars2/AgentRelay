@@ -1320,6 +1320,7 @@ On the branch `feat/ar7-6-pages-join`, from the received folder and the limit of
 - **New on the page.** Each time that the record was cleared, a name that is not kept any more, and that only some of the names left out are shown.
   An end that nobody chose, such as one by the limit, is not called a cancel.
 - **Second names.** The question says when a file that was named by itself has another name on the disk, and that it goes as an ordinary file.
+- **Repositories.** The question and the details of a transfer say that a Git repository goes along, also when its folder has another name than `.git`.
 - **Decided, not built.** An approved folder that was deleted and made again under the same name, or another drive with the same name, needs a new yes.
 - **Not run.** A real transfer, Safari, and Windows.
 - **Next.** Part c of the fifth piece joins the rules with the talk between the computers. After that the pointer to the outside programs goes.

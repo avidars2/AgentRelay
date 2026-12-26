@@ -65,7 +65,7 @@ function rows(view: WorkspaceView, question: TransferQuestion, nameOf: (id: stri
     [kind === "folder" ? "Folder" : kind === "files" ? "Files" : "File", <Places question={question} />],
     ["In all", <>{fileCount(files)}, {sizeText(bytes)}{kind !== "file" && modifiedAt !== null && `, last changed ${moment(modifiedAt)}`}
       {leftOut > 0 && `. ${fileCount(leftOut)} that the system made for itself ${leftOut === 1 ? "is" : "are"} left out`}</>],
-    ...git ? [["Goes along", "A .git folder, with the history of the repository. The check for passwords and keys does not see into all of its files."] as [string, ReactNode]] : [],
+    ...git ? [["Goes along", "A Git repository with its history, in a .git folder or in a folder with another name. The check for passwords and keys does not see into all of its files."] as [string, ReactNode]] : [],
     ...notSent > 0 ? [["Left out", `${notSent.toLocaleString("en-GB")} ${notSent === 1 ? "link or .git file. The other computer is told its name" : "links or .git files. The other computer is told their names"}.`] as [string, ReactNode]] : [],
     ["From", <><bdi>{nameOf(from)}</bdi>, {role}</>],
     ["To", <><bdi>{nameOf(to)}</bdi> on <bdi>{nameOf(machine)}</bdi></>],

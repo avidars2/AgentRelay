@@ -23,12 +23,14 @@ export const leftWords: Record<LeftOut["reason"], string> = {
 export const timeWords: Record<TransferState, string> = { asked: "Asked", allowed: "Allowed", offered: "Offered", running: "Started", paused: "First paused", checking: "Check started",
   arrived: "Arrived", refused: "Refused", cancelled: "Cancelled", failed: "Failed", outcome_unknown: "Outcome unknown since" };
 const programs = "Its settings can name programs that Git starts. Look at them before you use Git in this folder.";
+// The mark comes also for a repository in a folder that is not named .git, see holdsGit() of the service.
+const gitPlace = "in a .git folder or in a folder with another name";
 // Of one that ended in another way than arrived, nothing here says that the folder went or came.
 export function gitText({ direction, state }: Pick<ShownLine, "direction" | "state">) {
-  const [now, arrived, other] = direction === "in" ? [`A .git folder comes with it. ${programs}`, `A .git folder came with it. ${programs}`, "It holds a .git folder."]
-    : ["A .git folder goes with it, with the whole history of the repository. A secret that was in an older version of a file goes too.",
-      "A .git folder went with it, with the whole history of the repository. A secret that was in an older version of a file went too.",
-      "It holds a .git folder, with the whole history of the repository. A secret can be in an older version of a file."];
+  const [now, arrived, other] = direction === "in" ? [`A Git repository comes with it, ${gitPlace}. ${programs}`, `A Git repository came with it, ${gitPlace}. ${programs}`, `It holds a Git repository, ${gitPlace}.`]
+    : [`A Git repository goes with it, ${gitPlace}. Its whole history goes too, with any secret that was in an older version of a file.`,
+      `A Git repository went with it, ${gitPlace}. Its whole history went too, with any secret that was in an older version of a file.`,
+      `It holds a Git repository, ${gitPlace}, with its whole history. A secret can be in an older version of a file.`];
   return state === "arrived" ? arrived : isOver({ state }) ? other : now;
 }
 const inFolder = (name: NameParts) => name.map(shownPath).join("/");

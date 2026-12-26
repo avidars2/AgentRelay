@@ -442,7 +442,7 @@ test.each(["A", "B", "C", "D"])("design %s leads from its overview to the questi
 
 test("a folder with a .git folder or with links says so, in the details and in the dialog", async () => {
   const view = own(), { user, push } = await open(view);
-  const git = "A .git folder, with the history of the repository. The check for passwords and keys does not see into all of its files.";
+  const git = "A Git repository with its history, in a .git folder or in a folder with another name. The check for passwords and keys does not see into all of its files.";
   await user.click(row(/a folder/));
   for (const text of [git, "2 links or .git files. The other computer is told their names."]) expect(detail()).toHaveTextContent(text);
   await press(user, "Allow once");
