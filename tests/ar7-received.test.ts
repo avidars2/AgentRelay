@@ -204,6 +204,43 @@ test("the space of all accepted transfers counts, and it is looked at again whil
   assert.equal(code(received.setReserve(4_999_999_999)), "reserve");
 });
 
+test("a paused transfer keeps no space for itself, and is asked about it again when it goes on", slow, async t => {
+  const { received, disk, place, again } = await ready(t);
+  need(received.setReserve(5_000_000_000));
+  const free = Number(need(disk().space(place)).free), large = Math.floor((free - 5_000_000_000) * 0.6), rows = [file(4, "a"), file(large, "large")];
+  const fits = async (of = received) => of.fits(large, (await of.check()).free!) === null;
+  assert.equal(await fits(), true);
+  const { id } = need(await received.accept(offer(rows)));
+  // It was accepted a moment ago and its first byte is still to come.
+  assert.equal(await fits(), false);
+  received.rest(id);
+  assert.equal(await fits(), true);
+  assert.equal((await received.check()).state, "ready");
+  // While it writes it counts, and after a break not any more.
+  let during: boolean | null = null;
+  assert.equal(code(await received.write(id, rows, async function* (row, at) { if (at === 1) { during = await fits(); throw new Error("broken"); } yield content(row.parts, 4); })), "stopped");
+  assert.deepEqual([during, await fits(), await fits(again())], [false, true, true]);
+  // Another one took the space meanwhile, so this one has to wait.
+  const other = need(await received.accept(offer([file(large, "b")])));
+  let asked = 0;
+  assert.equal(code(await received.write(id, rows, async function* () { asked++; yield Buffer.from("x"); })), "space");
+  assert.equal(asked, 0);
+  need(await received.drop(other.id));
+  assert.equal(await fits(), true);
+});
+
+test("a try that brings nothing does not keep a paused transfer alive", slow, async t => {
+  const { received, place, time } = await ready(t), rows = [file(4, "a"), file(4, "b")], { id } = need(await received.accept(offer(rows)));
+  const nothing = async function* () { throw new Error("broken"); };
+  assert.equal(code(await received.write(id, rows, async function* (row, at) { if (at === 1) throw new Error("broken"); yield content(row.parts, 4); })), "stopped");
+  for (const days of [3, 3]) { time.now += days * 86_400_000; assert.equal(code(await received.write(id, rows, nothing)), "stopped"); }
+  need(await received.clean());
+  assert.deepEqual(parts(place), [id]);
+  time.now += 86_400_000;
+  need(await received.clean());
+  assert.deepEqual([parts(place), received.parts().length], [[], 0]);
+});
+
 test("after a stop or a new start the complete files stay, and the rest comes again", slow, async t => {
   const { received, place, again } = await ready(t), rows = [file(4, "a"), file(4, "b"), file(4, "c")], { id } = need(await received.accept(offer(rows)));
   const stop = new AbortController();

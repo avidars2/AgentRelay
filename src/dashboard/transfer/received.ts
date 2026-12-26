@@ -68,6 +68,9 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
   // moving: another place is being chosen, so nothing may begin to write.
   let moving = false;
   const active = new Map<string, { got: number; stop: AbortController; over: Promise<unknown> }>();
+  // Accepted in this run, and their first byte is still to come. Only these and the active ones keep space for
+  // themselves. One that is paused is asked about its space again when it goes on.
+  const awaited = new Set<string>();
   // Those that are being dropped, so nothing may begin with them.
   const dropping = new Set<string>();
   // The database can be closed while something still works, and the caller gets an answer all the same.
@@ -78,16 +81,17 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     active.set(id, now);
     const going = work(signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, now).finally(() => {
       active.delete(id);
-      // The seven days begin at the stop, also in the middle of a long file.
-      store.touch(id, clock());
+      // The seven days begin at the stop, also in the middle of a long file. A try that brought nothing does
+      // not begin them anew, or a part could stay for ever.
+      if (now.got > got) store.touch(id, clock());
     });
     now.over = going.catch(() => {});
     return going;
   }
-  // What is still to come of all accepted transfers, with the space that has to stay free (M45).
+  // What is still to come of all transfers that are not paused, with the space that has to stay free (M45).
   function room(free: bigint, more = 0): ReceivedRefusal | null {
     const { reserve } = store.setting();
-    const needed = store.parts().reduce((sum, { id, state, bytes, got }) => state === "open" ? sum + bytes - (active.get(id)?.got ?? got) : sum, more);
+    const needed = store.parts().reduce((sum, { id, state, bytes, got }) => state === "open" && (active.has(id) || awaited.has(id)) ? sum + bytes - (active.get(id)?.got ?? got) : sum, more);
     const short = BigInt(needed) + BigInt(reserve) - free;
     return short > 0n ? receivedRefusal("space", { needed, reserve, missing: Number(short) }) : null;
   }
@@ -162,15 +166,16 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       if (!test.ok) return test;
       const short = room(test.free, bytes);
       if (short) return short;
+      awaited.add(id);
       added = store.add({ id, machine, transfer, place, state: files.length ? "open" : "full", first, kind, digest: listDigest(offer.rows), files: files.length, bytes, done: 0, got: 0, mark: "", folder: null, at: clock() });
       return added ? step<{ ok: true; mark: string }>({ do: "begin", place, id }, most.write, "slow") : receivedRefusal("unknown");
     }, signal);
     // What was made of it before a refusal has no record then, so the next cleaning removes it.
-    if (!said.ok) { if (added) store.remove(id); return said; }
+    if (!said.ok) { awaited.delete(id); if (added) store.remove(id); return said; }
     const { mark } = said, folders = twigs(offer.rows.filter(row => row.kind === "folder"));
     return { ok: true, going: alone(id, 0, signal, async both => {
       const made = folders.length ? await run<{ ok: true }>(place, step => step<{ ok: true }>({ do: "folders", place, id, mark, folders }, most.folders, "slow"), both, "folders") : said;
-      if (!made.ok) { store.remove(id); return made; }
+      if (!made.ok) { awaited.delete(id); store.remove(id); return made; }
       // Only now, so a part without all its folders has no mark in the record.
       store.setMark(id, mark);
       return { ok: true, id };
@@ -225,6 +230,7 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       if (moving) return receivedRefusal("busy");
       if (listDigest(rows) !== part.digest) return receivedRefusal("list");
       const files = rows.filter(row => row.kind === "file"), came: { parts: NameParts; bytes: number; sha256: string }[] = [];
+      awaited.delete(id);
       return alone(id, part.got, signal, (both, now) => run<{ ok: true; files: typeof came }>(place, async step => {
         for (const [at, row] of files.entries()) {
           if (at < part.done) continue;
@@ -299,6 +305,10 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
         }
       });
     }),
+    // The connection ended before the first byte came. The part stays, but keeps no space for itself.
+    rest(id: string) { awaited.delete(id); },
+    // Whether so many more bytes would fit now. free: what check() said.
+    fits: (bytes: number, free: number) => room(BigInt(free), bytes),
     // Ends a transfer and removes its parts: cancelled, revoked, switched off, or the original changed.
     // strange: what could not be removed.
     async drop(id: string): Answer<{ ok: true; strange: string[] }> {
@@ -317,6 +327,7 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
         // It got its name before it could be stopped.
         if (store.part(id)?.state === "here") return receivedRefusal("unknown");
         const said = await untilGone(async () => {
+          awaited.delete(id);
           store.remove(id);
           return tidied(chosen()!);
         });
