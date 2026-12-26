@@ -5,7 +5,7 @@ import type { Connection } from "../../contracts.js";
 import { signOutUnsaved, type EnrolState, type RemotePage, type RemoteScreen, type SignInStep, type Stops } from "../../shared/remote-page.js";
 import type { ByeReason, Clocks, Timers } from "../contracts/ends.js";
 import type { Revoke } from "./revoke.js";
-import type { Mark } from "./sign-out.js";
+import { signOutPlace, type Mark } from "./sign-out.js";
 
 type Locked = Extract<RemoteScreen, { at: "locked" }>;
 // The parts of the account that a screen needs. It is an Account of account.ts.
@@ -22,6 +22,8 @@ type Time = {
   clocks: Clocks; timers: Timers;
   // Calls it whenever the tab may have slept. Gives back how to stop that.
   onWake(call: () => void): () => void;
+  // Calls it when another tab has set or taken away the mark of a sign-out. Gives back how to stop that.
+  onMark(call: () => void): () => void;
   // The view may not be shown any more.
   forget(): void;
   // His sign-out, until the service has confirmed it.
@@ -41,6 +43,12 @@ export const fromBrowser = (): Omit<Time, "forget" | "mark"> => ({
     const events = [[document, "visibilitychange"], [document, "resume"], [window, "pageshow"], [window, "focus"]] as const;
     for (const [target, name] of events) target.addEventListener(name, call);
     return () => { for (const [target, name] of events) target.removeEventListener(name, call); };
+  },
+  onMark(call) {
+    // Without a key the whole storage was emptied.
+    const heard = ({ key }: StorageEvent) => { if (key === signOutPlace || key === null) call(); };
+    window.addEventListener("storage", heard);
+    return () => { window.removeEventListener("storage", heard); };
   }
 });
 type Line = { watchConnection(call: (next: Connection) => void): () => void; reconnect(): void; renew(): void };
@@ -64,7 +72,7 @@ const stays = (reason: ByeReason): reason is Extract<RemoteScreen, { at: "ended"
 
 export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: Pick<Revoke, "state" | "open" | "watch" | "ready" | keyof RemotePage["revoke"]>,
   notAdded: (now: Connection) => Extract<RemoteScreen, { at: "not_added" }>["why"] | null,
-  { clocks, timers, onWake, forget, mark }: Time) {
+  { clocks, timers, onWake, onMark, forget, mark }: Time) {
   const watchers = new Set<() => void>(), listeners = new Set<(next: Connection) => void>();
   let raw!: Connection;
   // A goodbye holds until the service tells its account again, or until the source does something new.
@@ -160,7 +168,9 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
   }
   // On each connection on which he is still signed in, for as long as the mark is there.
   function repeat() {
-    if (trying || closed || !leaving || !mark.is() || !isUp() || account.current().at !== "signed_in") return;
+    if (trying || closed || !leaving || !isUp() || account.current().at !== "signed_in") return;
+    // Another tab has heard that it was done, and this connection has not said so. Another one tells how it stands.
+    if (!mark.is()) return source.renew();
     if (leaving === "not_sent") leaving = "asked";
     void sendSignOut();
     look();
@@ -168,7 +178,14 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
 
   source.watchConnection(next => {
     raw = next;
-    if (!isUp()) tries = accounts = 0;
+    if (!isUp()) {
+      tries = accounts = 0;
+      if (leaving === "asked" && !trying) leaving = "unconfirmed";
+    // Before a view can come. The service tells its account first, but nothing here leans on that.
+    } else if (!leaving && !accounts && mark.is()) {
+      forget();
+      leaving = "unconfirmed";
+    }
     if (!fresh && !(bye && holds.includes(bye))) bye = null;
     connection ??= next;
     watchTime();
@@ -178,6 +195,16 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
   enrol.watch(look);
   revoke.watch(look);
   const awake = onWake(watchTime);
+  // He has pressed "Sign out" in another tab. That is for every tab, and this connection may be the one that works.
+  const unmarked = onMark(() => {
+    if (closed || leaving || account.current().at === "locked" || !mark.is()) return;
+    leaving = signedIn() ? "asked" : "unconfirmed";
+    forget();
+    // The tab with the press goes first, because only its answer says whether the sign-out was saved.
+    timers.clear(again);
+    again = timers.set(repeat, pageTiming.retryMs);
+    look();
+  });
   look();
 
   const page: RemotePage = {
@@ -196,7 +223,12 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
         look();
       }
     },
-    signIn: { open: () => account.signIn.open(), touch: password => { void account.signIn.touch(password); }, close: () => account.signIn.close() },
+    signIn: { open: () => account.signIn.open(), touch(password) {
+      void account.signIn.touch(password).then(told => {
+        // This sign-in is later than a mark that another tab has left, so it is not ended by that one.
+        if ((told as { status?: string }).status === "proved") mark.drop();
+      });
+    }, close: () => account.signIn.close() },
     async signOut() {
       // First, so that it is there when the page is closed in the next moment.
       if (account.current().at !== "locked") mark.put();
@@ -279,6 +311,7 @@ export function joinPage(source: Line, account: Side, enrol: Enrolling, revoke: 
       timers.clear(timer);
       timers.clear(again);
       awake();
+      unmarked();
       watchers.clear();
       listeners.clear();
     }

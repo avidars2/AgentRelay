@@ -376,3 +376,30 @@ test("a sign-out takes the view off the screen although no answer and no new con
   await expect(button(page, "Sign in with your passkey")).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText("Practice workspace")).toHaveCount(0);
 });
+
+// The menu says that it signs out every tab. The tab with the press can be the one whose texts get lost.
+test("a sign-out in one tab puts the view of the other one away, and goes through its connection", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  const relay = { sockets: 0, from: 0, dropped: 0 };
+  await phone.context.routeWebSocket(url => url.host === new URL(programs.at.relayAddress).host, socket => {
+    const mine = ++relay.sockets, real = socket.connectToServer();
+    socket.onMessage(word => {
+      if (mine === relay.from) relay.dropped++;
+      else real.send(word);
+    });
+  });
+  await machine.setUpAndTurnOn();
+  const { page } = await addPhone({ programs, machine, phone }), mine = relay.sockets;
+  const other = await phone.open();
+  await expect(connection(other)).toHaveText("Connected");
+  expect(relay.sockets).toBe(mine + 1);
+  relay.from = mine;
+  await signOut(page);
+  await expect(other.getByText("Practice workspace")).toHaveCount(0, { timeout: 1_000 });
+  await expect(button(other, "Freeze all")).toHaveCount(0);
+  // Long before the first tab gives up on its own connection.
+  await expect(other.getByRole("heading", { name: "You are signed out" })).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByRole("heading", { name: "You are signed out" })).toBeVisible({ timeout: 90_000 });
+  expect(relay.dropped).toBeGreaterThan(0);
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+});

@@ -137,8 +137,8 @@ function open({ needs = "passkey" as "passkey" | "password", added = true, hash 
     pass: (ms: number) => act(async () => { gone += ms; dispatchEvent(new Event("focus")); }),
     goTo: (next: string) => act(async () => { address.hash = next; moved(); })
   };
-  render(<App source={source} />);
-  return kit;
+  const { container } = render(<App source={source} />);
+  return Object.assign(kit, { container });
 }
 type Kit = ReturnType<typeof open>;
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
@@ -518,6 +518,166 @@ test("another tab with a view takes over the lost sign-out, and a mark of anothe
   await heading("The sign-out is not confirmed");
   await waitFor(() => expect(signOuts(kit)).toEqual([0, 1]));
   nothingOf(kit);
+}, 15_000);
+
+// Two tabs of one browser. A browser tells a change of the storage only to the other tabs, and jsdom to none.
+const told = (key: string | null = "agentrelay.sign_out") => act(async () => { dispatchEvent(new StorageEvent("storage", { key })); });
+const stepOf = (kit: Kit) => { const now = kit.source.page.screen(); return now?.at === "sign_out" ? now.step : now?.at ?? null; };
+const nothingIn = (kit: Kit) => {
+  for (const name of [kit.view.name, ...kit.view.tasks.map(item => item.title)]) expect(kit.container.textContent).not.toContain(name);
+  expect(within(kit.container).queryByRole("button", { name: /Freeze all|Revoke all/ })).toBeNull();
+};
+async function twoTabs() {
+  const first = open(), second = open();
+  await first.signedIn();
+  await second.signedIn();
+  await within(second.container).findByText(/^River Studio/);
+  const press = async () => {
+    await user.click(within(first.container).getByRole("button", { name: "This browser" }));
+    await user.click(within(first.container).getByRole("menuitem", { name: /^Sign out/ }));
+    await waitFor(() => expect(signOuts(first)).toEqual([1]));
+  };
+  return { first, second, press };
+}
+
+test("“Sign out” in one tab puts the view of the other one away at once, and that one asks too when no answer comes", async () => {
+  const { first, second, press } = await twoTabs();
+  await press();
+  // The other tab hears of it by the storage. Another entry there is not about it.
+  await told("agentrelay.revoke");
+  expect(stepOf(second)).toBeNull();
+  await told();
+  expect([stepOf(second), second.source.page.stops()]).toEqual(["asked", { freeze: false, revoke: false }]);
+  nothingIn(second);
+  const read = vi.fn();
+  void second.source.snapshot().then(read, () => {});
+  expect(await second.source.submit({ kind: "freeze", enabled: true, policyVersion: 1, expectedVersion: 0, operationId: "op-3" })).toMatchObject({ status: "denied" });
+  // The tab with the press goes first.
+  expect([signOuts(second), read.mock.calls.length]).toEqual([[0], 0]);
+  await cut(first);
+  await waitFor(() => expect(signOuts(second)).toEqual([1]), { timeout: 4_000 });
+  await second.account("signed_in");
+  await second.snapshot();
+  expect(signOuts(second)).toEqual([1]);
+  nothingIn(second);
+  await second.say({ type: "signed_out", saved: true });
+  expect(keptSignOut()).toBeNull();
+  await first.connect(2);
+  await first.account("locked", "no_proof");
+  for (const kit of [first, second]) nothingIn(kit);
+  expect(signOuts(first)).toEqual([1, 0]);
+}, 15_000);
+
+test("when the first tab was answered, the other one sends nothing and asks a new connection how it stands", async () => {
+  const { first, second, press } = await twoTabs();
+  await press();
+  await told();
+  await first.say({ type: "signed_out", saved: true });
+  await told();
+  // The goodbye for the other tab is held back.
+  await waitFor(() => expect(second.wires).toHaveLength(2), { timeout: 6_000 });
+  nothingIn(second);
+  await second.connect(2);
+  await second.account("locked", "no_proof");
+  expect([stepOf(second), signOuts(second)]).toEqual(["locked", [0, 0]]);
+}, 15_000);
+
+test("another tab without a connection puts its view away too, and sends the sign-out once it has one", async () => {
+  const { second, press } = await twoTabs();
+  await cut(second);
+  expect(second.container.textContent).toContain("Old data.");
+  await press();
+  await told();
+  expect(stepOf(second)).toBe("unconfirmed");
+  nothingIn(second);
+  await second.signedIn(2);
+  await waitFor(() => expect(signOuts(second)).toEqual([0, 1]));
+  nothingIn(second);
+}, 15_000);
+
+test("a tab that stands at the sign-in is not ended by the mark of another one after he has signed in there", async () => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("locked");
+  localStorage.setItem("agentrelay.sign_out", JSON.stringify({ workspace, browser }));
+  await told();
+  await heading("Your sign-in has ended");
+  await kit.request();
+  await waitFor(() => expect(isOff("Sign in with your passkey")).toBe(false));
+  await user.click(button("Sign in with your passkey"));
+  await act(async () => { kit.prompts[0]!.touch(); });
+  await kit.say({ type: "proved", ref: "r-1" });
+  await kit.account("signed_in");
+  await kit.snapshot();
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect([signOuts(kit), keptSignOut()]).toEqual([[0], null]);
+}, 10_000);
+
+test("without a storage an open tab still ends a later sign-in of another one, on the safe side", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("full"); });
+  const { first, second, press } = await twoTabs();
+  await press();
+  await cut(first);
+  expect([stepOf(first), stepOf(second)]).toEqual(["unconfirmed", null]);
+  // The sign-in ends in the other tab, and he signs in there again. The first tab cannot hear of it.
+  await second.account("locked");
+  await second.account("signed_in");
+  await second.snapshot();
+  await within(second.container).findByText(/^River Studio/);
+  await first.signedIn(2);
+  await waitFor(() => expect(signOuts(first)).toEqual([1, 1]));
+  expect(signOuts(second)).toEqual([0]);
+  await second.bye("signed_out");
+  for (const kit of [first, second]) nothingIn(kit);
+}, 15_000);
+
+test.each<ByeReason>(["idle", "revoked", "locked"])("after %s and “Try again” no view is shown before the account while the mark is there", async reason => {
+  const kit = open();
+  await signOut(kit);
+  await kit.bye(reason);
+  await user.click(button(reason === "idle" ? "Continue" : "Try again"));
+  await kit.connect(2);
+  await kit.snapshot();
+  await heading("The sign-out is not confirmed");
+  nothingOf(kit);
+  await kit.account("signed_in");
+  await waitFor(() => expect(signOuts(kit)).toEqual([1, 1]));
+}, 10_000);
+
+// The mark is looked at with each account too, also when the browser has told nothing of the storage.
+test.each(["signed_in", "locked"] as const)("an account that says %s finds the mark of another tab without a word of the storage", async state => {
+  const kit = open();
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  localStorage.setItem("agentrelay.sign_out", JSON.stringify({ workspace, browser }));
+  await kit.account(state);
+  await heading(state === "locked" ? "You are signed out" : "The sign-out is not confirmed");
+  const read = vi.fn();
+  void kit.source.snapshot().then(read, () => {});
+  await act(async () => { await new Promise(next => setTimeout(next, 30)); });
+  expect(read).not.toHaveBeenCalled();
+  nothingOf(kit);
+});
+
+test("a sign-out that finds no place for 20 seconds goes on a new connection", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const kit = open();
+    await kit.signedIn();
+    await screen.findByText(/^River Studio/);
+    const asked = kit.source.proof.prepare({ kind: "freeze", enabled: false, policyVersion: 1, expectedVersion: 1, operationId: "op-4" });
+    await kit.request();
+    const request = await asked as unknown as { touch(): Promise<unknown> };
+    await act(async () => { void request.touch(); });
+    await act(async () => { kit.prompts[0]!.touch(); });
+    await waitFor(() => expect(kit.proofs).toHaveLength(1));
+    await act(async () => { void kit.source.page.signOut(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect([kit.wires.length, signOuts(kit)]).toEqual([1, [0]]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+    await kit.signedIn(2);
+    await waitFor(() => expect(signOuts(kit)).toEqual([0, 1]));
+  } finally { vi.useRealTimers(); }
 }, 15_000);
 
 test("without a storage the sign-out is repeated for as long as the page is open, and the page says so", async () => {
