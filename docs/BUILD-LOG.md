@@ -2439,6 +2439,20 @@ Not run: a real power cut, a browser, a phone, the real credential store and Win
 
 Next permitted step: the merge into `epic/ar11`.
 
+## 2026-12-26 · AR11.5: an action without an answer outlives the view
+
+Scope: the first slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50). Remote access
+is still not joined to the service, and nothing in this slice reports a lock or a removal yet.
+
+- What the operator sent and what came of it is held outside the components, in `shared/actions.ts`. An answer that
+  comes after the view is gone is still recorded.
+- When a remote browser is signed out, the page drops the view, the selection and the drafts. An action without an
+  answer stays. The page then says that it may have happened and how many there are. It names nothing and has no
+  button. After the sign-in the same action can be retried with the same id.
+- After a removal or a revoke such an action is dropped too, and the page says that it may have happened.
+- The page at the machine works as before: it covers the workspace, and drafts survive a new sign-in.
+- The page behind a dialog no longer scrolls where the policy of a served page stops the style of the dialog library.
+
 ## 2026-12-26 · AR11.5: the settings for remote browsers at the machine
 
 Scope: a further slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50). Settings has a
