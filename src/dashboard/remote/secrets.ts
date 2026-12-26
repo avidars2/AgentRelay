@@ -113,8 +113,9 @@ const equal = (stored: string, right: string) => {
 };
 
 // Version, then each field with its length in front. Without the lengths two different rows
-// could give the same bytes. Name, last connection, last use, counter, backup state, tries
-// and state are left out on purpose: they change without the operator.
+// could give the same bytes. Last connection, last use, counter, backup state, tries and state
+// are left out on purpose: they change without the operator. The name and the date of the
+// enrolment are in the second seal below, and whoever checks this one checks that one too.
 //
 // password is the number of the password. A password browser has it as one more field, so a row
 // from before a new password is worth nothing after it.
@@ -135,13 +136,16 @@ export function sealHolds(pin: string, access: string, page: string, browser: Br
   return equal(browser.seal, sealOf(pin, access, page, browser, password));
 }
 
-// The seal above ends with its epoch. This one ties what never changes to the pin alone, so
-// that a key which somebody put into the database after a revoke is not let back in. With the
-// number of the key set, a row from before "Start over" is not let back in either. It is
-// made once, at the enrolment, and lets nobody in by itself.
+// The seal above ends with its epoch. This one ties what only the operator changes to the pin
+// alone, so that a key which somebody put into the database after a revoke is not let back in.
+// The name and the date of the enrolment are in it, because the operator chooses by them whom to
+// let back in. With the number of the key set, a row from before "Start over" is not let back in
+// either. It is made at the enrolment and again for a new name, and lets nobody in by itself. An
+// old copy of a row from before a new name still fits, and brings the old name of that browser back.
 export function pinSealOf(pin: string, page: string, keySet: number, browser: Sealed): string {
   return createHmac("sha256", derive(bytes(pin), "identity"))
-    .update(layout([page, String(keySet), browser.id, browser.key, browser.method, ...passkeyOf(browser)])).digest("hex");
+    .update(layout([page, String(keySet), browser.id, browser.key, browser.method, ...passkeyOf(browser),
+      browser.name, String(browser.enrolledAt)])).digest("hex");
 }
 
 export function pinSealHolds(pin: string, page: string, keySet: number, browser: Browser): boolean {

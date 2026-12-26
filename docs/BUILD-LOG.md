@@ -3084,3 +3084,58 @@ connection and ends with the next account, and that the sign-in also runs out wh
 the typecheck of the dashboard, 1,524 of 1,524 of its unit tests and 132 of 132 of the small run. Six more planted faults were each caught.
 
 Next permitted step: the merge into `epic/ar11`, after step 5c, because two texts send the operator to "Let back in".
+
+## 2026-12-26 · AR11.4 step 5c: the list of remote browsers
+
+Scope: the list at the machine with rename and remove, "Revoke all", "Let back in" and the last events. Before that,
+one change of the stored state. As in step 5b only the preview shows the page.
+
+**The name and the date of the enrolment are sealed.** The operator chooses by them whom to let back in, and an
+edited database could change both. They are in the second seal now.
+
+- An entry with an edited or swapped name or date is out at the next start, and "Let back in" refuses it.
+- A new name is sealed again, only over an entry that is whole. For a browser that is not in, the credential store
+  is asked for its key. When that or the database fails, the name and the seal stay as they were.
+- The old name of a browser with the seal that belonged to it brings that name back. The last connection,
+  the last use and the state are not sealed.
+- Nobody uses remote access yet, so nothing is converted. An entry from before this change counts as changed.
+
+After the security review of the seal:
+
+- Two rows with one id, or a row whose method or state is none, count as damaged, and access stays closed. Before, a
+  table that was made again without its key could show one browser under a second name, and the operator would have let
+  in the other one. A method that is none made the start throw.
+- An entry that was changed is marked in the list and logged once for each run. The start and "Turn on" find it. After a
+  revoke, "Let back in" first asks the service to hold each suspended entry against its key, and shows nobody before.
+- Without a credential store a new name says so. It no longer says that the key is missing.
+
+**The page.**
+
+- "Let back in" chooses nothing at first, and its button is off until browsers or "Nobody yet" are chosen, so no key
+  opens access by itself. It shows only what is sealed: name, method and the day the browser was added.
+  It names the end of access that was shown, and another end takes every choice away.
+- A changed entry can only be removed. When the entries cannot be checked, no browser is shown to choose.
+- Each result of a removal has its sentence, also when the browser may come back after a restart.
+- "Revoke all" waits for nothing else and does not ask about the freeze. It is there also while "Turn on" or "Let
+  back in" still waits for the credential store, and ends that. After one of them got no answer it stays until access
+  is open or an end is answered.
+- Without a browser to let back in the dialog says why: after other addresses, or after a "Start over" that was not
+  finished.
+- "Add a browser" is a named place for step 5d.
+
+Checks, with step 7b merged in: both typechecks, 2,362 of 2,362 root tests, 1,425 of 1,425 unit tests of the dashboard
+and 130 of 130 browser checks of the small run. 103 planted faults in a copy were each caught: 50 at first, 21 after the
+review of the page and 32 after that of the seal, two of these only after a test was added or both of two looks were
+taken out.
+
+Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
+
+**With step 5b merged in.** The place for adding a browser is there only while access is open and connected. Where it
+is not, the page says why. "Let back in" says that a browser can be added once there is a connection, and over a fault
+that none can be added. Its dialog says over a fault, as "Turn on" does, that nobody gets in before a new start. Three
+older expectations changed: the preview has 32 situations, and right after a return the page says that the service is
+connecting. Checks: both typechecks, 2,449 of 2,449 root tests, 1,577 of 1,577 unit tests of the dashboard and 130 of
+130 browser checks of the small run. The root tests ran before the last change, which is only in the page. Eight
+planted faults in a copy were each caught.
+
+Next permitted step: the merge of step 5c, then step 5d.
