@@ -24,6 +24,26 @@ export async function appears(f: Service, name: string) {
   return f.agent(name);
 }
 
+// Call it before the two computers speak. What it gives says whether each has confirmed the
+// last state of the other one, so that none is on its way or is sent again later.
+export function inStep(pair: Service[]) {
+  const said = new Map<Service, { rev?: string; seen?: string | null }>(pair.map(f => [f, {}]));
+  for (const [f, last] of said) {
+    const { devices } = f.app;
+    const { send } = devices;
+    devices.send = (machine, body) => {
+      const { op, rev } = body as { op: string; rev: string };
+      if (op === "own_state") last.rev = rev;
+      return send.call(devices, machine, body);
+    };
+    devices.onMessage((_, body) => {
+      const { op, seen } = body as { op?: string; seen: string | null };
+      if (op === "own_state") last.seen = seen;
+    });
+  }
+  return () => [...said.values()].every(({ rev, seen }) => rev !== undefined && rev === seen);
+}
+
 // Sable, a builder on Studio, and Iris, a reviewer on Laptop. Each has one
 // session, at home. Only Studio has routes between their roles.
 export async function own(t: TestContext, codex?: Parameters<typeof twoMachines>[1]) {
