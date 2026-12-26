@@ -422,7 +422,10 @@ browser, that browser counts as signed out too, so it has no stop until it signs
 26 December 2026. The count belongs to the browser, so a new connection or a second tab does not start it
 again. Every connection of that browser gets `bye` with `locked`, and no `refused` comes for the fifth try. No
 other browser is told anything. The next list for the relay leaves that browser out, so its knock is unknown
-until the operator lets it back in at the machine. No password of it is checked until then.
+until the operator lets it back in at the machine. No password of it is checked until then. A password that could
+not be checked counts as a wrong one. When the suspension cannot be stored, the machine says so and tries again
+each minute. After a restart before that, the browser can be back, if its tries could not be stored either. It got no
+guess out of them.
 
 No view and no history leaves before the door has started. The door decides about an
 `intent` in the same way before and after the first view.

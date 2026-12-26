@@ -1,6 +1,7 @@
 // "Let back in", the only way back after a revoke, and only at the machine. What the operator
 // chooses by is only what is sealed: the name, the method and the day it was added. An edited
-// database can change when a browser was last used, so that is not shown here.
+// database can change when a browser was last used, so that is not shown here. The count of wrong passwords
+// is not sealed either. It only warns.
 import { useRef, useState } from "react";
 import type { Capability } from "../../contracts";
 import type { ManagedBrowser } from "../../live/contracts/remote";
@@ -100,7 +101,8 @@ export function LetBackIn({ remote, now, gate, heard: { marks, hear, hearCheck }
       return <label key={row.id} className="check">
         <input type="checkbox" checked={isOn} disabled={flaw !== null} title={flaw ?? undefined}
           onChange={() => setTicked(old => old === "nobody" ? [sign] : isOn ? old.filter(item => item !== sign) : [...old, sign])} />
-        <span><bdi>{row.name}</bdi><Sealed row={row} />{flaw && <small>{flaw}</small>}</span></label>;
+        <span><bdi>{row.name}</bdi><Sealed row={row} />
+          {row.tries >= 5 && <small>It was suspended after five wrong passwords, before access ended.</small>}{flaw && <small>{flaw}</small>}</span></label>;
     })}</fieldset> : <><p>No browser is suspended, so there is nobody to let back in. That is so after other addresses, because every browser was removed.
       {isBroken ? openOverFault : "You can turn access on now and add them again once there is a connection."}</p>
       <p>It is also so after a “Start over” that was not finished. Then this does nothing and says so, and you start over again.</p></>}

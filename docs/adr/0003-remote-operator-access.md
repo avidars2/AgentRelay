@@ -152,8 +152,14 @@ at the machine. The dashboard says where the password is set that it is weaker. 
   the browser they came from. Before, they ended it for all. The others keep their connections,
   their sign-ins and the time after a proof. That browser is suspended, and it comes back at the
   machine. Later a one-time key is to bring it back too, see [point 9](#open). The key is not built.
+- **As built.** A password that could not be checked counts as a wrong one. When the suspension
+  cannot be stored, the browser is out as long as the service runs, the machine says that it is
+  not saved, and the service tries again each minute. No restart gives a free guess,
+  because each try is stored before the password is checked, and otherwise it is not checked.
 - **Accepted cost.** The five tries were for all browsers together. Now each browser with a password
-  has five, so somebody who holds several of them has more guesses.
+  has five, so eight of them have 40. After a restart before the suspension is stored, a browser whose
+  tries could not be stored either is back, with the sign-in it had. Somebody who puts an
+  older copy of the database in place undoes a suspension, as he undoes a sign-out.
 
 ### 6. One button revokes all remote access
 

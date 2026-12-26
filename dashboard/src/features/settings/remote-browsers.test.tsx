@@ -339,6 +339,23 @@ test("Let back in has nothing ticked, shows only what is sealed, and names the e
   expect(fact("Access")).toHaveTextContent("On. The remote browsers that you added can get in.");
 });
 
+test("after a revoke the list still says who was out for wrong passwords", async () => {
+  const { user, sent } = await show("One browser is suspended after five wrong passwords");
+  await user.click(button("Revoke all"));
+  await user.click(button("Revoke all", dialog()));
+  await user.click(button("Let back in"));
+  const [phone, tablet] = ticks().map(item => item.closest("label")!);
+  expect(phone).toHaveTextContent(/^Pocket phone/);
+  expect(phone).not.toHaveTextContent("wrong");
+  expect(tablet).toHaveTextContent(/^Kitchen tablet.*It was suspended after five wrong passwords, before access ended\.$/);
+  // It warns and decides nothing.
+  expect(ticks().map(item => [item.checked, item.disabled])).toEqual([[false, false], [false, false]]);
+  await user.click(ticks()[0]!);
+  await user.click(button("Let back in", dialog()));
+  expect(sent.at(-1)).toMatchObject({ do: "let_back_in", browsers: [id(1)] });
+  expect(entry("Kitchen tablet")).toHaveTextContent("Suspended after five wrong passwords. Only “Let back in” brings it back.");
+});
+
 test("opening it again starts without a tick, and it says when it lets nobody in", async () => {
   const { user, sent } = await show("Revoked");
   await user.click(button("Let back in"));

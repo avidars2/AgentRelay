@@ -768,7 +768,6 @@ export class RemoteState {
       Object.assign(back.self, { mode: "on", epoch });
       this.#drop(back, [name]);
       for (const browser of back.browsers) {
-        browser.tries = 0;
         const pin = pins.get(browser.id);
         if (pin !== undefined) this.#readmit(back, browser, pin, access);
         // Only an edited row can be active here. It was not chosen, so it stays out like the others.
@@ -1031,7 +1030,7 @@ export class RemoteState {
 
   // One browser after five wrong passwords, in one turn. The others keep everything, and access stays as
   // it is. It keeps its pin and its second seal, so that it can be let back in. The first seal goes, or an
-  // edited state would bring it back. Its tries stay and say why it is out.
+  // edited state would bring it back. Its tries stay until then and say why it is out.
   #putOut(id: string) {
     this.guard.changed(id);
     this.#pins.delete(id);
@@ -1041,10 +1040,9 @@ export class RemoteState {
     this.#report("locked", id);
     if (this.#save(next)) this.#lastsAlone();
     else {
-      // The database still has it as enrolled, perhaps with fewer tries. As for a removal the permit goes, so the
-      // next start suspends everyone and gives no free try. While the service runs, the others go on.
+      // Told as not saved, and repeated. The permit stays, or one browser could end access for all at the next
+      // start. A restart gives no free guess: nothing was hashed whose count the database did not have.
       this.#unsavedRemovals.set(id, { pin: null, gone: false });
-      this.#destroyPermit();
       this.#plan();
     }
     this.#lost([id]);
@@ -1054,6 +1052,8 @@ export class RemoteState {
   #takeBack(id: string) {
     const next = structuredClone(this.#stored), browser = next.browsers.find(item => item.id === id);
     if (!browser?.tries) return;
+    // A start or "On" during the hash found five and put it out. That took its first seal, a revoke does not.
+    if (browser.state === "suspended" && browser.tries >= mostTries && browser.seal === "") return;
     browser.tries--;
     if (!this.#save(next)) this.#stored = next;
   }
@@ -1262,7 +1262,8 @@ export class RemoteState {
       if (old) this.#note(made, this.#names.pass(old.number));
       const users: string[] = [];
       for (const browser of made.browsers) {
-        browser.tries = 0;
+        // One that is out keeps its count, which says why, until it is let back in.
+        if (browser.state === "active") browser.tries = 0;
         if (browser.method !== "password" || browser.state === "removed") continue;
         const pin = this.#pins.get(browser.id);
         if (browser.state === "active") users.push(browser.id);
@@ -1294,7 +1295,7 @@ export class RemoteState {
     this.guard.rise();
     if (!old) return no("no_password");
     next.self.password = null;
-    for (const browser of next.browsers) browser.tries = 0;
+    for (const browser of next.browsers) if (browser.state === "active") browser.tries = 0;
     this.#note(next, this.#names.pass(old.number));
     const users = next.browsers.filter(item => item.method === "password" && item.state !== "removed");
     for (const browser of users) Object.assign(browser, { state: "suspended", provenAt: 0, seal: "" });
@@ -1348,8 +1349,8 @@ export class RemoteState {
   // takes effect, so this can never undo one.
   async #repeat(): Promise<void> {
     const end = this.#end, removals = [...this.#unsavedRemovals.values()];
-    // The permit first, here too.
-    if ((end && !end.destroyed) || removals.length) {
+    // The permit first, here too. Not for one that is only out after five wrong passwords.
+    if ((end && !end.destroyed) || removals.some(({ pin }) => pin !== null)) {
       const destroyed = this.#destroyPermit();
       if (end) end.destroyed ||= destroyed;
     }

@@ -3447,8 +3447,10 @@ browsers together ended it for everyone. That mode of all remote access, "locked
   five that a crash left behind suspends that browser at the next start.
 - It comes back only by "Let back in" at the machine, with no proof and no tries. The bound of five passwords that wait or are being
   hashed for all browsers together is as before.
-- When the database cannot take the suspension, the permit is destroyed, as for a removal that is not saved. The others go on while the
-  service runs, and after a restart the operator has to let everyone back in.
+- When the database cannot take the suspension, the machine says that it is not saved, and it is repeated each minute. The others are not
+  touched, also not by a restart. At first the permit was destroyed then, as for a removal, and the review found that one browser could
+  so end access for all. The permit protected nothing: a try is stored before its password is checked.
+- A browser that is out keeps its count until it is let back in. The list of "Let back in" says it there too.
 - Settings says at that browser why it is suspended, and the log names it. The page of the browser says that access ended for this
   browser. Nothing else of the pages changed.
 
