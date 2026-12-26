@@ -391,6 +391,14 @@ test("a late answer to an older question never replaces a newer one", async () =
   expect(errors).not.toHaveBeenCalled();
 });
 
+test("a kept question has a name of its own in the history", async () => {
+  const { source, calls } = slow();
+  render(<Host source={source}><HistoryView /></Host>);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.answer({ entries: [entry("h-1", "The question stays open.", { action: "keep" })], next: null }));
+  expect(rows(await list())[0]).toHaveTextContent("Task · Question kept");
+});
+
 test("an older page that fails keeps what is shown and offers both ways on", async () => {
   const user = userEvent.setup();
   const { source, calls } = slow();

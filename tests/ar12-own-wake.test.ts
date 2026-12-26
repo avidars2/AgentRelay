@@ -12,7 +12,7 @@ import { Identity } from "../src/wire.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { joins, meanwhile, openRoutes, sleeps, waits, write } from "./ar12-machines-kit.js";
+import { joins, openRoutes, sleeps, waits, write } from "./ar12-machines-kit.js";
 import { own } from "./ar12-own-kit.js";
 import { marked, open } from "./ar12-own-liar-kit.js";
 import { chat, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
@@ -66,7 +66,7 @@ test("his message from the other computer wakes past both limits so often in an 
   await there.ran(4);
   away.time.advance(roomAt(away)! - away.time.clock());
   assert.equal(wayOf(away, "Iris").way, "on request");
-  await meanwhile([host, away], () => there.runs().length > 4, "the wake");
+  // The clock stands still while the program starts. The use of "Two" ends some seconds later.
   await there.ran(5);
   assert.ok(away.time.clock() < here + hour, "the limits still held");
   assert.notEqual(roomAt(away), null);
@@ -170,11 +170,13 @@ test("a new workspace takes fifteen in an hour, also over a restart of the servi
   for (let n = 1; n <= 10; n++) await woken(`Text ${n}`);
   await f.restart();
   moss = await chat(f, who.identity, listenHello);
-  at = watch(moss);
   line = await open(f, other);
   await line.inTime({ mark: first.mark });
   line.state();
   await line.inTime({ mark: first.mark });
+  // Only now, because the clock went on until here and a wait ends after 45 seconds.
+  at = watch(moss);
+  await settle();
   for (let n = 11; n <= 15; n++) await woken(`Text ${n}`);
   assert.equal(spent(f), 16);
   says(line, "Text 16");
@@ -186,12 +188,12 @@ test("a new workspace takes fifteen in an hour, also over a restart of the servi
   // Also after another start nothing is forgotten.
   await f.restart();
   moss = await chat(f, who.identity, listenHello);
-  at = watch(moss);
   line = await open(f, other);
   await line.inTime({ mark: first.mark });
   line.state({ out: [...go].map(id => ({ id, want: "go" })) });
   await line.inTime({ mark: first.mark });
   await until(() => f.app.messages.waitingFromOwn(f.agent("Moss").id).length === 1, "the text to be open");
+  at = watch(moss);
   await settle(150);
   assert.equal(at.done, false);
   // A higher number counts at once, and so does no limit.

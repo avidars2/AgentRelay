@@ -23,6 +23,9 @@ export function freeze({ tx }: Step, intent: Body<"freeze">): Committed {
       : "Resumed work. Earlier approvals must be given again." };
 }
 
+// A raise answers no question that is open or that an earlier tier asked.
+const stillAsks = " A task that waits for your approval, or needed it when it was sent, still asks.";
+
 export function tier({ tx }: Step, intent: Body<"tier">): Committed {
   checkPolicy(tx, intent.policyVersion);
   if (intent.tier === "C" && !intent.confirmed) {
@@ -32,7 +35,7 @@ export function tier({ tx }: Step, intent: Body<"tier">): Committed {
   }
   const result = command(tx, { op: "tier", session: intent.agentId, tier: intent.tier });
   return { target: intent.agentId, result: policyOf(result),
-    summary: `The agent now works at tier ${intent.tier}. Earlier approvals must be given again.` };
+    summary: `The agent now works at tier ${intent.tier}.${result.raised ? stillAsks : ""} Earlier approvals must be given again.` };
 }
 
 export function route({ tx }: Step, intent: Body<"route">): Committed {
@@ -40,8 +43,8 @@ export function route({ tx }: Step, intent: Body<"route">): Committed {
   const { from, to } = intent;
   const result = command(tx, { op: "route", from, to, tier: intent.tier });
   return { target: `${from}>${to}`, result: policyOf(result),
-    summary: intent.tier ? `The role communication limit from ${from} to ${to} is tier ${intent.tier} now.`
-      : `There is no role communication limit from ${from} to ${to} now.` };
+    summary: (intent.tier ? `The role communication limit from ${from} to ${to} is tier ${intent.tier} now.`
+      : `There is no role communication limit from ${from} to ${to} now.`) + (result.raised ? stillAsks : "") };
 }
 
 // The primary orchestrator directs new tasks and gets a copy of the texts between

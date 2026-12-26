@@ -41,6 +41,9 @@ On macOS and Linux it is the Unix socket `tasks.sock` in the private state
 directory. On Windows it is a named pipe. Before connecting, call
 `endpoint.directory(false)` and `endpoint.channel("client")`. Both throw when
 the place is not private to this user, and then nothing may be sent.
+On Windows both also throw when nothing is there. The error then has the code `ENOENT`, which means that the service is not running. For the
+pipe that comes from a list of all pipes, read after the check has failed. That Windows gives such a list is known by reading.
+A try on Windows did not settle it, because a missing folder gives the same answer. Without the list the error has no code, as before.
 
 When nobody listens, the connection is refused or the file does not exist.
 That means that the service is not running.
