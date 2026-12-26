@@ -368,8 +368,9 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       return "refuse";
     }
     tab.page = given;
-    // There is one place, whatever the owner did with an older connection.
-    for (const other of [...tabs]) if (other !== tab && other.kind === "enrol" && other.accepted) other.end!.cut();
+    // There is one place, whatever the owner did with an older connection. One that is over already
+    // takes it from nobody. The older one's owner can end this one too, so it is asked again.
+    if (!tab.over) for (const other of [...tabs]) if (other !== tab && other.kind === "enrol" && other.accepted) other.end!.cut();
     if (tab.over) {
       closePage(tab);
       return "refuse";
@@ -410,6 +411,11 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       return null;
     }
     const { psk } = meeting, of = meeting;
+    // The owner may have stopped everything in there. Then nobody would end this one.
+    if (stopping) {
+      psk.fill(0);
+      return null;
+    }
     const tab: EnrolTab = {
       kind: "enrol", id, entry, end: null, wire, accepted: false, closing: false, over: false, page: null, speaker: speakerOf(() => tab),
       line: {
@@ -420,7 +426,6 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       },
       timer: undefined, unanswered: 0, answered: 0
     };
-    tabs.add(tab);
     try {
       tab.end = ends.openEnrolment({
         socket: socketOf(wire), extensions: "", psk,
@@ -432,10 +437,9 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
         onEnd: () => forget(tab)
       });
     } catch { /* a shared key that cannot be one, refused below */ } finally { psk.fill(0); }
-    if (!tab.end) {
-      tabs.delete(tab);
-      return null;
-    }
+    // One that is over already stays nowhere.
+    if (!tab.end || tab.over) return null;
+    tabs.add(tab);
     return { message: bytes => tab.end!.receive(bytes), closed: () => tab.end!.closed() };
   }
   function openedBrowser(wire: Wire, id: string, entry: BrowserEntry): Receiver | null {
@@ -457,7 +461,6 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       kind: "browser", id, entry, end: null, wire, line, accepted: false, closing: false, over: false, page: null, speaker: speakerOf(() => tab),
       heard: { count: 0, at: now() }, asked: false, view: null, door: false, timer: undefined, unanswered: 0, answered: 0
     };
-    tabs.add(tab);
     tab.end = ends.open({
       socket: socketOf(wire),
       // The browser's socket ends at the relay, which offers and accepts none.
@@ -475,10 +478,8 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       },
       onEnd: () => forget(tab)
     });
-    if (!tab.end) {
-      tabs.delete(tab);
-      return null;
-    }
+    if (!tab.end || tab.over) return null;
+    tabs.add(tab);
     return {
       message(bytes) {
         const end = tab.end!;

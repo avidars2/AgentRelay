@@ -396,6 +396,108 @@ test("an end that is over before it is there, and one that is never there, leave
   assert.equal(other.time.pending, 0);
 });
 
+test("a finished handshake that comes to nothing takes the place from nobody", async () => {
+  const ways: Record<string, (line: EnrolLine) => boolean> = {
+    "nobody is let in": () => false, "an error": () => { throw Error("SECRET"); },
+    "cut, with a page": line => { line.cut(); return true; },
+    "too much waits, with a page": line => { for (let i = 0; i < 10; i++) line.send("x".repeat(sizes.messageBytes)); return true; }
+  };
+  for (const [name, enrolling] of Object.entries(ways)) {
+    const it: ReturnType<typeof double> = double({ enrolling: line => it.lines.length === 1 || enrolling(line) ? it.page : null }), rig = rigWith(it);
+    const holder = rig.enter(phone), next = rig.enter(phone);
+    assert.deepEqual([it.asked.length, next.admitted, next.over, holder.over], [2, false, true, false], name);
+    // It still has its place and is heard.
+    holder.say("a text");
+    assert.deepEqual([it.heard, holder.over], [["a text"], false], name);
+    assert.ok(it.psks.every(wiped), name);
+    // One that comes in and stays takes it.
+    it.lines.length = 0;
+    assert.deepEqual([rig.enter(phone).admitted, holder.over], [true, true], name);
+  }
+});
+
+test("a stop inside meet() leaves no connection behind, also while another one holds the stop up", async () => {
+  const psks = [made("one"), made("two")], asked: string[] = [];
+  let met = 0, rig!: Rig, stopped: Promise<void> | undefined;
+  const it = double({ meet() {
+    const psk = psks[met]!;
+    if (met++) stopped = rig.remote.stop();
+    return { psk, enrolling: () => { asked.push("asked"); return it.page; } };
+  } });
+  rig = rigWith(it, { held: false });
+  // A browser that reports nothing and whose window is full.
+  const slow = rig.enter(people[0]);
+  rig.owners[0]!.line.send("x".repeat(sizes.messageBytes));
+  const first = rig.open(phone);
+  first.gone();
+  rig.link.news();
+  const none = rig.open(phone);
+  none.first();
+  assert.deepEqual([met, none.over, none.admitted, slow.over, asked, psks.every(wiped)], [2, true, false, false, [], true]);
+  assert.ok(!rig.link.news().some(item => item.startsWith("data 3") || item.startsWith("admit")));
+  // The browser takes what waits and goes. Nothing of the new one keeps the stop for its two seconds.
+  for (let i = 0; i < 20 && !slow.over; i++) slow.report();
+  assert.equal(slow.over, true);
+  await turn();
+  rig.link.closed(1000);
+  await stopped;
+  assert.equal(rig.time.pending, 0);
+});
+
+test("a connection that is over before it began is in nobody's way when the line breaks at that moment", async () => {
+  for (const kind of ["link", "browser"] as const) for (const act of ["list", "stop"] as const) {
+    let late = false;
+    const broke: unknown[] = [];
+    const time = twoClocks(), it = double(), rig = rigWith(it, { options: { clocks: time.clocks, timers: {
+      set(run, ms) {
+        if (late && ms > handshakeMs) {
+          late = false;
+          time.sleep(ms, ms);
+          run();
+          // It has fired.
+          return 0;
+        }
+        return time.timers.set(run, ms);
+      },
+      clear: time.timers.clear
+    } } });
+    rig.enter(people[1]);
+    // Its owner changes the list or stops everything when it hears of the end.
+    rig.owners[0]!.page.closed = () => {
+      try { if (act === "list") rig.remote.knocks([known[1]!]); else rig.remote.stop().catch(error => broke.push(error)); } catch (error) { broke.push(error); }
+    };
+    rig.link.hears.item = item => { if (item.kind === "close") rig.link.closed(); };
+    late = true;
+    rig.open(kind === "link" ? phone : people[0]!);
+    await turn();
+    assert.deepEqual([late, broke], [false, []], `${kind} ${act}`);
+    // Nothing is left that a stop would wait for.
+    let ended = false;
+    void rig.remote.stop().then(() => { ended = true; });
+    await turn();
+    assert.deepEqual([ended, time.pending], [true, 0], `${kind} ${act}`);
+  }
+});
+
+test("the memory of used keys outlives a lost link to the relay", () => {
+  for (const kind of ["browser", "link"] as const) {
+    const used: ReturnType<typeof newEphemeral>[] = [];
+    let again = false;
+    const rig = rigWith(double(), { seams: { ephemeral: () => { if (!again) used.push(newEphemeral()); return again ? used[0]! : used.at(-1)!; } } });
+    assert.ok(rig.enter(kind === "browser" ? people[0] : phone).admitted);
+    rig.link.closed();
+    rig.time.pass(2 * second);
+    rig.accept();
+    // Another key is no trouble on the new link.
+    assert.ok(rig.enter(people[1]).admitted);
+    assert.deepEqual([used.length, rig.remote.state], [2, "connected"]);
+    again = true;
+    const page = rig.open(people[0]);
+    page.first();
+    assert.deepEqual([page.admitted, rig.remote.state, rig.link.at.isCut], [false, "broken", true], kind);
+  }
+});
+
 test("an enrolment has beats every 20 seconds, and two without an answer end it", () => {
   const it = double(), rig = rigWith(it), page = rig.enter(phone);
   page.say("a text");

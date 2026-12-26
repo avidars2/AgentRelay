@@ -527,7 +527,10 @@ Only the service's fresh key stops a replayed handshake. If it repeated its ephe
 key, a relay could replay messages 1 and 3 of an old connection, and both transport keys
 would return. So the service remembers digests of its last 4,096 ephemeral public
 keys, those of channels and of enrolments together, and ends remote access with an error if one
-comes again. An open enrolment ends with it. Remote access stays off until the program starts anew.
+comes again. An open enrolment ends with it. The memory outlives a lost connection to the relay, so a
+key from before is noticed after it too. Remote access stays off until the program starts anew. That also
+has to hold when it is turned off and on, and then the service makes a new link object. Keeping it so
+over those is part of step 7c, which joins the parts.
 A relay can send a recorded message 1 again as often as the
 [limits](#what-the-service-allows-a-relay) allow, and each one makes the service remember a new key. So
 it can push old digests out. That matters only if the generator of the computer repeats itself.
@@ -902,7 +905,7 @@ costs it no more than this:
 | Handshakes that are not finished, for one digest | 4 | The new `open` is answered with `close` |
 | `open` for one digest | 8 at once, one more each second. A new link begins with 8 | The same |
 | `open` that names an unknown digest, or a link that is not open yet or not any more, or is refused by the two rows above | 200 in 10 seconds | The link ends |
-| `data` and `closed` for a browser that has ended | 89,120 in 10 seconds, twice what an honest relay can bring about | The link ends |
+| `data` and `closed` for a browser that has ended | 89,120 in 10 seconds, more than an honest relay can bring about | The link ends |
 | A number that does not follow the last one, or one that was never told | none | The link ends |
 | One message of the relay | 33,818 bytes, in at most 64 fragments | The link ends |
 | Bytes of `data` that wait in the socket | 262,144. Beyond that nothing is sealed | The browsers' messages wait in front of the seal |
@@ -912,7 +915,7 @@ costs it no more than this:
 | Bytes that wait for one browser's page, and for all together | 2 MiB, and 64 MiB | That page is told `slow`. For all together, the page with most is cut |
 | A goodbye behind a full window | 10,000 ms | The page is cut |
 | Goodbyes to the browsers of digests that are gone, before the new list leaves | 2,000 ms | They are cut, and the list leaves |
-| Enrolments that have finished the handshake | 1 | The older one is closed, and then the new one is admitted |
+| Enrolments that have finished the handshake | 1 | When the new one is accepted and still there, the older one is closed, and then the new one is admitted. Otherwise the older one stays |
 
 Each waiting message counts 128 bytes more than its length. While a digest is on its way out, an `open` for
 it is refused at once, before the relay has the new list. The service sends a list only when it differs
@@ -922,7 +925,7 @@ An enrolment has the bounds of every digest: 4 handshakes that are not finished,
 more each second. An unfinished one takes no place from anybody. The list names one enrolment at most. When
 one ends, its digest stays in the list until its last message is out, or for 2,000 ms. A new link opens only
 then, and until then its knock is unknown. The new list can also have to wait for the goodbye of a browser that
-was removed shortly before, so together it can take almost 4,000 ms. Its end is not a `bye`: a page that is too slow, or that is gone
+is removed meanwhile, so together it can take up to 4,000 ms. Its end is not a `bye`: a page that is too slow, or that is gone
 from the list, is cut without a word. Nothing in the shipped program makes a link yet.
 
 When the service ends a browser, what that browser had sent already still comes. The relay lets a browser
@@ -930,7 +933,7 @@ send 120 messages at once, so a low bound would let one enrolled browser end the
 The bound is therefore twice the worst that 8 browsers can do through a relay that keeps to its own limits.
 Each has 26 connections in 10 seconds with 120 messages at once, and 60 a second in its 4 places. The 200
 refused `open` add two messages each. The design had 1,000 here, which 9 connections of one browser passed
-in about a second.
+in about a second. An open enrolment is a ninth digest, and with it the bound is about 1.8 times the worst.
 
 The relay of this project sends no WebSocket pings to the service, only `beat`. A proxy in between may send some.
 Pings that arrive together count together, also when their answers are read. On a slow line an answer waits behind
