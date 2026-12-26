@@ -200,7 +200,7 @@ far as its tier allows, and to answer questions of others.
   joined on this computer. *Decided by the owner, 26 December 2026* ([#196](https://github.com/avidars2/AgentRelay/issues/196)). Until then only the primary one did, because two chats that
   direct could ask for opposite things. The service enforces no order between them. The role prompts say that the primary one comes first. A chat on a computer marked as the operator's own
   ([#64](https://github.com/avidars2/AgentRelay/issues/64)) counts by the same rule, with the role and the working session that it has here,
-  and never by the mark alone. The page and the service give no such chat the primary place yet, so it directs as a supporting one. Only the task console, while the service is stopped, does not check that. Its messages are read like
+  and never by the mark alone. The page and the service give no such chat the primary place yet, so none of them directs here. A supporting one from there does not, because no operator started its working session here. Only the task console, while the service is stopped, does not check that. Its messages are read like
   those of a local chat, and what the operator writes there is read as his. A message from any other paired machine stays data only:
   the service tells the chat to show it to the operator and wait, whatever the role prompt says.
 - **Several orchestrators.** The owner chose this over an enforced tree, because it leaves the most freedom in how agents are set

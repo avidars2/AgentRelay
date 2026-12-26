@@ -66,7 +66,7 @@ test("the panel shows each role prompt in full, and what one can and cannot do",
   expect(said).toHaveTextContent("It gives no permission. For a request of an orchestrator the lowest of three holds: its tier, the tier of the chat that reads it, and the role communication limit between them. Spending and uploads always need you, at every tier. The service names the limit with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.");
   expect(said).toHaveTextContent("For one from a chat on another computer that is not marked as your own, or from a chat whose working session ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.");
   expect(said).toHaveTextContent("It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its model.");
-  expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages every orchestrator directs work, a supporting one too. No order between them is enforced.");
+  expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages every orchestrator on this computer directs work, a supporting one too, and no order between them is enforced. A supporting one on another computer does not direct work here.");
   expect(said).toHaveTextContent("A message stays what another chat wrote.");
   expect(said).toHaveTextContent("The client of each chat still asks about edits and commands as you set it there.");
   expect(said).toHaveTextContent("from the computer where it joined");
@@ -673,4 +673,35 @@ test("while a dialog is open, its role is marked as not saved only when somethin
   expect(builder.getByText("Not saved yet")).toBeInTheDocument();
   await user.click(dialog().getByRole("radio", { name: /^Once in/ }));
   expect(builder.queryByText("Not saved yet")).toBeNull();
+});
+
+const goesOn = "Iris goes on directing work in messages until it is paused, revoked, given another role or its working session ends.";
+async function menu(user: ReturnType<typeof userEvent.setup>, agent: string, item: string) {
+  await user.click(within(screen.getByRole("region", { name: "Delegation hierarchy" })).getByRole("button", { name: `Actions for ${agent}` }));
+  await user.click(screen.getByRole("menuitem", { name: item }));
+  await screen.findByRole("dialog");
+}
+
+test("the dialogs that take the primary place from an orchestrator say that it goes on directing", async () => {
+  const { user, elsewhere } = await show();
+  await elsewhere(view => ({ kind: "role", agentId: "sable", role: "orchestrator", primary: false, policyVersion: view.policyVersion }));
+  const changes = () => dialog().getByRole("region", { name: "What changes" });
+  await menu(user, "Sable", "Make primary orchestrator");
+  expect(changes()).toHaveTextContent(`Iris stops being primary orchestrator and becomes supporting. ${goesOn}`);
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  await menu(user, "Iris", "Replace Iris");
+  await user.selectOptions(dialog().getByLabelText(/^Replacement/), "sable");
+  expect(changes()).toHaveTextContent(`Iris stops being primary and becomes supporting. ${goesOn}`);
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  // A paused one directs nothing already.
+  await elsewhere(view => ({ kind: "pause", agentId: "iris", paused: true, policyVersion: view.policyVersion }));
+  await menu(user, "Sable", "Make primary orchestrator");
+  expect(changes()).toHaveTextContent("Iris stops being primary orchestrator and becomes supporting.");
+  expect(changes()).not.toHaveTextContent("goes on directing");
+});
+
+test("it says nothing about directing for another role", async () => {
+  const { user } = await show();
+  await menu(user, "Sable", "Make primary builder");
+  expect(dialog().getByRole("region", { name: "What changes" })).not.toHaveTextContent("goes on directing");
 });

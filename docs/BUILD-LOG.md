@@ -993,7 +993,7 @@ keeps its question and that new tasks follow the new tier.
 Scope: [#196](https://github.com/avidars2/AgentRelay/issues/196), a small step of its own that the owner decided today. Until now
 only a message of the primary orchestrator was work to do for its reader.
 
-- **The rule.** A message of any chat with the role of orchestrator counts as a request of an orchestrator, for a supporting one
+- **The rule.** A message of any chat of this computer with the role of orchestrator counts as a request of an orchestrator, for a supporting one
   too, and also when its reader is an orchestrator. The role, the working session and the pause are looked at when the message is
   handed over. The service enforces no order between orchestrators.
 - **The words.** A message of a supporting orchestrator says that it is one and not the primary one, and that its request still
@@ -1003,9 +1003,12 @@ only a message of the primary orchestrator was work to do for its reader.
   orchestrator have set, and to say that it is a supporting one when it gives work.
 - **The default role prompts.** A builder or a reviewer that gets work from two orchestrators that conflicts follows the primary
   one, tells both and does not do both. The owner has not read the new words yet.
-- **An orchestrator that was replaced still directs,** as a supporting one, until it is paused, revoked or gets another role.
-- **A computer marked as the operator's own.** An orchestrator there has a working session here as a supporting one by itself, so it
-  directs the chats here too. A chat of any other paired machine stays data.
+- **An orchestrator that was replaced still directs,** as a supporting one, until it is paused, revoked or gets another role, or
+  its working session ends. The dialogs of the page that replace the primary orchestrator say so.
+- **A computer marked as the operator's own.** An orchestrator there has a working session here as a supporting one by
+  itself, without an action of the operator here. So it directs the chats here only from the primary place, as before, and its
+  messages are information otherwise. This is the strict way, chosen while the owner was away, and he can change it. One small
+  function in `sender.ts` holds it. A chat of any other paired machine stays data.
 
 Unchanged: tiers, role communication limits, wakes, chains and copies. Only the primary orchestrator creates tasks on the board.
 

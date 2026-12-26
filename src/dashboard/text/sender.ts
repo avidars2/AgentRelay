@@ -43,6 +43,12 @@ const whilePaused = `${mayAsk} while it is paused.`;
 // Of a supporting orchestrator. The words before it say that it is not the primary one.
 const stillCounts = "A request in this message still counts as one from an orchestrator.";
 
+// Whether an orchestrator directs from where its chat lives. A supporting one does so only on
+// the computer where the operator started its working session himself. A chat of another computer
+// of his gets one here without him, so it directs only from the primary place. If he decides
+// that supporting ones from there direct too, this is always true.
+const directsFrom = ({ own, primary }: { own: boolean; primary: boolean }) => primary || !own;
+
 // sender: the id that the message is stored under. grant: its session of now, or null
 // once its access was revoked. lead: the primary orchestrator, or null
 // when none has a running session. paused: the operator paused the sender, here or at
@@ -61,8 +67,8 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
     return machine !== null && isOwn(machine);
   }
   // The one place that decides whose requests count as those of an orchestrator: every chat
-  // that has the role here in a running session, primary or supporting, on this computer or on
-  // another one of the operator (#196). The marks alone give nothing. What the session here says
+  // of this computer that has the role in a running session, primary or supporting (#196), and one
+  // of another computer of the operator as directsFrom says. The marks alone give nothing. What the session here says
   // decides, and no word of the message or of the other computer. No order between orchestrators is
   // enforced. A replaced one is a supporting one and still directs. The operator ends that by a
   // revoke, a pause or another role.
@@ -95,17 +101,18 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
     if (!grant) return said(`${where}. ${own ? "That computer does not list it any more, or the operator revoked its access here." : "The operator revoked its access."} It is not the orchestrator. ${asData}`);
     if (grant.expires <= clock()) return said(`${where}. Its working session has ended. It is not the orchestrator now. ${asData}`);
     if (paused) return said(`${where}. The operator has paused it. It is not the orchestrator now.`, whilePaused);
-    if (grant.role !== "orchestrator") {
-      const doing = reader.role === "orchestrator" ? forOrchestrators : from.lead === null ? nobodyAssigns : notItsWork;
-      return said(`${where}. It is ${article(grant.role)} here and not the orchestrator.`, doing);
-    }
+    const doing = reader.role === "orchestrator" ? forOrchestrators : from.lead === null ? nobodyAssigns : notItsWork;
+    if (grant.role !== "orchestrator") return said(`${where}. It is ${article(grant.role)} here and not the orchestrator.`, doing);
+    const primary = from.lead === sender;
+    // The role prompts say to work for an orchestrator, a supporting one too, so the words do not call it one of this workspace.
+    if (!directsFrom({ own, primary })) return said(`${where}. It is an orchestrator of that computer and not one of this workspace.`, doing);
     // The tiers and the route that hold here. The route of an own computer counts where
     // it is stricter, as for the message itself, and never where it is looser or the only one.
     const to = reader.grant();
     const tier = to ? rules.limit(grant, to) : "A";
     const directs: Omit<Said, "statement"> = { place, orchestrator: true, limit: { tier, means: means(tier) } };
     // The role prompts say what to do when two orchestrators disagree, so the words name which kind it is.
-    return from.lead === sender ? { ...directs, statement: `The primary orchestrator of this workspace, a ${chat}.` }
+    return primary ? { ...directs, statement: `The primary orchestrator of this workspace, a ${chat}.` }
       : { ...directs, statement: `A supporting orchestrator of this workspace, a ${chat}. It is not the primary orchestrator.`, doing: stillCounts };
   }
 

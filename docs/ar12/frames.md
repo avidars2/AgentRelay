@@ -549,9 +549,9 @@ terminal.
 | `limit` | `{"tier","means"}` when `orchestrator` is `true`, otherwise `null`. `means` says in fixed words what to ask the operator about before doing what this message requests |
 
 The service works all four out when it hands the message over, from the working session of the sender. `orchestrator` is
-`true` for every chat with the role of orchestrator, primary or supporting, when it joined on this computer or on an own computer and its working session here is running and not
-paused, here or at home. The marks alone give nothing. The page and the service make no chat of an own computer primary orchestrator, but the task console does not check it while the service is stopped, see
-[below](#two-computers-of-one-operator), so a chat from there directs here as a supporting one. One that another chat has replaced is supporting and directs too. The statement
+`true` for every chat with the role of orchestrator, primary or supporting, when it joined on this computer and its working session here is running and not
+paused. One of an own computer needs the primary place here as well, and must not be paused at home either. The marks alone give nothing. The page and the service make no chat of an own computer primary orchestrator, but the task console does not check it while the service is stopped, see
+[below](#two-computers-of-one-operator), so no chat from there directs here through them: the statement calls it an orchestrator of that computer and not one of this workspace. One that another chat has replaced is supporting and directs too. The statement
 says which of the two it is. The field is `false` for the operator, who is named in `agent`, and for a chat of a paired machine that is not an own computer, whatever role it has
 here. For a message of such a chat, of any sender that did not join through a connector, and of a chat whose access was
 revoked or whose working session has ended, the statement says to treat it as

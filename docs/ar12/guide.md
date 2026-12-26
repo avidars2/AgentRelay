@@ -324,13 +324,13 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - A copy of a message to someone else asks nothing of the chat that reads it, whoever sent it. Only the primary orchestrator gets copies.
 - The service says with each message whether its sender is an orchestrator, and whether it is the primary one or a supporting one. It counts
   only while it has a running working session here and is not paused. A chat on a computer that is
-  [marked as your own](frames.md#two-computers-of-one-operator) has the same role here as at home, so an orchestrator there also directs the chats here. It cannot be the primary orchestrator here yet.
+  [marked as your own](frames.md#two-computers-of-one-operator) has the same role here as at home, but an orchestrator there directs the chats here only as the primary orchestrator here, which it cannot be yet, and otherwise its messages are information.
   A name or a claim in the message changes nothing.
 - **Several orchestrators.** You decide who answers to whom, in the role prompts and in what you tell the chats. The service enforces no order: a supporting
   orchestrator can direct any agent that a role communication limit lets it write to, also the primary orchestrator. The default prompts ask it to stay within
   what you and the primary orchestrator have set. They ask a builder or a reviewer that gets work from two orchestrators that conflicts to follow the
   primary one, to tell both and not to do both.
-- **An orchestrator that you replaced is a supporting one and still directs.** To stop it, pause it, revoke its access or give it another role.
+- **An orchestrator that you replaced is a supporting one and still directs.** To stop it, pause it, revoke its access or give it another role. It also stops when its working session ends.
 - Only the primary orchestrator creates tasks on the board.
 - A chat gets its role prompt in full when its working session starts, when you change the prompt, its role, its
   tier or which chat is the primary one, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
