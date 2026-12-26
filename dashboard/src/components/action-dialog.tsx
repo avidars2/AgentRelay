@@ -150,7 +150,7 @@ function Form(props: Props & { close: () => void }) {
           onChange={event => setNote(event.target.value)} /></Field>}
       {props.acknowledge && <label className="check"><input type="checkbox" checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} />{props.acknowledge}</label>}
-      {isOnlyDown(seen, props.kind) && <p className="text-muted">From a remote browser this can only be turned down.</p>}
+      {isOnlyDown(seen, props.kind) && !isAtMachine(gate) && <p className="text-muted">From a remote browser this can only be turned down.</p>}
       {/* In words, because a touch screen shows no title of a button. */}
       {view.remote && !locked && !gate.available && <p role="status" className="callout" data-tone="warn">{gate.reason}</p>}
       {proof && !locked && <p role="status" className="needs-proof">{proofText(proof)}</p>}
