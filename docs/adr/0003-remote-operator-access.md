@@ -185,6 +185,9 @@ machine.
   deploying removes every remote browser. "Start over" from damaged data also removes the
   password. When the machine cannot confirm that a
   revoke or a sign-out reached the disk, it says "not saved".
+- **As built.** When the machine can neither confirm that a removal reached the disk nor delete the key
+  of that browser, "On" and "Let back in" open nothing until one of the two is done. Otherwise a power cut could
+  let the removed browser in again.
 - **Confirmed by the owner, 26 December 2026.** After a changed page address or relay
   address, remote access is revoked and no longer only off. The operator then uses "Let back
   in" at the machine where he would have switched it on. A security review found that an

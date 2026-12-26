@@ -11,10 +11,11 @@ export type RemoteAddresses = {
   way: "attached" | "alone" | "apart";
 };
 // Why nothing was done. "changed": something else happened meanwhile, so look again. "database"
-// and "permit" can mean that access has ended already and only the rest failed.
+// and "permit" can mean that access has ended already and only the rest failed. "removal": access stays closed,
+// because a removed browser could be back after a power cut.
 export type RemoteWhy =
   | "stopped" | "not_now" | "not_set_up" | "changed" | "no_store" | "store_locked" | "damaged" | "no_pin" | "altered"
-  | "database" | "permit" | "address" | "relay" | "revoked" | "refused" | "no_password" | "busy"
+  | "database" | "permit" | "removal" | "address" | "relay" | "revoked" | "refused" | "no_password" | "busy"
   | "full" | "known" | "name" | "name_taken" | "weak" | "fingerprint" | "not_connected";
 export type WeakPassword = "short" | "long" | "common" | "pattern" | "address";
 

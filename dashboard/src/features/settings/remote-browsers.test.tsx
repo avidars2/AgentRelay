@@ -304,6 +304,19 @@ test("Revoke all ends what is still opening access", async () => {
   await show();
 });
 
+test("a return that waits for a removal says why access stays closed and what to do", async () => {
+  for (const [situation, open, press] of [["Set up and off", "Turn on", "Turn on"], ["Revoked", "Let back in", "Turn on without a browser"]] as const) {
+    const { user } = await show(situation, (wanted, double) => wanted ? says({ ok: false, why: "removal" })(wanted, double) : null);
+    await user.click(button(open));
+    if (situation === "Revoked") await user.click(nobody());
+    await user.click(button(press, dialog()));
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent("A removal is not finished, so access stays closed. It is not saved for sure, and the credential store still has the key of that browser. A restart or a power cut could let it in again. The store may be locked, or a question of the system is still open. See to that, then try again.");
+    cleanup();
+    source.close();
+  }
+  await show();
+});
+
 test("a revoke that is not saved says so, and one without an answer is unknown", async () => {
   let answer: ReturnType<typeof says> = says({ ok: true, saved: false } as RemoteAnswer);
   const { user } = await show(undefined, (wanted, double) => wanted ? answer(wanted, double) : null);

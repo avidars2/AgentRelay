@@ -3468,11 +3468,15 @@ The review of the step above found an older fault. Where the folder of the servi
 not saved for sure. When the operator then opened access again, the repeat a minute later destroyed the new permit, and nothing said so.
 The next restart ended access for everyone.
 
-Now a removal takes only the permit that was there before it. Once "On" or "Let back in" has written a new one, the repeat leaves it. The
-removal goes on being repeated, and it is told as not saved until its key is gone from the credential store or the folder was synced. A removal
-after that closes as before.
+Now "On" and "Let back in" first finish such a removal: they write it again and ask the credential store again to delete the key of that
+browser. When the folder is synced or the key is gone, the removal holds, and its repeat leaves the new permit alone. When neither
+worked, they write no permit, access stays closed, and the page says why and what to do. The same goes for what an earlier run left, because
+a new run cannot know whether its removals were synced. A removal after the return closes as before.
 
-What it costs: when the store cannot delete the key either, and the power fails before the folder was synced, that browser can be back. Before, the
-missing permit prevented that a minute after the return. The machine says "A power cut could undo it" as long as that is so.
+What it costs: where the folder can never be synced and the store never deletes that key, access cannot be opened again. Where only
+the folder fails, nothing is refused.
+
+One limit stays. When access was off before the removal, neither the disk nor the store took it, and the power then fails, nothing is left that knows of it. That
+browser is in the list again, and the next "On" lets it in. Until the cut the machine says that the removal is not saved.
 
 Next permitted step: the security review.

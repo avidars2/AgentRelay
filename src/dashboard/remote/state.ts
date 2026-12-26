@@ -39,6 +39,9 @@ export type Why =
   // The row of a browser is not the one that was enrolled. It has to be added again.
   | "altered"
   | "database" | "permit"
+  // A removal is not sure to last, and the store has not deleted the pin of that browser. A power cut could
+  // bring the browser back, so nothing writes a permit until one of the two is settled.
+  | "removal"
   // The page's address is none that a passkey can belong to.
   | "address"
   // The relay's address has no TLS, no hostname or something after it, or the way is none.
@@ -212,12 +215,17 @@ export class RemoteState {
     this.#unsound = !sound;
     this.#foreign = !whole;
     this.#stored.self.leftovers = this.#stored.self.leftovers.filter(this.#names.ours);
+    const owed = this.#stored.self.leftovers.filter(name => kindOf(name) === "browser");
     // Those browsers have to be added again. This is written once the operator has answered.
     for (const id of dropped) this.#note(this.#stored, this.#names.pin(id));
     this.guard = new Guard(() => ({ mode: this.mode, epoch: this.epoch, state: id => this.#find(id)?.state }), () => this.#report("watcher_failed"));
     // An earlier run may have ended before it could sync its last commit. A power cut could still
     // undo what was read here.
-    if (sound && this.epoch) this.#lastsAlone();
+    if (sound && this.epoch && !this.#lastsAlone()) {
+      // Neither is a removal of that run whose pin is still there sure to last. Nobody knows here whether it was
+      // synced then, so it counts as one that was not.
+      for (const pin of owed) this.#unsavedRemovals.set(pin.split(".").at(-1)!, { pin, gone: false, closes: false });
+    }
   }
 
   get mode() { return this.#stored.self.mode; }
@@ -356,11 +364,15 @@ export class RemoteState {
     if (this.#unsound || this.#foreign) return no("damaged");
     if (!this.#ready) return no("not_set_up");
     if (this.mode !== "off") return no("not_now");
+    if (!this.#secrets.available()) return no("no_store");
     const ticket = this.guard.ticket();
+    const unfinished = await this.#finishRemovals(ticket);
+    if (unfinished) return unfinished;
     const loaded = await this.#load(ticket);
     if ("ok" in loaded) return loaded;
     // Others may have had a turn since the last look in there.
     if (!ticket.holds()) return no("changed");
+    if (this.#unfinished) return no("removal");
     const next = structuredClone(this.#stored);
     next.self.mode = "on";
     if (!this.#save(next)) return no("database");
@@ -541,9 +553,22 @@ export class RemoteState {
     return { key: key.secret, room: room.secret, pass: pass.secret };
   }
 
-  // The operator opened access, and the database has every removal by now, in the same write. Where the folder
-  // cannot be synced a removal stays noted, and its repeat would take the new permit without a word. It goes on
-  // being told as not saved until its pin is gone or the folder was synced.
+  // A removal that a power cut could undo, of a browser whose pin is still there. A permit written now would let
+  // that browser in again. One that is only out after five wrong passwords is none: its pin has to stay.
+  get #unfinished() { return [...this.#unsavedRemovals.values()].some(({ pin, gone }) => pin !== null && !gone); }
+
+  // Before a return writes a permit: those removals once more, in the database and in the store. Either is enough.
+  // One can come during a later wait, so the return looks again in the turn in which it writes.
+  async #finishRemovals(ticket: Ticket): Promise<Failed | null> {
+    if (!this.#unfinished) return null;
+    this.#save(this.#stored);
+    await Promise.all([...this.#unsavedRemovals.values()].map(({ pin, gone }) => pin !== null && !gone && this.#discard(pin)));
+    if (!ticket.holds()) return no("changed");
+    return this.#unfinished ? no("removal") : null;
+  }
+
+  // The operator opened access. Each removal is in the database by now, in the same write, and its pin is gone or
+  // the folder was synced. Without the sync it stays noted, and its repeat would take the new permit without a word.
   #returned() {
     for (const item of this.#unsavedRemovals.values()) item.closes = false;
   }
@@ -752,6 +777,8 @@ export class RemoteState {
     for (const id of ids) if (this.#find(id)?.state !== "suspended") return no("not_now", id);
     if (!this.#secrets.available()) return no("no_store");
     const ticket = this.guard.ticket(ids);
+    const unfinished = await this.#finishRemovals(ticket);
+    if (unfinished) return unfinished;
     const pins = new Map<string, string>();
     for (const id of ids) {
       const pin = await this.#pinOf(id, ticket);
@@ -774,6 +801,7 @@ export class RemoteState {
       const written = await this.#secrets.write(name, access);
       if (!ticket.holds()) return no("changed");
       if (!written) return no("store_locked");
+      if (this.#unfinished) return no("removal");
       const back = structuredClone(this.#stored);
       Object.assign(back.self, { mode: "on", epoch });
       this.#drop(back, [name]);
@@ -1360,6 +1388,11 @@ export class RemoteState {
   // takes effect, so this can never undo one.
   async #repeat(): Promise<void> {
     const end = this.#end, removals = [...this.#unsavedRemovals.values()];
+    // Those of an earlier run beside a damaged row. A write or a deletion would answer it for the operator.
+    if (this.#foreign && !this.#unsound && !end) {
+      if (this.#unsynced) this.#lasts();
+      return;
+    }
     // The permit first, here too. Not for one that is only out after five wrong passwords.
     if ((end && !end.destroyed) || removals.some(({ closes }) => closes)) {
       const destroyed = this.#destroyPermit();
