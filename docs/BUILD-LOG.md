@@ -2803,6 +2803,30 @@ the storage, the passkey and the relay are doubles. The service's end of the cha
 
 Next permitted step: the merge into `epic/ar11`, then 6c with the screens.
 
+## 2026-12-26 · AR11.5: the minutes after a proof
+
+Scope: the slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50) for the time in which one
+proof covers other actions in the same browser. The page side is `shared/cover.ts`. The sign-in part of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) feeds it with the frames of the channel, and until then the
+preview has a double.
+
+- The dialog says before the tap whether a touch will be asked for, and for how many minutes it would count. What is never
+  covered asks for its own touch and says why.
+- The page takes the end of the time from the service and never from its own clock. Nothing is shown as covered before the
+  service has said so. When the time ends while a dialog is open, the dialog says so and waits for a new request.
+- The time left and "End now" stand above every page while the time runs, also when only another tab can use it. An end
+  counts only when the service names no time any more. Until then it is shown as not confirmed and is asked for again. The
+  time left is rounded down.
+- A reload ends the time for every tab of the browser. The value goes to other tabs only when it arrives. No tab can ask
+  for it.
+- "End the time when I leave this page" is off at first and is kept in the browser. A stored choice that cannot be read
+  counts as on.
+- The source of a remote page now lets the frame `window` in, with exactly the fields of the channel, and `end_window` out
+  after the first view. Every other new kind still ends the connection.
+- A covered action goes out beside `submit()`, with the same size, time limits and doubt. The source takes its outcome out
+  by its name, because the account ends the connection at an outcome that it did not ask for.
+- What the dialog says about the touch stands below the part that scrolls, so it is in sight on a phone.
+
 ## 2026-12-26 · AR11.4 step 6d: the touch in the dialogs of a remote page
 
 Scope: today's dialog asks for a real proof on the page of a relay, for [issue #49](https://github.com/avidars2/AgentRelay/issues/49).
@@ -2825,7 +2849,13 @@ sealed channel, because the new test did. The test was changed and the rule stay
 
 Not run: a prompt of a real browser, a password manager, Safari, a phone, and the assembled program.
 
-Next permitted step: the review of this step.
+The review found nothing that must change. Two tests are added: a retry that never left keeps the doubt about the first
+attempt, and a locked page keeps no view in its store. With step 6b and the minutes after a proof merged in, the id of the
+browser comes from its record, and the password field is there only while no earlier proof covers the action. Six more
+planted faults were each caught. Both typechecks pass, 2,374 of 2,374 root tests, 1,460 of 1,460 unit tests of the dashboard
+and 130 of 130 browser checks of the small run.
+
+Next permitted step: the merge into `epic/ar11`, then 6c with the screens.
 
 ## 2026-12-26 · AR11.4 step 6c: the screens of the remote page
 

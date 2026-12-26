@@ -882,6 +882,37 @@ test("two attempts at once, one with a proof, are both in doubt until the servic
   }
 });
 
+test("a retry that never left does not end the doubt about the first attempt", async () => {
+  for (const end of ["late", "broken"] as const) {
+    const k = kit({ method: "password" }), first = watch((await k.ready()).use.touch(right));
+    k.broken();
+    await turn();
+    expect(first.is?.status).toBe("unknown");
+    k.next(2);
+    k.hello();
+    const { use } = await k.ready();
+    k.line.held = true;
+    const unsent = watch(use.touch(right));
+    if (end === "late") k.pass(accountTiming.answerMs);
+    else k.broken();
+    await turn();
+    expect(unsent.is?.status).toBe("untouched");
+    k.next(3);
+    k.hello();
+    const third = watch((await k.ready()).use.touch(right));
+    k.say(refused());
+    await turn();
+    expect(third.is).toEqual(uncertain);
+  }
+  // The same when the source began an attempt beside it, which marks the action.
+  const k = kit({ method: "password" }), { use } = await k.ready();
+  k.line.held = true;
+  void use.touch(right);
+  for (const attempt of k.account.listener.attempts!.values()) attempt.marked = true;
+  k.pass(accountTiming.answerMs);
+  expect(k.account.listener.attempts!.size).toBe(1);
+});
+
 test("a proof that never left puts nothing in doubt, and an answer that comes too late takes nothing out", async () => {
   const k = kit({ method: "password" }), { use } = await k.ready();
   k.line.held = true;

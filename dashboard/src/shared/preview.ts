@@ -25,6 +25,9 @@ export interface PreviewSource extends WorkspaceSource {
   // Shown as a remote browser gets it, in one of its two views. Absent when a source cannot.
   readonly remote?: "full" | "stricter" | null;
   setRemote?(next: "full" | "stricter" | null): void;
+  // The time of a proof runs out, and the page of the remote browser is loaded again.
+  endProofTime?(): void;
+  loadAgain?(): void;
 }
 
 export function isPreview(source: WorkspaceSource): source is PreviewSource {

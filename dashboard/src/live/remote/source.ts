@@ -5,7 +5,7 @@
 import type {
   Connection, DenialCode, HistoryPage, HistoryQuery, Intent, Outcome, WorkspaceSource, WorkspaceView
 } from "../../contracts.js";
-import { ageMs, beforeFirstView, earlyTexts, handshakeMs, largeAgeMs, sizes, subprotocols, type byeReasons } from "../contracts/channel.js";
+import { ageMs, beforeFirstView, earlyTexts, handshakeMs, largeAgeMs, sizes, subprotocols, type byeReasons, type CoveredFrame, type EndWindowFrame, type WindowFrame } from "../contracts/channel.js";
 import type { Clocks, Ending, Timers } from "../contracts/ends.js";
 import { limits, protocolVersion, type ClientFrame, type ReplyFrame, type RequestFrame, type ServerFrame } from "../contracts/wire.js";
 import { openBrowserEnd, type BrowserEnd, type Said } from "./channel.js";
@@ -42,6 +42,9 @@ export const remoteTiming = {
 const unansweredBytes = sizes.windowBytes;
 // The kinds of #49 that the service sends. They go to its listener.
 export const accountKinds = ["account", "prove_with", "proved", "refused", "outcome", "signed_out"] as const;
+// The time after a proof. Its frame goes to the listener too, but only with exactly this form.
+const windowType: WindowFrame["type"] = "window", endWindow: EndWindowFrame["type"] = "end_window";
+const windowValue = /^[\w-]{43}$/;
 
 const place = "the computer that runs AgentRelay";
 const again = "Trying again from time to time.";
@@ -78,6 +81,7 @@ export const remoteText = {
   // In place of the second part when the listener keeps the page from connecting.
   stays: "This page connects again only when you choose Try now.",
   notConnected: "Not connected to the workspace service. Nothing was sent.",
+  notCovered: "This page cannot send this without a proof. Nothing was sent.",
   notSent: "The connection ended before this was sent. Nothing was sent.",
   late: "This could not be sent in time, so it was taken back. Nothing was sent.",
   // After each of these for a freeze or a pause that was not sent.
@@ -118,7 +122,7 @@ const isPage = (body: unknown): body is HistoryPage => {
   const page = fields(body);
   return Array.isArray(page?.entries) && (page.next === null || typeof page.next === "string");
 };
-export type AccountFrame = Fields & { type: (typeof accountKinds)[number] };
+export type AccountFrame = Fields & { type: (typeof accountKinds)[number] | WindowFrame["type"] };
 function parse(text: string): Exclude<ServerFrame, { type: "bye" }> | ReplyFrame | AccountFrame | null {
   let frame: Fields | null = null;
   try { frame = fields(JSON.parse(text)); } catch { /* not a frame */ }
@@ -126,6 +130,8 @@ function parse(text: string): Exclude<ServerFrame, { type: "bye" }> | ReplyFrame
     case "snapshot": return frame.protocol === protocolVersion && fields(frame.view) ? frame as ServerFrame & { type: "snapshot" } : null;
     case "delta": return fields(frame.delta) ? frame as ServerFrame & { type: "delta" } : null;
     case "reply": return Number.isSafeInteger(frame.id) && Number.isInteger(frame.status) ? frame as ReplyFrame : null;
+    case windowType: return Object.keys(frame).length === 3 && typeof frame.value === "string" && windowValue.test(frame.value) &&
+      Number.isSafeInteger(frame.until) && (frame.until as number) > 0 ? frame as AccountFrame : null;
     default: return (accountKinds as readonly unknown[]).includes(frame?.type) ? frame as AccountFrame : null;
   }
 }
@@ -164,7 +170,7 @@ export type AccountLine = {
   readonly hash: Bytes;
   // Hands one text over, as say() of the channel does: seen is read and the place is taken
   // in this turn. Null when it was not taken: not connected, too large, too many texts
-  // before the first view, a kind that is not one of #49, or too much without an answer.
+  // before the first view, a kind that is not one of #49, an end_window before that view, or too much without an answer.
   say(text: string): Said | null;
 };
 // The seam for #49. Without a listener a frame of its kinds ends the connection, because
@@ -176,7 +182,14 @@ export type AccountListener = {
   // It sends actions too, so both sides know what may have happened.
   readonly attempts?: Attempts;
 };
-export type RemoteSource = WorkspaceSource & { signOut(): Promise<boolean>; reconnect(): void; readonly remote: true };
+// The answer to a covered action. outcome is as careful as that of submit(). refused: the service said this about
+// this attempt and did nothing, also where outcome is unknown because of an attempt before it.
+export type CoveredAnswer = { outcome: Outcome; refused: string | null };
+export type RemoteSource = WorkspaceSource & {
+  signOut(): Promise<boolean>; reconnect(): void; readonly remote: true;
+  // An action without a touch, in the time after a proof. value: from the window frame. policyVersion: of the view that the page shows.
+  covered(intent: Intent, value: string, policyVersion: number): Promise<CoveredAnswer>;
+};
 
 type SocketLike = Pick<WebSocket, "protocol" | "extensions" | "binaryType" | "send" | "close"> & {
   onopen: ((event: never) => void) | null;
@@ -222,6 +235,8 @@ type Moment = readonly [wall: number, steady: number];
 type Ask = {
   // Null for a text without a reply. It is answered once the service has opened it.
   id: number | null;
+  // The name of a covered action. Its answer is an outcome with this name, and no reply.
+  ref: string | null;
   bytes: number;
   said: Said;
   at: Moment;
@@ -465,7 +480,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     };
     if (!frame) return wrong();
     if (frame.type === "reply") {
-      const ask = [...mine.asks].find(item => item.id === frame.id);
+      const ask = [...mine.asks].find(item => item.id === frame.id && item.ref === null);
       if (!ask) return wrong();
       mine.asks.delete(ask);
       if (!ask.told) {
@@ -490,6 +505,15 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
         const asked = hand(mine, { type: "resync" } satisfies ClientFrame, { fail: (_, sent) => { if (!sent) fail(); } });
         if (typeof asked === "string" && !mine.shut) return fail();
       }
+    } else if (frame.type === "outcome" && [...mine.asks].some(item => item.ref !== null && item.ref === frame.ref)) {
+      // Taken out here, because the listener ends the connection at an outcome that it did not ask for.
+      const ask = [...mine.asks].find(item => item.ref === frame.ref)!;
+      if (!Number.isInteger(frame.status)) return wrong();
+      mine.asks.delete(ask);
+      if (!ask.told) {
+        ask.told = true;
+        ask.reply(frame.status as number, frame.body);
+      }
     } else {
       if (!listener) return wrong();
       listener.frame(frame, { hash: mine.hash!.slice(), say: words => account(mine, words) });
@@ -500,7 +524,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
   // --- What the page sends ---
 
   type Refused = "closed" | "large" | "early" | "full";
-  const plain = { id: null, limit: remoteTiming.requestMs, reply() {}, fail() {} };
+  const plain = { id: null, ref: null, limit: remoteTiming.requestMs, reply() {}, fail() {} };
   // Hands a text over in the turn of the press, with nothing that waits before it.
   function hand(mine: Line | null, what: string | object, more: Partial<Ask> = {}): Ask | Refused {
     if (!mine?.hash || !mine.end || line !== mine || mine.shut) return "closed";
@@ -527,11 +551,14 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     return ask;
   }
   function account(mine: Line, text: string): Said | null {
-    let type: unknown;
+    let frame: Fields | null = null;
     // It also refuses a byte order mark, at which the channel would throw.
-    try { type = fields(JSON.parse(text))?.type; } catch { return null; }
-    // An action has its own way, with its size, its time limit and its doubt.
-    if (type === "intent" || !(beforeFirstView as readonly unknown[]).includes(type)) return null;
+    try { frame = fields(JSON.parse(text)); } catch { return null; }
+    const type = frame?.type;
+    // The service takes it only after the first view, and with nothing else in it.
+    if (type === endWindow) { if (mine.viewedAt === null || Object.keys(frame!).length !== 1) return null; }
+    // An action has its own way, with its size, its time limit and its doubt. That goes for a covered one too.
+    else if (type === "intent" || !(beforeFirstView as readonly unknown[]).includes(type)) return null;
     if (mine.viewedAt === null && encoder.encode(text).length > earlyTexts.bodyBytes) return null;
     const ask = hand(mine, text);
     if (typeof ask === "string") return null;
@@ -544,7 +571,14 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     };
   }
 
-  function submit(intent: Intent): Promise<Outcome> {
+  const submit = (intent: Intent) => act(intent);
+  async function covered(intent: Intent, value: string, policyVersion: number): Promise<CoveredAnswer> {
+    let refused: string | null = null;
+    const outcome = await act(intent, { value, policyVersion, refused(message) { refused = message; } });
+    return { outcome, refused };
+  }
+  // cover: it goes without a touch, in the time after a proof. The doubt about an action is one for both ways.
+  function act(intent: Intent, cover?: { value: string; policyVersion: number; refused(message: string): void }): Promise<Outcome> {
     const operationId = relayId(intent.operationId);
     const stops = intent.kind === "freeze" || intent.kind === "pause";
     const known = operations.get(operationId);
@@ -556,7 +590,10 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     const before = known !== undefined;
     const body = JSON.stringify({ ...intent, operationId });
     if (encoder.encode(body).length > limits.intentBytes) return Promise.resolve(refused(before, "invalid", remoteText.tooLarge));
-    const mine = line;
+    // A frame of another form is answered without its name, and the listener would take that for its own.
+    if (cover && !(windowValue.test(cover.value) && Number.isSafeInteger(cover.policyVersion) && cover.policyVersion >= 0)) return Promise.resolve(refused(before, "invalid", remoteText.notCovered));
+    // Before the first view a covered one would end the connection.
+    const mine = cover && line?.viewedAt === null ? null : line;
     return new Promise(resolve => {
       const operation = known ?? { marked: false };
       const tell = (outcome: Outcome) => {
@@ -567,13 +604,16 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
       };
       const id = mine ? ++mine.lastId : 0;
       const pressed = clocks.wall();
-      const ask = hand(mine, { type: "intent", id, body } satisfies RequestFrame, {
-        id, limit: stops ? remoteTiming.stopMs : remoteTiming.requestMs,
+      const ref = cover ? `covered-${id}` : null;
+      const ask = hand(mine, cover ? { type: "covered", ref: ref!, value: cover.value, policyVersion: cover.policyVersion, body } satisfies CoveredFrame
+        : { type: "intent", id, body } satisfies RequestFrame, {
+        id, ref, limit: stops ? remoteTiming.stopMs : remoteTiming.requestMs,
         reply(status, answer) {
           const { marked } = operation;
           if (isOutcome(answer)) {
             // Only with 200 is it the answer to the operation. Any other is about this attempt.
             if (status === 200 || answer.status === "unknown") return tell(answer);
+            if (answer.status === "denied" && status === 403) cover?.refused(answer.message);
             if (answer.status === "denied" && status < 500) return tell(refused(marked, answer.code, answer.message));
           } else if (status === 401) return tell(refused(marked, "expired", remoteText.session));
           else if (status >= 400 && status < 500) return tell(refused(marked, "failed", remoteText.refused));
@@ -659,6 +699,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
       return () => { watchers.delete(call); };
     },
     submit,
+    covered,
     history,
     // Signing out belongs to #49. Until then nothing confirms it.
     signOut: () => Promise.resolve(false),

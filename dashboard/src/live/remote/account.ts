@@ -567,12 +567,12 @@ export function openAccount(options: AccountOptions, given: Partial<AccountOutsi
       frame(frame, line) {
         // Nothing counts before the account of its own connection.
         if (frame.type !== "account" && here?.key !== hexOf(line.hash)) return wrong();
-        // The source does not hand on "window" yet, so its type does not name it.
-        switch (frame.type as string) {
+        switch (frame.type) {
           case "account": onAccount(frame, line); break;
           case "prove_with": onChallenge(frame); break;
           case "refused": onRefused(frame); break;
           case "proved": case "outcome": onProven(frame); break;
+          // Before the outcome of the proof that opened it. The source has looked at its form.
           case "window": {
             const { value, until } = frame;
             if (open?.kind !== "prove" || open.text === null || !bytesOf(value) || !isTime(until)) return wrong();
@@ -640,8 +640,7 @@ export function openRemotePage(store: RemoteStore, given: Partial<Outside> = {},
   } };
   const source = openRemote(store, listener, { ...given, async record(timers) {
     const found = await read(timers);
-    const { browser: id } = fields(found);
-    browser = isBrowserId(id) ? id : null;
+    browser = typeof found === "string" ? null : found.browser;
     return found;
   } });
   // The first watcher, so the account knows of an end before any screen does.

@@ -37,7 +37,7 @@ function byHand(proof: { prepare: unknown }) {
   const held: Held[] = [];
   proof.prepare = () => new Promise<Prepared | Unready>(done => {
     const own: Held = { touched: 0, dropped: 0, stands: true, answer: next => act(async () => { done("refused" in next ? next : {
-      method: "passkey", forMs: 120_000, stands: () => own.stands, drop() { own.dropped++; },
+      method: "passkey", minutes: 0, forMs: 120_000, stands: () => own.stands, drop() { own.dropped++; },
       touch: async (): Promise<Touched> => { own.touched++; return { status: "untouched", message: "You closed the prompt." }; }, ...next
     }); }) };
     held.push(own);
@@ -133,7 +133,7 @@ test("one that is over when he presses asks for no touch, and a new one comes", 
   held[0]!.stands = false;
   await user.click(confirm());
   expect(held[0]!.touched).toBe(0);
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Nothing was sent. The time for this proof was over");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Nothing was done. The time for this proof was over");
   await waitFor(() => expect(held).toHaveLength(2));
   await held[1]!.answer({});
   await user.click(confirm());
@@ -153,7 +153,7 @@ test("a prompt that he closed sends nothing, leaves no notice, and gets a new re
   expect(held[0]!.dropped).toBe(0);
   expect(button("Waiting for your passkey", dialog())).toBeVisible();
   await act(async () => end({ status: "untouched", message: "The connection was lost. Please touch once more." }));
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Nothing was sent. The connection was lost. Please touch once more.");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Nothing was done. The connection was lost. Please touch once more.");
   expect(all.workspace().notices).toEqual([]);
   expect(all.workspace().busy).toBe(0);
   await waitFor(() => expect(held).toHaveLength(2));
@@ -318,7 +318,7 @@ test("only a lost answer keeps its id: the retry shows the whole request and nee
   // Closing the prompt settles nothing. The notice stays as it is.
   answers.push({ status: "untouched", message: "You closed the prompt." } as unknown as Outcome);
   await user.click(again());
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("This attempt sent nothing. You closed the prompt.");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("This attempt did nothing. You closed the prompt.");
   expect(workspace().notices.find(item => item.intent)?.id).toBe(first.operationId);
   await isReady(again);
   await user.click(again());
