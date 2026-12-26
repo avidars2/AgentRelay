@@ -2438,3 +2438,15 @@ tests of the dashboard. Two planted faults in a copy were each caught by the new
 Not run: a real power cut, a browser, a phone, the real credential store and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.5: the settings for remote browsers at the machine
+
+Scope: a further slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50). Settings has a
+group "Remote access" with three settings: what remote browsers see, how long one proof counts, and how many of their
+messages may wait for one chat. The service had all three already. It does not report the first two before remote access
+is joined, and until then the group is not shown. The preview shows it.
+
+- The price of the minutes stands beside the number and again in the dialog, for the number that is typed: after one
+  touch, somebody with the unlocked phone has up to that many minutes for every covered action.
+- A stored value that could not be read is reported, with the strictest value that counts instead. It can be saved
+  again.

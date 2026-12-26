@@ -1,6 +1,7 @@
 // Settings section (#32). Building blocks for the four designs:
 //   <WorkspaceFacts/>       name, mode, host, policy and view versions, freeze.
 //   <SessionDefaults/>      the four session lengths and the default.
+//   <RemoteControls/>       view, proof time and places of remote browsers, if there are any.
 //   <Onboarding/>           copyable steps for adding a machine or an agent.
 //   <NotificationSlot/>     preferences of the notifications feature, if built.
 //   onboarding(view, can), guideText(guide, preview)  the same steps as data.
@@ -13,6 +14,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { useMachineChoice } from "../machines/focus";
 import { presetLabel } from "../machines/status";
 import { guideText, onboarding, type Guide } from "./onboarding";
+import { hasRemoteControls, RemoteControls } from "./remote";
 import { NotificationPreferences } from "./slot";
 
 export { guideText, onboarding } from "./onboarding";
@@ -89,12 +91,15 @@ export function NotificationSlot() {
 }
 
 export function Settings() {
+  const { view } = useWorkspace();
   return <div className="settings">
     <h1>Settings</h1>
     <section className="settings-panel" aria-labelledby="settings-workspace">
       <h2 id="settings-workspace">Workspace</h2><WorkspaceFacts /></section>
     <section className="settings-panel" aria-labelledby="settings-sessions">
       <h2 id="settings-sessions">Working session length</h2><SessionDefaults /></section>
+    {hasRemoteControls(view) && <section className="settings-panel" aria-labelledby="settings-remote">
+      <h2 id="settings-remote">Remote access</h2><RemoteControls /></section>}
     <section className="settings-panel" aria-labelledby="settings-onboarding">
       <h2 id="settings-onboarding">Add a machine or an agent</h2><Onboarding /></section>
     {NotificationPreferences
