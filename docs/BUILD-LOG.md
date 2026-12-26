@@ -2748,4 +2748,14 @@ codes from pictures of the preview in all four designs.
 
 Not run: a camera of a phone, Safari, a joined route, a passkey, Windows and the full browser run.
 
-Next permitted step: the review of step 5d.
+The review found no must. After it:
+- "Copy the link" says so also where the browser gives the page no clipboard.
+- After a lost answer to "Add", neither a second try nor closing the dialog says that nothing was added. Closing tells
+  what the service knows.
+- A link in a form that cannot be right is not shown, and its enrolment is ended.
+- Four protections that had no test have one.
+
+Checks after it: both typechecks, 1,419 of 1,419 unit tests of the dashboard and 130 of 130 browser checks of the small
+run. 10 more planted faults were each caught. The root suite was not run again.
+
+Next permitted step: the merge into `epic/ar11`, after step 5b.
