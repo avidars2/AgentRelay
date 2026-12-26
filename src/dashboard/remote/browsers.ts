@@ -50,7 +50,8 @@ export type BrowsersOptions = ProofOptions & {
   // Takes the door of this transport, once.
   takeDoor(options: DoorOptions): RelayDoor;
   // "Revoke all", from a signed-in or a locked page. frame is not checked yet. loosen() takes
-  // the line out of everything that a revoke ends, so its answer can still leave. Step 4b.
+  // the line out of everything that a revoke ends, so its answer can still leave. When it throws, the
+  // line is cut. See revoke.ts.
   revokeAll(asked: { browser: string; frame: object; say(frame: object): void; loosen(): Loose }): void;
 };
 
@@ -62,6 +63,8 @@ type Tab = {
   session: Session | null;
   // No text counts any more and nothing of the door leaves. The line may still say goodbye.
   over: boolean;
+  // It waits for one last answer. What it still sends is ignored and does not end it.
+  loose: boolean;
   // Why the session of this page is being ended.
   reason: ByeReason | null;
   // Its line could not be cut.
@@ -238,13 +241,20 @@ export function createBrowsers(options: BrowsersOptions) {
   function loosen(tab: Tab): Loose {
     if (tab.over) return { say() {}, goodbye() {} };
     rest(tab);
+    tab.loose = true;
     tab.wrapped.closed();
     cutAfter(tab, looseMs);
     let left = false;
-    const guarded = (run: () => void) => { if (!left) try { run(); } catch { left = true; cut(tab); } };
+    const guarded = (run: () => void) => { if (!left && tabs.has(tab)) try { run(); } catch { left = true; cut(tab); } };
     return {
       say: frame => guarded(() => tab.line.send(JSON.stringify(frame))),
-      goodbye: reason => guarded(() => { tab.line.goodbye(reason); left = true; })
+      goodbye: reason => guarded(() => {
+        // First, because the goodbye can end the line in this turn.
+        timers.clear(tab.timer);
+        cutAfter(tab, goodbyeMs);
+        tab.line.goodbye(reason);
+        left = true;
+      })
     };
   }
 
@@ -301,7 +311,7 @@ export function createBrowsers(options: BrowsersOptions) {
         of(browser).length >= mostLines) return null;
       const hash = Uint8Array.from(handshake);
       const tab: Tab = {
-        browser, line, wrapped: wrap(line, why => doorEnds(tab, why)), session: null, over: false, reason: null, failed: false,
+        browser, line, wrapped: wrap(line, why => doorEnds(tab, why)), session: null, over: false, loose: false, reason: null, failed: false,
         fresh: lifeFrom(options, waitingMs).fresh, timer: undefined, running: new Set(),
         proving: {
           browser, handshake: hash, isOpen: () => !tab.over,
@@ -315,7 +325,7 @@ export function createBrowsers(options: BrowsersOptions) {
         }
       };
       const page: Page = {
-        early: text => !tab.over && mayWait(tab.session ? "signed_in" : "locked", text),
+        early: text => tab.loose || !tab.over && mayWait(tab.session ? "signed_in" : "locked", text),
         onText: text => onText(tab, text),
         closed: () => forget(tab)
       };

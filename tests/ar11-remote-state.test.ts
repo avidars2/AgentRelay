@@ -350,14 +350,14 @@ test("the permit is written last and destroyed first", async t => {
   steps();
   await of.state.revoke().store;
   await of.idle();
-  assert.deepEqual(steps(), ["ftruncateSync", "commit", "delete", "commit"]);
+  assert.deepEqual(steps(), ["ftruncateSync", "folder", "commit", "folder", "delete", "commit"]);
   assert.deepEqual(await of.state.letBackIn([id(1)]), ok);
   await of.idle();
-  assert.deepEqual(steps(), ["commit", "set", "commit", "renameSync"]);
+  assert.deepEqual(steps(), ["commit", "set", "commit", "renameSync", "folder"]);
   of.state.turnOff();
-  assert.deepEqual(steps(), ["ftruncateSync", "commit"]);
+  assert.deepEqual(steps(), ["ftruncateSync", "folder", "commit", "folder"]);
   assert.deepEqual(await of.state.turnOn(), ok);
-  assert.deepEqual(steps(), ["commit", "renameSync"]);
+  assert.deepEqual(steps(), ["commit", "renameSync", "folder"]);
 });
 
 test("without its permit access is not switched on", async t => {
@@ -1186,7 +1186,7 @@ test("the database is written only as this object left it, and no number goes do
   for (const lower of [{ epoch: 2 }, { lastEpoch: 3 }, { lastKeySet: 1 }, { lastPassword: 1 }]) {
     assert.equal(records.save(with_(lower)), false, JSON.stringify(lower));
   }
-  assert.deepEqual(records.load(), { stored, sound: true, whole: true });
+  assert.deepEqual(records.load(), { stored, sound: true, whole: true, dropped: [] });
   // Two that read the same state. The second one lost, at the same epoch and at the next.
   for (const epoch of [3, 5]) {
     const [first, second] = [new RemoteRecords(of.db), new RemoteRecords(of.db)];
@@ -1399,11 +1399,11 @@ test("a second revoke deletes the secret of the saved epoch, and only one that c
   assert.equal(of.calls.length, 1);
   assert.deepEqual([of.state.epoch, of.dump()], [epoch, dump]);
   assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked"]);
-  // The same after a lock, although this one is written.
+  // After a lock that was stored, this one is written. The secret is gone already.
   const locked = await ready(t);
   await locked.state.lock().store;
   locked.calls.length = 0;
-  assert.equal(await locked.state.revoke().store, false);
+  assert.equal(await locked.state.revoke().store, true);
   await locked.idle();
   assert.deepEqual([locked.self().mode, locked.calls], ["revoked", []]);
 });
@@ -1525,7 +1525,7 @@ test("an id or a number from an edited database never becomes the name of an ent
     of.db.exec("UPDATE dash_remote_self SET " + change);
     assert.deepEqual(await of.restart(), no("damaged"), change);
     const before = of.dump();
-    for (const result of [await of.state.turnOn(), await of.state.letBackIn([]), await of.state.setUp(addresses), await of.state.startOver()]) {
+    for (const result of [await of.state.turnOn(), await of.state.letBackIn([]), await of.state.setUp(addresses), of.state.changeAddresses(addresses)]) {
       assert.deepEqual(result, no("damaged"), change);
     }
     assert.equal(of.state.revoke().database, false);
@@ -1707,7 +1707,7 @@ test("a number that is too large closes remote access and stops nothing else", a
     of.db.exec(`UPDATE dash_remote_self SET ${field}=${value}${more}`);
     const label = `${field}=${value}`;
     assert.deepEqual(await of.restart(), no("damaged"), label);
-    for (const result of [await of.state.turnOn(), await of.state.letBackIn([]), await of.state.startOver()]) {
+    for (const result of [await of.state.turnOn(), await of.state.letBackIn([])]) {
       assert.deepEqual(result, no("damaged"), label);
     }
     assert.equal(of.state.revoke().database, false);

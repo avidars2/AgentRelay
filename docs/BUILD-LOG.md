@@ -2138,6 +2138,93 @@ because nothing joins it yet.
 
 Next permitted step: the review of these fixes.
 
+## 2026-12-25 · AR11.4 step 4b: removal, revoke, return and the freeze
+
+Built on `feat/ar11-49-step4b-revoke` from `epic/ar11`. It is the service's side only, and nothing in the
+product calls it.
+
+- `revoke.ts` answers "Revoke all" from a page, signed in or locked, without a proof. Access ends first, in
+  one turn. Then the page hears whether that outlives a restart and whether work is frozen. It waits for
+  the credential store only when the permit and the database both failed, and for eight seconds at most.
+  Every other page hears only `revoked`. Two seconds after the answer the link to the relay may close.
+- A request that was made before access was given back is answered and not carried out.
+- `actions/freeze-all.ts` makes the one function that a revoke may use on the work. It can only freeze.
+  Whether work is frozen is read from the state of the work, because a repeated action is confirmed also
+  when work goes on again since.
+- After the commit of an end, a removal, a sign-out or a new password the folder is synced once through
+  Node. An end or a removal counts as saved in the database only if that worked. Where it did not, it is
+  repeated each minute. On Windows, where a folder cannot be synced, the commit alone counts.
+- A second revoke or lock reads the stored mode before it relies on the first one. If that is no end any
+  more, it closes again in full. If it cannot be read, the answer is "not saved" and it is repeated.
+- A permit that has a second name is only deleted, so the other file keeps its content.
+- A damaged row of a browser: its secret is noted for deletion once the operator has answered.
+- "Start over" also leads out of damaged numbers. All of them begin anew at the clock in milliseconds.
+- `changeAddresses` changes the page's address. It ends everything under way, takes the permit and removes
+  every browser. `setUp` still refuses a second call, and both refuse an address that no passkey can use.
+- A clock that gives no time no longer makes a removal unreadable at the next start.
+
+`letBackIn` and `letBackOne` refused a row with a wrong second seal already. The tests now also hold that
+for a row from before a changed address.
+
+Taken the strict way, where the design left it open:
+
+- Only Windows counts as a system that cannot sync a folder. Any other failure is "not saved".
+- Another relay address or another way of deploying also removes every browser.
+- After a changed address access is off, or still revoked or locked. The operator switches it on.
+- "Start over" from damaged numbers also removes the password.
+- A replaced browser whose removal is not sure to last takes the permit with it, as a removal does.
+
+Not run: a real power cut, a browser, a phone, the real credential store, Windows and a hostile relay. The
+power cut is an older copy of the database file that is put back.
+
+Owed by later steps of #49:
+
+- Step 5: the local route for removal, return, "Start over" and the address, each after its question.
+- Step 6: the page makes the 16 random bytes of a request once and keeps them until it has an answer.
+- Step 7: joins `createRevoke` and `createFreezeAll`, closes the link, and stops enrolments, revoke,
+  browsers and state in this order. A revoke at the machine has to close the link too.
+- Step 9: the messages `revoke_all`, `revoke_result` and `revoke_old` belong in the protocol.
+
+In copies of the built files 59 protections were taken out or weakened, one at a time, and a test fails for
+each. Both typechecks passed, the full root suite passed with 2,048 tests, 803 of them for `ar11`, and the
+dashboard's 1,241 unit tests passed.
+
+Next permitted step: the security review of step 4b.
+
+## 2026-12-25 · AR11.4 step 4b: the fixes after the review
+
+A security review found four things that had to change before anything joins this step, and Gemini read it too.
+`epic/ar11` is merged into the branch. All four need somebody who can write to the database, mostly together
+with a credential store that does not answer.
+
+- Every revoke and lock reads the stored mode first. Before, only a second one did. So an edited or older
+  database no longer makes a revoke say "saved" when nothing is. When the database holds another epoch than
+  the service, the access secrets of both are deleted.
+- A revoke also ends access while the address or the key set is missing. Only when nothing was ever set up
+  is there nothing to end.
+- An entry of the credential store that is noted for deletion counts as gone. So a removed browser is not
+  let in with its old row while the deletion is still owed, neither at a start nor by "Let back in".
+- Only a whole number of the database counts as a number. A text that looks like one blocked every write.
+- **A changed address now closes with a revoke.** Access is "revoked" afterwards, and the operator uses "Let
+  back in" where it was "On" before. An older database then cannot open access at the old address. This is
+  the stricter way, and Avi has not confirmed it yet.
+- A second end keeps the secret that is not deleted yet and tries it again at once.
+- When a browser is replaced and the removal of the old one is not sure to last, the answer now says what
+  happened to the permit.
+- A sign-out or a password whose folder was not synced is told as "not saved" and repeated each minute. The
+  folder is also synced once at the start of the program, because an earlier run may have failed at that.
+- "Let back in" suspends every browser that was not chosen, also one whose row was edited to "active". A
+  second end over an edited one can be written.
+
+An entry of a password whose number was lost to damage stays in the store. Whoever puts the old fields back
+into the database makes that password count again. It lets no browser in by itself.
+
+In copies of the built files 36 protections of this round were taken out or weakened, one at a time, and a named
+test fails for each. Both typechecks passed, the full root suite passed with 2,093 tests, 836 of them for `ar11`, and
+the dashboard's 1,241 unit tests passed. Not run: a real power cut, a browser, a phone, the real credential store and Windows.
+
+Next permitted step: a look at these fixes.
+
 ## 2026-12-25 · AR11.5, question 8: two views for a remote browser and the switch between them
 
 Scope: decisions 8 and 14 of [ADR 0004](adr/0004-remote-browser-moves.md). By default a remote browser gets what
@@ -2300,5 +2387,54 @@ still wait for him.
 
 Checks: both typechecks pass, all 1,244 unit tests of the dashboard and all 2,103 tests of the full root suite, 828 of
 them `ar11`, none skipped. A ceiling of 121 and one of 15, planted in a copy, were each caught by a failed assertion.
+
+## 2026-12-26 · AR11.4 step 4b: the second round of fixes
+
+The check of the first fixes found three things. `epic/ar11` is merged in again, with the stores that keep one
+journal file. Only this log conflicted. All three need somebody who can write to the database, or a disk
+that refuses writes, mostly together with a credential store that does not answer.
+
+- **An epoch of 0 beside anything that was set up is damaged.** A key set, an address, a password or a browser
+  is enough. Before, a revoke took such a database for one in which nothing was ever set up, said "saved" and
+  did nothing. The entry above says "only when nothing was ever set up", and that is true only now. In a
+  damaged database every revoke says "not saved", and "Start over" is the way out.
+- **Access that opens does not forget a removal.** When the database had refused the removal of a browser, "Try
+  again" cleared the note of it without writing it. Now it writes it first.
+- **An end owes every secret until the store has confirmed each.** Before, it kept only one. So a revoke over an
+  older database could say "deleted" while its own secret was still there, and a second revoke that could not read
+  the database gave up the secret of the first.
+
+One limit was found and stays. After a restart over an older file the program does not know the newer epoch. A revoke then
+deletes only the older secret and says "saved". If today's file is put back with access "off", "On" lets everybody in.
+Only a fixed entry in the credential store that names the newest epoch can cure that. It is to be decided with the one-time keys.
+
+In copies of the built files 27 protections of this round were taken out or weakened, one at a time, and a named
+test fails for each. Both typechecks passed, the full root suite passed
+with 2,144 tests, 869 of them for `ar11`, and the dashboard's 1,242 unit tests passed.
+
+Not run: a real power cut, a browser, a phone, the real credential store and Windows.
+
+Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4 step 4b: the last small points before the merge
+
+The check of the second round found the step ready to merge and named three small things. `epic/ar11` is merged in
+with the table of moves and the glossary. Only this log conflicted, and both sides stay. No file of the rule, of the two
+stored numbers or of the view differs from the epic.
+
+- A revoke over damaged numbers is never told as saved, also when the stored mode is "on". The destroyed permit does
+  end access there after a restart, but a mode in a damaged database is worth nothing.
+- A test holds that the credential store is not asked each minute while the destroyed permit holds the end, because each
+  try can open a dialog.
+- The comment at the sync of the folder no longer says that the journal is deleted. The sync stays.
+
+Open for step 5, only at the machine: "Try again" for an access secret that the store did not delete although the
+database holds the revoke. Today only the next start tries it. And a sentence in Settings for damaged numbers without an
+address, because "Start over" needs one.
+
+Checks: both typechecks pass, all 2,164 tests of the full root suite, 889 of them `ar11`, none skipped, and all 1,244 unit
+tests of the dashboard. Two planted faults in a copy were each caught by the new test that belongs to them.
+
+Not run: a real power cut, a browser, a phone, the real credential store and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
