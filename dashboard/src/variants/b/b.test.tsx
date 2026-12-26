@@ -295,3 +295,13 @@ test("a failed transfer leads to its line with words of its own", async () => {
   await user.click(within(item).getByRole("button", { name: /^See the transfer/ }));
   expect(await screen.findByRole("main", { name: "Files" })).toBeVisible();
 });
+
+test("an alert about the received folder names no transfer, so its button opens Files", async () => {
+  const view = structuredClone(await viewOf("Your own computers"));
+  view.received!.state = "blocked";
+  const found = deriveAlerts(view).filter(alert => alert.target.section === "Files");
+  expect(found.map(alert => alert.key).sort()).toEqual(["received:blocked", "unnamed:part-tools"]);
+  for (const alert of found) expect(describeNeed(view, alert).open, alert.key).toBe("Open Files");
+  const failed = await viewOf("Files on the way"), one = deriveAlerts(failed).find(alert => alert.target.section === "Files")!;
+  expect(describeNeed(failed, one).open).toBe("See the transfer");
+});

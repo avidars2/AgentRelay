@@ -4,7 +4,8 @@ import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOp
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { comeBack, presentOtherKey, setConnected } from "./people";
-import { detailOf, endTransfer, recordPage } from "./transfers";
+import { changeReceived, folderEvents, reachLimit } from "./received";
+import { filesOf, endTransfer, recordPage } from "./transfers";
 import type { PreviewSource, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
@@ -77,6 +78,9 @@ export function previewSource(first: Scenario): PreviewSource {
     comeBack: agentId => happen(next => comeBack(next, agentId)),
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
     endTransfer: (machineId, id, arrives) => happen(next => endTransfer(next, machineId, id, arrives)),
+    changeReceived: event => happen(next => changeReceived(next, event)),
+    receivedEvents: folderEvents,
+    reachLimit: where => happen(next => reachLimit(next, where)),
     failNext(next) { failure = next; },
     get failure() { return failure; },
     setService(next) {
@@ -112,13 +116,13 @@ export function previewSource(first: Scenario): PreviewSource {
       if (!online) throw Error("The workspace service is stopped. History is not available.");
       return page(state.history, query);
     },
-    async transferLines(before) {
+    async transferRecord(query) {
       if (!online) throw Error("The workspace service is stopped. The record is not available.");
-      return structuredClone(recordPage(state, before));
+      return structuredClone(recordPage(state, query));
     },
-    async transferDetail({ machine, id }, from) {
+    async transferFiles(query) {
       if (!online) throw Error("The workspace service is stopped. The record is not available.");
-      return structuredClone(detailOf(state, machine, id, from));
+      return structuredClone(filesOf(state, query));
     },
     close() {
       clearTimeout(timer);

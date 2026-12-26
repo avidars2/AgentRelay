@@ -3,6 +3,8 @@ import { identity, identityCase } from "../machines/status";
 import { identityOpen } from "../../shared/attention";
 import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
 import { fileCount, givenName, openQuestions, questionTitle, sizeText, whyAsked } from "../../shared/questions";
+import { cannotReceive, receivedText, toReceived } from "../../shared/receiving";
+import { goThere } from "../../shared/transfer-limit";
 import { recipientOf } from "../../shared/recipient";
 import { keyOf, stateNotes, transferTitle } from "../../shared/transfers";
 import type { Selection } from "../../shared/workspace";
@@ -184,6 +186,27 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
   for (const transfer of view.transfers ?? []) if (transfer.state === "failed") {
     add({ key: `transfer:${keyOf(transfer)}`, kind: "failure", tone: "danger", label: "Transfer failed", title: transferTitle(view, transfer, nameIn(view)), given: transfer.name,
       detail: stateNotes(view, transfer, nameIn(view), true).join(" "), at: transfer.movedAt, target: { section: "Files", selection: { transfer: keyOf(transfer) } } });
+  }
+  // As long as no computer may send files here, nothing is missed. The view does not say since when.
+  if (view.received && cannotReceive(view.received) && view.receives?.some(item => item.on)) {
+    add({ key: `received:${view.received.state}`, kind: "interrupted", tone: "danger", label: "Received folder", title: "No files can arrive on this computer",
+      detail: receivedText(view, view.received), at: null, target: { section: "Files", selection: toReceived } });
+  }
+  // It needs the operator as a failed one does, and no other folder can be chosen before.
+  for (const { id, machine, name, at } of view.received?.unnamed ?? []) {
+    add({ key: `unnamed:${id}`, kind: "failure", tone: "danger", label: "No final name", title: `A transfer from ${view.machines.find(item => item.id === machine)?.name ?? "another computer"}`, given: name,
+      detail: "All of it is here, but it could not get its final name. Under Files you try again or delete these files.", at, target: { section: "Files", selection: toReceived } });
+  }
+  // One for each computer whose limit stopped something, however often it did.
+  const limits = new Map<string | null, number>();
+  for (const { where, machine, at } of view.transferLimit?.stopped ?? []) {
+    const id = where === "here" ? null : machine;
+    if (!limits.has(id)) limits.set(id, at);
+  }
+  for (const [id, at] of limits) {
+    add({ key: `transfers:${id ?? "here"}`, kind: "interrupted", tone: "warn", label: "Limit of transfers",
+      title: `Transfers stopped by the limit ${id === null ? "of this computer" : `on ${view.machines.find(item => item.id === id)?.name ?? "another computer"}`}`,
+      detail: id === null ? "The chats can ask again when you write to an agent or let them go on under Agents." : goThere, at, target: { section: "Agents", selection: {} } });
   }
   return alerts.sort((a, b) => alertKinds.indexOf(a.kind) - alertKinds.indexOf(b.kind) ||
     (b.at ?? 0) - (a.at ?? 0) || (a.key < b.key ? -1 : 1));

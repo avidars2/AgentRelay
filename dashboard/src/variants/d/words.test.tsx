@@ -193,11 +193,13 @@ const rows: Record<keyof typeof words, Row> = {
   earlierSteps: ["overview", /^\d+ earlier$/, "The steps have more than five parts. The number is the parts that are not drawn.", facts => facts.strips.some(item => showsTrail(item) && folded(item.since)) || change(item => folded(item.entries))(facts)],
   openTask: ["overview", /^Open task$/, "Button. The item leads to a task.", section("Tasks")],
   review: ["overview", /^Review$/, "Button. The item leads to an approval.", section("Approvals")],
-  seeAgent: ["overview", /^See agent$/, "Button. The item leads to an agent.", section("Agents")],
+  seeAgent: ["overview", /^See agent$/, "Button. The item leads to an agent.", strip(item => item.target.section === "Agents" && !!item.target.selection.agent)],
   seeMachine: ["overview", /^See machine$/, "Button. The item leads to a machine.", section("Machines")],
   seeMessage: ["overview", /^See message$/, "Button. The item leads to a message.", section("Messages")],
-  seeTransfer: ["overview", /^See transfer$/, "Button. The item leads to a transfer on the page Files.", section("Files")],
-  openNamed: ["overview", /^(Open task|Review|See agent|See machine|See message|See transfer): .+$/, "Full name of such a button.", strip(always)],
+  seeTransfer: ["overview", /^See transfer$/, "Button. The item leads to a transfer on the page Files.", strip(item => !!item.target.selection.transfer)],
+  openFiles: ["overview", /^Open Files$/, "Button. The item leads to the page Files and to no transfer.", strip(item => item.target.section === "Files" && !item.target.selection.transfer)],
+  openAgents: ["overview", /^Open Agents$/, "Button. The item leads to the page Agents.", strip(item => item.target.section === "Agents" && !item.target.selection.agent)],
+  openNamed: ["overview", /^(Open task|Review|See agent|See machine|See message|See transfer|Open Files|Open Agents): .+$/, "Full name of such a button.", strip(always)],
   assigned: ["overview", /\d+ open tasks? (is|are) assigned to .+\./, "Open tasks in the view with that agent, or an agent on that machine, as owner.", strip((item, { view }) => /^(offline|session|unresponsive):/.test(item.key) && view.tasks.some(task => isOpen(task) && (item.target.selection.machine ? owner(view, task.owner)?.machine === item.target.selection.machine : task.owner === item.target.selection.agent)))],
   directs: ["overview", /It directs \d+ open tasks?\.$/, "Open tasks in the view with that agent as origin and another owner.", strip((item, { view }) => /^(session|unresponsive):/.test(item.key) && view.tasks.some(task => isOpen(task) && task.origin === item.target.selection.agent && task.owner !== item.target.selection.agent))],
   lastWorking: ["overview", /^Last reported as working$/, "The task is running without a hold or an alert, and its owner is not reported as working on a connected machine.", labelled(words.lastWorking)],
@@ -308,6 +310,8 @@ const cases: Case[] = [
   } },
   { name: "offline", offline: true, after: source => source.setService(false) },
   { name: "frozen, rows left out", change: view => { view.frozen = true; view.omitted = { tasks: 3, messages: 1 }; } },
+  { name: "transfers stopped by a limit", change: view => { view.transferLimit = { limit: 100, most: 1_000, count: 100, stopped: [
+    { at: view.now - 60_000, where: "here", machine: "mobile", from: "sable", to: "heron", kind: "file" }] }; } },
   { name: "short history", history: source => paged(source, page => ({ ...page, next: page.next ?? page.entries.at(-1)?.id ?? null }), 2) },
   { name: "failed refresh", after: async source => {
     vi.spyOn(source, "history").mockRejectedValue(Error("The record could not be read."));
@@ -333,6 +337,7 @@ const cases: Case[] = [
   { name: "unreadable times, unknown ids", history: source => paged(source, page => ({ ...page, entries: page.entries.map((entry, index) =>
     index === 0 ? { ...entry, at: 1e20, taskId: "gone" } : index === 1 ? { ...entry, category: "task", taskId: null } : entry) })) },
   { name: "nobody", change: view => { Object.assign(view, { agents: [], messages: [], tasks: [], approvals: [], machines: [] }); } },
+  { name: "received folder away", change: view => { if (view.received) Object.assign(view.received, { state: "missing", free: null }); } },
   { name: "every state", change: view => {
     const [first, ...others] = view.agents;
     first!.state = "unresponsive";

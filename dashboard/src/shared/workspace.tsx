@@ -20,6 +20,8 @@ export type Selection = {
   question: string | null;
   // A transfer on the page Files, as keyOf() names it.
   transfer: string | null;
+  // The part of the page Files that somebody goes to. The page takes it once and clears it.
+  filesPart: "received" | null;
 };
 export type TaskFilters = {
   search: string; agent: string; repository: string; machine: string;
@@ -86,9 +88,9 @@ export type Workspace = {
 };
 
 const Context = createContext<Workspace | null>(null);
-const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null, question: null, transfer: null };
+const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null, question: null, transfer: null, filesPart: null };
 const choose = (old: Selection, next: Partial<Selection>): Selection => ({ ...old,
-  ...typeof next.approval === "string" && { question: null }, ...typeof next.question === "string" && { approval: null }, ...next });
+  ...typeof next.approval === "string" && { question: null }, ...typeof next.question === "string" && { approval: null }, ...typeof next.transfer === "string" && { filesPart: null }, ...next });
 const noFilters: TaskFilters = {
   search: "", agent: "", repository: "", machine: "", milestone: "", priority: "", layout: "board"
 };

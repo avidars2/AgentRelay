@@ -1294,3 +1294,76 @@ On the branch `feat/ar7-5b-state`. No transfer runs yet and no chat can ask for 
   folder checks everything first and ends running transfers last, in one step with the new place. An approved folder that holds the
   received folder or lies in it is refused; before, that was only a warning. Each side has its own 50 places on the list of stopped transfers.
 - **Next.** Part c joins these rules with the talk between the computers. Until then nothing can start.
+
+## 2026-12-26 · AR7, sixth piece: receiving on the pages
+
+On the branch `feat/ar7-6c-receiving`, from the types of the fifth piece. It changes only the pages and their
+preview. The service does not fill these fields yet, so the live page says that receiving is not connected.
+
+- **The switch.** Machines has "Receive files from this computer" at each paired computer. It is off at first and needs
+  the mark on both sides. Before it goes on, the dialog shows the full path of the folder.
+- **The received folder.** Files shows its path, its state with the reason and what helps, what is in it, the free space
+  and the space that has to stay free. He can test it again and change that space, from 5 GB on.
+- **Another folder takes two steps,** like approving one. A folder with something in it needs a tick, and so does ending
+  transfers that run. A transfer that came whole and has no final name holds the change back. He can try its name again or delete it.
+- **The bell** rings when the folder cannot be written while a computer may send here. It names no path.
+- **`.git`.** The look at a folder listed `.git` under what stays closed. It now stands apart as what goes along.
+  The question tells of a `.git` folder and of how many links are left out, and such a folder is never approved with one answer.
+- **After the review.** The dialogs say when nothing can arrive yet, what the tick for arriving transfers deletes, what is only from the last
+  look, and that the check for keys does not see into the history of a repository. A transfer that came whole without its
+  final name rings like a failed one. That is a reading of the owner's "only failed ones", which he can still correct.
+- **Looking again.** An approved folder that is missing, moved or not looked at yet has a button for it.
+- **Preview.** The scenario "Your own computers" has the folder. The menu Simulate locks, fills or unplugs it.
+- **Not run.** Anything with the service or a real disk, the question of macOS, and Windows.
+- **Next.** The limit of transfers in Agents.
+
+## 2026-12-26 · AR7, sixth piece: the limit of transfers in Agents
+
+On the branch `feat/ar7-6e-limit`, from the pages for receiving. It changes only the pages and their preview.
+The service side is in the fifth piece.
+
+- **The number.** Agents, "Waking and chains", shows how many transfers in a row are counted, and the limit. He can set 1 to 1,000.
+  A new computer starts with 100. Another number leaves the count as it is.
+- **Who was stopped.** The page lists the two chats, the kind of transfer and the computer whose limit it was. It
+  knows no name and no size. "Let them go on" now covers messages and transfers, and is offered only where it helps.
+- **The bell** rings once for each computer whose limit stopped something. It leads to Agents, and the top of that page leads on to the
+  list. A full count that stopped nobody does not ring, but the page shows it with the button, because it refuses his yes.
+- **Questions.** At the limit a yes is not offered. The page says why and leads to Agents. Refusing still works.
+- **Working without him.** The dialog says that this limit holds in that time too.
+- **After the review.** When both computers stopped something, the page says what the button helps with, and the dialog says that the
+  limit on the other computer is not changed. The number can be typed with its comma, and one that is not taken gets a word.
+- **Preview.** The scenario "Your own computers" has a count. The menu Simulate reaches the limit here or on the other computer.
+- **Not run.** Anything with the service, two real computers, and Windows.
+- **Next.** The pages for receiving and for transfers are joined on Files.
+
+## 2026-12-26 · AR7, sixth piece: the parts of the pages joined
+
+On the branch `feat/ar7-6-pages-join`, from the received folder and the limit of the fifth piece and the step about second names.
+
+- **Joined.** Receiving, the limit of transfers and the transfers stand on the pages together. Files shows transfers first, then the received
+  folder, the approved folders and the record. A line at the top leads to the received folder when nothing can arrive or a transfer has no final name.
+- **The record** on the page is that of the service now. The types that the page was first built against are gone. The record appears
+  also while the service sends no transfers yet, because each question gets a line. How much went over the connection is not kept, so it is not shown.
+- **New on the page.** Each time that the record was cleared, a name that is not kept any more, and that only some of the names left out are shown.
+  An end that nobody chose, such as one by the limit, is not called a cancel.
+- **On the live page.** The received folder, the limit of transfers and the record are those of the service. No transfer runs there yet.
+- **Second names.** The question tells it of each named file that has another name on the disk, and says that the file goes as an ordinary one.
+- **Repositories.** The question and the details of a transfer say that a Git repository goes along, also when its folder has another name than `.git`.
+- **Decided, not built.** An approved folder that was deleted and made again under the same name, or another drive with the same name, needs a new yes.
+- **Not run.** A real transfer, Safari, and Windows.
+- **Next.** Part c of the fifth piece joins the rules with the talk between the computers. After that the pointer to the outside programs goes.
+
+## 2026-12-26 · AR7, the joined pages after their review
+
+On the same branch. Only the pages and four documents changed.
+
+- **Links to Files.** An alert about the received folder now goes to that folder, also after another transfer was opened from the bell. The
+  Overview of design B says "Open Files" for it, and "See the transfer" only where a transfer is meant.
+- **The list of files.** For a folder the service writes it only when the transfer starts. The details say so, where they said before that
+  a list was removed. The questions of the preview have the same values now.
+- **Folders that come in.** The record names such a folder after the first thing in it, so the page shows no name until the folder has a place
+  here. The service gets the right name with part c of the fifth piece.
+- **Words.** An approved folder's text about secrets also covers a repository in a folder with another name. A refused transfer speaks to
+  the operator, and the record says that it is empty only when it is.
+- **Preview.** Names inside a sent folder begin below that folder, as in the service.
+- **Not run.** A real transfer, Safari, and Windows.
