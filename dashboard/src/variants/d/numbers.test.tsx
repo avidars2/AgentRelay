@@ -59,6 +59,7 @@ function items(view: WorkspaceView): Item[] {
     const [cause, id] = [alert.key.split(":")[0]!, alert.key.split(":")[1]!];
     const item: Item = { ...plain, key: alert.key, unknown: alert.tone === "unknown" || cause === "stopping", label: alert.label, title: alert.title, detail: alert.detail };
     if (cause === "approval") return { ...item, own: id, version: versionOf(id), at: view.approvals.find(row => row.taskId === id)!.requestedAt };
+    if (cause === "question") return { ...item, at: view.transferQuestions!.find(row => row.id === id)!.askedAt, proves: true };
     if (cause === "delivery") return { ...item, message: id, at: view.messages.find(row => row.id === id)!.at, says: "Sent " };
     if (cause === "identity") {
       const machine = view.machines.find(row => row.id === id)!;

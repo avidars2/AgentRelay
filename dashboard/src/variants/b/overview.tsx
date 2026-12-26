@@ -1,7 +1,7 @@
 import { ArrowRight, type LucideIcon, MessageSquare, Monitor, UserRound } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import type { Section, TaskView } from "../../contracts";
-import { Button, Chip, Empty, Progress } from "../../components/ui";
+import { Button, Chip, Empty, GivenName, Progress } from "../../components/ui";
 import { AgentChats } from "../../features/agents";
 import { useAlerts, type Alert } from "../../features/notifications";
 import { ago, clock } from "../../shared/format";
@@ -55,6 +55,7 @@ function Needs({ alerts }: { alerts: Alert[] }) {
           <span className="b-line"><Chip tone={first.tone}>{first.label}</Chip>
             {first.at !== null && <span className="b-quiet">{ago(view, first.at)}</span>}</span>
           <h3>{lead.title}</h3>
+          {first.given && <GivenName name={first.given} />}
           {lead.text && <p>{lead.text}</p>}
         </div>
         <Button tone="primary" aria-label={`${lead.open}: ${lead.title}`} onClick={() => open(first)}>
@@ -66,6 +67,7 @@ function Needs({ alerts }: { alerts: Alert[] }) {
           <button type="button" className="b-row" onClick={() => open(alert)}>
             <Face alert={alert} person={need.person} />{" "}
             <span className="b-row-text"><strong>{need.title}</strong>{" "}
+              {alert.given && <GivenName name={alert.given} />}
               {need.text && <span className="b-quiet b-clip">{need.text}</span>}</span>{" "}
             <Chip tone={alert.tone}>{alert.label}</Chip>
           </button>
@@ -76,7 +78,7 @@ function Needs({ alerts }: { alerts: Alert[] }) {
       <h3>{capital(count(folded.length, "more needs", "more need"))} you</h3>
       <ul>{folded.map(alert => <li key={alert.key}>
         <button type="button" className="b-link" onClick={() => open(alert)}>{describeNeed(view, alert).title}
-          <span className="sr-only">, {alert.label}</span></button>{" "}
+          {alert.given && <GivenName name={alert.given} />}<span className="sr-only">, {alert.label}</span></button>{" "}
         <span className="b-quiet" aria-hidden="true">{alert.label}</span></li>)}</ul>
     </div>}
     {rest.length > needsBeside && <Button tone="quiet" className="b-more" aria-expanded={all}

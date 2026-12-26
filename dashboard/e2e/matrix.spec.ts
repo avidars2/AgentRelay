@@ -9,7 +9,7 @@ const pictured: Section[] = ["Agents", "Tasks", "Approvals"];
 // Design B also has to be pictured with blocked work. Here every task that needs attention is blocked, and all are in sight.
 const blocked: Scenario = "Quota exhausted";
 
-// One cell is one design in one scenario at one size, with all eight sections.
+// One cell is one design in one scenario at one size, with all sections.
 for (const size of sizes) for (const design of variations) for (const scenario of scenarios) {
   test(`${design} · ${scenario} · ${sizeName(size)}`, { tag: scenario === "Normal day" && size.width === 1280 ? "@smoke" : [] }, async ({ page, browser }) => {
     const seen = watch(page);

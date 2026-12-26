@@ -111,6 +111,8 @@ export function describeNeed(view: WorkspaceView, alert: Alert): Need {
       text: approval.kind === "human_check" ? asks : `${asks} ${approval.impact}`, person: approval.requester,
       open: approval.kind === "human_check" ? "Check the result" : "Review request" };
   }
+  const question = view.transferQuestions?.find(item => item.id === selection.question);
+  if (question) return { title: alert.title, text: alert.detail, person: question.from, open: "Look at it" };
   const machine = alert.kind === "identity" ? view.machines.find(item => item.id === selection.machine) : undefined;
   return { title: machine ? identityText(machine) : named[alert.kind]?.(alert.title) ?? alert.title, text: alert.detail, person: task?.owner ?? selection.agent ?? null,
     open: (section === "Tasks" ? kindText[alert.kind] : undefined) ?? sectionText[section] ?? `Open ${section}` };

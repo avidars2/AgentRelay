@@ -12,7 +12,7 @@ export const scenarios = [
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
-  "Overview", "Agents", "Tasks", "Messages", "Approvals", "Machines", "History", "Settings"
+  "Overview", "Agents", "Tasks", "Messages", "Approvals", "Machines", "Files", "History", "Settings"
 ] as const;
 export type Section = typeof sections[number];
 

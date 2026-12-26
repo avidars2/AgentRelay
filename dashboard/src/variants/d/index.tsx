@@ -1,6 +1,6 @@
 import "./d.css";
 import {
-  ArrowLeft, CircleCheckBig, Clock3, Laptop, ListChecks, MessagesSquare, Rewind, Settings2, UsersRound
+  ArrowLeft, CircleCheckBig, Clock3, FolderOpen, Laptop, ListChecks, MessagesSquare, Rewind, Settings2, UsersRound
 } from "lucide-react";
 import { useId } from "react";
 import type { HistoryEntry, Section } from "../../contracts";
@@ -17,11 +17,11 @@ import { words } from "./words";
 const groups: { name: string; sections: Section[] }[] = [
   { name: words.groupCatchUp, sections: ["Overview"] },
   { name: words.groupDecide, sections: ["Approvals", "Tasks", "Messages"] },
-  { name: words.groupLookUp, sections: ["Agents", "Machines", "History", "Settings"] }
+  { name: words.groupLookUp, sections: ["Agents", "Machines", "Files", "History", "Settings"] }
 ];
 const icons: Record<Section, typeof Clock3> = {
   Overview: Rewind, Approvals: CircleCheckBig, Tasks: ListChecks, Messages: MessagesSquare,
-  Agents: UsersRound, Machines: Laptop, History: Clock3, Settings: Settings2
+  Agents: UsersRound, Machines: Laptop, Files: FolderOpen, History: Clock3, Settings: Settings2
 };
 
 function NavGroup({ name, sections }: typeof groups[number]) {

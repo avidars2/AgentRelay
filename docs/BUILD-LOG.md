@@ -1096,3 +1096,49 @@ rules and what remains are in [the received folder](ar7/received-folder.md).
   transfer that had already arrived. It now looks at the disk first. Four slow senders could keep a transfer
   with folders waiting, so making folders has a place of its own.
 - **Next.** The question to the operator, then the connection that brings the bytes.
+
+## 2026-12-26 · AR7, sixth piece, first part: the question in Approvals
+
+On the branch `feat/ar7-6a-question`, from the third piece. It changes only the page and its preview.
+No chat can ask yet, so a question appears only in the preview scenario "Your own computers".
+
+- **Built.** A transfer that asks waits in the list under Approvals with the tasks, longest waiting first. It
+  shows each named file with its real path, the size, the sender with its role, the receiver, the reason of
+  the chat and why it asks. The answers are Allow once, Allow and add the folder, and Refuse.
+- **Counted and in the bell.** The menu, the page and the overviews of all four designs count it and lead to it.
+  The bell names the file or folder, never its full path or the reason of the chat.
+- **Taking back a yes.** A yes that nothing has started on can be taken back until it ends. The service treats
+  that as a refusal of the place, and the dialog says so.
+- **Preview.** Refusing all questions of a chat no longer drops a yes for another of its transfers, as in the service.
+- **After review.** A dialog with a box now starts on the button that leaves things as they are, and Enter in the box
+  or a held Enter sends nothing. This holds for every dialog of the dashboard. A long dialog can be scrolled with the
+  keyboard. The name of a file stands on a line of its own, apart from our words, because a chat can choose it. The
+  folder to add stands first. A yes taken back too late says that the transfer may have started.
+- **Not run.** A question from a real chat, and Windows.
+- **Known.** At 390 pixels the status bar of design A is wider than the window. This piece did not cause it.
+- **Next.** The page "Files", with the approved folders first.
+
+## 2026-12-26 · AR7, sixth piece, second part: the page Files with the approved folders
+
+On the branch `feat/ar7-6b-folders`, from the first part. The owner chose a page of its own in the menu.
+It changes only the page and its preview.
+
+- **Built.** A new entry "Files" in the menu of all four designs. It lists the approved folders with who may
+  send, the secret check, the last use and what is wrong with one.
+- **Adding takes two steps.** A look shows the real folder, how much is in it and what stays closed. Then he
+  chooses who may send, and nobody is chosen at first. A look counts only for the path in the field and for ten minutes.
+- **The secret check.** Where another folder has it off, removing one or taking somebody off it can leave files without
+  the check. The dialog says so before he confirms, for the folder around it and for those inside.
+- **Named chats.** Only chats that joined here and have a running session can be named. One whose session is over is
+  told of and left out, because the service would refuse the whole change.
+- **After review.** The warning about the secret check follows the list as it is now, and it appears only when somebody
+  really loses the check. A test compares it with the rules of the service for 4,000 invented lists. A refused second
+  look takes the older result away. A chosen chat whose session ends is taken out, and the page says so. Removing a
+  folder no longer promises that running transfers stop. A missing or moved folder is told with the time of the last look.
+  The dialogs say that earlier refusals can end, which needs the branch `feat/ar7-2-approval-lifts`.
+- **Missing in the service.** The state of a folder is renewed only at the start and when a chat uses it. A button to
+  look again needs an action of its own.
+- **Not run.** The list with a real disk through the browser, the question of macOS about a folder, and Windows.
+- **Known.** At 390 pixels designs A and B are wider than the window, also in older sections. The menu of design D takes
+  several rows there now.
+- **Next.** The received folder and the transfers on the same page.

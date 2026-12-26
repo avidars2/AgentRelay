@@ -10,9 +10,10 @@ export const approvalsEnd = "Approvals you gave for work that has not started en
 export const stillAsks = "A task that waits for your approval now, or needed it when it was sent, still asks.";
 
 // For inside a dialog, which keeps the view it was opened with.
-export function Outdated({ seen, taskId }: { seen: WorkspaceView; taskId?: string }) {
+export function Outdated({ seen, taskId, questionId }: { seen: WorkspaceView; taskId?: string; questionId?: string }) {
   const { view } = useWorkspace();
-  const version = (from: WorkspaceView) => from.tasks.find(task => task.id === taskId)?.version;
+  const version = (from: WorkspaceView) => questionId === undefined ? from.tasks.find(task => task.id === taskId)?.version
+    : from.transferQuestions?.find(item => item.id === questionId)?.version;
   if (view.policyVersion === seen.policyVersion && version(view) === version(seen)) return null;
   return <p className="callout" data-tone="warn">This changed after you opened it. The service refuses an
     action that is built on the old state. Open it again to see the current one.</p>;

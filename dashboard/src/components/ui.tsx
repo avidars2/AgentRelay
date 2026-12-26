@@ -1,6 +1,7 @@
 import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { Agent, Capability, TaskView, Tier } from "../contracts";
 import { agentStatus, taskStatus, tierText, type Tone } from "../shared/format";
+import { shortPath } from "../shared/transfer";
 
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled"> & {
   tone?: "plain" | "primary" | "danger" | "quiet";
@@ -34,6 +35,13 @@ export const AgentChip = ({ agent }: { agent: Agent }) => {
 };
 export const TierBadge = ({ tier }: { tier: Tier }) =>
   <span className="tier" title={tierText[tier]}>Tier {tier}</span>;
+
+// The name of a file or folder that a chat chose. It can read like a sentence of ours, with
+// quotation marks and all, so it never stands in one. It gets a line and a look of its own.
+export const GivenName = ({ name }: { name: string }) =>
+  <span className="given"><bdi>{shortPath(name, 90)}</bdi></span>;
+// The whole of a path, with each of its spaces.
+export const Path = ({ children }: { children: string }) => <bdi className="path">{children}</bdi>;
 
 export function Progress({ value, label }: { value: number | null; label: string }) {
   if (value === null) return <span className="text-muted">Progress not reported</span>;

@@ -5,7 +5,7 @@ import { AgentChats } from "../../features/agents";
 import { FrozenWork } from "../../features/approvals";
 import { useMachineChoice } from "../../features/machines/focus";
 import { columnOf, columns, waitingOn } from "../../features/tasks/model";
-import { Button, Chip, Progress, TaskChip, Unknown } from "../../components/ui";
+import { Button, Chip, GivenName, Progress, TaskChip, Unknown } from "../../components/ui";
 import { agentStatus } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { useMark } from "./mark";
@@ -69,6 +69,7 @@ function StripRow({ strip }: { strip: Strip }) {
     <div className="d-strip-main">
       <Chip tone={strip.tone}>{strip.label}</Chip>
       <h3>{strip.title}</h3>
+      {strip.given && <GivenName name={strip.given} />}
       {strip.detail && <p>{strip.detail}</p>}
       {others.length > 0 && <p className="d-with">{(strip.shared === "hold" ? words.onHold : words.openWork)(others.join(", "))}</p>}
       {strip.since.length > 0 && trail(strip.since).join() !== strip.label && <div className="d-strip-since">

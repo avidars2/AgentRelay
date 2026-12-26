@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import type { Section, WorkspaceView } from "../contracts";
 import { identityOpen, needsAttention } from "../shared/attention";
+import { waitingCount } from "../shared/questions";
 import { useWorkspace } from "../shared/workspace";
 
 // Only counts that ask something of the operator.
 export function waiting(view: WorkspaceView, section: Section) {
   switch (section) {
-    case "Approvals": return view.approvals.length;
+    case "Approvals": return waitingCount(view);
     case "Tasks": return view.tasks.filter(needsAttention).length;
     case "Machines": return view.machines.filter(identityOpen).length;
     case "Messages": return view.messages.filter(message =>
