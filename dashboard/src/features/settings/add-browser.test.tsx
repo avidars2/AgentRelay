@@ -2,15 +2,12 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { OverlayRoot } from "../../components/overlay";
 import type { RemoteAccess, RemoteRequest } from "../../live/contracts/remote";
 import { previewSource } from "../../preview/source";
 import { qrOf } from "../../shared/qr";
 import type { PreviewSource } from "../../shared/preview";
-import { useRemoteAccess, type SendRemote } from "../../shared/remote-access";
-import { WorkspaceProvider } from "../../shared/workspace";
+import { lookAgainMs, type SendRemote } from "../../shared/remote-access";
 import { App } from "../../shell/app";
-import { AddBrowser } from "./add-browser";
 
 let source: PreviewSource;
 beforeEach(() => { location.hash = "#/A/settings"; vi.useFakeTimers(); });
@@ -27,7 +24,8 @@ const typed = () => within(dialog()).getByRole<HTMLInputElement>("textbox", { na
 const linkNow = () => screen.queryByText(/#enrol=/)?.textContent ?? null;
 const code = () => within(dialog()).queryByRole("img", { name: "QR code with the link" });
 
-async function show(situation?: string, between: (wanted: RemoteRequest | undefined, double: SendRemote) => ReturnType<SendRemote> | null = () => null) {
+// looks: the page looks again by itself, as it does at a real service. The preview tells of each change.
+async function show(situation?: string, between: (wanted: RemoteRequest | undefined, double: SendRemote) => ReturnType<SendRemote> | null = () => null, looks = false) {
   const sent: RemoteRequest[] = [], came: string[] = [];
   source = previewSource("Normal day");
   const double = source.remoteAccess!;
@@ -38,19 +36,20 @@ async function show(situation?: string, between: (wanted: RemoteRequest | undefi
     return answer;
   } });
   if (situation) source.remoteSituations!.show(situation);
+  if (looks) Object.assign(source, { remoteSituations: { ...source.remoteSituations!, watch: undefined } });
   render(<App source={source} />);
   await act(async () => {});
   return { sent, came };
 }
 const open = () => press(button("Add a browser", panel()));
 
-test("the button is there only while the service says that access is set up and on, and never in a remote browser", async () => {
+test("the button is there only while access is open and connected, and never in a remote browser", async () => {
   await show();
   const offered = () => within(panel()).queryByRole("button", { name: "Add a browser" }) !== null;
   for (const name of source.remoteSituations!.names) {
     await act(async () => source.remoteSituations!.show(name));
     const now = (await source.remoteAccess!())!.body as RemoteAccess;
-    expect(offered(), name).toBe(now.mode === "on" && now.open && now.addresses !== null);
+    expect(offered(), name).toBe(now.open && now.link === "connected");
   }
   await act(async () => source.remoteSituations!.show("As many browsers as can be added"));
   expect(isOff(button("Add a browser", panel()))).toBe(true);
@@ -93,7 +92,7 @@ test("a browser is added: link, browser, fingerprint, and then its name in the c
   await type(typed(), "B85E-4d19");
   await type(within(dialog()).getByRole("textbox", { name: /^Name/ }), "Pocket phone");
   await press(add);
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Another browser has this name already.");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Another browser has this name, or one that reads the same.");
   await type(typed(), "b85e4d19");
   await type(within(dialog()).getByRole("textbox", { name: /^Name/ }), "Blue phone");
   await press(add);
@@ -177,23 +176,22 @@ test("every situation of the preview has its words", async () => {
   for (const [situation, seconds, words] of [
     ["Adding: nobody uses the link", 60, "Waiting for a browser to use the link."],
     ["Adding: the time runs out", 14, "The time is over. No browser was added."],
-    ["Adding: no new link, because the connection broke", 0, "does not come back before it starts again"],
+    ["Adding: no new link, because the connection broke", 0, "It comes back only when you start AgentRelay again."],
     ["Adding: two browsers use the link", 14, "Two browsers used this link. Somebody else may have seen it."],
     ["Adding: the browser gives up", 14, "The browser gave up."],
     ["Adding: the browser sends something wrong", 14, "The browser sent something that is not right"],
     ["Adding: access is revoked meanwhile", 18, "Remote access was revoked."],
-    ["Adding: the connection breaks meanwhile", 18, "Remote access has stopped in this service"],
+    ["Adding: the connection breaks meanwhile", 18, "The connection has stopped because of a fault."],
     ["Adding: the browser uses the password", 16, "It uses the password."],
     ["Adding: the browser loses its connection", 18, "The browser is not connected at the moment."],
-    ["Adding: the service stops answering", 13, "The service does not answer. What you see here is from before."],
-    ["The relay cannot be reached", 1, "The link works only while the relay is connected."]
+    ["Adding: the service stops answering", 13, "The service does not answer. What you see here is from before."]
   ] as const) {
     await act(async () => source.remoteSituations!.show(situation));
     await open();
     await pass(seconds);
     expect(dialog(), situation).toHaveTextContent(words);
     const ends = within(dialog()).queryByRole("button", { name: "Make a new link" }) !== null;
-    expect(ends, situation).toBe(/No browser was added|does not come back/.test(dialog().textContent!));
+    expect(ends, situation).toBe(/No browser was added|It comes back only/.test(dialog().textContent!));
     await press(button(ends ? "Close" : "Cancel"));
   }
   for (const [situation, words] of [["Adding: the credential store refuses", "The credential store did not keep the key"], ["Adding: the answer to the confirmation gets lost", "Safari on iPhone is added."]] as const) {
@@ -240,27 +238,136 @@ test("the name of a browser is only text, and a browser that is away cannot be a
   expect(isOff(button("Add"))).toBe(true);
 });
 
-test("a replacement names the old browser, and says when its removal may not last", async () => {
-  source = previewSource("Normal day");
-  const double = source.remoteAccess!, old = "1".padStart(32, "0");
-  source.remoteSituations!.show("Adding: the removal of a replaced browser may not last");
-  // The list, which offers this, is another step. So the part stands in the place of its button.
-  const sent: RemoteRequest[] = [];
-  Object.assign(source, { remoteAccess: (wanted?: RemoteRequest) => { if (wanted) sent.push(wanted); return double(wanted); } });
-  function Place() {
-    const remote = useRemoteAccess();
-    return remote?.now ? <AddBrowser remote={remote} now={remote.now} gate={undefined} replaces={{ id: old, name: "Pocket phone" }} /> : null;
+// The state of the double, with more over it. What is changed later is seen at the next look.
+const over = (more: () => Partial<RemoteAccess>) => (wanted: RemoteRequest | undefined, double: SendRemote) =>
+  wanted ? null : double(wanted).then(answer => ({ status: 200, body: { ...answer!.body as RemoteAccess, ...more() } }));
+// Until the page has looked again.
+const look = () => pass(lookAgainMs / 1_000);
+// The keyboard goes on after the turn in which a dialog closes.
+const shut = async (name: string) => { await press(button(name)); await pass(0); };
+const entry = (name: string) => within(within(panel()).getByRole("list", { name: "Remote browsers" })).getByText(name).closest("li")!;
+const links = ["none", "connecting", "connected", "waiting", "refused", "replaced", "bad_address", "broken"] as const;
+const noAdding = "No browser can be added while there is no connection.";
+
+test("a replacement names the old browser, and says with the words of a removal when it may not last", async () => {
+  let permit: "destroyed" | "failed" = "destroyed";
+  const { sent } = await show(undefined, (wanted, double) => wanted?.do !== "enrol_confirm" ? null
+    : double(wanted).then(answer => ({ status: 200, body: { ...answer!.body as object, answer: { ok: true, browser: "a".repeat(32), permit } } })));
+  for (const [next, old, text, tone] of [["destroyed", "Pocket phone", "Removed. After a restart you have to let the other browsers back in.", "warn"],
+    ["failed", "Kitchen tablet", "This removal was not saved. Remove it again after a restart. You also have to let the other browsers back in then.", "danger"]] as const) {
+    permit = next;
+    await press(button(`Replace ${old}`, entry(old)));
+    expect(sent.at(-1)).toMatchObject({ do: "enrol", replaces: (old === "Pocket phone" ? "1" : "2").padStart(32, "0") });
+    expect(dialog()).toHaveTextContent(`It takes the place of ${old}, which stays until the new one is added.`);
+    await pass(16);
+    await type(typed(), "b85e4d19");
+    await type(within(dialog()).getByRole("textbox", { name: /^Name/ }), `New ${next}`);
+    await press(button("Add"));
+    // Its row has gone, and the dialog with its last word has not.
+    expect(screen.queryByRole("button", { name: `Replace ${old}`, hidden: true })).toBeNull();
+    expect(dialog()).toHaveTextContent(`New ${next} is added. ${old} is removed.`);
+    expect(within(dialog()).getByText(text)).toHaveAttribute("data-tone", tone);
+    await shut("Close");
+    // The button that opened it went with the row.
+    expect(button("Add a browser", panel())).toHaveFocus();
   }
-  render(<WorkspaceProvider source={source} view={await source.snapshot()} connection={{ state: "online" }}><OverlayRoot><Place /></OverlayRoot></WorkspaceProvider>);
-  await act(async () => {});
-  await press(screen.getByRole("button", { name: "Replace" }));
-  expect(sent.at(-1)).toEqual({ do: "enrol", replaces: old });
-  expect(dialog()).toHaveTextContent("It takes the place of Pocket phone, which stays until the new one is added.");
-  await pass(16);
-  await type(typed(), "b85e4d19");
-  await press(button("Add"));
-  expect(dialog()).toHaveTextContent("Safari on iPhone is added. Pocket phone is removed.");
-  expect(dialog()).toHaveTextContent("no remote browser gets in until you let it back in");
+});
+
+test("both ways to the dialog are there only while access is open and connected", async () => {
+  let more: Partial<RemoteAccess> = {};
+  await show(undefined, over(() => more));
+  for (const link of [...links, "newer" as "none"]) for (const open of [true, false]) {
+    more = { link, open };
+    await act(async () => source.remoteSituations!.show("On and connected"));
+    const names = within(panel()).getAllByRole("button").map(item => item.getAttribute("aria-label") ?? item.textContent!), is = link === "connected" && open;
+    expect(names.filter(name => /^(Add a browser|Replace )/.test(name)), `${link} ${open}`).toEqual(is ? ["Add a browser", "Replace Pocket phone", "Replace Kitchen tablet"] : []);
+  }
+});
+
+test("when the connection goes while the dialog is open it says so, offers only to close and ends nothing", async () => {
+  let more: Partial<RemoteAccess> = {};
+  const { sent } = await show(undefined, over(() => more), true);
+  const back = "If the connection comes back in time, you can go on here.", isClosed = "No connection, because access is closed.";
+  for (const [link, open, says, comes] of [
+    ["none", true, isClosed, true], ["none", false, isClosed, false], ["connected", false, isClosed, false], ["connecting", true, "Connecting.", true],
+    ["waiting", true, "The relay cannot be reached.", true], ["refused", true, "The relay does not know this computer yet.", true],
+    ["replaced", true, "Another copy of this service has the place at the relay.", true],
+    ["bad_address", true, "The stored addresses cannot be used, so there is no connection.", false],
+    ["broken", true, "It comes back only when you start AgentRelay again.", false],
+    ["newer" as "none", true, "This page cannot tell whether there is a connection.", true]
+  ] as const) for (const seconds of [0, 16]) {
+    const what = `${link} ${open} ${seconds}`;
+    more = {};
+    await look();
+    await press(button("Add a browser", panel()));
+    await pass(seconds);
+    // The link at first, and the groups after that.
+    expect(linkNow() !== null, what).toBe(!seconds);
+    more = { link, open };
+    await look();
+    expect(within(dialog()).getByRole("alert"), what).toHaveTextContent(says);
+    expect(dialog().textContent!.includes(noAdding), what).toBe(says !== "This page cannot tell whether there is a connection.");
+    expect(dialog().textContent!.includes(back), what).toBe(comes);
+    expect(dialog(), what).toHaveTextContent("Closing this ends the link.");
+    expect([linkNow(), code(), within(dialog()).queryByRole("textbox"), within(dialog()).queryByRole("timer")], what).toEqual([null, null, null, null]);
+    expect(within(dialog()).getAllByRole("button").map(item => item.textContent), what).toEqual(["Close"]);
+    expect(dialog().contains(document.activeElement), what).toBe(true);
+    // Back in time it goes on with the same one.
+    more = {};
+    await look();
+    expect(dialog(), what).not.toHaveTextContent("Closing this ends the link.");
+    expect(within(dialog()).queryByRole("timer"), what).not.toBeNull();
+    more = { link, open };
+    await look();
+    expect(sent.filter(item => item.do !== "enrol_show").map(item => item.do), what).toEqual(["enrol"]);
+    await shut("Close");
+    expect(sent.at(-1), what).toMatchObject({ do: "enrol_cancel" });
+    sent.length = 0;
+    // Its button has gone, and the keyboard goes on in the section.
+    expect(document.activeElement, what).toBe(document.getElementById("content") ?? document.querySelector("main"));
+  }
+});
+
+test("an end that comes without a connection has its reason, and no new link is offered", async () => {
+  let more: Partial<RemoteAccess> = {};
+  await show("Adding: access is revoked meanwhile", over(() => more), true);
+  await open();
+  await pass(10);
+  more = { link: "none", open: false, mode: "revoked" };
+  await pass(10);
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Remote access was revoked. No browser was added.");
+  expect(within(dialog()).getAllByRole("button").map(item => item.textContent)).toEqual(["Close"]);
+});
+
+test("with as many browsers as there can be each one can be replaced, in one dialog", async () => {
+  const { sent } = await show("As many browsers as can be added"), add = button("Add a browser", panel());
+  expect(isOff(add)).toBe(true);
+  expect(add).toHaveAccessibleDescription("There are as many remote browsers as there can be. Remove one first.");
+  for (const number of [1, 8]) {
+    const opener = button(`Replace Browser ${number}`, panel());
+    await press(opener);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(sent.at(-1)).toEqual({ do: "enrol", replaces: String(number).padStart(32, "0") });
+    expect(dialog()).toHaveTextContent(`It takes the place of Browser ${number},`);
+    await shut("Cancel");
+    expect(opener).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+});
+
+test("the dialog keeps the name that its row had, also when the row gets another one or goes", async () => {
+  let more: Partial<RemoteAccess> = {};
+  const { sent } = await show(undefined, over(() => more), true), rows = ((await source.remoteAccess!())!.body as RemoteAccess).browsers;
+  const opener = button("Replace Pocket phone", panel());
+  await press(opener);
+  for (const browsers of [rows.map(row => ({ ...row, name: "Other" })), rows.slice(1), []]) {
+    more = { browsers };
+    await look();
+    expect(dialog()).toHaveTextContent("It takes the place of Pocket phone,");
+  }
+  expect(sent.filter(item => item.do !== "enrol_show")).toHaveLength(1);
+  await shut("Cancel");
+  expect(button("Add a browser", panel())).toHaveFocus();
 });
 
 test("nothing is added while the service is silent", async () => {

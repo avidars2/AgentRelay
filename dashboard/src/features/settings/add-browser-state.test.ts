@@ -196,7 +196,7 @@ test("wrong groups say how many tries are left, and an older answer gives none b
 
 test("each end has its words, and a replacement that changed says what to do first", async () => {
   for (const [why, words] of [["used_twice", /^Two browsers used this link\. Somebody else may have seen it\./], ["left", /gave up/], ["refused", /not right/], ["unwatched", /heard nothing from this page/],
-    ["another", /Another link was made/], ["locked", /five wrong passwords/], ["off", /turned off/], ["changed", /changed meanwhile/], ["stopped", /does not come back before it starts again/]] as const) {
+    ["another", /Another link was made/], ["locked", /five wrong passwords/], ["off", /turned off/], ["changed", /changed meanwhile/], ["stopped", /comes back only when you start AgentRelay again/]] as const) {
     const at = world();
     await at.link();
     await at.show(over(why));
@@ -224,7 +224,7 @@ test("each end has its words, and a replacement that changed says what to do fir
 });
 
 test("no link: refused, or nobody knows", async () => {
-  for (const [answer, words] of [[{ ok: false, why: "stopped" }, /does not come back before it starts again/], [{ ok: false, why: "full" }, /Remove one first/], [{ ok: false, why: "not_now" }, /Access may be closed/]] as const) {
+  for (const [answer, words] of [[{ ok: false, why: "stopped" }, /comes back only when you start AgentRelay again/], [{ ok: false, why: "full" }, /Remove one first/], [{ ok: false, why: "not_now" }, /Access may be closed/]] as const) {
     const at = world();
     await at.last("enrol").say(answer);
     expect(said(at.state())).toMatch(words);
@@ -236,7 +236,14 @@ test("no link: refused, or nobody knows", async () => {
     expect(at.state()).toMatchObject({ at: "over", said: { tone: "unknown" } });
     expect(said(at.state())).toMatch(/^No answer\. A link may have been made/);
     expect(said(at.state())).not.toMatch(/nothing was done/i);
+    expect(said(at.state())).toMatch(/The page has looked again\./);
   }
+  // It says that it has looked again only when that worked.
+  const blind = world();
+  await blind.last("enrol").done(500, null);
+  await blind.calls.at(-1)!.done(500, null);
+  expect(said(blind.state())).toMatch(/^No answer\. A link may have been made.*could not look again either/);
+  expect(said(blind.state())).not.toMatch(/has looked again/);
 });
 
 test("what comes of a confirmation is told also when the dialog was closed", async () => {

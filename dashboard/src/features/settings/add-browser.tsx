@@ -24,10 +24,13 @@ type Open = Readonly<{ store: AddingStore;
 export function useAdding(remote: Remote) {
   const { tell } = useWorkspace();
   const [open, setOpen] = useState<Open | null>(null), store = open?.store;
+  // The pressed button itself: a click does not move the focus to it in every browser.
+  const opener = useRef<Element>(null);
   useEffect(() => store ? () => store.close() : undefined, [store]);
   return {
-    open,
-    begin(replaces: Old | null) {
+    open, opener,
+    begin(replaces: Old | null, from: Element | null) {
+      opener.current = from;
       store?.close();
       setOpen({ replaces, store: createAdding(remote, replaces?.id ?? null, text => tell(titleOf(replaces), text)) });
     },
@@ -38,15 +41,14 @@ const titleOf = (replaces: Old | null) => replaces ? "Replace a browser" : "Add 
 
 // It stays while it is open, also when the connection or access ends meanwhile. next: where the
 // keyboard goes on when the button that opened it is gone.
-export function AddDialog({ adding: { open, begin, close }, now, busy, next }: {
+export function AddDialog({ adding: { open, opener, begin, close }, now, busy, next }: {
   adding: ReturnType<typeof useAdding>; now: Known; busy: boolean; next(): Element | null }) {
-  const overlay = useOverlay(), opener = useRef<Element>(null);
+  const overlay = useOverlay();
   return <Dialog.Root open={open !== null} onOpenChange={is => { if (!is) close(); }}><Dialog.Portal container={overlay}>
     <Dialog.Overlay className="overlay" />
-    <Dialog.Content className="dialog" aria-describedby={undefined} onOpenAutoFocus={() => { opener.current = document.activeElement; }}
-      onCloseAutoFocus={event => { event.preventDefault(); returnFocus(opener.current?.isConnected ? opener.current : next()); }}>
+    <Dialog.Content className="dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); returnFocus(opener.current?.isConnected ? opener.current : next()); }}>
       <Dialog.Title className="dialog-title">{titleOf(open?.replaces ?? null)}</Dialog.Title>
-      {open && <Steps key={open.store.number} adding={open.store} now={now} replaces={open.replaces} again={() => begin(open.replaces)} busy={busy} close={close} />}
+      {open && <Steps key={open.store.number} adding={open.store} now={now} replaces={open.replaces} again={() => begin(open.replaces, opener.current)} busy={busy} close={close} />}
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>;
 }

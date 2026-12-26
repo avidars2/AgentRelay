@@ -65,7 +65,7 @@ export const gone = (uncertain: boolean): Said => uncertain
   : { tone: "warn", text: `The service does not know this link any more, for example after a restart. ${none}` };
 
 // The connection went away while the dialog is open. Nothing is ended for it, so it can come back in time.
-export const lostText = (now: Known) => [relayText(now), ...knowsLink(now) ? [noAdding] : [],
+export const lostText = (now: Known) => [now.open || now.link !== "connected" ? relayText(now) : linkText.none, ...knowsLink(now) ? [noAdding] : [],
   ...now.open && !hasNoLink(now) ? ["If the connection comes back in time, you can go on here."] : [], "Closing this ends the link."].join(" ");
 // The removal of the replaced browser may not outlast a restart. The same words as for a removal.
 export const removedOld = (permit: "destroyed" | "failed") => removedText({ ok: true, saved: false, database: permit === "destroyed", store: false, permit }, true);

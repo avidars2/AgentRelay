@@ -40,7 +40,7 @@ function RemoveDialog({ remote, row, gate }: { remote: Remote; row: Row; gate: C
 
 // replace: opens the one dialog of the list, which stays when this row goes.
 function BrowserRow({ remote, now, row, gate, whole, heard, replace }: {
-  remote: Remote; now: Known; row: Row; gate: Capability | undefined; whole: Capability | undefined; heard: Heard; replace: (old: Old) => void }) {
+  remote: Remote; now: Known; row: Row; gate: Capability | undefined; whole: Capability | undefined; heard: Heard; replace: (old: Old, from: Element) => void }) {
   const mark = markOf(row, heard.marks);
   return <li className="settings-browser">
     <p className="settings-inline"><strong><bdi>{row.name}</bdi></strong>
@@ -55,7 +55,7 @@ function BrowserRow({ remote, now, row, gate, whole, heard, replace }: {
       {row.state === "suspended" && now.open && <LetBackOne remote={remote} now={now} row={row} gate={whole} heard={heard} />}
       <RenameDialog remote={remote} row={row} gate={mark ? no(markText[mark]) : whole} hear={heard.hear} />
       {canAddBrowser(now) && <Button gate={whole} aria-haspopup="dialog" aria-label={`Replace ${row.name}`}
-        onClick={() => replace({ id: row.id, name: row.name })}>Replace</Button>}
+        onClick={event => replace({ id: row.id, name: row.name }, event.currentTarget)}>Replace</Button>}
       {/* Damaged numbers stop no removal. A damaged entry does, because a write would hide it. */}
       <RemoveDialog remote={remote} row={row} gate={now.damaged === "rows" ? whole : gate} />
     </div>
@@ -69,7 +69,7 @@ export function Browsers({ remote, now, gate, whole, heard }: {
   const adding = useAdding(remote), place = useRef<HTMLDivElement>(null);
   return <div className="settings-control">
     <p>{here.length ? `${here.length} of up to ${now.mostBrowsers} added, ${keys} with a passkey and ${here.length - keys} with the password.` : "None is added."}</p>
-    {canAddBrowser(now) && <div ref={place} className="settings-inline"><Button aria-haspopup="dialog" onClick={() => adding.begin(null)}
+    {canAddBrowser(now) && <div ref={place} className="settings-inline"><Button aria-haspopup="dialog" onClick={event => adding.begin(null, event.currentTarget)}
       gate={whole ?? (here.length < now.mostBrowsers ? undefined : no(full))}>Add a browser</Button></div>}
     <AddDialog adding={adding} now={now} busy={remote.busy !== null} next={() => place.current?.querySelector("button") ?? null} />
     {now.link !== "none" && knowsLink(now) && !canAddBrowser(now) && <p>{noAdding}</p>}
