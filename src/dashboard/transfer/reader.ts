@@ -1,0 +1,168 @@
+// The side of the service for work on files of the operator. It opens nothing itself: each
+// job has a child process of its own, which is ended when a step takes too long, when the
+// job is stopped and when it is over.
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { TransferAsk, TransferRefusal, TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
+import type { Answer, Ask } from "./child.js";
+import { refusal, type DecidedFile, type Listed, type Seen, type SentFile } from "./contract.js";
+import type { Piece } from "./disk.js";
+import { badPath, isClosed, type Places } from "./places.js";
+
+// Turn this on in the change that brings the result of tests/ar7-windows-check.ts from a
+// real Windows computer, and only then. Until then nothing can be sent from Windows.
+export const passedOnWindows = false;
+
+// The longest time for one step, in milliseconds. read and check: for one piece.
+export const stepLimits = { start: 10_000, look: 10_000, list: 10_000, open: 10_000, read: 10_000, check: 10_000 };
+// How many children there are at once, and how many jobs wait for one. More are refused.
+// Reading has places of its own, so a long transfer does not keep a look waiting.
+export const childLimits = { atOnce: 4, waiting: 16 };
+function createLane({ atOnce, waiting } = childLimits) {
+  const queue: (() => void)[] = [];
+  let busy = 0;
+  return async <T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T | TransferRefusal> => {
+    if (busy >= atOnce) {
+      if (queue.length >= waiting) return refusal("busy");
+      // Whoever ends hands its place on, so nobody comes in between.
+      const turn = await new Promise<boolean>(done => {
+        const mine = () => { signal?.removeEventListener("abort", stop); done(true); };
+        const stop = () => { queue.splice(queue.indexOf(mine), 1); done(false); };
+        queue.push(mine);
+        signal?.addEventListener("abort", stop, { once: true });
+      });
+      if (!turn) return refusal("stopped");
+    } else busy++;
+    try { return await work(); } finally {
+      const next = queue.shift();
+      if (next) next(); else busy--;
+    }
+  };
+}
+export type ReaderOptions = {
+  places: Places;
+  limits?: Partial<typeof stepLimits>;
+  // Only for tests and for the check on Windows.
+  onWindows?: boolean; program?: URL; mount?: string;
+};
+export type Sent = { ok: true; files: SentFile[] };
+type Step = <T extends Answer>(ask: Ask, limit: number, late: TransferRefusalCode) => Promise<T | TransferRefusal>;
+
+// The tops of the drives that macOS calls local. The list of the system does not wait for
+// a server that is gone, and no drive is touched to make it.
+export const localMounts = (list: string) => list.split("\n").flatMap(line => {
+  const [, top, marks] = /^.*? on (\/.*) \(([^()]*)\)$/.exec(line) ?? [];
+  return top && marks!.split(", ").includes("local") ? [top] : [];
+});
+// With these marks the file functions of Node only read, and no program, thread or foreign code
+// starts. node:sqlite would write all the same, so it does not exist there. A network is not
+// blocked by Node. What keeps it out is that nothing the child loads uses one.
+export const childMarks = ["--permission", "--allow-fs-read=*", "--no-experimental-sqlite", "--disallow-code-generation-from-strings"];
+// None of them outlives the service.
+const running = new Set<ChildProcess>();
+process.on("exit", () => { for (const child of running) child.kill("SIGKILL"); });
+const mounts = (program: string) => new Promise<string[]>(done => {
+  execFile(program, { timeout: 5_000, env: {}, maxBuffer: 4_194_304 }, (error, list) => done(error ? [] : localMounts(list)));
+});
+
+export function createReader({ places, limits, onWindows = passedOnWindows, program = new URL("./child-main.js", import.meta.url), mount = "/sbin/mount" }: ReaderOptions) {
+  const most = { ...stepLimits, ...limits }, { system } = places, looking = createLane(), reading = createLane();
+
+  const off = system === "win32" && !onWindows ? refusal("unchecked") : null;
+  async function job<T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>, lane = looking): Promise<T | TransferRefusal> {
+    if (off) return off;
+    if (signal?.aborted) return refusal("stopped");
+    return lane(signal, () => child(signal, work));
+  }
+  async function child<T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>): Promise<T | TransferRefusal> {
+    if (signal?.aborted) return refusal("stopped");
+    // It gets no environment, so no settings of Node reach it.
+    const child = spawn(process.execPath, [...childMarks, fileURLToPath(program)], {
+      stdio: ["ignore", "ignore", "ignore", "ipc"], serialization: "advanced", windowsHide: true, cwd: dirname(process.execPath),
+      env: system === "win32" ? { SystemRoot: process.env.SystemRoot } : {}
+    });
+    const end = () => { child.kill("SIGKILL"); };
+    running.add(child);
+    let stop = () => {};
+    const stopped = new Promise<TransferRefusal>(done => { stop = () => { end(); done(refusal("stopped")); }; });
+    signal?.addEventListener("abort", stop, { once: true });
+    const gone = new Promise<TransferRefusal>(done => {
+      child.once("error", () => { running.delete(child); done(refusal("failed")); });
+      child.once("exit", () => { running.delete(child); done(refusal(signal?.aborted ? "stopped" : "failed")); });
+    });
+    const step: Step = async (ask, limit, late) => {
+      let timer: NodeJS.Timeout | undefined;
+      const answer = once(child, "message").then(([said]) => said, () => refusal("failed"));
+      const over = new Promise<TransferRefusal>(done => { timer = setTimeout(() => done(refusal(late)), limit); });
+      child.send(ask, error => { if (error) end(); });
+      try { return await Promise.race([stopped, answer, gone, over]); } finally { clearTimeout(timer); }
+    };
+    try {
+      const rules = { places, mounts: system === "darwin" ? await mounts(mount) : [] };
+      const ready = await step<{ ok: true }>({ do: "start", rules }, most.start, "slow");
+      return ready.ok ? await Promise.race([work(step), stopped]) : ready;
+    } finally {
+      signal?.removeEventListener("abort", stop);
+      end();
+    }
+  }
+  // Before a child is even started: what is closed by its name alone. The child judges the rest, because
+  // a link can lead to the home, and only the disk tells that.
+  const early = (path: string) => badPath(path, system) ? refusal("path") : isClosed(path, { ...places, homes: [], closed: [] }) ? refusal("closed") : null;
+
+  return {
+    // Whether anything can be sent from here. For the start of the service.
+    available: (signal?: AbortSignal) => job<{ ok: true }>(signal, async () => ({ ok: true })),
+    // Where the named places really are. It opens no file and lists no folder.
+    async look(ask: TransferAsk, signal?: AbortSignal): Promise<{ ok: true; seen: Seen[] } | TransferRefusal> {
+      if (off) return off;
+      const paths = ask.kind === "files" ? ask.paths : [ask.path], wanted = ask.kind === "folder" ? "folder" : "file";
+      const more = (at: number) => ask.kind === "files" ? { at } : {};
+      for (const [at, path] of paths.entries()) {
+        const no = early(path);
+        if (no) return { ...no, ...more(at) };
+      }
+      return job(signal, async step => {
+        const seen: Seen[] = [];
+        for (const [at, path] of paths.entries()) {
+          const found = await step<Seen>({ do: "see", path }, most.look, "slow");
+          if (!found.ok) return { ...found, ...more(at) };
+          if (found.kind !== wanted) return refusal("kind", more(at));
+          seen.push(found);
+        }
+        return { ok: true, seen };
+      });
+    },
+    // folder: the real path that look() gave.
+    list: async (folder: string, secrets: boolean, signal?: AbortSignal): Promise<Listed | TransferRefusal> =>
+      off ?? early(folder) ?? job(signal, step => step<Listed>({ do: "list", folder, secrets }, most.list, "slow")),
+    // Reads decided files one after another and hands on each piece once it was checked.
+    // Pieces that went out before a refusal have to be thrown away by whoever took them.
+    async read(files: readonly DecidedFile[], take: (piece: Buffer, at: number) => void | Promise<void>, signal?: AbortSignal): Promise<Sent | TransferRefusal> {
+      if (off) return off;
+      for (const [at, { real }] of files.entries()) {
+        const no = early(real);
+        if (no) return { ...no, at };
+      }
+      return job(signal, async step => {
+        const sent: SentFile[] = [];
+        for (const [at, file] of files.entries()) {
+          const open = await step<{ ok: true }>({ do: "open", file }, most.open, "away");
+          if (!open.ok) return { ...open, at };
+          for (;;) {
+            const read = await step<{ ok: true } | Piece>({ do: "fetch" }, most.read, "away");
+            const got = !read.ok || "end" in read || "piece" in read ? read : await step<Piece>({ do: "hand" }, most.check, "slow");
+            if (!got.ok) return { ...got, at };
+            if ("end" in got) { sent.push(got.end); break; }
+            await take(got.piece, at);
+            if (signal?.aborted) return refusal("stopped");
+          }
+        }
+        return { ok: true, files: sent };
+      }, reading);
+    }
+  };
+}
+export type Reader = ReturnType<typeof createReader>;

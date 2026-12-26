@@ -1,0 +1,135 @@
+# AR7 · The checks before a file is sent
+
+This is the first piece of AR7. It decides whether a file or folder of one computer may be
+read for a transfer, and it reads it. Nothing in the running program uses it yet. There is
+no list of approved folders, no received folder, no page and no connection to another
+computer. The code is in `src/dashboard/transfer/`, and the words for each refusal are in
+`dashboard/src/shared/transfer.ts`.
+
+## The order for one file
+
+1. The text of the path is checked before the system is asked anything.
+2. The path is compared with the closed places by its text.
+3. The path is followed one step at a time, then resolved to the name that the disk has.
+   Steps 1 and 2 are repeated for each step and for the result. The numbers of all
+   folders on the way are compared with those of the closed places as well.
+4. An approved folder has to hold the real path, part by part and exactly.
+5. The real path is opened, never the given one. macOS is told to refuse a link anywhere in it.
+6. The open file has to be a plain file on the drive of its folder, with one name, and the
+   same file in the same state as when it was looked at.
+7. Only this open file is read. At the end it is looked at again.
+
+A child process does this work, one for each job. It is ended after ten seconds without an
+answer, or at once when the job is stopped or the service ends. If the service is killed hard
+while its child hangs in a call of the system, the child stays until that call comes back. It
+can only read, and nobody gets what it read. Four children look or list at once, and four more
+read. Sixteen jobs of each kind wait for a place, and more are refused.
+
+In the child, Node refuses to write with its file functions, to start a program and to make
+code from text. `node:sqlite` could write all the same, so it is switched off there. Node does
+not block a network or signals to other processes of this user. The child loads nothing that
+uses them, and a test follows its imports.
+
+## What is refused
+
+| What | Why |
+| --- | --- |
+| A path that is not full, or that has `.`, `..`, an empty part or a control character in it, more than 4,096 characters or more than 64 parts | Its text can mean something else to the system than to AgentRelay |
+| On Windows a network path, a path without a drive letter, a second colon, a dot or space at the end of a part, or a device name such as `NUL.txt` | Looking at a network path can send the sign-in of the user to that computer. The others lead to another file than the text says |
+| On macOS `/.vol`, `/dev`, `/net`, `/Network`, other names with a dot at the top of the drive, and `..namedfork` | They reach a file in another way than by its place |
+| A closed place, see below | |
+| A drive that macOS does not call local | It belongs to another computer |
+| A pipe, a device or a socket | Opening one can wait without end |
+| A file that changed since it was looked at | The operator or the rules decided about another state |
+| A file that does not open or answer in ten seconds | Its content can be in a cloud folder only. A later try can work once it is here |
+| A file that looks like it holds a secret, when the check is on | See below |
+
+A file that has a second name on the disk is refused everywhere, and the operator is not asked
+about it. The system does not tell where the other name is. It can be in a closed place, and a
+question could not say so. A copy of the file has one name only. A file in an approved folder
+that is on another drive counts as a file outside. In a sent folder it refuses the folder.
+
+A folder is sent whole or not at all. A link, a closed place, a name that Windows cannot
+store, two names that differ only in capitals or in the form of an accent, or more than
+20,000 files and folders refuse all of it. The child steps into each folder while it lists it
+and while it follows a path, and asks the system where it is. So a swap of a folder above
+brings in no name, size or time from elsewhere. `.DS_Store`, `Thumbs.db`, `._` files and the
+icon file of macOS are left out and counted.
+
+A folder that changes while it is being listed is refused. One that was already listed is not
+looked at again. A changed file is noticed when it is opened. A new file is noticed only when
+the folder is listed again after the sending, which a later piece does.
+
+## Closed places
+
+They stay closed inside an approved folder, and a switch for the secret check does not open them.
+
+- Everything directly in the home folder whose name starts with a dot, and what a link with such a name leads to.
+- `.ssh`, `.gnupg`, `.aws` and `.git` anywhere. `.git` counts as a file too.
+- `~/Library` on macOS and `AppData` on Windows. iCloud Drive and other cloud folders lie in `~/Library`, so they are closed as well.
+- All that lies beside the own home folder in `/Users` or `C:\Users`, also `/Users/Shared`.
+- The folders of the system and of programs, the trash, and all of `/private` with the temporary folders of macOS.
+- On Windows also `Windows.old`, `Boot`, `NTUSER.DAT` in the home folder and the `Users` folder of each other drive.
+- The folders that `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GEMINI_CLI_HOME` name.
+- The data of AgentRelay and the checkout that the service runs from.
+
+A home folder, a folder that holds one, and the top of a drive cannot be sent as a whole.
+
+The answer for a closed place is the same whether something is there or not. It does not say
+which place in a folder was closed. Otherwise a chat could find out what lies in places
+that its own client keeps from it.
+
+## The secret check
+
+It looks at the name of the file and at the same bytes that are sent, with the list in
+`dashboard/src/shared/secret.ts`. Two pieces share 128 KB, so a secret on their border is
+found. UTF-16 text is looked at too. Names such as `.env`, `prod.env`, `.npmrc`,
+`credentials.json`, `terraform.tfstate`, `id_rsa` and `server.pem` are known, and copies of key
+files such as `id_rsa.bak`. The answer names the file and the kind of secret, never the text.
+
+Pieces that were handed on before a hit are not called back. Whoever takes them has to throw them away.
+
+It misses secrets in archives and packed files, AWS secret keys, short passwords, passwords
+without quotes, all text in UTF-32, and a token longer than 128 KB on a border, which is about
+64,000 characters in UTF-16. A harmless file can be refused too, such as a Keynote presentation,
+because its name ends in `.key`.
+
+## What remains
+
+- **A chat with a shell can copy any file that it can read into an approved folder and
+  send it from there.** No check of a path stops that. The checks protect files that
+  AgentRelay can read and the chat cannot, and they stop mistakes. Against a copied key
+  only the secret check helps.
+- On Windows Node has no way to refuse a link while it opens a file. There the child opens the
+  file from the folder that it stands in, and compares the path again after the opening and
+  after the reading. Whether that is enough has to be shown on a real Windows computer. The
+  times of a file can be set back there, so a change can go unnoticed when its size stays the same.
+- On Windows a folder with a path of more than about 260 characters may be refused, because the
+  child cannot step into it.
+- A file made to slow the secret check down can use up the ten seconds of a piece. It is refused
+  as too slow. One that stays just below that in each piece makes a transfer very long.
+- A copy of a home folder on another drive counts as an ordinary folder on macOS. Only `.ssh`,
+  `.gnupg`, `.aws` and `.git` are closed in it.
+
+## Windows
+
+Sending from Windows is off, with a fixed reason. The rules for Windows were tested on a
+Mac as text only. `tests/ar7-windows-check.ts` tries them on a real computer:
+
+    npm run build
+    node dist/tests/ar7-windows-check.js --cloud "<your cloud folder>"
+
+Start it in a normal terminal, without administrator rights. It works in a new folder in
+the temporary folder and in one inside the cloud folder, and removes both. Without
+`--cloud` it skips the file whose content is only in the cloud. It has not been run yet.
+
+These lines may not be skipped: a mapped network drive, a link to a network path, and a drive
+letter for the home and for the folder of all homes, which `subst` makes. Looking at one of the
+first two can send the sign-in of the user to another computer. A normal terminal can usually
+not make them, so start the check a second time as an administrator. It ends with 3 while one
+of these lines is skipped, with 1 when a line failed, and with 0 otherwise. Each line about a
+swap also says whether Windows allowed it. The check does not try the real closed places of that
+computer, because it uses a made-up home folder, and it does not try the end of a hanging child.
+
+When it has passed, `passedOnWindows` in `src/dashboard/transfer/reader.ts` is changed to
+`true`, in the same change that records the result. Lines that say "skipped" have to be named there.
