@@ -5,6 +5,7 @@ import { ActionDialog } from "../../components/action-dialog";
 import { Button, Field } from "../../components/ui";
 import { clockFrom } from "../../shared/format";
 import { ownComputers } from "../../shared/own";
+import { highest } from "../../shared/from-afar";
 import { useWorkspace } from "../../shared/workspace";
 import { count } from "./model";
 import { Outdated } from "./parts";
@@ -53,7 +54,7 @@ export function OwnRestarts() {
     <ActionDialog kind="own_restarts" title="Your messages from your other computers" confirm="Save" open={open} onOpenChange={setOpen}
       impact={seen => <>
         <p>Agents that answer each other stop after {seen.chains ? count(seen.chains.limit, "message") : "some messages"} in a row until you take part, and
-          chats are not woken any more when the wake-ups of an hour are used up. A message that you write on this page lifts both every
+          chats are not woken any more when the wake-ups of an hour are used up. A message that you write {seen.remote ? "at the machine" : "on this page"} lifts both every
           time. One that you write on another computer of yours does so only this often. A message that does both counts once. Above
           that it still arrives, but it restarts no chain, and at a limit on wake-ups it waits.</p>
         <label className="check"><input type="checkbox" checked={always} onChange={event => setAlways(event.target.checked)} />
@@ -61,7 +62,7 @@ export function OwnRestarts() {
         {always ? <p className="callout" data-tone="warn">Without a limit, whoever takes over your other computer can keep the agents
           here running in a loop and wake your chats without end, whatever the limits on wake-ups say. Each wake-up costs turns of your
           subscription. Then only a pause, turning waking off, removing the mark, or Freeze stop that.</p>
-          : <Field label="Most times in one hour" hint={`From 1 to ${own.mostRestarts}. A new workspace starts with 15.`}>
+          : <Field label="Most times in one hour" hint={highest(seen, own.restarts ?? own.mostRestarts, `From 1 to ${own.mostRestarts}. A new workspace starts with 15.`)}>
             <input inputMode="numeric" value={text} maxLength={4} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>}
         <Outdated seen={seen} />

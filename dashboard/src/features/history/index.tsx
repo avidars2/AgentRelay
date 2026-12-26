@@ -90,24 +90,27 @@ function Results({ feed, filtered, important }: { feed: Feed; filtered: boolean;
 export function HistoryView() {
   const { view } = useWorkspace();
   const [filters, setFilters] = useDraft(draftKey, noFilters);
+  // The stricter view has no search, and a page that asked for one would get nothing.
+  const searches = !view.remote || view.remoteView?.stricter === false;
   // Every control applies what is typed too, so the form always shows the question that was asked.
   const apply = (next: Partial<Filters> = {}) =>
     setFilters({ ...filters, ...next, search: (next.text ?? filters.text).trim() });
-  const feed = useActivity({ search: filters.search, taskId: filters.taskId, importantOnly: filters.important }, pageSize);
+  const feed = useActivity({ search: searches ? filters.search : "", taskId: filters.taskId, importantOnly: filters.important }, pageSize);
   const listed = view.tasks.some(task => task.id === filters.taskId);
   return <div className="history">
     <h1 className="history-title">History</h1>
     <form className="history-filters" role="search" onSubmit={event => { event.preventDefault(); apply(); }}>
-      <Field label="Search activity"><input type="search" maxLength={200} value={filters.text}
+      {searches ? <Field label="Search activity"><input type="search" maxLength={200} value={filters.text}
         onChange={event => setFilters({ ...filters, text: event.target.value })} /></Field>
+        : <p className="text-muted">Remote browsers have the stricter view, so the history can be searched only at the machine.</p>}
       <Field label="Task"><select value={filters.taskId} onChange={event => apply({ taskId: event.target.value })}>
         <option value="">All tasks</option>
         {filters.taskId && !listed && <option value={filters.taskId}>{filters.taskId}, not in the current view</option>}
         {view.tasks.map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
       </select></Field>
-      <Button type="submit" tone="primary">Search</Button>
+      {searches && <Button type="submit" tone="primary">Search</Button>}
       <Button tone="quiet" onClick={() => apply({ text: "", taskId: "" })}
-        gate={filters.text || filters.search || filters.taskId ? undefined
+        gate={(searches && (filters.text || filters.search)) || filters.taskId ? undefined
           : { available: false, reason: "No search or task is set." }}>Clear</Button>
     </form>
     <fieldset className="history-views">
@@ -120,7 +123,7 @@ export function HistoryView() {
     {filters.important && <p className="text-muted">Decisions, conflicts, failures and handoffs.
       Routine progress is left out.</p>}
     <KeepFocus label="Recorded activity" className="history-results">
-      <Results feed={feed} filtered={!!(filters.search || filters.taskId)} important={filters.important} />
+      <Results feed={feed} filtered={!!((searches && filters.search) || filters.taskId)} important={filters.important} />
     </KeepFocus>
   </div>;
 }

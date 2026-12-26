@@ -1,15 +1,20 @@
 import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { Agent, Capability, TaskView, Tier } from "../contracts";
 import { agentStatus, taskStatus, tierText, type Tone } from "../shared/format";
+import { isAtMachine } from "../shared/from-afar";
 
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled"> & {
   tone?: "plain" | "primary" | "danger" | "quiet";
   // Unavailable controls stay focusable and explain themselves.
-  gate?: Capability;
+  gate?: Capability | undefined;
+  // The whole reason stands beside the group already. row: here a short one as well.
+  told?: "group" | "row" | undefined;
 };
-export function Button({ tone = "plain", gate, className = "", onClick, children, ...rest }: ButtonProps) {
+export function Button({ tone = "plain", gate, told, className = "", onClick, children, ...rest }: ButtonProps) {
   const id = useId();
   const blocked = gate && !gate.available;
+  // Greyed out on purpose, and a touch screen shows no title.
+  const said = isAtMachine(gate) && !told;
   return <>
     <button type="button" {...rest} className={`btn btn-${tone} ${className}`}
       aria-disabled={blocked || undefined} aria-describedby={blocked ? id : rest["aria-describedby"]}
@@ -17,7 +22,8 @@ export function Button({ tone = "plain", gate, className = "", onClick, children
       onClick={event => { if (blocked) event.preventDefault(); else onClick?.(event); }}>
       {children}
     </button>
-    {blocked && <span id={id} className="sr-only">{gate.reason}</span>}
+    {blocked && <span id={id} className={said ? "btn-why" : "sr-only"}>{gate.reason}</span>}
+    {told === "row" && isAtMachine(gate) && <span aria-hidden="true" className="btn-why">Only at the machine</span>}
   </>;
 }
 

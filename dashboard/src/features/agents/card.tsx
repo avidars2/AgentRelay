@@ -5,6 +5,7 @@ import { Menu } from "../../components/menu";
 import { AgentChip, Chip } from "../../components/ui";
 import { elsewhere, taskBar } from "../../shared/elsewhere";
 import { usageText } from "../../shared/format";
+import { isAtMachine } from "../../shared/from-afar";
 import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
@@ -49,14 +50,15 @@ export function AgentCard({ agent, detail = false, note }: {
   // Where the agent stands in the hierarchy.
   note?: string;
 }) {
-  const { view, select, nameOf } = useWorkspace();
+  const { view, select, nameOf, can } = useWorkspace();
   const { start, dragging, setDragging } = useAgentActions();
   const shown = useShownAgent();
   const dragged = findAgent(view, dragging);
   const drop = useDrop(!!dragged && dragged.id !== agent.id && dragged.role === agent.role &&
     ((taskBar(view, dragged) === null && elsewhere(view, dragged) === null) || replacements(view, agent).includes(dragged)),
     () => start({ kind: "replace", agentId: agent.id, replacementId: dragged!.id }));
-  const movable = sessionGate(view, agent).available;
+  // Both things that a drag can start are only at the machine.
+  const movable = sessionGate(view, agent).available && !isAtMachine(can("role"));
   const unconfirmed = useUnconfirmed().has(agent.id);
   const menu = useAgentMenu(agent);
   const place = elsewhere(view, agent);

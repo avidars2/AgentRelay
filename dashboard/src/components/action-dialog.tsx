@@ -2,13 +2,14 @@ import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
 import type { After } from "../shared/follow-up";
+import { isAtMachine, isOnlyDown, proofText, type May } from "../shared/from-afar";
 import { useWorkspace } from "../shared/workspace";
 import { returnFocus } from "./focus";
 import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
 
 export type ActionValues = { note: string; confirmed: boolean };
-type Can = ReturnType<typeof useWorkspace>["can"];
+type Workspace = ReturnType<typeof useWorkspace>;
 type Props = {
   kind: IntentKind;
   title: string;
@@ -35,29 +36,41 @@ type Props = {
   after?: After;
   // The service takes this one also while it reports its kind as unavailable.
   always?: boolean;
+  // One of the actions that this dialog can send, for the button that opens it. Without it the
+  // body is asked, which knows no action before the fields are filled in.
+  like?: IntentBody;
 } & (
   | { trigger: ReactNode; triggerTone?: "plain" | "primary" | "danger" | "quiet"; triggerLabel?: string;
-      triggerClass?: string; open?: never; onOpenChange?: never }
+      triggerClass?: string; triggerTold?: "group" | "row"; open?: never; onOpenChange?: never }
   // Controlled, for drag and menus.
   | { open: boolean; onOpenChange: (open: boolean) => void; trigger?: never; triggerTone?: never;
-      triggerLabel?: never; triggerClass?: never }
+      triggerLabel?: never; triggerClass?: never; triggerTold?: never }
 );
 
-const gateOf = (can: Can, { kind, always, blocked }: Props) => {
+const gateOf = (can: Workspace["can"], { kind, always, blocked }: Pick<Props, "kind" | "always" | "blocked">) => {
   const able = can(kind, always);
   return able.available && blocked ? { available: false as const, reason: blocked } : able;
 };
 
+// For the button that opens a dialog. From afar an action that this can only be at the machine is off
+// before anything is opened.
+export function openingGate({ view, can, may }: Workspace, props: Pick<Props, "kind" | "always" | "blocked" | "like" | "body">) {
+  const able = can(props.kind, props.always);
+  const first = able.available && view.remote ? props.like ?? props.body(view, { note: "", confirmed: false }) : null;
+  const rule = first && may(first, { always: props.always });
+  return isAtMachine(rule ?? undefined) ? rule! : gateOf(can, props);
+}
+
 // Every consequential action passes here: preview, confirm, honest result.
 export function ActionDialog(props: Props) {
-  const { can } = useWorkspace();
+  const workspace = useWorkspace();
   const [own, setOwn] = useState(false);
   const open = props.open ?? own;
   const setOpen = props.onOpenChange ?? setOwn;
   const overlay = useOverlay();
   const opener = useRef<Element>(null);
   return <>
-    {props.trigger !== undefined && <Button tone={props.triggerTone} gate={gateOf(can, props)}
+    {props.trigger !== undefined && <Button tone={props.triggerTone} gate={openingGate(workspace, props)} told={props.triggerTold}
       className={props.triggerClass} aria-label={props.triggerLabel} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{props.trigger}</Button>}
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -78,7 +91,7 @@ export function ActionDialog(props: Props) {
 }
 
 function Form(props: Props & { close: () => void }) {
-  const { view, submit, can, tell } = useWorkspace();
+  const { view, submit, can, may, tell } = useWorkspace();
   const [seen, setSeen] = useState(view);
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -96,9 +109,12 @@ function Form(props: Props & { close: () => void }) {
   // The answer comes after everything else in the body, which can be out of sight.
   const answer = useRef<HTMLDivElement>(null);
   useEffect(() => { if (outcome || left.length) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome, left]);
-  const gate = gateOf(can, props);
   const { confirm, tone = "primary" } = props;
   const body = props.body(seen, { note: note.trim(), confirmed });
+  // By the view that is on the screen. A newer one is not what the operator reads here.
+  const rule = body && may(body, { always: props.always, seen });
+  const able = gateOf(can, props), gate: May = able.available && rule ? rule : able;
+  const proof = gate.available ? gate.proof : undefined;
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
   // A lost answer must be checked and retried from the notice, which keeps
   // the operation identity. Sending again from here would be a new action.
@@ -134,6 +150,10 @@ function Form(props: Props & { close: () => void }) {
           onChange={event => setNote(event.target.value)} /></Field>}
       {props.acknowledge && <label className="check"><input type="checkbox" checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} />{props.acknowledge}</label>}
+      {isOnlyDown(seen, props.kind) && <p className="text-muted">From a remote browser this can only be turned down.</p>}
+      {/* In words, because a touch screen shows no title of a button. */}
+      {view.remote && !locked && !gate.available && <p role="status" className="callout" data-tone="warn">{gate.reason}</p>}
+      {proof && !locked && <p role="status" className="needs-proof">{proofText(proof)}</p>}
       {outcome && outcome.status !== "confirmed" && <div ref={answer} role="alert" className="callout"
         data-tone={locked ? "unknown" : "danger"}>
         <strong>{locked ? "No answer. It may have happened." : "Not done."}</strong> {outcome.message}
@@ -151,7 +171,7 @@ function Form(props: Props & { close: () => void }) {
     </div>
     <div className="dialog-actions">
       <Button tone="quiet" onClick={props.close}>{locked || (sending && props.after) ? "Close" : props.leave ?? "Keep as is"}</Button>
-      {!locked && <Button type="submit" tone={typeof tone === "function" ? tone(seen) : tone}
+      {!locked && <Button type="submit" told="group" tone={typeof tone === "function" ? tone(seen) : tone}
         gate={!gate.available ? gate : ready ? undefined
           : { available: false, reason: "Complete the required fields first." }}>
         {sending ? "Waiting for confirmation" : typeof confirm === "function" ? confirm(seen) : confirm}</Button>}

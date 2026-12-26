@@ -4,6 +4,7 @@ import {
   roles, type Agent, type Capability, type Role, type RouteRule, type Tier, type WorkspaceView
 } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
+import { AtMachine } from "../../components/at-machine";
 import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
 import { clockOn, left, tierText } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
@@ -48,7 +49,7 @@ const above = ({ home }: Agent, tier: Tier) => !!home && tier > home.tier;
 type TierChange = { agentId: string; name: string; tier: Tier };
 
 function AgentTiers() {
-  const { view, selection, can } = useWorkspace();
+  const { view, selection, can, may } = useWorkspace();
   const [change, setChange] = useState<TierChange | null>(null);
   const heading = useId();
   const marked = useRef<HTMLTableCellElement>(null);
@@ -71,13 +72,15 @@ function AgentTiers() {
   const toC = change?.tier === "C";
   const able = can("tier");
   // The service refuses a tier for a session that lost its access.
-  const tierGate = (agent: Agent): Capability => able.available && !agent.session ? { available: false,
-    reason: `${agent.name} no longer has access. Start a new working session for it first.` } : able;
+  const tierGate = (agent: Agent) => (tier: Tier): Capability => able.available && !agent.session ? { available: false,
+    reason: `${agent.name} no longer has access. Start a new working session for it first.` }
+    : tier === agent.tier ? able : may({ kind: "tier", agentId: agent.id, tier, confirmed: false, policyVersion: view.policyVersion });
   return <section aria-labelledby={heading} className="ap-block">
     <h2 id={heading} className="ap-heading">Permission tiers</h2>
     <p className="text-muted">A tier decides when an agent must ask you before it acts. Changing a tier
       applies to each next operation. Work in flight is not interrupted.</p>
     <TierGuide />
+    <AtMachine what="A looser tier" gates={view.agents.flatMap(agent => tiers.map(tierGate(agent)))} />
     {view.agents.length === 0 ? <Empty>No agent has a working session in this workspace.</Empty>
       : <table className="ap-table">
         <thead><tr><th scope="col">Agent</th><th scope="col">Role</th><th scope="col">Status</th>
@@ -145,7 +148,7 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
 type RouteChange = { from: Role; to: Role; tier: Tier | null };
 
 function RouteLimits() {
-  const { view, can } = useWorkspace();
+  const { view, can, may } = useWorkspace();
   const [change, setChange] = useState<RouteChange | null>(null);
   const [from, setFrom] = useState<Role>("orchestrator");
   const [to, setTo] = useState<Role>("builder");
@@ -153,6 +156,9 @@ function RouteLimits() {
   const heading = useId();
   const textHint = useId();
   const able = can("route");
+  const routeGate = (from: Role, to: Role, tier: Tier | null) => may({ kind: "route", from, to, tier, policyVersion: view.policyVersion });
+  // The limit that is set already is no change.
+  const pick = (rule: RouteRule) => (tier: Tier): Capability => tier === rule.tier ? able : routeGate(rule.from, rule.to, tier);
   const taken = view.routes.some(sameRoute(from, to));
   const pair = change ? `from ${change.from} to ${change.to}` : "";
   const roleField = (label: string, value: Role, set: (role: Role) => void) =>
@@ -168,6 +174,7 @@ function RouteLimits() {
       as the tier of the writer.</p>
     {view.rolePrompts && <p className="text-muted">A role prompt tells the chats of a role what to do with
       messages they receive. <RolePromptLink role="orchestrator">Show the role prompts in Agents</RolePromptLink></p>}
+    <AtMachine what="A looser limit, or taking one away" gates={view.routes.flatMap(rule => [...tiers.map(pick(rule)), routeGate(rule.from, rule.to, null)])} />
     {view.routes.length === 0 ? <Empty>No role communication limits. For tasks the tiers of the agents decide. No message passes
       between agents.</Empty>
       : <table className="ap-table">
@@ -177,9 +184,9 @@ function RouteLimits() {
           <th scope="row">{capital(rule.from)} <ArrowRight aria-hidden="true" size={14} className="ap-arrow" />
             <span className="sr-only">to</span> {capital(rule.to)}</th>
           <td>{tierText[rule.tier]}</td>
-          <td><TierChoice label={`Limit from ${rule.from} to ${rule.to}`} current={rule.tier} gate={able}
+          <td><TierChoice label={`Limit from ${rule.from} to ${rule.to}`} current={rule.tier} gate={pick(rule)}
             onPick={next => setChange({ from: rule.from, to: rule.to, tier: next })} /></td>
-          <td><Button tone="quiet" gate={able} aria-label={`Remove the limit from ${rule.from} to ${rule.to}`}
+          <td><Button tone="quiet" gate={routeGate(rule.from, rule.to, null)} told="row" aria-label={`Remove the limit from ${rule.from} to ${rule.to}`}
             onClick={() => setChange({ from: rule.from, to: rule.to, tier: null })}>Remove</Button></td>
         </tr>)}</tbody>
       </table>}
@@ -192,7 +199,7 @@ function RouteLimits() {
         {tiers.map(item => <option key={item} value={item}>Tier {item}</option>)}</select></Field>
       <Button aria-haspopup="dialog" onClick={() => setChange({ from, to, tier })}
         gate={able.available && taken
-          ? { available: false, reason: "That direction already has a role communication limit. Change it in the list." } : able}>
+          ? { available: false, reason: "That direction already has a role communication limit. Change it in the list." } : routeGate(from, to, tier)}>
         Add limit</Button>
       {!taken && <p className="text-muted">{tier === "A" && <strong id={textHint}>Tier A refuses messages between agents. For
         messages choose tier B or C.</strong>} With this limit: {textRule(from, to, tier)}</p>}

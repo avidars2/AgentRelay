@@ -59,7 +59,7 @@ export function seed(scenario: Scenario): State {
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
     meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], marked: [...story.own?.marked ?? []], homes: { ...story.homes }, woken: {}, ignored: {}, looked: {},
-    depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: []
+    depths: {}, handed: {}, written: {}, answered: {}, copies: {}, afar: [], moving: [], following: []
   };
   // Every other agent is a guest. Only Heron has not said how it takes text.
   for (const agent of state.view.agents) if (agent.messaging.available) agent.kind = "guest";

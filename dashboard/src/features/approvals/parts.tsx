@@ -1,6 +1,7 @@
 import type { Capability, TaskView, Tier, WorkspaceView } from "../../contracts";
 import { Button, TaskChip } from "../../components/ui";
 import { tierText } from "../../shared/format";
+import { isAtMachine } from "../../shared/from-afar";
 import { useWorkspace } from "../../shared/workspace";
 import { tiers } from "./model";
 
@@ -18,11 +19,12 @@ export function Outdated({ seen, taskId }: { seen: WorkspaceView; taskId?: strin
 
 // One button per tier. The pressed one is the current tier.
 export function TierChoice({ label, current, gate, onPick }: {
-  label: string; current: Tier | null; gate: Capability; onPick: (tier: Tier) => void;
+  label: string; current: Tier | null; gate: (tier: Tier) => Capability; onPick: (tier: Tier) => void;
 }) {
   return <span role="group" aria-label={label} className="ap-tiers">
-    {tiers.map(tier => <Button key={tier} gate={gate} aria-pressed={tier === current} aria-label={`Tier ${tier}`}
+    {tiers.map(tier => <Button key={tier} gate={gate(tier)} told="group" aria-pressed={tier === current} aria-label={`Tier ${tier}`}
       title={tierText[tier]} onClick={() => { if (tier !== current) onPick(tier); }}>{tier}</Button>)}
+    {tiers.some(tier => isAtMachine(gate(tier))) && <span aria-hidden="true" className="btn-why">Looser only at the machine</span>}
   </span>;
 }
 

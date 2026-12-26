@@ -1,7 +1,7 @@
 // What the task views derive from a workspace view. No React here.
 // The service decides every action again. These rules only choose what to
 // offer and explain, from what the operator can already see.
-import type { Agent, Capability, Phase, TaskView, WorkspaceView } from "../../contracts";
+import type { Agent, Capability, IntentBody, Phase, TaskView, WorkspaceView } from "../../contracts";
 import { needsAttention } from "../../shared/attention";
 import { taskBar } from "../../shared/elsewhere";
 import { agentStatus, isOpen, taskStatus } from "../../shared/format";
@@ -150,6 +150,20 @@ export function barrier(view: WorkspaceView, task: TaskView, action: TaskAction)
     if (!handoffTargets(view, task).length) return "No other builder with a working session can take this task.";
   }
   return null;
+}
+
+// One of the actions that this button can lead to, to ask what a remote browser needs for it.
+// Null where that depends on a choice in the dialog.
+export function likely(task: TaskView, action: TaskAction): IntentBody | null {
+  const at = { taskId: task.id, taskVersion: task.version }, evidence = "";
+  switch (action) {
+    case "deliver": case "cancel": case "interrupt": return { kind: action, ...at };
+    case "verify": case "resolve": return { kind: action, evidence, ...at };
+    case "correct": return { kind: action, instruction: "", ...at };
+    case "reconcile": return { kind: action, outcome: "no_effect", evidence, ...at };
+    case "retire": return { kind: action, outcome: "failed", evidence, ...at };
+    case "handoff": return null;
+  }
 }
 
 type Offer = { action: TaskAction; label: string; gate: Capability; tone: "primary" | "danger" | "plain" };
