@@ -99,6 +99,7 @@ export type Host = {
   // The other computer of a transfer that goes out from here and is running, and the key it had when it was allowed.
   going(id: string): { machine: string; key: string } | null;
   // Writes the accepted transfer in one step. False when its id was used before.
+  // Whether a repository comes along is seen in rows (holdsGit), and the other computer is not asked.
   add(machine: string, key: string, offered: Offered, rows: TransferRow[], part: string): boolean;
   // The connection waits for the next file now, and the other end may stay silent for ever. rows is null when it goes on after a break.
   begin(channel: Channel, offered: Offered, rows: TransferRow[] | null): void;

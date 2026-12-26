@@ -91,6 +91,8 @@ begin at the last try that brought a byte.
 ## What is not built or tried
 
 - Sending the files, stopping, and going on with the next whole file. That is the next part.
+- The names of what was left out of a folder, such as links. The offer does not carry them yet, so the other computer does not
+  hear of them.
 - The rules for the two chats, the limit and the freeze. This part has a place for them, and the tests fill it.
 - After `take` the receiver waits, and nothing here ends a sender that stays silent.
 - Two real computers, a firewall, wireless, sleep, and Windows. The tests use two services on one Mac.

@@ -122,7 +122,7 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
   }
   // Before a child is even started: what is closed by its name alone. The child judges the rest, because
   // a link can lead to the home, and only the disk tells that.
-  const early = (path: string) => badPath(path, system) ? refusal("path") : isClosed(path, { ...places, homes: [], closed: [] }) ? refusal("closed") : null;
+  const early = (path: string, sent: string | null = null) => badPath(path, system) ? refusal("path") : isClosed(path, { ...places, homes: [], closed: [] }, sent) ? refusal("closed") : null;
 
   return {
     // For received.ts, whose child is another program. long: it takes one of the places for reading, or the one for folders.
@@ -160,8 +160,8 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     // Pieces that went out before a refusal have to be thrown away by whoever took them.
     async read(files: readonly DecidedFile[], take: (piece: Buffer, at: number) => void | Promise<void>, signal?: AbortSignal): Promise<Sent | TransferRefusal> {
       if (off) return off;
-      for (const [at, { real }] of files.entries()) {
-        const no = early(real);
+      for (const [at, { real, within, git }] of files.entries()) {
+        const no = early(real, git ? within : null);
         if (no) return { ...no, at };
       }
       return job(signal, async step => {

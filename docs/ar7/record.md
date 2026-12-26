@@ -13,6 +13,7 @@ reads it. The code is in `src/dashboard/transfer/record.ts`.
 - The state, from one closed list, and when it was first in each state.
 - The number of files, the size, and the digest of the list of names and sizes. At the end also how
   much arrived and the digest of the contents.
+- How many links and `.git` files of a folder were left out, with their names while the list is kept, and whether a `.git` folder went along.
 - Why it ended, as a fixed code.
 - The full path on this computer, in a field of its own. Several named files each have their own.
 - The reason that the chat gave, marked as its words.

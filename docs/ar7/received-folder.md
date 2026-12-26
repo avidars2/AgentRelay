@@ -48,7 +48,7 @@ The other computer never learns the path or the reason.
 
 ## How a transfer arrives
 
-1. The list is checked again here, whatever the other computer said. A name such as `.git` is refused,
+1. The list is checked again here, whatever the other computer said. A name such as `.ssh` is refused,
    and so is a path that would be too long for this computer.
 2. The test file is written, and the space is looked at.
 3. The transfer gets a folder `.incoming-<id>` in the received folder, with a random id made here. Then
@@ -73,6 +73,11 @@ flags of the child process, and the tests run without them.
 
 Files can be read and written by this user only, and nobody may run them. AgentRelay opens, runs and
 unpacks none of them.
+
+A folder named `.git` may lie anywhere below the folder that was sent. What is in it passes the same checks. A file with that name is refused, and
+so is a transfer that has this name itself. This computer notes that a repository came along from the list that it checked.
+**Such a folder can name programs that Git starts**, in its settings and hooks, the next time somebody uses Git there. A hook arrives without the right to run.
+The settings need none.
 
 What is still to come of all transfers that are not paused has to fit, and 20 GB stay free. A paused one
 keeps no space and is asked about it again when it goes on. The operator can

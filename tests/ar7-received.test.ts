@@ -151,7 +151,9 @@ test("a list that is not honest is refused before anything is made", slow, async
     ["first with a path", offer([file(1, "a")], { kind: "folder", first: "../a" })], ["no folder row", offer([file(1, "sub", "a")], { kind: "folder", first: "a" })],
     ["one name twice", offer([file(1, "A"), file(1, "a")])], ["file as a folder", offer([file(1, "a"), file(1, "a", "b")], { kind: "folder", first: "x" })],
     ["not sorted", offer([file(1, "b"), file(1, "a")])], ["negative", offer([file(-1, "a")])], ["half a byte", offer([file(0.5, "a")])], ["sum too large", offer([file(Number.MAX_SAFE_INTEGER, "a"), file(1, "b")])],
-    ["git", offer([folder(".git"), file(1, ".git", "config")], { kind: "folder", first: "x" })], ["keys", offer([folder("a"), folder("a", ".SSH")], { kind: "folder", first: "x" })],
+    ["git as a file", offer([file(1, ".git")], { kind: "folder", first: "x" })], ["git file below", offer([folder("a"), file(1, "a", ".GIT")], { kind: "folder", first: "x" })],
+    ["git by itself", offer([file(1, ".git")])], ["git on top", offer([file(1, "config")], { kind: "folder", first: ".git" })], ["keys in git", offer([folder(".git"), folder(".git", ".ssh")], { kind: "folder", first: "x" })],
+    ["a bad name in git", offer([folder(".git"), file(1, ".git", "a:b")], { kind: "folder", first: "x" })], ["keys", offer([folder("a"), folder("a", ".SSH")], { kind: "folder", first: "x" })],
     ["folder among files", offer([folder("a"), file(1, "b")], { first: "b" })], ["first not in it", offer([file(1, "a")], { first: "b" })], ["none", offer([])],
     ["id", offer([file(1, "a")], { transfer: "../x" })], ["too many", offer(long)]];
   for (const [what, list] of lists) assert.equal(code(await received.accept(list)), "list", what);
@@ -738,4 +740,16 @@ test("a locked folder further up is named as a cause", slow, async t => {
     assert.match(problem!.words, /locked.*changed/);
   } finally { chmodSync(far, 0o700); }
   assert.equal((await received.check()).state, "ready");
+});
+
+test("a .git folder arrives with its folder, is marked by this computer, and no hook can be run", slow, async t => {
+  const { received, place } = await ready(t);
+  const rows = [folder(".git"), file(1, ".git", "config"), folder(".git", "hooks"), file(2, ".git", "hooks", "pre-commit"), folder("sub"), folder("sub", ".GIT"), file(1, "sub", ".GIT", "x")];
+  const made = need(await received.accept(offer(rows, { kind: "folder", first: "x" })));
+  assert.equal(made.git, true);
+  need(await received.write(made.id, rows, honest));
+  const { path } = need(await received.finish(made.id, rows));
+  assert.deepEqual(names(place), ["0001 x"]);
+  for (const row of rows) assert.equal(lstatSync(join(path, ...row.parts)).mode & 0o777, row.kind === "file" ? 0o600 : 0o700, row.parts.join("/"));
+  assert.ok(!("git" in need(await received.accept(offer([folder("git"), file(1, "git", "x")], { kind: "folder", first: "y" })))));
 });

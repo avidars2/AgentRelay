@@ -1017,6 +1017,9 @@ what remains are in [the checks](ar7/checks.md).
 - **Not run.** Everything about a real Windows computer. Sending from there is off until the check
   script has passed on one. No cloud folder, no network drive, and no question of macOS about
   Documents or Downloads was tried.
+- **Links and `.git`.** The owner decided both. A link in a sent folder is left out and named, and a `.git` folder goes along with a
+  mark. The receiving side takes such a folder too. A `.git` that is a file is left out like a link, which he still has to confirm.
+  Files with a second name still refuse the folder.
 - **Next.** The list of approved folders with the question to the operator, and the received folder.
 
 ## 2026-12-26 · AR7, second piece: approved folders and the question
@@ -1153,5 +1156,8 @@ before the first byte of a file. [How it works](ar7/transfer.md) is on a page of
   to a machine. A paused transfer keeps no space, and a try that brings nothing does not renew its seven days.
 - **The record.** Each end of a transfer has a fixed code. A chat hears of the
   received folder only what the other computer hears.
+- **After the security review.** The size question had told the free space to the byte in about 30 tries. It now
+  decides in whole GB. The sender had no end for the whole talk, and has one of 22 minutes. The folders of an offer that is
+  broken off are removed before the answer.
 - **Not run.** Two real computers, Windows, and a browser.
 - **Next.** The files themselves, without packing. Packing and going on inside a file come after the first real transfer.

@@ -120,7 +120,7 @@ export function talker(socket: TLSSocket) {
     return heard[read++]!;
   };
   // The first frame that is not only a sign of work.
-  const answer = async () => { for (;;) { const next = await hear(); if (next?.op !== "working") return next; } };
+  const answer = () => soon((async () => { for (;;) { const next = await hear(); if (next?.op !== "working") return next; } })(), "an answer");
   const say = (...frames: object[]) => { for (const frame of frames) socket.write(raw(JSON.stringify(frame))); };
   return { socket, heard, hear, answer, say, get closed() { return soon(closed, "the end"); } };
 }
