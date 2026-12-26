@@ -89,16 +89,17 @@ async function all() {
     is("the folder .ssh is closed", code(disk().see(join(places.home, ".SSH", "nothing"))), "closed");
     is("the home folder of this user is not listed", code(openDisk({ places: placesHere(), mounts: [] }).list(realpathSync.native(homedir()), true)), "closed");
   });
-  const left = () => { const list = disk().list(game, false); return list.ok ? list.left.map(({ parts }) => parts.join("/")).join() : list.code; };
+  // What is left out with its reason, and how many rows are left. No row may be behind a junction.
+  const left = () => { const list = disk().list(game, false); return list.ok ? [...list.left.map(({ parts, reason }) => `${parts.join("/")} ${reason}`), `${list.rows.length} rows`].join() : list.code; };
   await check("junction", () => {
     symlinkSync(outside, join(game, "way"), "junction");
     symlinkSync(at("data"), join(game, "shut"), "junction");
     is("a junction is told with its real place", seen(join(game, "way", "rock.txt")).real, join(outside, "rock.txt"));
     is("a junction into a closed folder is closed", code(disk().see(join(game, "shut", "relay.txt"))), "closed");
     is("the same when nothing is there", code(disk().see(join(game, "shut", "nothing"))), "closed");
-    is("a junction into a closed folder is left out and named", left(), "shut,way");
+    is("a junction into a closed folder is left out and named", left(), "shut link,way link,2 rows");
     rmdirSync(join(game, "shut"));
-    is("another junction is left out and named", left(), "way");
+    is("another junction is left out and named", left(), "way link,2 rows");
     is("a path through a junction is not opened as it is", read({ ...decided(rock), real: join(game, "way", "rock.txt") }).end, "changed");
     rmdirSync(join(game, "way"));
   });
@@ -286,6 +287,9 @@ async function all() {
     if (!away) return say("skipped", "a file whose content is only in the cloud", "the cloud program did not free its space");
     const here = createReader({ places, onWindows: true, limits: { read: 5_000, open: 5_000 } }), look = await here.look({ kind: "file", path: file });
     is("a look at it does not fetch it", code(look), "ok");
+    // Such a file is a reparse point for some cloud programs. It is no link, and may not be left out as one.
+    const list = await here.list(folder, false);
+    is("in its folder it is a file and not left out", list.ok ? `${list.rows.length} rows, ${list.left.length} left out` : list.code, "1 rows, 0 left out");
     if (!look.ok) return;
     const [{ real, print }] = look.seen as [Seen], started = Date.now();
     const got = await here.read([{ real, print, within: folder, secrets: true }], () => {});

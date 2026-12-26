@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { win32 } from "node:path";
 import { endedTransfer, transferLimits, transferRefusals, transferStates, type TransferRefusalCode } from "../dashboard/src/shared/transfer.js";
-import { askShape, byParts, leftDigest, leftPartShape, leftParts, listDigest, listPartShape, listParts, printFrom, printText, refusal, rowShape, sentRows, transferPrint, type Fingerprint, type Seen, type SeenRow } from "../src/dashboard/transfer/contract.js";
+import { askShape, byParts, holdsGit, leftDigest, leftPartShape, leftParts, listDigest, listPartShape, listParts, printFrom, printText, refusal, rowShape, sentRows, transferPrint, type Fingerprint, type Seen, type SeenRow } from "../src/dashboard/transfer/contract.js";
 import { namedRows, standing } from "../src/dashboard/transfer/decide.js";
 import { badName, leftOut, sameName } from "../src/dashboard/transfer/names.js";
 import { badPath, closedPlaces, holds, isClosed, isLink, tooWide, type System } from "../src/dashboard/transfer/places.js";
@@ -139,6 +139,9 @@ test("a fingerprint keeps every digit and changes with each of its values", () =
   assert.equal(transferPrint(rows().reverse()), whole);
   for (const field of ["device", "file", "size", "modified", "changed"] as const) assert.notEqual(transferPrint(rows({ [field]: print()[field] + 1n })), whole, field);
   assert.notEqual(transferPrint([{ kind: "file", parts: ["a/b"], print: print() }]), transferPrint([{ kind: "file", parts: ["a", "b"], print: print() }]));
+  // What is left out counts with its reason: a link .git that becomes a file .git is another folder.
+  const left = (reason: "link" | "git_pointer") => transferPrint(rows(), [{ parts: ["a", ".git"], reason }]);
+  assert.equal(new Set([whole, left("link"), left("git_pointer")]).size, 3);
 });
 
 test("the list for the other computer goes in parts, with one digest and nothing of this computer", () => {
@@ -231,6 +234,15 @@ test(".git closes nothing below a folder that is sent, and everything else stays
   assert.equal(isClosed("/x/.git/y/.git", mac, "/x/.git/y"), true);
   const windows = { system: "win32" as const, home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] };
   assert.deepEqual([isClosed("D:\\work\\a\\.git\\x", windows, "D:\\work\\a"), isClosed("D:\\work\\.git", windows, "D:\\work\\a")], [false, true]);
+});
+
+test("a repository is known by its name or by its three parts in one folder", () => {
+  const row = (kind: "file" | "folder", ...parts: string[]) => ({ kind, parts });
+  const bare = (...at: string[]) => [row("file", ...at, "HEAD"), row("folder", ...at, "objects"), row("folder", ...at, "refs")];
+  for (const rows of [[row("folder", "a", ".GIT")], bare(), bare("tool"), bare("a", "b").reverse(), [row("file", "Head"), row("folder", "OBJECTS"), row("folder", "Refs")]]) assert.equal(holdsGit(rows), true, JSON.stringify(rows));
+  const [head, objects, refs] = bare("tool") as [ReturnType<typeof row>, ReturnType<typeof row>, ReturnType<typeof row>];
+  for (const rows of [[], [head, objects], [objects, refs], [head, refs], [head, objects, row("folder", "other", "refs")], [head, objects, row("file", "tool", "refs")], [row("folder", "tool", "HEAD"), objects, refs],
+    [head, head, objects], [row("file", ".git")], [row("file", "constructor")]]) assert.equal(holdsGit(rows), false, JSON.stringify(rows));
 });
 
 test("what is left out goes in parts of its own, with the checks of other names", () => {

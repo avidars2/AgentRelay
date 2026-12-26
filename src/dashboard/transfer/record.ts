@@ -29,7 +29,7 @@ export type NewLine = TransferKey & {
   digest: string;
   // What the chat wrote as its reason, cleaned.
   words: string | null;
-  // How many entries are left out and named, and whether a .git folder goes along. Absent: none.
+  // How many entries are left out and named, and whether a repository goes along. Absent: none.
   notSent?: number; git?: true;
 };
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
@@ -67,6 +67,8 @@ export type ChatLine = Pick<Line, "machine" | "id" | "state" | "times" | "since"
 export type ChatRow = Omit<LineRow, "digest">;
 
 export const recordLimits = { lists: 200, rows: 200_000, page: 50, pageRows: 500 } as const;
+// A chat gets only the first names of what was left out, because its answer has to stay below answerBytes. The line has the number of all.
+export const chatLeft = { names: 20, bytes: 8_192 } as const;
 // Refused calls of one chat are written at most once in this time. Many cost nothing else, so
 // a chat in a loop would keep the service busy with the disk.
 export const refusedEvery = 5_000;
@@ -116,8 +118,14 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     const row = db.prepare("SELECT not_sent, git FROM dash_transfer_record_marks WHERE line=?").get(Number(seq));
     return { ...row?.not_sent && { notSent: Number(row.not_sent) }, ...row?.git && { git: true as const } };
   };
-  const leftOf = (seq: number): LeftOut[] => db.prepare("SELECT name, reason FROM dash_transfer_record_left WHERE line=? ORDER BY n").all(seq)
+  // most: below 0 is all.
+  const leftOf = (seq: number, most = -1): LeftOut[] => db.prepare("SELECT name, reason FROM dash_transfer_record_left WHERE line=? ORDER BY n LIMIT ?").all(seq, most)
     .map(row => ({ parts: (JSON.parse(String(row.name)) as NameParts).map(shownPath), reason: row.reason as LeftOut["reason"] }));
+  function leftForChat(seq: number): LeftOut[] {
+    let bytes = 0;
+    const first = leftOf(seq, chatLeft.names), end = first.findIndex(one => (bytes += Buffer.byteLength(JSON.stringify(one)) + 1) > chatLeft.bytes);
+    return end < 0 ? first : first.slice(0, end);
+  }
   const line = (row: Record<string, unknown>): Line => ({
     ...marksOf(row.seq),
     seq: Number(row.seq), machine: String(row.machine), id: String(row.id), factsFrom: row.machine === here() ? "this_computer" : "other_computer",
@@ -139,12 +147,13 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   const mine = "((machine=:here AND from_chat=:chat) OR (to_machine=:here AND to_chat=:chat))";
 
   // Lists that wait or run stay longest, then those that ran, then questions that came to
-  // nothing. So a chat that asks and asks pushes out no list of a real transfer.
+  // nothing. So a chat that asks and asks pushes out no list of a real transfer. The names of what
+  // was left out are rows like those of the files.
   function trim() {
     let lists = 0, rows = 0;
-    for (const row of db.prepare(`SELECT seq, list_rows FROM dash_transfer_record WHERE list_kept=1
+    for (const row of db.prepare(`SELECT seq, list_rows + (SELECT count(*) FROM dash_transfer_record_left WHERE line=seq) AS names FROM dash_transfer_record WHERE list_kept=1
       ORDER BY state IN (SELECT value FROM json_each(?)), counted IS NULL, seq DESC`).all(ended)) {
-      rows += Number(row.list_rows);
+      rows += Number(row.names);
       if (++lists <= recordLimits.lists && rows <= recordLimits.rows) continue;
       for (const table of ["files", "left"]) db.prepare(`DELETE FROM dash_transfer_record_${table} WHERE line=?`).run(row.seq!);
       db.prepare("UPDATE dash_transfer_record SET list_kept=0 WHERE seq=?").run(row.seq!);
@@ -267,10 +276,11 @@ export function openRecord(db: DatabaseSync, here: () => string) {
 
     // What a chat may know (M53). chat has to come from its connection and never from what it sent.
     // Null: there is none, or it is not its own. The answer is the same, so it tells nothing.
+    // left: the first names of what was left out, with the first rows only. See chatLeft.
     ofChat(chat: string, key: TransferKey, from = 0, limit: number = recordLimits.pageRows): { line: ChatLine; rows: ChatRow[]; left?: LeftOut[] } | null {
       const row = db.prepare(`SELECT * FROM dash_transfer_record WHERE machine=:machine AND id=:id AND ${mine}`).get({ machine: key.machine, id: key.id, here: here(), chat });
       if (!row) return null;
-      const all = line(row), left = wasOffered(all) && all.notSent ? leftOf(all.seq) : [];
+      const all = line(row), left = wasOffered(all) && all.notSent && from <= 0 ? leftForChat(all.seq) : [];
       return { line: forChat(chat, all), rows: wasOffered(all) ? listOf(Number(row.seq), from, limit).map(({ digest: _, ...rest }) => rest) : [], ...left.length && { left } };
     },
     lastOfChat: (chat: string, limit: number = recordLimits.page): ChatLine[] =>

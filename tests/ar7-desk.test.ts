@@ -1256,6 +1256,13 @@ test("an approved folder with a link, a .git and a second name is sent without a
   assert.deepEqual([line!.by, line!.notSent, line!.git], ["folder", 1, true]);
 });
 
+test("a repository without the name .git gets the mark too", long, async t => {
+  const f = world(t), tool = join(f.home, "work", "tool");
+  for (const path of ["HEAD", "config", "objects/x", "refs/x"]) f.put(`users/me/work/tool/${path}`);
+  await question(f, { kind: "folder", path: tool });
+  assert.deepEqual([f.questions()[0]!.git, f.desk.record.page()[0]!.git], [true, true]);
+});
+
 test("a file with a second name is a question like any other, and a refusal holds for each of its names", long, async t => {
   const f = world(t), path = outside(f), other = join(f.home, "work", "second.png");
   linkSync(path, other);

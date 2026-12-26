@@ -13,7 +13,7 @@ reads it. The code is in `src/dashboard/transfer/record.ts`.
 - The state, from one closed list, and when it was first in each state.
 - The number of files, the size, and the digest of the list of names and sizes. At the end also how
   much arrived and the digest of the contents.
-- How many links and `.git` files of a folder were left out, with their names while the list is kept, and whether a `.git` folder went along.
+- How many links and `.git` files of a folder were left out, with their names while the list is kept, and whether a repository went along.
 - Why it ended, as a fixed code.
 - The full path on this computer, in a field of its own. Several named files each have their own.
 - The reason that the chat gave, marked as its words.
@@ -31,7 +31,7 @@ A chat can only learn of transfers that it sent or received on this computer. It
 the transfer of another chat as for one that does not exist. It is not told what allowed a transfer, and it
 gets no digest. Until a transfer was offered to the other computer, its chat gets only the id, the state
 with its times, the receiver, why it ended, and its own words. So it cannot use a question to learn where a link leads or how
-much lies in a folder that it cannot read.
+much lies in a folder that it cannot read. After that it also gets the number of what was left out, with at most the first 20 names.
 
 **The record is no proof.** It is a table in the store of AgentRelay on this computer. Every program that
 runs as the same user can read and change it.
@@ -41,7 +41,7 @@ Nothing of the record leaves the computer, and nothing of it goes to a browser y
 ## How long it is kept
 
 Lines stay until the operator clears them. Lists of files are kept for the last 200 transfers and for at
-most 200,000 rows. After that a line has only the digest of its list. Lists of transfers that wait or
+most 200,000 rows. The names of what was left out count as rows. After that a line has only the digest of its list. Lists of transfers that wait or
 run stay longest, and those of questions that came to nothing go first.
 
 A refused call has no line. AgentRelay counts refused calls for each chat and hour, and refused offers

@@ -65,6 +65,8 @@ function awayHome(names: string[], system: System): "home" | "in" | null {
 }
 
 // The data of a repository. As a folder it goes along in a folder that is sent or arrives, and stays closed by itself.
+// It compares loosely, though it also lets something through: a folder that is only named alike, such as one with a dotless i,
+// goes along with the mark. That is harmless, because any other folder goes along too.
 export const isGit = (name: string) => loose(name) === ".git";
 // Whether an entry of a folder is a link. The type in the list of a folder on Windows shows each kind of
 // reparse point, and lstat() of Node only a link and a junction.

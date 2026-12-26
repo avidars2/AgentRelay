@@ -7,7 +7,7 @@ import {
   leftReasons, transferLimits, transferRefusals, type LeftOut, type NameParts, type TransferLeftPart, type TransferListPart, type TransferRefusal, type TransferRefusalCode, type TransferRow
 } from "../../../dashboard/src/shared/transfer.js";
 import { badName } from "./names.js";
-import { isGit } from "./places.js";
+import { isGit, loose } from "./places.js";
 
 // The rules for the text of a path depend on the system. badPath() has them.
 const path = z.string().min(1).max(transferLimits.pathLength);
@@ -78,8 +78,20 @@ const leftFields = (left: readonly LeftOut[]) => [...left].sort(byParts).map(({ 
 export const transferPrint = (rows: readonly SeenRow[], left: readonly LeftOut[] = []) =>
   digest([...[...rows].sort(byParts).map(row => row.kind === "file" ? [row.kind, row.parts, printText(row.print)] : [row.kind, row.parts]), ...leftFields(left)]);
 // Whether a repository goes along. Each computer sees that in its own checked list, and none believes the other one.
+// Git also takes a folder of any name for one when these three are in it, the sent folder itself too.
+// A folder whose parts Git finds elsewhere, by a file commondir in it, is not seen.
+const inRepository = { head: { bit: 1, kind: "file" }, objects: { bit: 2, kind: "folder" }, refs: { bit: 4, kind: "folder" } } as const;
 export const holdsGit = (rows: Iterable<{ kind: "file" | "folder"; parts: NameParts }>) => {
-  for (const { kind, parts } of rows) if (kind === "folder" && isGit(parts.at(-1)!)) return true;
+  const found = new Map<string, number>();
+  for (const { kind, parts } of rows) {
+    const name = parts.at(-1)!, plain = loose(name);
+    if (kind === "folder" && isGit(name)) return true;
+    const part = Object.hasOwn(inRepository, plain) ? inRepository[plain as keyof typeof inRepository] : null;
+    if (part?.kind !== kind) continue;
+    const folder = JSON.stringify(parts.slice(0, -1)), all = (found.get(folder) ?? 0) | part.bit;
+    if (all === 7) return true;
+    found.set(folder, all);
+  }
   return false;
 };
 

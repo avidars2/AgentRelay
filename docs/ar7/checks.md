@@ -56,15 +56,28 @@ Two things in a folder are left out and named, and the rest goes:
 
 - A link, wherever it leads and also when it leads nowhere. It is never followed, and nothing behind it is looked at. On
   Windows this holds for a junction and every other reparse point too.
-- A file named `.git`, as a worktree or a submodule has it. It only says where the repository lies on this computer.
+- A file named `.git`, as a worktree or a submodule has it. It only says where the repository lies on this computer. It is
+  never opened, so one with a second name or on another drive is left out too and does not refuse the folder.
 
 The list for the other computer, the question to the operator and the record tell of them. Each has its path in the folder and a reason
 from a fixed list. More than 1,000 of them refuse the folder. A folder with nothing else in it goes as an empty one. When one
 comes, goes or gets another name after the question, the yes does not hold any more.
 
 A folder named `.git` goes along like any other, with the history of the repository and its hooks. The question and the record carry a
-mark for it, and the computer that receives sets its own from the list that it checked. The secret check does not
-see into the packed files of a repository.
+mark for it, and the computer that receives sets its own from the list that it checked.
+
+A folder of any name gets the mark too when `HEAD`, `objects` and `refs` lie side by side in it, because Git takes it for a repository. The sent
+folder itself counts as well. **No mark does not mean that there is no repository.** The mark does not see a folder whose parts Git finds
+elsewhere by a file `commondir`, a repository in an archive or in a bundle of Git, or one that a chat puts together after the arrival.
+
+What to know about a `.git` that goes along:
+
+- **The secret check sees into no object of Git**, neither packed nor loose. A key that was committed and deleted later goes along unseen.
+- **It does not know a password in the address of a remote**, such as `https://name:password@example.com` in `.git/config`. The check would have to
+  refuse every such address, and many packages have a made-up one in their guide. It does find a token there whose form it knows.
+- It can hold what is left out elsewhere: what a committed link leads to, and full paths of this computer in `.git/worktrees`.
+- A yes for a repository in use ends easily. `git status` and `git fetch` write into `.git`, and that is a change.
+- A branch with a name that some computer cannot store, such as `aux`, refuses the folder.
 
 Everything else that cannot be sent refuses the whole folder: a closed place, a name that Windows cannot
 store, two names that differ only in capitals or in the form of an accent, or more than
@@ -108,7 +121,7 @@ files such as `id_rsa.bak`. The answer names the file and the kind of secret, ne
 
 Pieces that were handed on before a hit are not called back. Whoever takes them has to throw them away.
 
-It misses secrets in archives and packed files, AWS secret keys, short passwords, passwords
+It misses secrets in archives, packed files and all objects of Git, passwords in the address of a server, AWS secret keys, short passwords, passwords
 without quotes, all text in UTF-32, and a token longer than 128 KB on a border, which is about
 64,000 characters in UTF-16. A harmless file can be refused too, such as a Keynote presentation,
 because its name ends in `.key`.

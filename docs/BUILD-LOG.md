@@ -1022,6 +1022,9 @@ what remains are in [the checks](ar7/checks.md).
 - **Second names.** The owner decided that a file with a second name elsewhere on the disk is sent like an ordinary one. The refusal had also
   stopped the original of a local `git clone`, because both share their files. On the receiving side nothing changes: AgentRelay writes into no file
   with a second name and marks none.
+- **After the review of links and `.git`.** A repository without the name `.git` gets the mark too, when its three parts are in one folder. A chat
+  gets at most 20 names of what was left out, and these names count in the limit of the record. The documents say what the secret check
+  does not see in a repository, and what the missing right to run is worth.
 - **Next.** The list of approved folders with the question to the operator, and the received folder.
 
 ## 2026-12-26 · AR7, second piece: approved folders and the question

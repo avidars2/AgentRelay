@@ -213,7 +213,7 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       return said.ok ? state(room(said.free), { ...seen, free: Number(said.free) }) : state(said, seen);
     }),
     // Takes an offered transfer: the list, the folder, the space, and a folder for its parts.
-    // git: the checked list holds a .git folder. The word of the other computer does not count for that.
+    // git: the checked list holds a repository, see holdsGit(). The word of the other computer does not count for that.
     accept: answered(async (offer: Offer, signal?: AbortSignal): Answer<{ ok: true; id: string; git?: true }> => {
       const begun = await inTurn(() => begin(offer, signal))(), made = begun.ok ? await begun.going : begun;
       return made.ok && holdsGit(offer.rows) ? { ...made, git: true } : made;
