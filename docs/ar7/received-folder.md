@@ -74,7 +74,8 @@ flags of the child process, and the tests run without them.
 Files can be read and written by this user only, and nobody may run them. AgentRelay opens, runs and
 unpacks none of them.
 
-What is still to come of all accepted transfers has to fit, and 20 GB stay free. The operator can
+What is still to come of all transfers that are not paused has to fit, and 20 GB stay free. A paused one
+keeps no space and is asked about it again when it goes on. The operator can
 lower that to 5 GB. The space is looked at before a transfer is accepted, before each file and
 about every 256 MB. If it cannot be read, nothing is written.
 
@@ -91,7 +92,7 @@ disk gives no answer, the transfer stays too and the drop can be tried again.
 ## Cleaning
 
 Cleaning removes parts that no record knows, and unfinished parts where nothing moved for seven days.
-The days count from the last stop. It touches only folders whose name is `.incoming-` and one of our
+The days count from the stop of the last try that brought something. It touches only folders whose name is `.incoming-` and one of our
 ids. Anything else with `.incoming` in front stays and is reported, and so does a part that cannot be
 removed. The rest is still cleaned.
 

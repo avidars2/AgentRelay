@@ -6,7 +6,7 @@ import type { Server } from "node:net";
 import type { TestContext } from "node:test";
 import { connect, createServer, type TLSSocket } from "node:tls";
 import type { TransferRow } from "../dashboard/src/shared/transfer.js";
-import type { DeviceOptions } from "../src/dashboard/devices/index.js";
+import type { DeviceOptions, TakeFiles } from "../src/dashboard/devices/index.js";
 import { deviceIdentity, filesProtocol, newIdentitySecret, protocol } from "../src/dashboard/devices/identity.js";
 import { listParts } from "../src/dashboard/transfer/contract.js";
 import type { Received } from "../src/dashboard/transfer/received.js";
@@ -57,10 +57,12 @@ export async function computer(t: TestContext, name: string, more: Partial<Omit<
     },
     ...rules
   };
-  const talk = createTalk({ devices: self.devices, received, host, ...options });
+  // The keys of all connections that the links handed on. Whoever should not get so far is not in here.
+  const handed: string[] = [], devices = Object.create(self.devices, { takeFiles: { value: (take: TakeFiles) => self.devices.takeFiles(opened => { handed.push(opened.key); take(opened); }) } }) as typeof self.devices;
+  const talk = createTalk({ devices, received, host, ...options });
   t.after(() => talk.close());
   await self.devices.start();
-  return Object.assign(self, { talk, begun, came, going, asked, state, received,
+  return Object.assign(self, { talk, handed, begun, came, going, asked, state, received,
     // As if the operator had allowed it.
     allow(what: Out) { going.set(what.id, { machine: what.machine, key: self.devices.keyOf(what.machine)! }); return what; } });
 }
@@ -90,6 +92,11 @@ export function raw(body: string | Buffer, { kind = 1, length = Buffer.byteLengt
   head.writeUInt32BE(length, 1);
   return Buffer.concat([head, Buffer.from(body)]);
 }
+// A test says what it waited for, and does not wait until its own time is over.
+async function soon<T>(work: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try { return await Promise.race([work, new Promise<never>((_, fail) => { timer = setTimeout(() => fail(Error("Waited too long for " + what)), 15_000); })]); } finally { clearTimeout(timer); }
+}
 export function talker(socket: TLSSocket) {
   let rest = Buffer.alloc(0);
   const heard: Frame[] = [], waiting: (() => void)[] = [];
@@ -108,14 +115,14 @@ export function talker(socket: TLSSocket) {
   const hear = async (): Promise<Frame | null> => {
     while (read >= heard.length) {
       if (socket.destroyed) return null;
-      await Promise.race([closed, new Promise<void>(done => waiting.push(done))]);
+      await soon(Promise.race([closed, new Promise<void>(done => waiting.push(done))]), "a word");
     }
     return heard[read++]!;
   };
   // The first frame that is not only a sign of work.
   const answer = async () => { for (;;) { const next = await hear(); if (next?.op !== "working") return next; } };
   const say = (...frames: object[]) => { for (const frame of frames) socket.write(raw(JSON.stringify(frame))); };
-  return { socket, heard, hear, answer, say, closed };
+  return { socket, heard, hear, answer, say, get closed() { return soon(closed, "the end"); } };
 }
 
 // A connection for files that was made by hand with this key.

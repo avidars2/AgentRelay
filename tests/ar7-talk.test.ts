@@ -1,13 +1,14 @@
 // How two computers agree on a transfer (AR7, slice 4a), with real keys and TLS on loopback. The stranger is
 // a computer that the operator trusts and that does what it likes.
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { existsSync, readdirSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import type { TLSSocket } from "node:tls";
+import { connect, type TLSSocket } from "node:tls";
 import { receivedRefusal, receivedRefusals, receivedTold, stateOfRefusal, type ReceivedRefusalCode, type ReceivedState } from "../dashboard/src/shared/received.js";
 import { endWords, isTransferEnd } from "../dashboard/src/shared/progress.js";
 import type { TransferRow } from "../dashboard/src/shared/transfer.js";
-import { newIdentitySecret, protocol } from "../src/dashboard/devices/identity.js";
+import { deviceIdentity, newIdentitySecret, protocol } from "../src/dashboard/devices/identity.js";
 import { endOf, talkLimits, type FailCode } from "../src/dashboard/transfer/talk.js";
 import { noCodes, type Named, type NoCode } from "../src/dashboard/transfer/wire.js";
 import { decision, loopback, pause, scripted, station } from "./ar4-devices-kit.js";
@@ -67,6 +68,15 @@ test("a key that is not that of a link that is up is closed before a frame is re
   early.say(bring, { op: "open", ...offerOf() });
   await early.closed;
   assert.deepEqual([early.heard, a.asked], [[], []]);
+  // And while the other end of a new link has not said yet that it trusts this one.
+  const half = await peer.open();
+  assert.deepEqual(await half.hear(), { op: "ready" });
+  const between = await peer.files();
+  between.say(bring);
+  await between.closed;
+  assert.deepEqual([between.heard, a.handed], [[], []]);
+  half.socket.destroy();
+  await pause(50);
   await peer.relink();
   const good = await offers(peer);
   assert.deepEqual(await good.answer(), { op: "go" });
@@ -97,6 +107,8 @@ test("this side dials only the address of the present link, and only the compute
   const elsewhere = await server(t);
   // An address in the wish makes it no wish at all.
   for (const more of [{ host: loopback, port: elsewhere.port }, { port: elsewhere.port }, { machine: a.id }, { name: "x" }]) tell({ op: "files_call", id, ...more });
+  await pause(150);
+  assert.deepEqual([first.taken.length, elsewhere.connections], [2, 0]);
   tell({ op: "files_call", id });
   await until(() => first.taken.length === 3, "the connection for the transfer");
   assert.equal(first.taken[2]!.alpnProtocol, "agentrelay-ar7");
@@ -116,7 +128,7 @@ test("this side dials only the address of the present link, and only the compute
   tell({ op: "files_call", id: crypto.randomUUID() });
   await until(() => thief.connections === 1 && (!thief.taken.length || thief.taken[0]!.destroyed), "the visit there");
   await pause(100);
-  assert.deepEqual([heard, a.devices.filesRoute(hello.machine)], [[], "dial"]);
+  assert.deepEqual([await a.devices.openFiles(hello.machine) === null, heard, a.devices.filesRoute(hello.machine)], [true, [], "dial"]);
 });
 
 test("a connection lives only as long as the link, the trust, the mark and the key that it was made with", long, async t => {
@@ -141,7 +153,8 @@ test("a connection lives only as long as the link, the trust, the mark and the k
   a.state.counts = false;
   it.say(...lists(plain("river.png")));
   await it.closed;
-  assert.deepEqual([a.received.parts().length, a.begun.length], [0, 0]);
+  // Nobody even asked the rules about that list.
+  assert.deepEqual([a.received.parts().length, a.begun.length, a.asked.length], [0, 0, 1]);
   // The operator accepted another key. What was allowed with the old one is not taken from the new one.
   a.state.counts = true;
   const old = await offers(peer), what = offerOf();
@@ -185,6 +198,13 @@ test("connections that are not agreed have few places and little time, and never
   for (let at = 0; at < 5; at++) { silent.push(await peer.files()); await pause(20); }
   await silent[0]!.closed;
   assert.deepEqual([silent.slice(1).map(({ socket }) => socket.destroyed), peer.link.socket.destroyed, agreed.socket.destroyed], [[false, false, false, false], false, false]);
+  // A link that is just coming has other places than these.
+  const identity = await deviceIdentity(peer.secret), link = connect({ host: loopback, port: a.devices.port()!, key: identity.key, cert: identity.cert, ALPNProtocols: [protocol], rejectUnauthorized: false });
+  link.on("error", () => {});
+  t.after(() => link.destroy());
+  await once(link, "secureConnect");
+  await pause(50);
+  assert.deepEqual([...silent.slice(1).map(({ socket }) => socket.destroyed), link.destroyed], Array(5).fill(false));
   const began = performance.now();
   await Promise.all(silent.map(({ closed }) => closed));
   assert.ok(performance.now() - began < 6_500);
@@ -226,8 +246,10 @@ test("whoever says that it was asked to come is asked for: once, for this transf
   const opening = a.talk.open(mine);
   assert.deepEqual(await peer.told(), { op: "files_call", id: mine.id });
   // One wish at a time for each computer.
-  assert.deepEqual(await a.talk.open(a.allow(out(peer.machine))), fails("crowded"));
-  for (const id of [foreign.id, crypto.randomUUID()]) assert.deepEqual(await (await fetch(id)).hear(), no("unknown"));
+  const another = a.allow(out(peer.machine));
+  assert.deepEqual(await a.talk.open(another), fails("crowded"));
+  // Also for one that goes to this computer, when the wish was for another one.
+  for (const id of [another.id, foreign.id, crypto.randomUUID()]) assert.deepEqual(await (await fetch(id)).hear(), no("unknown"));
   const it = await fetch(mine.id), head = await it.hear() as Named<"open">;
   assert.deepEqual([head.op, head.id, head.from, head.to], ["open", mine.id, chats.from, chats.to]);
   assert.deepEqual(await (await fetch(mine.id)).hear(), no("unknown"));
@@ -413,9 +435,10 @@ test("a list ends in time and in size, whatever comes", long, async t => {
   const slow = await offers(peer, offerOf(rows, { kind: "folder" }));
   assert.deepEqual(await slow.answer(), { op: "go" });
   let at = 0;
-  const drip = setInterval(() => { if (at < 15) slow.say(parts[at++]!); }, 30);
+  const drip = setInterval(() => { if (at < 15) slow.say(parts[at++]!); }, 100);
   t.after(() => clearInterval(drip));
   assert.deepEqual(await slow.answer(), { op: "stop", code: "stalled" });
+  assert.ok(at > 0 && at < 12, "Parts came all the time");
   const large = await offers(peer, offerOf(rows, { kind: "folder" }));
   assert.deepEqual(await large.answer(), { op: "go" });
   large.say(...parts);
@@ -450,10 +473,12 @@ test("lists are read one after another for each computer and two in all, and the
 
 test("while folders are made the sender waits, and whatever it sends then ends the transfer with its part", long, async t => {
   const folderOf = anyFolder(), rows = [folder("art"), file(4, "art", "a")], offered = offerOf(rows, { kind: "folder" });
-  let finish = () => {}, aborted = 0;
+  const ends: (() => void)[] = [], finish = () => { for (const end of ends.splice(0)) end(); };
+  let aborted = 0;
+  t.after(finish);
   const a = await computer(t, "Studio", { limits: { working: 40 }, received: { ...folderOf, accept: async (offer, signal) => {
     const said = await folderOf.accept(offer);
-    await new Promise<void>(done => { finish = done; });
+    await new Promise<void>(done => { ends.push(done); });
     if (signal?.aborted) aborted++;
     return said;
   } } }), peer = await stranger(a), other = await stranger(a, { machine: "e".repeat(32) });
@@ -606,7 +631,8 @@ test("a sender waits for its turn and for the work, each only so long", long, as
     await it.hear();
     let at = 0;
     const beat = setInterval(() => { if (!it.socket.destroyed) it.say({ op: "working", turn: turns[Math.min(at++, turns.length - 1)] }); }, 30);
-    assert.deepEqual(await going, fails(code));
+    t.after(() => clearInterval(beat));
+    assert.deepEqual(await Promise.race([going, pause(5_000).then(() => "it still waits")]), fails(code));
     clearInterval(beat);
     const took = performance.now() - began;
     assert.ok(turns[0] ? took < 390 : took >= 400, `${took}`);
@@ -624,8 +650,9 @@ test("nothing goes to a computer that does not count, and nothing it says is hea
   await until(() => heard === 1, "the link itself");
   a.devices.send(b.id, { op: "files_size", n: 1, files: 1, bytes: 1 });
   a.devices.send(b.id, { op: "files_call", id: crypto.randomUUID() });
-  await pause(100);
-  assert.deepEqual([heard, b.talk.channels().length], [1, 0]);
+  await pause(150);
+  // No answer over the link, and no visit.
+  assert.deepEqual([heard, b.talk.channels().length, a.handed], [1, 0, []]);
   a.state.counts = false;
   assert.deepEqual([await a.talk.size(b.id, chats.from, size), await a.talk.open(a.allow(out(b.id)))], Array(2).fill(fails("away")));
 });
