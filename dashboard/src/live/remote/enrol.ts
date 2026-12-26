@@ -2,11 +2,12 @@
 // relay, makes this browser's key and its passkey, and shows the fingerprint that the operator
 // compares at the machine. docs/ar11/channel.md has the handshake. It has one connection and never
 // takes a second one: every end but a sealed "enrol_done" is a failure and leaves nothing behind.
+import type { EnrolFailure, EnrolRefusal, EnrolState } from "../../shared/remote-page.js";
 import { earlyTexts, handshakeMs, subprotocols } from "../contracts/channel.js";
 import type { Clocks, Timers } from "../contracts/ends.js";
 import { openEnrolEnd, type EnrolEnd } from "./channel.js";
 import {
-  challengeOf, deriveFrom, fingerprintOf, nameFrom, readLink, takeFromAddress, textOf, type BadLink, type Bytes, type EnrolLink, type Question
+  challengeOf, deriveFrom, fingerprintOf, nameFrom, readLink, takeFromAddress, textOf, type Bytes, type EnrolLink, type Question
 } from "./enrol-link.js";
 import { tryStorage, writeRecord, type EnrolledRecord } from "./enrol-store.js";
 import { bytesOf, readRecord, type BrowserRecord, type Found } from "./keys.js";
@@ -27,50 +28,7 @@ export const enrolTiming = {
   lastMs: 2_000
 } as const;
 
-// What the service says in a sealed enrol_refused.
-const refusals = ["cancelled", "over", "used_twice", "refused", "not_added", "ended"] as const;
-export type EnrolFailure = BadLink | (typeof refusals)[number]
-  // This page or this browser cannot do it. Nothing was sent.
-  | "framed" | "too_old" | "tags" | "no_storage"
-  // The relay did not let it in, also not at the tries of the six seconds after. The link may be old, or the computer is off.
-  | "unreachable"
-  // The connection ended without a word of the service that counts.
-  | "lost"
-  // The question for the passkey was older than two minutes.
-  | "late"
-  // This browser cannot make a passkey that can be used here, and there is no password to choose.
-  | "no_passkey"
-  // The operator stopped it in this browser.
-  | "left"
-  // The computer has added this browser, and this browser could not keep its record.
-  | "not_saved"
-  // The service said something that does not belong here, or something in this page threw.
-  | "mismatch" | "failed";
-
-export type EnrolState =
-  // There is no link. Whether this browser is enrolled is for its record to say, see readRecord().
-  | { step: "none" }
-  // A right link was taken, and nothing was sent. begin() goes on. replaces: this browser has a
-  // record already, so the operator is asked first, and only begin(true) goes on.
-  | { step: "link"; replaces: boolean }
-  // Until the service has said over the sealed channel that this browser owns the link.
-  | { step: "connecting" }
-  // For a tap: makePasskey() or usePassword(). again: the last prompt gave no passkey.
-  | { step: "make"; passkey: boolean; password: boolean; again: boolean }
-  // For a tap: usePasskey().
-  | { step: "use"; again: boolean }
-  // The prompt of the browser is open.
-  | { step: "prompt" }
-  // The service looks at what it got.
-  | { step: "checking" }
-  // Key and passkey are fixed. The operator compares this at the machine. groups are nowhere else.
-  | { step: "confirm"; groups: readonly string[]; method: "passkey" | "password" }
-  // The machine has added this browser, and the record is being written.
-  | { step: "saving" }
-  // The record is written, and the page is loading itself again.
-  | { step: "done"; computer: string }
-  // maybeAdded: the list at the machine can have this browser, which cannot use that. Look there and remove it.
-  | { step: "failed"; why: EnrolFailure; maybeAdded: boolean };
+const refusals: readonly EnrolRefusal[] = ["cancelled", "over", "used_twice", "refused", "not_added", "ended"];
 
 type SocketLike = Pick<WebSocket, "protocol" | "extensions" | "binaryType" | "send" | "close"> & {
   onopen: ((event: never) => void) | null;
@@ -132,6 +90,8 @@ const browser = (): EnrolOutside => ({
 
 export type Enrol = {
   readonly state: EnrolState;
+  // A link that was opened in this tab during this enrolment was dropped.
+  readonly dropped: boolean;
   // Calls it after each change. Gives back how to stop that.
   watch(call: () => void): () => void;
   // A link that was typed or pasted. False while another one is in use, and then it is dropped.
@@ -173,6 +133,7 @@ type Run = {
   lasting: string | null;
   prompt: AbortController;
 };
+export type { EnrolFailure, EnrolState };
 const encoder = new TextEncoder();
 const bytesFrom = (data: ArrayBuffer): Bytes => new Uint8Array(data).slice();
 
@@ -183,7 +144,7 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
   let state: EnrolState = { step: "none" };
   let held: { link: EnrolLink; address: string } | null = null;
   let current: Run | null = null;
-  let closed = false;
+  let closed = false, dropped = false;
 
   const now = (): Moment => [clocks.wall(), clocks.steady()];
   // As in the channel: the larger of both clocks, and one without a number has gone too far.
@@ -243,6 +204,7 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
     const link = readLink(text, { origin: outside.address().origin, workspaces: here.workspaces });
     if (typeof link === "string") return fail(link), true;
     held = { link, address: here.address };
+    dropped = false;
     report({ step: "link", replaces: false });
     return true;
   }
@@ -254,7 +216,9 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
       forget();
       return fail("failed");
     }
-    if (text) take(text);
+    if (!text || take(text) || closed) return;
+    dropped = true;
+    report(state);
   }
 
   // --- The connection ---
@@ -488,6 +452,7 @@ export function openEnrol(given: Partial<EnrolOutside> = {}): Enrol {
   };
   return {
     get state() { return state; },
+    get dropped() { return dropped; },
     watch(call) {
       watchers.add(call);
       return () => { watchers.delete(call); };

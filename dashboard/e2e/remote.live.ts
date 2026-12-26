@@ -4,6 +4,7 @@ import { test as base, expect, type BrowserContext, type Page } from "@playwrigh
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { remoteText } from "../src/live/remote/source";
+import { notAddedText } from "../src/shell/remote-words";
 import { knock, sealedFiles, serve, workspace, type Served, type Text } from "./support/remote-kit";
 
 type Watched = { problems: string[]; console: string[] };
@@ -69,7 +70,7 @@ test("an enrolled browser gets the view through the sealed channel under the rel
     await expect(page.locator("#content")).toBeVisible();
   }
   expect(served.asked.filter(path => !path.startsWith("/assets/"))).toEqual(["/blank", "/"]);
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ""]);
+  expect(await page.evaluate(() => [localStorage.length, { ...sessionStorage }, document.cookie])).toEqual([0, { "agentrelay.window.here": "1" }, ""]);
   expect(watched.problems).toEqual([]);
 });
 
@@ -108,8 +109,8 @@ test("without a record the page says so, makes no connection and leaves no datab
   const served = await start();
   const page = await context.newPage();
   await page.goto(`${served.origin}/#launch=abc`);
-  await expect(page.getByText(remoteText.notEnrolled)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Connection problem" })).toBeVisible();
+  await expect(page.getByText(notAddedText.none)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This browser has not been added yet" })).toBeVisible();
   // Longer than the first wait for a new attempt.
   await page.waitForTimeout(2_000);
   expect([served.offers, served.asked.filter(path => path === "/")]).toEqual([[], ["/"]]);
