@@ -134,6 +134,8 @@ async function sending(t: Test, content: string[], options: SiteOptions = {}) {
   }
   return { one, other, id, come, taken, hear };
 }
+// A piece of four bytes on the wire. More than that means that the end of its file came too.
+const small = 5 + 45 + 4;
 // Counts what comes, because pieces are no words.
 function count(talking: Talking) {
   const seen = { bytes: 0 };
@@ -166,14 +168,13 @@ const answers: [string, object[], string, string | null][] = [
 test("a receiver that answers something else ends it or pauses it, and a file counts only by its word", { timeout: 240_000 }, async t => {
   for (const [what, said, state, reason] of answers) {
     const { one, id, taken } = await sending(t, ["aaaa", "bbbb"]), talking = await taken();
-    // Two files of one piece are four things that can be answered. The third waits for the first answer here.
+    // The second file waits, so two things can be answered: the piece of the first one and its end.
     let go = () => {};
     const heard = new Promise<void>(open => { go = open; });
     one.control.before = async (_, at) => { if (at === 1) await heard; };
-    count(talking);
+    const seen = count(talking);
     talking.say({ op: "take", done: 0, at: 0, digest: null });
-    await waits(one, id, () => one.stored(id)!.state === "running", "running");
-    await new Promise(soon => setTimeout(soon, 150));
+    await until(() => seen.bytes > small, "the first file");
     talking.say(...said);
     await waits(one, id, () => ["failed", "paused"].includes(String(one.stored(id)!.state)), what);
     go();
@@ -185,13 +186,10 @@ test("a receiver that answers something else ends it or pauses it, and a file co
 test("only the digest of what was sent makes it an arrival", long, async t => {
   for (const right of [true, false]) {
     const { one, id, taken } = await sending(t, ["aaaa"]), talking = await taken();
-    count(talking);
+    const seen = count(talking);
     talking.say({ op: "take", done: 0, at: 0, digest: null });
-    await waits(one, id, () => one.stored(id)!.state === "running", "running");
-    await new Promise(soon => setTimeout(soon, 100));
-    talking.say({ op: "got", n: 1 });
-    await new Promise(soon => setTimeout(soon, 100));
-    talking.say({ op: "got", n: 2 });
+    await until(() => seen.bytes > small, "the file");
+    talking.say({ op: "got", n: 1 }, { op: "got", n: 2 });
     await stands(one, id, "checking");
     // It is being completed there, and that can take a while.
     talking.say({ op: "working", turn: true }, { op: "arrived", digest: contentsDigest([sha(right ? "aaaa" : "bbbb")]) });
