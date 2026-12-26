@@ -37,3 +37,7 @@ test("each theme here keeps menu text, and so the outline, above 3 to 1", () => 
     expect(contrast(text!, raised!), name).toBeGreaterThanOrEqual(3);
   }
 });
+
+test("the page behind a dialog does not scroll, without the style that the policy stops", () => {
+  expect(rule(components, "body[data-scroll-locked]")).toMatch(/overflow:\s*hidden/);
+});
