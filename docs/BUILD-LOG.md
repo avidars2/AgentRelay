@@ -3184,6 +3184,66 @@ planted faults in a copy were each caught.
 
 Next permitted step: the merge of step 5c, then step 5d.
 
+## 2026-12-26 · AR11.4 step 5d: "Add a browser" at the machine
+
+Scope: the QR code and the dialog in Settings that makes a one-time link, shows the fingerprint of the browser that used
+it and adds that browser. The shipped program does not join the route, so the button is only in the preview.
+
+- The code is made in the page by an encoder of our own: bytes only, error correction level M, versions 1 to 10. A
+  longer link is refused, and the dialog then shows only the text. That starts at a hostname of 68 characters.
+- The link is shown once. It is in the memory of the open dialog and goes when a browser uses it, when its time is over
+  and when the dialog closes. Closing also ends it at the service.
+- The dialog asks the service once a second. This question and the end of a link stand beside the rule of one request at a
+  time. They wait for nothing, hold nothing back and leave the known state of remote access as it is.
+- The fingerprint is shown only while the service says that a browser waits. The operator types its last two groups anew
+  for each try.
+- "Added" needs an answer that says so. When none comes the dialog says that nobody knows, and asks again.
+- The time left follows whichever clock is ahead, as it does in the service.
+- The preview has 15 more situations with an invented phone.
+
+Two lines of the test of step 5b changed: "Add a browser" is no longer a missing button, and the names of its 22
+situations are checked in place of their number.
+
+Checks: both typechecks, 2,320 of 2,320 root tests, 1,413 of 1,413 unit tests of the dashboard and 130 of 130 browser
+checks of the small run. 51 planted faults in a copy were each caught. For the longest text of each version the encoder
+gives the same modules as the generator of macOS, and three of those codes are in the tests. The reader of macOS read the
+codes from pictures of the preview in all four designs.
+
+Not run: a camera of a phone, Safari, a joined route, a passkey, Windows and the full browser run.
+
+The review found no must. After it:
+- "Copy the link" says so also where the browser gives the page no clipboard.
+- After a lost answer to "Add", neither a second try nor closing the dialog says that nothing was added. Closing tells
+  what the service knows.
+- A link in a form that cannot be right is not shown, and its enrolment is ended.
+- Four protections that had no test have one.
+
+Checks after it: both typechecks, 1,419 of 1,419 unit tests of the dashboard and 130 of 130 browser checks of the small
+run. 10 more planted faults were each caught. The root suite was not run again.
+
+**With steps 5b, 5c and 6c merged in.**
+
+- The dialog stands once in the list of remote browsers, outside its rows. "Add a browser" opens it, and so does "Replace"
+  in each row. It keeps a copy of the name, so it stays when the row goes.
+- Both buttons are there only while access is open and connected. When the connection goes while the dialog is open, it says
+  so, shows nothing of the link and offers only to close. Nothing is ended for it, and it goes on when the connection is
+  back in time.
+- When the removal of a replaced browser may not last, the dialog says it with the words of step 5c for a removal. Other
+  sentences that steps 5b and 5c already had are theirs now too.
+- The keyboard goes back to the button that was pressed. When that went with its row, it goes to "Add a browser".
+
+Older expectations changed with this: where the button stands, one row about a relay that cannot be reached, the shared
+sentences, the 47 situations of the preview, and "Revoke all" and "Add a browser", which are no longer missing.
+
+Checks: both typechecks, 2,449 of 2,449 root tests, 1,680 of 1,680 unit tests of the dashboard, 132 of 132 browser checks
+of the small run. Six more planted faults were each caught. Of the full browser run only the 15 tests over the ordinary day
+were run, which open Settings too, and 13 passed. The control check of designs A and C fails in Overview, where clicks in
+an open dialog run out of time. It fails in the same places on `epic/ar11` without this step. Settings has no dead control.
+
+Not run: a real relay with this page, a phone, Safari and Windows.
+
+Next permitted step: the merge into `epic/ar11`.
+
 ## 2026-12-26 · AR11.5: a limit for actions without a proof
 
 A remote browser could send free actions as fast as they were done. The worst case was setting an agent to the tier that
@@ -3225,3 +3285,24 @@ costs 7 statements again. In a flood of one minute no try of the operator at the
 Not run: a browser, a phone, a real passkey, the real credential store, a real relay and Windows.
 
 Next permitted step: the check of this round by the reviewer.
+
+## 2026-12-26 · AR11.4 step 5d: the page after its review
+
+- "Replace" said "Remove it first" whatever had happened to the old browser. When that one was removed meanwhile, the
+  dialog now says so and offers only to close, because a new link for it would be refused. When it was signed out or
+  suspended, it offers a new link. The page reads the list again at that end, since its copy can be 10 seconds old.
+- "It takes the place of …" goes when the link is over.
+- When the connection goes after "Add" was pressed, the dialog says that the answer can still come and that the list
+  shows whether the browser was added. Until now it said that no browser can be added.
+- A new test covers a connection that goes while the link is still asked for. That already worked.
+
+Not built: "stopped" still always reads as a fault, also when the service is only being stopped. The service tells them
+apart by the link in its answer, "broken" only after a fault, and the page leaves that out. No service answers this page
+yet, so it belongs to the step that joins them. The link also stays on the page after 90 seconds without an answer,
+when the service has ended it.
+
+Two older expectations changed, both for the sentence "Remove it first". Checks: both typechecks, 1,685 of 1,685 unit
+tests of the dashboard, 132 of 132 browser checks of the small run. Four planted faults in a copy were each caught. The root
+tests were not run, because the change is only in the page.
+
+Next permitted step: the merge into `epic/ar11`.

@@ -80,7 +80,7 @@ test("each browser has its name, its method, its dates and its marks", async () 
 
 const links = ["none", "connecting", "connected", "waiting", "refused", "replaced", "bad_address", "broken"] as const;
 const noAdding = "No browser can be added while there is no connection.";
-const place = () => within(panel()).queryByText(/^Add a browser: /);
+const place = () => within(panel()).queryByRole("button", { name: "Add a browser" });
 // The state of the double, with more over it.
 const over = (more: () => Partial<RemoteAccess>) => (wanted: RemoteRequest | undefined, double: SendRemote) =>
   wanted ? null : double().then(answer => ({ status: 200, body: { ...answer!.body as RemoteAccess, ...more() } }));
