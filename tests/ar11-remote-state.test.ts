@@ -1527,6 +1527,18 @@ test("two rows with one id are damaged whatever their order, and nobody is let b
     assert.deepEqual([await of.state.letBackIn([id(2)]), await of.restart(), of.inside()], [ok, ok, [id(2)]], what);
     of.db.close();
   }
+  // Also when one of the two is a removed one, whichever comes first.
+  for (const date of ["enrolledAt+500", "enrolledAt-500"]) for (const removed of ["the copy", "the first"]) {
+    const of = await ready(t), what = `${removed} is removed, ${date}`;
+    await revoked(of);
+    loose(of, `name='My new phone', enrolledAt=${date}`);
+    of.db.exec(`UPDATE dash_remote_browsers SET state='removed', removedAt=5, seal='', pinSeal='' WHERE id='${id(1)}' AND name${removed === "the copy" ? "=" : "<>"}'My new phone'`);
+    assert.deepEqual(await of.restart(), no("damaged"), what);
+    assert.deepEqual([of.state.damaged, of.state.browsers().map(row => row.id)], ["rows", [id(2)]], what);
+    for (const chosen of [[id(1)], [id(2)]]) assert.deepEqual(await of.state.letBackIn(chosen), no("damaged"), what);
+    assert.deepEqual(of.inside(), [], what);
+    of.db.close();
+  }
   // The same without its rules, and with no row twice, is no reason.
   const same = await ready(t);
   loose(same);
