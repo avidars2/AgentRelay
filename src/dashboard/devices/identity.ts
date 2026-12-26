@@ -6,6 +6,8 @@ import type { TLSSocket } from "node:tls";
 import { generate } from "selfsigned";
 
 export const protocol = "agentrelay-ar4";
+// A connection for one transfer of files (AR7). A version without transfers refuses this name in the handshake.
+export const filesProtocol = "agentrelay-ar7";
 
 // A machine is pinned by its public key, so the certificate can be rebuilt
 // at every start and only 32 secret bytes need a credential store.
