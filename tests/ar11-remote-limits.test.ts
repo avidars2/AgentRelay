@@ -229,7 +229,7 @@ test("a new instruction costs a proof when the agent that has the task has tier 
   assert.equal(ruleOf({ kind: "correct", taskId: "nobody" } as never, far.role.facts()).move, "correct_looser");
 });
 
-test("the limit of it: a task sent for free to a builder of tier B asks for nothing once the machine raises that builder to C", slow, async t => {
+test("a task sent for free to a builder of tier B still asks once the machine raises that builder to C", slow, async t => {
   const f = await assembled(t), builder = await f.peer();
   await f.start(await f.peer(), "Fable", "orchestrator", { tier: "C", confirmed: true });
   const builderId = await f.start(builder, "Sable", "builder"), far = await doors(t, f);
@@ -239,16 +239,18 @@ test("the limit of it: a task sent for free to a builder of tier B asks for noth
   assert.equal(f.row(taskId).pending, "work_approval");
   assert.notEqual((await f.step(builder, "start", taskId)).execute, true);
   confirmed(await tier(f, builderId, "C"));
-  assert.equal((await f.step(builder, "start", taskId)).execute, true);
-  // A remote browser can bring that about itself, because it may lower the tier for free. What the
-  // raise at the machine has to say about it is a step of its own.
+  assert.equal(f.row(taskId).pending, "work_approval");
+  assert.notEqual((await f.step(builder, "start", taskId)).execute, true);
+  // A remote browser can bring the raise about itself, because it may lower the tier for free. What
+  // the raise at the machine has to say about it is a step of its own.
   ran(await free(far, { kind: "tier", agentId: builderId, tier: "B", confirmed: false }));
   const next = await f.create({ work: "push" });
   ran(await free(far, on(f, "deliver", next)));
   await f.step(builder, "accept", next);
   assert.equal(f.row(next).pending, "work_approval");
   confirmed(await tier(f, builderId, "C"));
-  assert.equal((await f.step(builder, "start", next)).execute, true);
+  assert.equal(f.row(next).pending, "work_approval");
+  assert.notEqual((await f.step(builder, "start", next)).execute, true);
 });
 
 // "Send anyway" from afar.
