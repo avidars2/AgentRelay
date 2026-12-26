@@ -2670,6 +2670,26 @@ pass, 2,281 of 2,281 root tests and 1,328 of 1,328 unit tests of the dashboard. 
 
 Next permitted step: the merge into `epic/ar11`.
 
+## 2026-12-26 · AR11.5: from the button to the proof
+
+Scope: the slice of the page work of [issue #50](https://github.com/avidars2/AgentRelay/issues/50) in which today's dialog
+asks for the passkey. The page side is built against `shared/proof.ts`. The sign-in part of
+[issue #49](https://github.com/avidars2/AgentRelay/issues/49) fills it in, and until then the preview has a double whose
+touch always holds.
+
+- A browser opens the prompt of the device only directly in the tap. So the dialog asks for the request when it opens, and
+  the button only touches. The action has its id before it is pressed.
+- The request is for exactly what the dialog shows. With another text or another view it is given back, and the button
+  waits for the new one. One that runs out is renewed. Only the retry of a lost answer keeps the id.
+- When the rules or the task changed, the dialog says so before a touch. The operator looks at the latest state and presses
+  again. Nothing repeats the touch by itself.
+- A prompt that was closed, or a connection that was lost before, sends nothing and leaves no notice.
+- While the prompt is open the fields are locked, and after a lost answer they stay so. The dialog keeps showing what was
+  proved. Closing the dialog closes the prompt, and nothing is sent.
+- A retry that needs a proof asks in a dialog that shows what was sent and the message, the request or the task that it is
+  about.
+- The page names the passkey or the password, whichever this browser has. Both are named only while it does not know.
+
 ## 2026-12-26 · AR11.4 step 5b: "Remote access" in Settings
 
 Scope: the page at the machine for setting up, on and off, the link, the workspace id, the addresses and the
