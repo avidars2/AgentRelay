@@ -40,6 +40,10 @@ export function twoClocks() {
     get pending() { return waiting.size; },
     // Only the clocks. No timer fires.
     set(to: At) { at = to; },
+    // Only the clocks too, each by its own step, as while a computer sleeps.
+    sleep(wall: number, steady: number) { at = [at[0] + wall, at[1] + steady]; },
+    // How long until the next timer.
+    due() { return Math.max(0, Math.min(...[...waiting.values()].map(item => item.due - at[1]))); },
     // Both clocks, and the timers that are due on the way.
     pass(ms: number) {
       const end = at[1] + ms;
