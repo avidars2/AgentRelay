@@ -61,7 +61,7 @@ const causes: Partial<Record<ByeReason, Cause>> = {
 // These hold until the service tells its account again, whatever happens to the connection.
 const holds: readonly ByeReason[] = ["expired", "signed_out", "view_changed"];
 const reasons: Partial<Record<Cause, string>> = {
-  removed: "This browser was removed.", revoked: "Remote access is revoked.", locked: "Remote access is locked.",
+  removed: "This browser was removed.", revoked: "Remote access is revoked.", locked: "This browser is suspended.",
   off: "Remote access is switched off.", idle: "This page waited too long for a sign-in.",
   expired: "Your sign-in has ended. Connecting again, so that you can prove that it is you.",
   operator: "You are signed out. Connecting again, so that you can sign in.",

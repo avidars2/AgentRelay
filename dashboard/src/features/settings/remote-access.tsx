@@ -52,7 +52,7 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
   const heard = useMarks();
   const here = now.browsers.filter(row => row.state !== "removed");
   const isUnfinished = wasUnfinished && !here.length;
-  const isOver = now.mode === "revoked" || now.mode === "locked";
+  const isOver = now.mode === "revoked";
   // The end never waits for the answer to something else.
   const ending = connection.state !== "online" ? open : undefined;
 

@@ -56,7 +56,6 @@ const ends: Record<Exclude<Ended["why"], "added">, string> = {
   wrong_fingerprint: `The groups were wrong three times. ${none} Somebody else's browser may have used the link.`,
   not_added: none,
   revoked: `Remote access was revoked. ${none}`,
-  locked: `Remote access was locked after five wrong passwords. ${none}`,
   off: `Remote access was turned off. ${none}`,
   changed: `Something else about remote access changed meanwhile. ${none}`,
   stopped: `${linkText.broken} ${none}`

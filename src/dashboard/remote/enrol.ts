@@ -60,12 +60,12 @@ export type Ended = "added"
   | "wrong_fingerprint"
   // The operator confirmed, and nothing was added.
   | "not_added"
-  | "revoked" | "locked" | "off" | "changed" | "stopped";
+  | "revoked" | "off" | "changed" | "stopped";
 // What the browser hears of it.
 type Told = "cancelled" | "over" | "used_twice" | "refused" | "not_added" | "ended";
 const told: Record<Exclude<Ended, "added" | "left">, Told> = {
   cancelled: "cancelled", another: "cancelled", unwatched: "cancelled", wrong_fingerprint: "cancelled", over: "over", used_twice: "used_twice",
-  refused: "refused", not_added: "not_added", revoked: "ended", locked: "ended", off: "ended", changed: "ended", stopped: "ended"
+  refused: "refused", not_added: "not_added", revoked: "ended", off: "ended", changed: "ended", stopped: "ended"
 };
 
 // What the page of this computer shows. It never has the link, and of the fingerprint only

@@ -354,21 +354,51 @@ test("a revoke at the machine closes the link too, without a list", async t => {
   assert.deepEqual([link.at.finished, lists(it, link)], [true, sent]);
 });
 
-test("the lock after five wrong passwords, which nobody asked for, closes the link without a list", async t => {
+test("five wrong passwords end the line of that browser, take it off the list and leave the link and the others", async t => {
   const it = await joinedKit(t, { seams: { slowHash: async (password, salt) => createHash("sha256").update(salt).update(password).digest() } }), link = await it.on();
   assert.deepEqual(await it.ask({ do: "set_password", password: rightWords }), { ok: true });
-  const phone = await it.enrol("Phone", null, undefined, "password"), sent = lists(it);
-  const page = it.enter(phone);
-  for (let i = 1; i <= 5; i++) {
+  const phone = await it.enrol("Phone"), tablet = await it.enrol("Tablet", null, undefined, "password"), other = await it.visit(phone);
+  const fail = async (page: ReturnType<typeof it.enter>) => {
     page.say({ type: "prove_begin", purpose: "sign_in" });
     const { ref } = page.last("prove_with")!, before = page.frames().length;
     page.say({ type: "prove", ref, password: wrongWords });
     for (let turns = 0; turns < 50 && page.frames().length === before; turns++) await turn();
-    assert.equal((await it.read()).mode, i < 5 ? "on" : "locked", String(i));
+  };
+  const row = async () => (await it.read()).browsers.find(({ id }) => id === tablet.id)!;
+  let page = it.enter(tablet);
+  for (let i = 1; i <= 4; i++) {
+    await fail(page);
+    assert.deepEqual([(await row()).state, (await row()).tries, page.over], ["active", i, false]);
+    // The browser connects again.
+    if (i === 2) page = it.enter(tablet);
   }
-  assert.deepEqual([page.bye(), page.over, link.at.finished], ["locked", true, false]);
-  await it.pass(lastWordsMs);
-  assert.deepEqual([link.at.finished, lists(it, link), it.app.remoteAccess!.link(), it.relay.tries.length], [true, sent, "none", 1]);
+  const before = await it.read(), sent = lists(it);
+  assert.deepEqual(it.listed()!.sort(), [it.named(phone), it.named(tablet)].sort());
+  await fail(page);
+  await turn();
+  const now = await it.read();
+  assert.deepEqual([page.bye(), page.over, other.over, link.at.finished, now.mode, now.open, now.epoch, now.link], ["locked", true, false, false, "on", true, before.epoch, "connected"]);
+  assert.deepEqual([lists(it), it.listed()], [sent + 1, [it.named(phone)]]);
+  assert.deepEqual([(await row()).state, (await row()).tries, now.events!.at(-1)!.event, now.events!.at(-1)!.browser], ["suspended", 5, "locked", tablet.id]);
+  // The phone still does what needs a proof.
+  assert.equal((await it.local({ kind: "freeze", enabled: true })).status, "confirmed");
+  const { version, policyVersion } = it.app.state.snapshot();
+  const thawed = await other.prove(action({ kind: "freeze", enabled: false, expectedVersion: version, policyVersion }));
+  assert.equal(thawed.find(({ type }) => type === "outcome")?.status, 200, JSON.stringify(thawed));
+  assert.equal(it.app.state.snapshot().frozen, false);
+
+  // Still so after a restart of the service, and back only by the machine.
+  await it.stop();
+  await it.start();
+  it.accept();
+  assert.deepEqual([it.listed(), (await row()).state, (await it.read()).mode], [[it.named(phone)], "suspended", "on"]);
+  assert.deepEqual(await it.ask({ do: "let_back_one", epoch: (await it.read()).epoch, browser: tablet.id }), { ok: true });
+  await turn();
+  assert.deepEqual([it.listed()!.sort(), (await row()).tries], [[it.named(phone), it.named(tablet)].sort(), 0]);
+  const back = it.enter(tablet);
+  assert.equal(back.last("account")!.state, "locked");
+  await fail(back);
+  assert.deepEqual([back.over, (await row()).tries], [false, 1]);
 });
 
 test("a link that is still connecting is given up when access ends, and one that is lost then does not come back", async t => {

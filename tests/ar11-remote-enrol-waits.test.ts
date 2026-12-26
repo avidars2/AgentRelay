@@ -24,7 +24,7 @@ async function outside(kit: Kit, made: Prepared) {
 
 // What happens at the computer or at the browser, and why the enrolment then ends.
 const events: [string, (kit: Kit, made: Prepared) => unknown, string][] = [
-  ["revoke", ({ of }) => of.state.revoke(), "revoked"], ["lock", ({ of }) => of.state.lock(), "locked"], ["off", ({ of }) => of.state.turnOff(), "off"],
+  ["revoke", ({ of }) => of.state.revoke(), "revoked"], ["off", ({ of }) => of.state.turnOff(), "off"],
   ["off and on", ({ of }) => { of.state.turnOff(); void of.state.turnOn(); }, "off"],
   ["no password", ({ of }) => of.state.removePassword(), "changed"],
   ["cancel", (kit, { id }) => kit.enrolments.cancel(id), "cancelled"], ["another link", kit => kit.enrolments.start(), "another"],
@@ -57,7 +57,7 @@ for (const replaces of [null, id(1)]) test(`whatever happens while a confirmatio
     assert.equal(shown, why, label);
     assert.equal(made.on.types().includes("enrol_done"), false, label);
     const old = of.state.browser(id(1))!.state;
-    assert.equal(old, ["revoke", "lock"].includes(what) ? "suspended" : what === "the old one is removed" ? "removed" : "active", label);
+    assert.equal(old, what === "revoke" ? "suspended" : what === "the old one is removed" ? "removed" : "active", label);
     if (what !== "stop") await of.idle();
     assert.equal(of.state.browsers().length, 2, label);
     await outside(kit, made);
@@ -65,7 +65,7 @@ for (const replaces of [null, id(1)]) test(`whatever happens while a confirmatio
 });
 
 test("everything that ends access ends an enrolment in that turn, at each step, and tells the browser", async t => {
-  for (const [what, happens, why] of events.filter(([, , why]) => ["revoked", "locked", "off", "changed", "stopped"].includes(why))) for (const step of ["link", "key", "confirm"] as const) {
+  for (const [what, happens, why] of events.filter(([, , why]) => ["revoked", "off", "changed", "stopped"].includes(why))) for (const step of ["link", "key", "confirm"] as const) {
     const kit = await enrolKit(t), { of } = kit, made = step === "confirm" ? kit.prepared() : kit.start();
     const on = step === "link" ? null : step === "key" ? kit.phone(made.link).connect() : (made as Prepared).on;
     happens(kit, made as Prepared);

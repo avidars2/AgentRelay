@@ -7,7 +7,7 @@ import type { ProofNote } from "../../../dashboard/src/live/contracts/service.js
 import type { Covering, Proof } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
 import { wholeTime } from "./records.js";
-import type { RemoteState, Why } from "./state.js";
+import type { Proven, RemoteState } from "./state.js";
 import { createWindows, type CoveringTime, type Opened, type Window } from "./window.js";
 
 // The requests for a proof, what each one is bound to, the objects that let one kept action
@@ -60,7 +60,7 @@ export type ProveWith = {
 const refusedWith = (message: string | null): RefusedFrame => message === null ? refusedFrame
   : { type: "refused", status: 403, body: { status: "denied", code: "forbidden", message } };
 // why stays in the service. send is what the page gets.
-type Refused = { ok: false; why: Why | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "stale" | "unconfirmed"; send: RefusedFrame };
+type Refused = { ok: false; why: Extract<Proven, { ok: false }>["why"] | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "stale" | "unconfirmed"; send: RefusedFrame };
 export type Begun = { ok: true; send: ProveWith } | Refused;
 export type ProofResult = Refused
   // at is stored already. Whoever begins the session asks holds() in the same turn. It says

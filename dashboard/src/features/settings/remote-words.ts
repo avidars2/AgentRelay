@@ -33,7 +33,6 @@ export const stateText = (now: Known): string => {
       if (now.link === "connected") return "On. The remote browsers that you added can get in.";
       return knowsLink(now) ? "On, but without a connection. No remote browser gets in." : `On. ${unclear}`;
     case "revoked": return "Ended, by a revoke or by other addresses. No remote browser gets in.";
-    case "locked": return "Locked after five wrong passwords. No remote browser gets in.";
   }
 };
 export const linkText: Record<RemoteLink, string> = {
@@ -80,7 +79,6 @@ const whys: Record<RemoteWhy, string> = {
   address: "The address of the page cannot be used. It needs https:// and a name, and nothing after the name. Nothing was changed.",
   relay: "The address of the relay cannot be used. It needs wss:// and a name, and nothing after the name. Nothing was changed.",
   revoked: "Something that access needs was missing, so every remote browser was suspended.",
-  locked: "There were five wrong passwords, so access is locked.",
   no_password: noneSet,
   no_pin: "The key of this browser is missing from the credential store. Remove it and add it again.",
   altered: "The entry of this browser was changed. Remove it and add it again.",
@@ -97,7 +95,7 @@ const whys: Record<RemoteWhy, string> = {
 const wrong = "Wrong password:";
 const unchecked = "A password that could not be checked, counted as wrong:";
 export const eventText: Record<RemoteAccessEvent["event"], string> = {
-  enrolled: "Added:", removed: "Removed:", revoked: "Remote access was revoked.", locked: "Locked after five wrong passwords.",
+  enrolled: "Added:", removed: "Removed:", revoked: "Remote access was revoked.", locked: "Suspended after five wrong passwords:",
   returned: "Let back in:", wrong_password: wrong, unchecked_password: unchecked,
   link_used_twice: "Two browsers used the link of one enrolment, so nobody was added.",
   counter_went_back: "The passkey may have been copied, because its counter went back:",
@@ -105,7 +103,7 @@ export const eventText: Record<RemoteAccessEvent["event"], string> = {
   altered: "The stored entry was changed by something else, so it cannot get in:"
 };
 // The return itself has an entry too, and that one names no browser.
-export const openedAgain = "Access was opened again after a revoke or a lock.";
+export const openedAgain = "Access was opened again after a revoke.";
 // What the machine says after a removal. isOn: access was on, so the other browsers count on the
 // file that allows access.
 export function removedText({ database, store, permit }: Extract<RemoteAnswer<"remove">, { ok: true }>, isOn: boolean): Said {

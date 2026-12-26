@@ -43,7 +43,7 @@ export const lookAgainMs = 10_000;
 const fields = (value: unknown) => typeof value === "object" && value !== null ? value as Record<string, unknown> : null;
 const isAccess = (value: unknown): value is RemoteAccess => {
   const row = fields(value);
-  return row !== null && ["off", "on", "revoked", "locked"].includes(String(row.mode)) && typeof row.open === "boolean" &&
+  return row !== null && ["off", "on", "revoked"].includes(String(row.mode)) && typeof row.open === "boolean" &&
     [row.browsers, row.undeleted, row.deleting].every(Array.isArray) && (row.browsers as unknown[]).every(fields) && fields(row.password) !== null &&
     (row.addresses === null || fields(row.addresses) !== null);
 };
