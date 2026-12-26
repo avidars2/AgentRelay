@@ -9,6 +9,7 @@ import { clockOn, left, tierText } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
 import { textRule } from "../../shared/limits";
 import { tierThere } from "../../shared/own";
+import { noEndPledge } from "../../shared/no-end";
 import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { RolePromptLink } from "../agents/role-prompts";
@@ -100,11 +101,12 @@ function AgentTiers() {
       tone={toC ? "danger" : "primary"}
       acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before upload, spend, deploy or destructive work.`
         : undefined}
+      acknowledgeAlso={seen => toC && seen.agents.find(item => item.id === change.agentId)?.session?.expires === null ? noEndPledge(change.name) : undefined}
       impact={seen => change && <TierImpact seen={seen} change={change} />}
-      body={(seen, { confirmed }) => {
+      body={(seen, { confirmed, also }) => {
         const agent = seen.agents.find(item => item.id === change?.agentId);
         return change && agent && agent.tier !== change.tier && !above(agent, change.tier) ? { kind: "tier", agentId: agent.id, tier: change.tier,
-          confirmed: toC && confirmed, policyVersion: seen.policyVersion } : null;
+          confirmed: toC && confirmed, ...also && { noEndConfirmed: true as const }, policyVersion: seen.policyVersion } : null;
       }} />
   </section>;
 }

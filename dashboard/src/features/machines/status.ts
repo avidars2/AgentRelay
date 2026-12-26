@@ -104,7 +104,7 @@ export function authorization(view: WorkspaceView, machine: Machine): Status {
   const parts = (["active", "paused", "expired"] as const)
     .map(state => [states.filter(item => item === state).length, state] as const)
     .filter(([count]) => count > 0);
-  const detail = "Each agent needs its own working session. It ends on time, whatever the connection.";
+  const detail = "Each agent needs its own working session. It ends by its time, unless it has no end, whatever the connection.";
   if (!parts.length) return { label: "No working session", tone: "neutral", detail };
   return { label: parts.map(([count, state]) => `${count} ${state}`).join(", "),
     tone: parts.every(([, state]) => state === "active") ? "ok" : "warn", detail };

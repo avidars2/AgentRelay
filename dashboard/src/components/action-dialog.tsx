@@ -7,7 +7,7 @@ import { returnFocus } from "./focus";
 import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
 
-export type ActionValues = { note: string; confirmed: boolean };
+export type ActionValues = { note: string; confirmed: boolean; also: boolean };
 type Can = ReturnType<typeof useWorkspace>["can"];
 type Props = {
   kind: IntentKind;
@@ -29,6 +29,9 @@ type Props = {
   note?: { label: string; required: boolean; hint?: string };
   // Explicit second acknowledgment, for example for tier C.
   acknowledge?: string;
+  // One more, for something that the first does not say. A tick holds for exactly this
+  // text and is gone when the text changes or goes away.
+  acknowledgeAlso?: (seen: WorkspaceView) => string | undefined;
   // Extra inputs owned by the caller.
   children?: ReactNode;
   onDone?: (outcome: Outcome) => void;
@@ -82,6 +85,7 @@ function Form(props: Props & { close: () => void }) {
   const [seen, setSeen] = useState(view);
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [also, setAlso] = useState<string>();
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   // The first action is confirmed and the ones after it are being sent.
@@ -98,8 +102,11 @@ function Form(props: Props & { close: () => void }) {
   useEffect(() => { if (outcome || left.length) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome, left]);
   const gate = gateOf(can, props);
   const { confirm, tone = "primary" } = props;
-  const body = props.body(seen, { note: note.trim(), confirmed });
-  const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
+  const second = props.acknowledgeAlso?.(seen);
+  useEffect(() => { setAlso(undefined); }, [second]);
+  const body = props.body(seen, { note: note.trim(), confirmed, also: second !== undefined && also === second });
+  const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed) &&
+    (second === undefined || also === second);
   // A lost answer must be checked and retried from the notice, which keeps
   // the operation identity. Sending again from here would be a new action.
   const locked = outcome?.status === "unknown" || left.length > 0;
@@ -134,13 +141,15 @@ function Form(props: Props & { close: () => void }) {
           onChange={event => setNote(event.target.value)} /></Field>}
       {props.acknowledge && <label className="check"><input type="checkbox" checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} />{props.acknowledge}</label>}
+      {second !== undefined && <label className="check"><input type="checkbox" checked={also === second}
+        onChange={event => setAlso(event.target.checked ? second : undefined)} />{second}</label>}
       {outcome && outcome.status !== "confirmed" && <div ref={answer} role="alert" className="callout"
         data-tone={locked ? "unknown" : "danger"}>
         <strong>{locked ? "No answer. It may have happened." : "Not done."}</strong> {outcome.message}
         {locked && " Close this, check the current state, then retry from the notice."}
         {locked && props.after && ` ${props.after.lost}`}
         {outcome.status === "denied" && outcome.code === "stale" && <Button tone="quiet"
-          onClick={() => { setSeen(view); setOutcome(undefined); setConfirmed(false); }}>
+          onClick={() => { setSeen(view); setOutcome(undefined); setConfirmed(false); setAlso(undefined); }}>
           Review the latest state</Button>}
       </div>}
       {left.length > 0 && <div ref={answer} role="alert" className="callout" data-tone="warn">

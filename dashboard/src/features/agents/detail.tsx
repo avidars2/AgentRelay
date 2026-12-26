@@ -37,7 +37,7 @@ const awayNotes: Partial<typeof stateNotes> = {
 };
 // The same where its own computer keeps the session.
 const homeNotes: Partial<typeof stateNotes> = {
-  offline: "The chat or its computer is not connected now. Its working session here stays until its time is over there. " +
+  offline: "The chat or its computer is not connected now. Its working session here stays until it ends there. " +
     "Running work may have an unknown outcome.",
   paused: "You paused it here. Messages to it and from it wait, and it cannot report on its tasks before you resume it."
 };

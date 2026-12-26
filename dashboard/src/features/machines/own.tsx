@@ -41,7 +41,7 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
           : `Nothing changes until ${name} has the same mark for this computer. Set it on the dashboard there too.`} Once both have it:</p>
         <ul>
           <li>Each chat with a working session on one computer is a supporting agent on the other, with tier B at most. Its own
-            computer decides its role and its end. For tier C you confirm on each computer.</li>
+            computer decides its role and its end, or that it has none. For tier C you confirm on each computer.</li>
           <li>{chats.length ? `${names(chats)} ${chats.length === 1 ? "becomes an agent" : "become agents"} on ${name}.`
             : "No chat here has a working session that would go there now."}
             {kept.length > 0 && ` ${names(kept)} ${kept.length === 1 ? "stays" : "stay"} on this computer, as you chose.`}</li>
@@ -72,9 +72,13 @@ function Unmark({ machine, offered }: { machine: Machine; offered: boolean }) {
     impact={seen => {
       const now = find(seen, machine);
       if (!now?.own?.here) return <p>{name} is not marked here any more. There is nothing to change.</p>;
-      const chats = seen.agents.filter(agent => agent.machine === machine.id && agent.kind === "remote" && agent.session);
+      const chats = seen.agents.filter(agent => agent.machine === machine.id && agent.session &&
+        // One whose kind is not known goes with the mark only when nothing else would end it.
+        (agent.kind === "remote" || (agent.kind === undefined && agent.session.expires === null)));
+      const endless = chats.filter(agent => agent.session!.expires === null).length;
       return <ul>
-        <li>{chats.length ? `The working sessions of its chats here end now: ${names(chats)}. Messages that wait for them or from them fail.`
+        <li>{chats.length ? `${chats.length === 1 ? "The working session of 1 chat" : `The working sessions of ${chats.length} chats`} from there ${chats.length === 1 ? "ends" : "end"} now: ${names(chats)}.${endless
+          ? ` ${endless === chats.length ? (endless === 1 ? "It has" : "They have") : `${endless} of them ${endless === 1 ? "has" : "have"}`} no end.` : ""} Messages that wait for them or from them fail.`
           : "None of its chats has a working session here."}</li>
         {chats.length > 0 && <EndedWork seen={seen} agents={chats} />}
         <li>{now.connected ? `${name} ends its side as soon as it hears of this.`

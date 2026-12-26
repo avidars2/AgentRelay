@@ -1,6 +1,7 @@
-import type { Agent, Role, TaskView, WorkspaceView } from "../../contracts";
-import { TaskChip } from "../../components/ui";
-import { sessionLeft, tierText } from "../../shared/format";
+import { sessionPresets, type Agent, type Role, type SessionLength, type TaskView, type WorkspaceView } from "../../contracts";
+import { Field, TaskChip } from "../../components/ui";
+import { sessionLeft, span, tierText } from "../../shared/format";
+import { lengthOf, lengthValue } from "../../shared/no-end";
 import { useWorkspace } from "../../shared/workspace";
 import { count, endsSoon, waitingFor } from "./model";
 
@@ -41,6 +42,14 @@ export function Expiring({ seen, primary, instead }: { seen: WorkspaceView; prim
     {sessionLeft(seen, primary.session!.expires)}. If it ends before you confirm, {instead} becomes
     primary {primary.role} instead.</p>;
 }
+
+// bar: why this chat cannot have a working session without an end. Then it is not offered.
+export const LengthField = ({ length, bar, change }: { length: SessionLength; bar: string | null; change: (length: SessionLength) => void }) =>
+  <Field label="Working session length">
+    <select value={lengthValue(length)} onChange={event => change(lengthOf(event.target.value))}>
+      {sessionPresets.map(item => <option key={item} value={lengthValue(item)}>{span(item)}</option>)}
+      {(bar === null || length === null) && <option value={lengthValue(null)}>No end</option>}
+    </select></Field>;
 
 export const Gone = ({ what = "agent" }: { what?: "agent" | "client" }) =>
   <p className="callout" data-tone="warn">This {what} is no longer in the workspace. Close this and look again.</p>;

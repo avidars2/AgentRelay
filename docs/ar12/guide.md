@@ -80,7 +80,8 @@ Then for each chat:
    [connector.md](connector.md#join-a-chat). For Antigravity without a name, change only the first sentence.
 7. In the dashboard, Agents lists the chat under "Connected without a working
    session". Compare the fingerprint, and start a working session. It needs a name for the agent, a role, a tier and a
-   length, which is eight hours unless you choose another. The next step depends on the roles that you choose here. *Seen.*
+   length, which is eight hours unless you choose another. "No end" is described [below](#a-working-session-without-an-end).
+   The next step depends on the roles that you choose here. *Seen.*
 8. For two chats to write to each other, there must be a role communication limit **for each direction**, from the role
    of the one to the role of the other, at tier B or C. Without the way back a reply is
    refused. There are two places to add it:
@@ -296,6 +297,27 @@ not such turns.
 **"Freeze all" stops every message and every new wake-up at once.** A turn that already runs
 in a chat goes on, because AgentRelay does not control the client. Stop it there.
 Revoking one agent does the same for that one and ends its connection.
+
+## A working session without an end
+
+A working session has a length, eight hours unless you choose another. For a chat that you want to keep, choose "No end"
+instead, when you start it under Agents or later with "Extend" under Machines. The pages then show "No end" in place of a time.
+*Tested with simulated clients.*
+
+- **Which chats.** The chats on this computer, and those on a computer that is marked as your own on both sides. The chat of
+  another person's computer always has a length, also when you trust that computer.
+- **Tier C.** Tiers A and B need nothing more. For tier C there is a second box to tick, each time a working session gets both:
+  when you start it, when you extend it and when you raise it to tier C.
+- **What ends it.** You revoke it, or you choose a length for it. For a chat of your other computer it also ends when
+  you remove the mark or the trust, or when the pairing ends. The dialog that removes the mark says how many working sessions
+  end. "Freeze all" stops the chat from sending and ends nothing.
+- **What does not inherit it.** A chat that returns or takes the place of another starts at eight hours again.
+- **On your other computer.** A chat that has no end at home has none there either. Its tier C goes back to B
+  there until you confirm on that computer that it may have both.
+- **When it is not offered.** The page says why. After an update the service brings its store up to date once. If that fails, the
+  store stays as it was, the working sessions go on, and "No end" is not offered until a later start succeeds.
+
+The terminal command that starts a working session always gives it a length.
 
 ## Role prompts
 
