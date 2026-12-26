@@ -3404,6 +3404,37 @@ and connects again. Its own change belongs into `epic/ar11` together with this o
 
 Next permitted step: the security review.
 
+## 2026-12-26 · AR11.5 step 6: a remote page without a current view, and the goodbyes
+
+The owner decided today that a browser whose sign-in has ended has neither "Freeze all" nor "Revoke all". This turns his earlier answer
+around, and step 6e with it.
+
+- The page of the sign-in, and every other screen without a sign-in, has no stop. One line says that both are there after the sign-in.
+- A "Revoke all" that got no answer is kept for its ten minutes as before. It is sent only while this browser is signed in. On the page of
+  the sign-in it says that it goes out right after the sign-in, and "Stop sending it" is there. The sign-in stands in front of it now,
+  because the old order would have hidden the way in. After a sign-in on the same connection it waits for the first view, because the
+  tries of the sign-in count among the 32 texts before that one.
+- "Sign out" puts the view away with the press. The page says "Signing out" and claims nothing more until the machine has answered. Without an
+  answer it says that nobody here knows, also when no new connection comes through. When the machine says that this browser is still signed in,
+  the page offers "Sign out" once more, or to go on with a new view. Before, the old view could stay for minutes.
+- A signed-in page has both stops before its first view. "Freeze all" goes with the lowest versions, and the dialog says that the page does
+  not know whether everything is frozen already. A lost answer is retried there with the same identity.
+- With an old view after a reconnect the page says from when it is. Only a freeze, a pause, a rejection and the end of a working
+  session can be sent. Without a connection nothing can.
+- After a goodbye the page ignores every view until the source reports something else. The source drops a view that comes
+  without a sign-in, so a page that is drawn anew finds none either.
+- After a new sign-in an action without an answer has a general sentence. The service's text from before could name something that a stricter
+  view hides. While the page is locked, an action whose answer is still awaited is told too.
+- "Agents keep working." is gone from the menu and the pages of the sign-in. They say only that this did not freeze the work.
+
+The refusal of the service for a stop from a locked page is the step above. It names no request, so
+the page takes a refusal during a sign-in for the answer to that sign-in only.
+
+Not tried: a real service behind a real relay with this page, Safari, a phone and a screen reader. The counts of the runs on the merged
+revision are in the pull request.
+
+Next permitted step: the review of this step.
+
 ## 2026-12-26 · AR11.4: five wrong passwords end only their own browser
 
 The owner decided that five wrong passwords end remote access only for the browser they came from. Before, five of all

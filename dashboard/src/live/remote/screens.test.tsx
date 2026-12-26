@@ -6,9 +6,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fixture } from "../../fixtures";
 import { wasReloaded } from "../../shared/cover";
+import { fromBefore } from "../../shared/actions";
 import { plainSent } from "../../shared/remote-view";
 import { App } from "../../shell/app";
-import { linkDropped, notAddedText, signOutUnsaved } from "../../shell/remote-words";
+import { linkDropped, notAddedText, signOutUnsaved, stopsAfterSignIn } from "../../shell/remote-words";
 import type { ByeReason } from "../contracts/ends";
 import { protocolVersion } from "../contracts/wire";
 import { createViewStore } from "../state";
@@ -39,7 +40,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Wire = { sent: { type: string; password?: string; ref?: string; value?: string; policyVersion?: number; body?: string }[]; options: Parameters<Outside["open"]>[0] };
+type Wire = { sent: { type: string; password?: string; ref?: string; value?: string; policyVersion?: number; body?: string; id?: number }[]; options: Parameters<Outside["open"]>[0] };
 type Enrolling = { sent: Record<string, unknown>[]; left: boolean; options: Parameters<EnrolOutside["open"]>[0] };
 const part = (...data: number[]) => Uint8Array.from(data).buffer;
 const tags = () => ({ querySelectorAll: (name: string) => [{ getAttribute: () => name.includes("agentrelay-relay") ? "wss://agents.example.com" : workspace }] }) as never;
@@ -321,7 +322,7 @@ test.each<[ByeReason, string | null, string[]]>([
 async function signOut(kit: Kit) {
   await kit.signedIn();
   await user.click(await screen.findByRole("button", { name: "This browser" }));
-  expect(screen.getByRole("menu")).toHaveTextContent("To return you need your passkey or password. Agents keep working.");
+  expect(screen.getByRole("menu")).toHaveTextContent("To return you need your passkey or password. This does not freeze the work.");
   await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
   await waitFor(() => expect(kit.wire.sent.at(-1)?.type).toBe("sign_out"));
 }
@@ -373,9 +374,80 @@ test("a sign-out without an answer is not told as done", async () => {
   const kit = open();
   await signOut(kit);
   await act(async () => { kit.wire.options.onEnd({ by: "socket" } as never); });
-  expect(await screen.findByText(accountText.sign_out)).toBeInTheDocument();
+  await heading("The sign-out is not confirmed");
   expect(screen.queryByRole("heading", { name: "You are signed out" })).toBeNull();
 });
+
+const nothingOf = (kit: Kit) => {
+  for (const name of [kit.view.name, ...kit.view.tasks.map(item => item.title), ...kit.view.agents.map(item => item.name)]) expect(everywhere(kit)).not.toContain(name);
+  noStops(kit);
+};
+test("the view goes with the press on “Sign out”, and stays away without an answer and without a new connection", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await user.click(await screen.findByRole("button", { name: "This browser" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  // In the turn of the press, before anything was sent.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Signing out");
+  nothingOf(kit);
+  await waitFor(() => expect(kit.wire.sent.at(-1)?.type).toBe("sign_out"));
+  await kit.snapshot();
+  nothingOf(kit);
+  await cut(kit);
+  await heading("The sign-out is not confirmed");
+  expect(screen.getByRole("main")).toHaveTextContent("this page does not know whether this browser is signed out.");
+  // The relay lets nobody through.
+  for (const count of [2, 3]) {
+    await waitFor(() => expect(kit.wires).toHaveLength(count), { timeout: 6_000 });
+    await cut(kit);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("The sign-out is not confirmed");
+    expect(screen.queryByRole("button", { name: /^(Sign out|Stay signed in)$/ })).toBeNull();
+    nothingOf(kit);
+  }
+  await user.click(button("Try now"));
+  await kit.connect(4);
+  await kit.account("locked", "no_proof");
+  await heading("You are signed out");
+  nothingOf(kit);
+}, 20_000);
+
+test("a sign-out that did not count is asked for again, and going on brings a view that is new", async () => {
+  const kit = open();
+  await signOut(kit);
+  await kit.bye("busy");
+  await heading("The sign-out is not confirmed");
+  await kit.signedIn(2);
+  await heading("You are still signed in");
+  nothingOf(kit);
+  await user.click(button("Sign out"));
+  await heading("Signing out");
+  await cut(kit);
+  await kit.signedIn(3);
+  await heading("You are still signed in");
+  await user.click(button("Stay signed in"));
+  await kit.signedIn(4);
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+  expect(isOff("Freeze all")).toBe(false);
+}, 20_000);
+
+test("another view chosen meanwhile does not bring the workspace back, and without a connection he hears that nothing was sent", async () => {
+  const kit = open();
+  await signOut(kit);
+  await kit.bye("view_changed");
+  await heading("The sign-out is not confirmed");
+  await kit.signedIn(2);
+  await heading("You are still signed in");
+  cleanup();
+  const off = open();
+  await off.signedIn();
+  await screen.findByText(/^River Studio/);
+  await cut(off);
+  await user.click(button("This browser"));
+  await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+  await heading("You are not signed out");
+  expect(screen.getByRole("main")).toHaveTextContent("The sign-out was not sent.");
+  nothingOf(off);
+}, 20_000);
 
 test("after another view was chosen at the machine the old one goes at once, and the new one comes by itself", async () => {
   const kit = open();
@@ -809,7 +881,7 @@ type Asked = { type: string; request: string; epoch: number; freeze: boolean };
 const revokes = (kit: Kit) => kit.wires.flatMap(wire => wire.sent).filter(({ type }) => type === "revoke_all") as unknown as Asked[];
 const answer = (kit: Kit, saved = true, frozen: boolean | null = null) => kit.say({ type: "revoke_result", request: revokes(kit).at(-1)!.request, saved, frozen });
 const keptRevoke = () => localStorage.getItem("agentrelay.revoke");
-async function askRevoke(from: "the workspace" | "the sign-in", freeze = false) {
+async function askRevoke(from: "the workspace" | "a page without a view", freeze = false) {
   if (from === "the workspace") {
     await user.click(button("This browser"));
     await user.click(screen.getByRole("menuitem", { name: /^Revoke all/ }));
@@ -818,6 +890,10 @@ async function askRevoke(from: "the workspace" | "the sign-in", freeze = false) 
   if (freeze) await user.click(dialog.getByRole("radio", { name: /^End remote access and freeze all work/ }));
   await user.click(dialog.getByRole("button", { name: "Revoke all" }));
 }
+const noStops = (kit: Kit) => {
+  expect(screen.queryByRole("button", { name: /Freeze all|Revoke all/ })).toBeNull();
+  expect(kit.source.page.stops()).toEqual({ freeze: false, revoke: false });
+};
 const done = "Done. Remote access has ended", revokedTitle = "Remote access is revoked";
 
 test("from a signed-in page: nothing leaves before the confirmation, and only the sealed answer says that it is done", async () => {
@@ -881,15 +957,18 @@ test("the answer clears the page also when the goodbye after it never comes", as
   expect(revokes(kit)).toHaveLength(1);
 }, 20_000);
 
-test.each([["the sign-in", "expired"], ["the signed-out page", "signed_out"]])("from %s without a proof, with the freeze", async (_, how) => {
+test.each([["the sign-in", "expired"], ["the signed-out page", "signed_out"]])("%s has neither stop, and says that both come after the sign-in", async (_, how) => {
   const kit = open();
   if (how === "signed_out") {
     await kit.signedIn();
     await user.click(button("This browser"));
     await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
     await kit.say({ type: "signed_out", saved: true });
+    noStops(kit);
     await kit.bye("signed_out");
+    noStops(kit);
     await kit.connect(2);
+    noStops(kit);
     await kit.account("locked", "no_proof");
     await heading("You are signed out");
   } else {
@@ -897,18 +976,112 @@ test.each([["the sign-in", "expired"], ["the signed-out page", "signed_out"]])("
     await kit.account("locked");
     await heading("Your sign-in has ended");
   }
-  const opener = button("Revoke all");
-  await user.click(opener);
-  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Keep as is" }));
-  expect(opener).toHaveFocus();
-  await askRevoke("the sign-in", true);
-  await heading("Sent, not confirmed yet");
-  expect(revokes(kit)).toMatchObject([{ freeze: true }]);
-  expect(kit.wires.flatMap(wire => wire.sent).some(({ type }) => type === "intent" || type === "prove")).toBe(false);
+  noStops(kit);
+  expect(screen.getByRole("main")).toHaveTextContent(stopsAfterSignIn);
+  expect(screen.getByRole("main")).toHaveTextContent("This did not freeze the work.");
+  // Also not for a caller that asks past the buttons.
+  expect([kit.source.page.revoke.ask(true), revokes(kit), keptRevoke()]).toEqual([false, [], null]);
+}, 20_000);
+
+test("a page that comes back locked keeps the request, sends it only after the sign-in, and says so", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await askRevoke("the workspace", true);
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await cut(kit);
+  await heading("Not confirmed");
+  await kit.connect(2);
+  await kit.account("locked");
+  // The sign-in is in front, or he could never get there.
+  await heading("Your sign-in has ended");
+  expect(screen.getByRole("main")).toHaveTextContent(/Your “Revoke all” is not confirmed\. Remote access may still be open, and work may not be frozen\. This page sends it right after you have signed in, until \d\d:\d\d\. Access then ends for every browser\./);
+  expect(screen.getByRole("main")).toHaveTextContent("If you stop sending it, the machine may still end remote access and freeze all work.");
+  noStops(kit);
+  await kit.pass(60_000);
+  await kit.account("locked");
+  expect([revokes(kit).length, keptRevoke() !== null]).toEqual([1, true]);
+  await kit.request();
+  await waitFor(() => expect(isOff("Sign in with your passkey")).toBe(false));
+  await user.click(button("Sign in with your passkey"));
+  await act(async () => { kit.prompts[0]!.touch(); });
+  await kit.say({ type: "proved", ref: "r-1" });
+  expect(revokes(kit)).toHaveLength(1);
+  await kit.account("signed_in");
+  // The tries of the sign-in count among the texts before the first view, so it waits for that one.
+  await kit.pass(5_000);
+  expect(revokes(kit)).toHaveLength(1);
+  await kit.snapshot();
+  await waitFor(() => expect(revokes(kit)).toHaveLength(2));
+  expect(revokes(kit)[1]).toEqual(revokes(kit)[0]);
   await answer(kit, true, true);
   await heading(done);
-  expect(screen.getByRole("main")).toHaveTextContent("All work is frozen until you resume it at the machine.");
 }, 20_000);
+
+// The loop of the page before this step: it sent the request on the locked connection, took the refusal for a fault,
+// connected anew and sent it again, and the sign-in could not be reached.
+test("a kept request does not make a locked page connect again and again, and the sign-in can be reached", async () => {
+  localStorage.setItem("agentrelay.revoke", JSON.stringify({ request: "ab".repeat(16), epoch: 1, freeze: false, asked: Date.now() - 1_000, workspace }));
+  const kit = open();
+  // As the service: a refusal for each one, and the channel ends the connection when the page throws.
+  const refuse = async () => {
+    for (const wire of kit.wires) for (const _ of wire.sent.filter(({ type }) => type === "revoke_all").splice(0)) try {
+      wire.options.onText(JSON.stringify({ type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: "Not from here." } }));
+    } catch { await act(async () => { wire.options.onEnd({ by: "page" } as never); }); }
+  };
+  await kit.connect(1);
+  await kit.account("locked");
+  await refuse();
+  await act(async () => { await new Promise(next => setTimeout(next, 2_500)); });
+  expect([kit.wires.length, revokes(kit)]).toEqual([1, []]);
+  await heading("Your sign-in has ended");
+  await kit.request();
+  await waitFor(() => expect(isOff("Sign in with your passkey")).toBe(false));
+}, 10_000);
+
+test("on the page of the sign-in the request can be taken away, and ends after its ten minutes", async () => {
+  for (const how of ["taken away", "too old"]) {
+    const kit = open();
+    await kit.signedIn();
+    await askRevoke("the workspace");
+    await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+    await kit.bye("expired");
+    await kit.connect(2);
+    await kit.account("locked");
+    await heading("Your sign-in has ended");
+    if (how === "taken away") {
+      await user.click(button("Stop sending it"));
+      expect(document.body).not.toHaveTextContent("Your “Revoke all”");
+    } else {
+      await kit.pass(600_000);
+      await heading("Your sign-in has ended");
+      expect(screen.getByRole("main")).toHaveTextContent("Your “Revoke all” is not confirmed. Remote access may still be open. This page does not send it any more.");
+    }
+    expect([screen.queryByRole("button", { name: "Stop sending it" }), keptRevoke()]).toEqual([null, null]);
+    await kit.account("signed_in");
+    await kit.snapshot();
+    if (how === "too old") {
+      await heading("Not confirmed");
+      await user.click(button("Go on"));
+    }
+    expect(await screen.findByRole("button", { name: "This browser" })).toBeInTheDocument();
+    expect(revokes(kit)).toHaveLength(1);
+    cleanup();
+    kit.source.close();
+  }
+}, 20_000);
+
+test("a refusal of the request is no answer: it ends the connection, and nothing says that it is done", async () => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("signed_in");
+  await askRevoke("a page without a view");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  expect(() => kit.wire.options.onText(JSON.stringify({ type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: "Sign in first." } }))).toThrow("does not understand");
+  await cut(kit);
+  await heading("Not confirmed");
+  expect(document.body).not.toHaveTextContent(/\bDone\b/);
+  expect(keptRevoke()).not.toBeNull();
+});
 
 test.each([
   [true, false, "Remote access has ended, but work is not frozen", "The machine could not confirm the freeze"],
@@ -917,8 +1090,8 @@ test.each([
 ] as const)("the page says exactly what the answer says: saved %s, frozen %s", async (saved, frozen, title, text) => {
   const kit = open();
   await kit.connect(1);
-  await kit.account("locked");
-  await askRevoke("the sign-in", true);
+  await kit.account("signed_in");
+  await askRevoke("a page without a view", true);
   await answer(kit, saved, frozen);
   await heading(title);
   expect(screen.getByRole("main")).toHaveTextContent(text);
@@ -955,7 +1128,7 @@ test("a reload in between keeps the request, and nothing secret lies in the stor
   const kit = open();
   await heading("Not confirmed");
   await kit.connect(1);
-  await kit.account("locked");
+  await kit.account("signed_in");
   await waitFor(() => expect(revokes(kit)).toEqual(revokes(first)));
   await heading("Not confirmed");
   await answer(kit);
@@ -994,8 +1167,8 @@ test.each([
 ] as const)("a goodbye “%s” without the answer is never told as done", async (reason, title, text, stops) => {
   const kit = open();
   await kit.connect(1);
-  await kit.account("locked");
-  await askRevoke("the sign-in", true);
+  await kit.account("signed_in");
+  await askRevoke("a page without a view", true);
   await waitFor(() => expect(revokes(kit)).toHaveLength(1));
   await kit.bye(reason);
   await heading(title);
@@ -1007,8 +1180,12 @@ test.each([
   kit.source.page.reconnect();
   await kit.connect(2);
   await kit.account("locked");
+  await heading("Your sign-in has ended");
+  expect(screen.queryByRole("button", { name: "Stop sending it" }) === null).toBe(stops);
+  expect(revokes(kit)).toHaveLength(1);
+  await kit.account("signed_in");
+  await kit.snapshot();
   await waitFor(() => expect(revokes(kit)).toHaveLength(stops ? 1 : 2));
-  await heading(stops ? "Your sign-in has ended" : "Not confirmed");
 }, 20_000);
 
 test("once access was let back in, the old request ends nothing and the page makes no new one of it", async () => {
@@ -1046,11 +1223,182 @@ test.each<[string, (request: string) => object]>([
 ])("an answer with %s ends the connection and says nothing", async (_, frame) => {
   const kit = open();
   await kit.connect(1);
-  await kit.account("locked");
-  await askRevoke("the sign-in");
+  await kit.account("signed_in");
+  await askRevoke("a page without a view");
   await waitFor(() => expect(revokes(kit)).toHaveLength(1));
   // source.ts looks after what a listener throws: the channel ends the connection. This double hands it on.
   expect(() => kit.wire.options.onText(JSON.stringify(frame(revokes(kit)[0]!.request)))).toThrow("does not understand");
   await heading("Sent, not confirmed yet");
   expect(keptRevoke()).not.toBeNull();
 });
+
+// --- Without a view ---
+
+const intents = (kit: Kit) => kit.wires.flatMap(wire => wire.sent).filter(({ type }) => type === "intent").map(({ id, body }) => ({ id: id!, ...JSON.parse(body!) as { kind: string; operationId: string } }));
+const reply = (kit: Kit, body: object, status = 200) => kit.say({ type: "reply", id: intents(kit).at(-1)!.id, status, body });
+
+test("before the first view a signed-in page has both stops, and before the account neither, with the reason in words", async () => {
+  const kit = open();
+  const main = () => screen.getByRole("main");
+  await waitFor(() => expect(main()).toHaveTextContent("Connecting to the computer through the relay."));
+  const none = () => {
+    noStops(kit);
+    expect(main()).toHaveTextContent("“Freeze all” and “Revoke all” are here once the machine has told this page that you are signed in.");
+  };
+  none();
+  await kit.connect(1);
+  none();
+  await kit.account("signed_in");
+  await heading("No current view");
+  expect([isOff("Freeze all"), isOff("Revoke all")]).toEqual([false, false]);
+  await user.click(button("Freeze all"));
+  let dialog = within(await screen.findByRole("dialog", { name: "Freeze all" }));
+  expect(dialog.getByRole("button", { name: "Keep as is" })).toHaveFocus();
+  await user.click(dialog.getByRole("button", { name: "Keep as is" }));
+  expect(button("Freeze all")).toHaveFocus();
+  expect(intents(kit)).toEqual([]);
+  await user.click(button("Freeze all"));
+  dialog = within(await screen.findByRole("dialog", { name: "Freeze all" }));
+  await user.click(dialog.getByRole("button", { name: "Freeze all" }));
+  await waitFor(() => expect(intents(kit)).toMatchObject([{ kind: "freeze", enabled: true, policyVersion: 1, expectedVersion: 0 }]));
+  // A second press while it waits is nothing.
+  await user.click(dialog.getByRole("button", { name: "Waiting for confirmation" }));
+  expect(intents(kit)).toHaveLength(1);
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("The machine has confirmed it.");
+  await reply(kit, { status: "confirmed", summary: "All work is frozen.", version: 3, duplicate: false });
+  await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("The machine has confirmed it. All work is frozen until you resume."));
+  expect(dialog.queryByRole("button", { name: "Freeze all" })).toBeNull();
+});
+
+test("a freeze before the view that is refused is not done, and one without an answer keeps its identity for the retry", async () => {
+  const kit = open();
+  await kit.connect(1);
+  await kit.account("signed_in");
+  await user.click(await screen.findByRole("button", { name: "Freeze all" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Freeze all" }));
+  await user.click(dialog.getByRole("button", { name: "Freeze all" }));
+  await waitFor(() => expect(intents(kit)).toHaveLength(1));
+  await reply(kit, { status: "denied", code: "failed", message: "Not now." }, 403);
+  expect(dialog.getByRole("alert")).toHaveTextContent("Not done. Not now.");
+  await user.click(dialog.getByRole("button", { name: "Freeze all" }));
+  await waitFor(() => expect(intents(kit)).toHaveLength(2));
+  expect(intents(kit)[1]!.operationId).not.toBe(intents(kit)[0]!.operationId);
+  await cut(kit);
+  expect(dialog.getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
+  expect(dialog.getByRole("button", { name: "Retry same request" })).toHaveAttribute("aria-disabled", "true");
+  await kit.connect(2);
+  await kit.account("signed_in");
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Retry same request" })).not.toHaveAttribute("aria-disabled"));
+  await user.click(dialog.getByRole("button", { name: "Retry same request" }));
+  await waitFor(() => expect(intents(kit)).toHaveLength(3));
+  expect(intents(kit)[2]!.operationId).toBe(intents(kit)[1]!.operationId);
+  // The view comes first. The notice tells what became of it.
+  await kit.snapshot();
+  await reply(kit, { status: "confirmed", summary: "All work is frozen.", version: 3, duplicate: true });
+  expect(await screen.findByText("All work is frozen.")).toBeInTheDocument();
+}, 15_000);
+
+test("with an old view after a reconnect only freeze, pause, reject and revoking an agent work, and its time is said", async () => {
+  location.hash = "#/A/approvals";
+  const kit = open({ scenario: "Approvals pending" });
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  const names = [/^(Approve|Confirm result)$/, "Reject", "Freeze all"], isOff = (name: string | RegExp) => screen.getAllByRole("button", { name })[0]!.getAttribute("aria-disabled") === "true";
+  expect(names.map(isOff)).toEqual([false, false, false]);
+  await cut(kit);
+  expect(names.map(isOff)).toEqual([true, true, true]);
+  expect(document.body).toHaveTextContent(/Old data\./);
+  await kit.connect(2);
+  await kit.account("signed_in");
+  expect(document.body).toHaveTextContent(/Updating\. What you see is from \d\d:\d\d\./);
+  expect(names.map(isOff)).toEqual([true, false, false]);
+  expect(document.getElementById(button(names[0]!).getAttribute("aria-describedby")!)).toHaveTextContent("Wait until the view is up to date.");
+  await user.click(button("Reject"));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByRole("textbox"), "Not now");
+  await user.click(dialog.getByRole("button", { name: "Reject" }));
+  await waitFor(() => expect(intents(kit)).toMatchObject([{ kind: "decide", approved: false }]));
+  await reply(kit, { status: "denied", code: "stale", message: "This changed meanwhile." }, 409);
+  expect(dialog.getByRole("alert")).toHaveTextContent("Not done. This changed meanwhile.");
+  await user.keyboard("{Escape}");
+  const go = (section: string) => act(async () => { location.hash = `#/A/${section}`; dispatchEvent(new HashChangeEvent("hashchange")); });
+  await go("agents");
+  await user.click(button("Actions for Moss"));
+  const item = (name: string | RegExp) => screen.getByRole("menuitem", { name }).getAttribute("aria-disabled") === "true";
+  expect([item(/^Pause Moss/), item(/^Change role or position/), item(/^Replace Moss/), item(/^Hand a task to Moss/)]).toEqual([false, true, true, true]);
+  await user.click(screen.getByRole("menuitem", { name: /^Pause Moss/ }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Pause Moss" }));
+  await waitFor(() => expect(intents(kit).at(-1)).toMatchObject({ kind: "pause", paused: true }));
+  await reply(kit, { status: "confirmed", summary: "Moss is paused.", version: 9, duplicate: false });
+  await go("machines");
+  expect([isOff(/^Revoke the working session of/), isOff(/^Extend the working session of/)]).toEqual([false, true]);
+  await go("approvals");
+  await kit.snapshot();
+  expect(names.map(isOff)).toEqual([false, false, false]);
+}, 15_000);
+
+test("a view that comes after a goodbye, or on a locked page, is shown by nobody and kept by nobody", async () => {
+  const kit = open();
+  await kit.signedIn();
+  await screen.findByText(/^River Studio/);
+  await kit.account("locked");
+  await heading("Your sign-in has ended");
+  await kit.snapshot();
+  await heading("Your sign-in has ended");
+  expect(everywhere(kit)).not.toContain("River Studio");
+  const read = vi.fn();
+  void kit.source.snapshot().then(read, () => {});
+  await act(async () => { await new Promise(next => setTimeout(next, 30)); });
+  expect(read).not.toHaveBeenCalled();
+  // A page that is drawn anew reads what the source has.
+  cleanup();
+  render(<App source={kit.source} />);
+  await heading("Your sign-in has ended");
+  await act(async () => { await new Promise(next => setTimeout(next, 30)); });
+  expect(everywhere(kit)).not.toContain("River Studio");
+  await kit.account("signed_in");
+  await kit.snapshot();
+  expect(await screen.findByText(/^River Studio/)).toBeInTheDocument();
+});
+
+test("at another view the history list goes too, and an action from before names nothing after the next sign-in", async () => {
+  location.hash = "#/A/history";
+  const kit = open();
+  await kit.signedIn();
+  await waitFor(() => expect(kit.wire.sent.some(({ type }) => type === "history")).toBe(true));
+  const asked = kit.wire.sent.filter(({ type }) => type === "history");
+  const entry = { id: "e-1", at: kit.view.now, actor: "operator", category: "task", action: "note", summary: "Heron was here", taskId: null, revision: null, taskVersion: null, evidence: null, important: false };
+  for (const { id } of asked) await kit.say({ type: "reply", id, status: 200, body: { entries: [entry], next: null } });
+  await waitFor(() => expect(document.body).toHaveTextContent("Heron was here"));
+  await user.click(button("Freeze all"));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Freeze all" }));
+  await waitFor(() => expect(intents(kit)).toHaveLength(1));
+  await reply(kit, { status: "unknown", message: "Heron did not answer." });
+  await kit.bye("view_changed");
+  await heading("The view was changed");
+  expect(everywhere(kit)).not.toContain("Heron");
+  noStops(kit);
+  await kit.signedIn(2);
+  await screen.findByText(/^River Studio/);
+  expect(everywhere(kit)).not.toContain("Heron");
+  expect(screen.getByRole("region", { name: "Results of your actions" })).toHaveTextContent(fromBefore);
+}, 15_000);
+
+test("a refusal that comes during a sign-in is the answer to the sign-in, and says nothing about a kept request", async () => {
+  const kit = open({ needs: "password" });
+  await kit.signedIn();
+  await askRevoke("the workspace");
+  await waitFor(() => expect(revokes(kit)).toHaveLength(1));
+  await kit.bye("expired");
+  await kit.connect(2);
+  await kit.account("locked");
+  await kit.request();
+  await user.type(await screen.findByLabelText("Your password"), right);
+  await waitFor(() => expect(isOff("Sign in")).toBe(false));
+  await user.click(button("Sign in"));
+  await kit.say({ type: "refused", status: 403, body: { status: "denied", code: "forbidden", message: "This was not proved." } });
+  expect(screen.getByRole("main")).toHaveTextContent("This was not proved.");
+  expect(screen.getByRole("main")).toHaveTextContent("Your “Revoke all” is not confirmed.");
+  expect(document.body).not.toHaveTextContent(/\bDone\b/);
+  expect([revokes(kit).length, keptRevoke() !== null, kit.wires.length]).toEqual([1, true, 2]);
+}, 10_000);

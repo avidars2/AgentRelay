@@ -54,18 +54,18 @@ type Props = {
       triggerLabel?: never; triggerClass?: never; triggerTold?: never }
 );
 
-const gateOf = (can: Workspace["can"], { kind, always, blocked }: Pick<Props, "kind" | "always" | "blocked">) => {
-  const able = can(kind, always);
+const gateOf = (can: Workspace["can"], { kind, always, blocked }: Pick<Props, "kind" | "always" | "blocked">, body: IntentBody | null) => {
+  const able = can(kind, always, body);
   return able.available && blocked ? { available: false as const, reason: blocked } : able;
 };
 
 // For the button that opens a dialog. From afar an action that this can only be at the machine is off
 // before anything is opened.
 export function openingGate({ view, can, may }: Workspace, props: Pick<Props, "kind" | "always" | "blocked" | "like" | "body">) {
-  const able = can(props.kind, props.always);
-  const first = able.available && view.remote ? props.like ?? props.body(view, { note: "", confirmed: false }) : null;
+  const like = view.remote ? props.like ?? props.body(view, { note: "", confirmed: false }) : null;
+  const first = can(props.kind, props.always, like).available ? like : null;
   const rule = first && may(first, { always: props.always });
-  return isAtMachine(rule ?? undefined) ? rule! : gateOf(can, props);
+  return isAtMachine(rule ?? undefined) ? rule! : gateOf(can, props, like);
 }
 
 // Every consequential action passes here: preview, confirm, honest result.
@@ -129,10 +129,10 @@ function Form(props: Props & { close: () => void }) {
   const body = props.body(seen, { note: note.trim(), confirmed });
   // By the view that is on the screen. A newer one is not what the operator reads here.
   const rule = body && may(body, { always: props.always, seen });
-  const able = gateOf(can, props), gate: May = able.available && rule ? rule : able;
+  const able = gateOf(can, props, body), gate: May = able.available && rule ? rule : able;
   const proof = gate.available ? gate.proof : undefined;
   // Also when it is blocked, because what blocks it can be what changed.
-  const needs = can(props.kind, props.always).available ? rule?.available && rule.proof : undefined;
+  const needs = can(props.kind, props.always, body).available ? rule?.available && rule.proof : undefined;
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
   // A lost answer must be checked and retried from the notice, which keeps
   // the operation identity. Sending again from here would be a new action.

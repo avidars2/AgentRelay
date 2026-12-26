@@ -1,7 +1,7 @@
 // What the page of a remote browser says instead of the workspace, in one place. "Add" is the act, and
 // "link" is only the one-time link.
 import { clock, moment } from "../shared/format";
-import type { EnrolFailure, EnrolStep, RemoteScreen, RevokeState, UnansweredRevoke } from "../shared/remote-page";
+import type { EnrolFailure, EnrolStep, RemoteScreen, RevokeState, UnansweredRevoke, WaitingRevoke } from "../shared/remote-page";
 export { signOutUnsaved } from "../shared/remote-page";
 
 export type Words = { title: string; text: readonly string[] };
@@ -71,12 +71,21 @@ export const linkDropped = "Another link was opened here and was dropped, becaus
 export function lockedWords({ why, needs }: Pick<Locked, "why" | "needs">): Words {
   const how = needs === "passkey" ? "Sign in with your passkey. The prompt opens when you press the button." : "Sign in with your password.";
   switch (why) {
-    case "signed_out": return { title: "You are signed out", text: [how, "Agents keep working."] };
+    case "signed_out": return { title: "You are signed out", text: [how, "This did not freeze the work."] };
     case "no_proof": return { title: "Sign in", text: [`This browser has been added, but it is not signed in. ${how}`] };
-    case "expired": return { title: "Your sign-in has ended", text: [`Prove that it is you to go on. ${how}`, "Agents keep working."] };
-    case "clock": return { title: "Your sign-in has ended", text: [`The clock of the machine was changed, so an earlier sign-in does not count any more. ${how}`, "Agents keep working."] };
+    case "expired": return { title: "Your sign-in has ended", text: [`Prove that it is you to go on. ${how}`, "This did not freeze the work."] };
+    case "clock": return { title: "Your sign-in has ended", text: [`The clock of the machine was changed, so an earlier sign-in does not count any more. ${how}`, "This did not freeze the work."] };
   }
 }
+
+const noView = "This page shows nothing of the workspace any more.";
+export const signOutWords: Record<Extract<RemoteScreen, { at: "sign_out" }>["step"], Words> = {
+  asked: { title: "Signing out", text: [`The machine has not confirmed it yet. ${noView}`] },
+  unconfirmed: { title: "The sign-out is not confirmed", text: [`The machine has not answered, so this page does not know whether this browser is signed out. ${noView}`,
+    "Once the page is connected again, it shows whether you are signed out. To be sure now, remove this browser at the machine."] },
+  not_sent: { title: "You are not signed out", text: [`The sign-out was not sent. ${noView}`, "Once the page is connected again, you can sign out here. You can also remove this browser at the machine."] },
+  still_in: { title: "You are still signed in", text: ["The machine says that this browser is still signed in. Sign out once more, or go on."] }
+};
 
 const onlyThere = "It comes back only at the machine. Open Settings there and choose “Let back in”.";
 const letBackIn = `${onlyThere} Then try again here.`;
@@ -97,11 +106,21 @@ export const revokeText = {
   onlyHint: "This does not freeze the work.",
   freeze: "End remote access and freeze all work",
   freezeHint: "No new work starts, and no message is handed over, until you resume at the machine. Work in flight is not interrupted.",
-  notNow: "This page cannot ask for that now. Nothing was sent. Use “Revoke all” at the machine.",
-  offer: "Is a device lost, or do you not trust a browser any more? You can end all remote access from here without signing in."
+  notNow: "This page cannot ask for that now. Nothing was sent. Use “Revoke all” at the machine."
+} as const;
+// Without a sign-in this browser can use neither of them.
+export const stopsAfterSignIn = "“Freeze all” and “Revoke all” are here again once you have signed in.";
+// "Freeze all" and "Revoke all" while the page has no view.
+export const earlyText = {
+  offer: "You can use these before the view is here.",
+  noFreeze: "This works once the page is connected and you are signed in.",
+  later: "“Freeze all” and “Revoke all” are here once the machine has told this page that you are signed in.",
+  freeze: ["No new work starts, and no message is handed over, until you resume. Work in flight is not interrupted.",
+    "This page has no view yet, so it does not know whether everything is frozen already. You can freeze in any case."],
+  frozen: "The machine has confirmed it. All work is frozen until you resume."
 } as const;
 export const stopText = (freeze: boolean) => `If you stop sending it, the machine may still end remote access${freeze ? " and freeze all work" : ""}.`;
-const useMachine = "Use “Revoke all” in Settings at the machine, or another browser that you added.";
+const useMachine = "Use “Revoke all” in Settings at the machine, or in another browser that is signed in.";
 const frozenUnknown = "Nobody here knows whether all work is frozen. The machine shows it.";
 export function revokeWords(now: RevokeState): Words {
   switch (now.step) {
@@ -109,10 +128,10 @@ export function revokeWords(now: RevokeState): Words {
       `Without one it keeps sending this until ${clock(now.until)}.`] };
     case "unconfirmed": return { title: "Not confirmed", text: [
       `Remote access may still be open${now.freeze ? ", and work may not be frozen" : ""}. ${now.left ? "No answer has come from the machine." : now.connected ? "Nothing has left this page yet." : "This page is not connected, so nothing has left it yet."}`,
-      `This page is still trying. It sends the request again each time it connects, until ${clock(now.until)}.${now.kept ? "" : " Keep it open, because this browser cannot remember the request."}`,
+      `This page is still trying. It sends the request again each time it is connected and you are signed in, until ${clock(now.until)}.${now.kept ? "" : " Keep it open, because this browser cannot remember the request."}`,
       useMachine] };
     case "over": return { title: "Not confirmed", text: [`Your “Revoke all” of ${moment(now.asked)} was never confirmed. Remote access may still be open${now.freeze ? ", and work may not be frozen" : ""}.`,
-      "This page does not send it any more. The machine shows whether access has ended and whether this is saved. If it has not ended, choose “Revoke all” there, or here once more."] };
+      "This page does not send it any more. The machine shows whether access has ended and whether this is saved. If it has not ended, choose “Revoke all” there, or here once you are signed in."] };
     case "old": return { title: "Remote access was opened again", text: ["It has ended and was let back in, so the machine does not carry out this request now. An earlier try may have ended it.",
       ...now.freeze ? [frozenUnknown] : [], "If you want to end it now, choose “Revoke all” once more."] };
     case "done": return { title: now.saved ? now.frozen === false ? "Remote access has ended, but work is not frozen" : "Done. Remote access has ended" : "Ended for now, but not saved", text: [
@@ -121,7 +140,10 @@ export function revokeWords(now: RevokeState): Words {
       now.frozen === null ? "This did not freeze the work." : now.frozen ? "All work is frozen until you resume it at the machine." : "The machine could not confirm the freeze, so agents may still be working. Choose “Freeze all” at the machine."] };
   }
 }
+// On the page of the sign-in, which never sends it.
+export const waitingText = ({ freeze, until, kept }: WaitingRevoke) => `Your “Revoke all” is not confirmed. Remote access may still be open${freeze ? ", and work may not be frozen" : ""}. ${until === null
+  ? "This page does not send it any more." : `This page sends it right after you have signed in, until ${clock(until)}. Access then ends for every browser.${kept ? "" : " Keep the page open, because this browser cannot remember the request."}`} ${useMachine}`;
 // On the screen of a goodbye that came without an answer to it.
 export const unansweredText = ({ freeze, until }: UnansweredRevoke, reason: keyof typeof endedWords) => reason === "revoked"
   ? `Your own “Revoke all” got no answer before that.${freeze ? ` ${frozenUnknown}` : ""}`
-  : `Your “Revoke all” is not confirmed.${until === null ? "" : ` If this page connects again before ${clock(until)}, it sends it again.`} ${reason === "off" ? "Once access is switched on again, your browsers get back in." : "Other browsers may still get in."} Use “Revoke all” in Settings at the machine.${freeze ? ` ${frozenUnknown}` : ""}`;
+  : `Your “Revoke all” is not confirmed.${until === null ? "" : ` If you are signed in here again before ${clock(until)}, this page sends it again.`} ${reason === "off" ? "Once access is switched on again, your browsers get back in." : "Other browsers may still get in."} Use “Revoke all” in Settings at the machine.${freeze ? ` ${frozenUnknown}` : ""}`;

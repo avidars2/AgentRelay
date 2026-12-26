@@ -1,7 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { Connection } from "../contracts";
 import type { LiveSource } from "../shared/live";
+import { OverlayRoot } from "../components/overlay";
+import type { Actions } from "../shared/actions";
+import type { RemotePage } from "../shared/remote-page";
 import { reloadPage } from "./reload";
+import { Chooser, Stops } from "./remote-stops";
 
 const signedOut = {
   link: "Sign in from the terminal", expired: "Your session has ended", operator: "You are signed out",
@@ -25,20 +29,24 @@ function heading(connection: Connection) {
 
 // What a live page shows while it has no view that it may show: before the
 // first one, and after the session is gone. It never shows workspace data.
-export function LiveGate({ source, connection, gone, theme = "theme-plain" }: { source: LiveSource; connection: Connection; gone?: Gone; theme?: string }) {
-  const title = heading(connection);
+export function LiveGate({ source, connection, gone, theme = "theme-plain", page, actions }: {
+  source: Pick<LiveSource, "remote" | "reconnect" | "submit">; connection: Connection; gone?: Gone | undefined; theme?: string;
+  // Only of a remote page: what it can do, and where an action from here is kept.
+  page?: RemotePage | null; actions?: Actions;
+}) {
+  const title = heading(connection), id = useId();
   const main = useRef<HTMLElement>(null);
   useEffect(() => { document.title = `${title} · AgentRelay`; }, [title]);
   // The control that had the focus is gone together with the workspace.
   useEffect(() => { if (document.activeElement === document.body) main.current?.focus(); }, []);
   const out = connection.state === "signed_out";
-  return <div className={`${theme} gate`}><main ref={main} tabIndex={-1} className="live-gate">
-    <h1>{title}</h1>
+  return <div className={`${theme} gate`}><OverlayRoot>{page && <Chooser page={page} />}<main ref={main} tabIndex={-1} className={page ? "live-gate remote-gate" : "live-gate"} aria-labelledby={id}>
+    <h1 id={id}>{title}</h1>
     <div role={"reason" in connection ? "alert" : "status"}>
       <p>{"reason" in connection ? connection.reason
         : connection.state === "connecting" && connection.signingIn ? "Checking the link from the terminal."
         : source.remote ? "Connecting to the computer through the relay." : "Connecting to the workspace service on this computer."}</p>
-      {out && gone?.texts && <p>Agents keep working. Texts that you had not sent are gone.</p>}
+      {out && gone?.texts && <p>This did not freeze the work. Texts that you had not sent are gone.</p>}
       {out && gone?.actions && <p>An action that you sent had no answer. It may have happened. Check it at the
         machine.</p>}
       {out && !source.remote && <p>Open a new link from the terminal. Run the dashboard command there again, with --link if the
@@ -49,5 +57,6 @@ export function LiveGate({ source, connection, gone, theme = "theme-plain" }: { 
       : "reason" in connection && !("connected" in connection) && <button type="button" className="btn btn-primary"
           // Another tab may have signed in, or the service may be back.
           onClick={() => source.reconnect()}>{out ? "Check again" : "Try now"}</button>}
-  </main></div>;
+    {page && actions && connection.state !== "error" && <Stops page={page} source={source} actions={actions} signedOut={out} />}
+  </main></OverlayRoot></div>;
 }

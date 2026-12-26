@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Connection, Intent, Outcome, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
+import { fromBefore } from "../shared/actions";
 import type { LiveSource } from "../shared/live";
 import { openRemote } from "../live/remote/source";
 import { App } from "./app";
@@ -35,6 +36,7 @@ function remote({ here = true }: { here?: boolean } = {}) {
     source, sent,
     answer: (outcome: Outcome) => act(async () => { open.shift()!(outcome); }),
     end: (cause: Cause) => act(() => { view = null; connect({ state: "signed_out", cause, reason: "Prove that it is you to go on." }); }),
+    push: () => act(() => { views.forEach(call => call(seeded())); }),
     signIn: (next = seeded()) => act(() => { view = next; connect({ state: "online" }); views.forEach(call => call(next)); })
   };
 }
@@ -100,6 +102,7 @@ test("an answer that is lost only after the lock is kept too, and counted with t
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.body).not.toHaveAttribute("data-scroll-locked");
   expect(results()).toHaveTextContent("This is about one action.");
+  expect(results()).toHaveTextContent("One action still waits for an answer.");
   await world.answer(lost);
   expect(results()).toHaveTextContent("This is about 2 actions.");
   expect(whole()).not.toContain("Willow");
@@ -213,4 +216,48 @@ test("the source of a relay page says that it is remote", () => {
   const source = openRemote({ current: () => null, subscribe: () => () => {}, clear() {}, receive: () => "ok" }, undefined, { onWake: () => () => {} });
   expect(source.remote).toBe(true);
   source.close();
+});
+
+test("while locked an awaited action is told before its answer is lost, and a retry is not counted twice", async () => {
+  const { world, user } = await show();
+  await freeze(user);
+  world.end("locked");
+  expect(results()).toHaveTextContent(/^No answer yet\. ?One action still waits for an answer\. It may have happened\.$/);
+  await world.answer(lost);
+  expect(results()).toHaveTextContent(/^No answer\. It may have happened\. ?This is about one action\. Sign in to see more and to retry\.$/);
+  world.signIn();
+  await user.click(within(results()).getByRole("button", { name: "Retry same request" }));
+  world.end("locked");
+  expect(results()).toHaveTextContent("This is about one action.");
+  expect(results()).not.toHaveTextContent("still waits");
+});
+
+test("after the sign-in nothing of the service's text about an action from before is shown", async () => {
+  for (const late of [false, true]) {
+    const { world, user } = await show();
+    await freeze(user);
+    if (!late) await world.answer(lost);
+    world.end("locked");
+    if (late) await world.answer(lost);
+    world.signIn();
+    await waitFor(() => expect(results()).toHaveTextContent(fromBefore));
+    expect(results()).not.toHaveTextContent("did not answer about Willow");
+    // What the retry says is of now.
+    await user.click(within(results()).getByRole("button", { name: "Retry same request" }));
+    await world.answer({ status: "unknown", message: "Still open." });
+    expect(results()).toHaveTextContent("Still open.");
+    cleanup();
+  }
+});
+
+// The review's trial: the source pushes a view and says nothing about the connection.
+test.each<Cause>(["locked", "removed", "revoked", "expired", "operator", "changed"])("after %s a pushed view opens nothing until the connection says something else", async cause => {
+  const { world } = await show();
+  world.end(cause);
+  const title = screen.getByRole("heading", { level: 1 }).textContent!;
+  world.push();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title);
+  expect(names().filter(name => whole().includes(name))).toEqual([]);
+  world.signIn();
+  expect(await screen.findByText(/^River Studio · live/)).toBeVisible();
 });

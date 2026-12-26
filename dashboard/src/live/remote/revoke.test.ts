@@ -27,14 +27,14 @@ function kit({ store = new Map<string, string>(), at = start, epoch = 4 as numbe
     get step() { return revoke.state()?.step ?? null; },
     get kept() { return JSON.parse(store.get(revokePlace) ?? "null") as Record<string, unknown> | null; },
     // seals: whether a text gets its number at once.
-    connect(seals = true) {
+    connect(seals = true, signedIn = true) {
       const sent: { request: string; epoch: number; freeze: boolean }[] = [];
       const line: AccountLine = { hash: new Uint8Array(32).fill(++lines), say(text) {
         if (!takes()) return null;
         sent.push(JSON.parse(text));
         return { seen: 0, number: seals ? sent.length : null, drop: () => false };
       } };
-      revoke.account(line);
+      revoke.account(line, signedIn);
       return { line, sent, say: (frame: object) => revoke.frame(frame as AccountFrame, line) };
     },
     // As a computer that is awake: every timer in its time.
@@ -58,7 +58,7 @@ test("it goes once on each connection, and never again after the answer", () => 
   expect(one.sent).toEqual([{ type: "revoke_all", request: first, epoch: 4, freeze: false }]);
   expect(k.revoke.state()).toEqual({ step: "sent", freeze: false, until: start + 10 * minute, left: true, kept: true, connected: true });
   // Another account on the same connection is no new connection.
-  k.revoke.account(one.line);
+  k.revoke.account(one.line, true);
   k.pass(minute);
   expect([one.sent.length, k.step]).toEqual([1, "unconfirmed"]);
   k.revoke.connection(false);
@@ -264,7 +264,7 @@ test("a page that was closed sends nothing and waits for nothing", () => {
   k.revoke.ask(false);
   k.revoke.close();
   expect([k.waiting.size, k.wakes.length, k.revoke.ask(true)]).toEqual([0, 0, false]);
-  k.revoke.account({ ...line.line, hash: new Uint8Array(32).fill(9) });
+  k.revoke.account({ ...line.line, hash: new Uint8Array(32).fill(9) }, true);
   expect(line.sent).toHaveLength(1);
 });
 
@@ -281,4 +281,31 @@ test("the page knows whether a connection stands, also before its account and af
   expect(on()).toBe(true);
   k.revoke.goodbye("expired");
   expect(on()).toBe(false);
+});
+
+test("without a sign-in it is kept and not sent, and it goes on the same connection once he is signed in and the view is there", () => {
+  const k = kit(), locked = k.connect(true, false);
+  k.revoke.ask(true);
+  k.pass(9 * minute);
+  expect([locked.sent, k.kept?.request, k.revoke.state()]).toMatchObject([[], first, { step: "unconfirmed", left: false }]);
+  k.revoke.account(locked.line, true);
+  k.pass(30_000);
+  expect(locked.sent).toEqual([]);
+  k.revoke.viewed();
+  expect(locked.sent).toMatchObject([{ request: first, epoch: 4 }]);
+  // Locked again on it: what was said there is still answered.
+  k.revoke.account(locked.line, false);
+  expect(locked.say(done(first, { frozen: true }))).toBe(true);
+  // A connection that begins signed in needs no view, and one that he asks for now waits for none.
+  expect(kit({ store: new Map([[revokePlace, JSON.stringify({ request: first, epoch: 4, freeze: true, asked: start, workspace })]]) }).connect().sent).toHaveLength(1);
+  const now = kit(), here = now.connect(true, false);
+  now.revoke.account(here.line, true);
+  now.revoke.ask(false);
+  expect(here.sent).toHaveLength(1);
+  const old = kit(), never = old.connect(true, false);
+  old.revoke.ask(false);
+  old.pass(10 * minute);
+  old.revoke.account(never.line, true);
+  old.revoke.viewed();
+  expect([old.step, never.sent]).toEqual(["over", []]);
 });

@@ -106,7 +106,7 @@ export function useAgentMenu(agent: Agent): (MenuItem | "separator")[] {
       onSelect: () => start({ kind: "replace", agentId: agent.id, replacementId: null }) },
     "separator",
     { label: `${paused ? "Resume" : "Pause"} ${agent.name}`,
-      gate: firstBlock(can("pause"), agent.session ? { available: true }
+      gate: firstBlock(can("pause", false, { kind: "pause", agentId: agent.id, paused: !paused, policyVersion: view.policyVersion }), agent.session ? { available: true }
         : { available: false, reason: `${agent.name} has no working session.` }),
       onSelect: () => start({ kind: "pause", agentId: agent.id, paused: !paused }) },
     { label: `Hand a task to ${agent.name}`,
