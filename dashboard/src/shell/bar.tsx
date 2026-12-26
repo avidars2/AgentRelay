@@ -164,6 +164,8 @@ function Simulate() {
           {chats.filter(chat => chat.kind === "client").map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
             onSelect={() => preview.comeBack?.(chat.id)}>Let {chat.name} come back as a new chat
             <small>The old conversation closes. Six minutes later another one joins with its name.</small></DropdownMenu.Item>)}
+          {view.received && Object.entries(preview.receivedEvents ?? {}).map(([event, text]) => <DropdownMenu.Item key={event} className="menu-item"
+            onSelect={() => preview.changeReceived?.(event)}>{text}</DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

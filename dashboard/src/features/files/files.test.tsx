@@ -497,3 +497,35 @@ test("with the preview engine a folder is looked at, approved, changed and remov
   await waitFor(() => expect(screen.queryByRole("heading", { name: "/work/new-pictures" })).toBeNull());
   expect(screen.getByRole("main")).toHaveFocus();
 });
+
+test("a .git folder is told apart from what stays closed, in the look and in the dialog", async () => {
+  const view = own();
+  Object.assign(view.folderLook!, { closed: [".git", "lib/.GIT", "deploy/.ssh", "a.git"], moreClosed: 0 });
+  const { user, push } = await open(view);
+  await user.type(field(), "/work/website");
+  const rows = (root: HTMLElement) => Object.fromEntries([...root.querySelectorAll(".facts > div")].map(row => [row.querySelector("dt")!.textContent, row.querySelector("dd")!]));
+  const paths = (root?: HTMLElement) => [...root?.querySelectorAll("li") ?? []].map(item => item.textContent);
+  await user.click(within(adding()).getByRole("checkbox", { name: "reviewer" }));
+  await user.click(within(adding()).getByRole("button", { name: "Approve this folder" }));
+  for (const root of [document.querySelector<HTMLElement>(".fi-found")!, dialog()]) {
+    expect(paths(rows(root)["Goes along"])).toEqual([".git", "lib/.GIT"]);
+    expect(paths(rows(root)["Stays closed"])).toEqual(["deploy/.ssh", "a.git"]);
+    expect(rows(root)["Goes along"]).toHaveTextContent("It goes along when the folder around it is sent, and what is in it is not counted above. If it is a file or a link, it is left out.");
+  }
+  await user.keyboard("{Escape}");
+  await push(next => { next.folderLook!.closed = [".git"]; });
+  expect(rows(adding())["Stays closed"]).toHaveTextContent("Nothing that AgentRelay found");
+  // Those that are only counted can be of both kinds.
+  await push(next => { next.folderLook!.moreClosed = 3; });
+  expect(rows(adding())["Stays closed"]).toHaveTextContent("3 more, not named here. A .git folder among them goes along all the same.");
+  await push(next => { Object.assign(next.folderLook!, { closed: [], moreClosed: 0 }); });
+  expect(rows(adding())["Goes along"]).toBeUndefined();
+});
+
+test("a folder that is not known to work can be looked at again, once for two presses", async () => {
+  const { user, sent, answer } = await open();
+  answer(() => new Promise(() => {}));
+  expect(within(entry(game)).queryByRole("button", { name: /^Look again/ })).toBeNull();
+  await user.dblClick(within(entry("/work/usb-notes")).getByRole("button", { name: "Look again: /work/usb-notes" }));
+  expect(sent.map(body)).toEqual([{ kind: "folder_check", folderId: "folder-notes" }]);
+});

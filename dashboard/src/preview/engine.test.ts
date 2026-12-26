@@ -48,18 +48,16 @@ const say = (to: string, more = {}): IntentBody =>
   ({ kind: "message", to: { kind: "agent", id: to }, text: "Please check.", taskId: null, replyTo: null, ackRequested: true, ...more });
 
 // What the preview does not do. Each is refused with the reason that the page shows.
-const absent = {
-  receive_from: { machineId: "mobile", enabled: true, path: "/work/received" }, received_look: { path: "/work/received" },
-  received_choose: { lookId: "look", path: "/work/received", filled: false, endRunning: false }, received_check: {}, received_reserve: { bytes: 5_000_000_000 },
-  received_name: { partId: "part" }, received_delete: { partId: "part" }, folder_check: { folderId: "folder-game" }, transfer_limit: { limit: 100 }
-};
+const absent = { transfer_limit: { limit: 100 } };
+// received.test.ts has the examples for these.
+const receiving = ["receive_from", "received_look", "received_choose", "received_check", "received_reserve", "received_name", "received_delete", "folder_check"] as const;
 test.each(Object.entries(absent))("%s is refused with its reason", (kind, body) => {
   const state = seed("Your own computers"), sent = { kind, ...body, ...rules(state) } as IntentBody;
   refused(state, sent, "unavailable");
   expect(state.view.capabilities[sent.kind]).toEqual({ available: false, reason: "Receiving files is not connected to this workspace service." });
 });
 // One allowed and one refused example for each other kind of action.
-const cases: Record<Exclude<IntentKind, keyof typeof absent>, { from: Scenario; allow: Make; deny: Make; code: DenialCode }> = {
+const cases: Record<Exclude<IntentKind, keyof typeof absent | typeof receiving[number]>, { from: Scenario; allow: Make; deny: Make; code: DenialCode }> = {
   freeze: { from: "Normal day", allow: s => freeze(s, true), deny: () => ({ kind: "freeze", enabled: false, policyVersion: 1 }), code: "stale" },
   decide: { from: "Approvals pending", allow: s => decision(s, "demo-1", true),
     deny: s => ({ ...decision(s, "demo-1", true), policyVersion: 1 } as IntentBody), code: "stale" },
@@ -145,8 +143,8 @@ const cases: Record<Exclude<IntentKind, keyof typeof absent>, { from: Scenario; 
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };
 
-test("each kind of action is in one of both lists", () => {
-  expect([...Object.keys(cases), ...Object.keys(absent)].sort()).toEqual([...intentKinds].sort());
+test("each kind of action is in exactly one of the three lists", () => {
+  expect([...Object.keys(cases), ...Object.keys(absent), ...receiving].sort()).toEqual([...intentKinds].sort());
 });
 
 test.each(Object.keys(cases) as (keyof typeof cases)[])("%s is applied once when allowed and changes nothing when refused", kind => {

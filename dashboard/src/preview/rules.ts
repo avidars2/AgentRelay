@@ -10,6 +10,7 @@ import { clockFrom } from "../shared/format";
 import { endedOf, held } from "../shared/held";
 import { reachOfYours } from "../shared/own-text";
 import { agreed, reportOwn } from "./own";
+import { reportReceives } from "./received";
 import { need, type Meta, type State } from "./types";
 
 const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
@@ -157,6 +158,7 @@ const waitingSince = (view: WorkspaceView) => view.messages
 export function reportReach(state: State) {
   const { view } = state;
   reportOwn(state);
+  reportReceives(state);
   if (view.textWait) view.textWait.waitingSince = waitingSince(view);
   // Chats of another computer: nothing here wakes them, and only their own
   // operator writes to them.

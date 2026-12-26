@@ -7,6 +7,7 @@ import * as files from "./files";
 import { expireWaiting, moveMessage, send } from "./messages";
 import { setRestarts } from "./own";
 import * as people from "./people";
+import * as received from "./received";
 import { setRolePrompt, setRoleReminder } from "./role-prompts";
 import { activeAgent, findAgent, isReachable, primaryOf } from "./rules";
 import { advance, checkVersion, createTask, findTask, record, type Op } from "./tasks";
@@ -96,7 +97,7 @@ const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", inter
 // These only take authority away, so old rules never stop them.
 const protective = (body: IntentBody) => body.kind === "revoke" ||
   (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused) ||
-  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled) || (body.kind === "folder_secrets" && body.enabled);
+  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled) || (body.kind === "folder_secrets" && body.enabled) || (body.kind === "receive_from" && !body.enabled);
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
@@ -160,8 +161,16 @@ function perform(state: State, body: IntentBody): string {
     case "transfer_allow": return files.allowTransfer(state, body);
     case "transfer_refuse": return files.refuseTransfer(state, body);
     case "record_clear": return files.clearRecord(state);
-    case "receive_from": case "received_look": case "received_choose": case "received_check": case "received_reserve":
-    case "received_name": case "received_delete": case "folder_check": case "transfer_limit": throw new Refused("unavailable", files.notReceiving[body.kind].reason);
+    case "receive_from": return received.receiveFrom(state, body);
+    case "received_look": return received.lookAtReceived(state, body);
+    case "received_choose": return received.chooseReceived(state, body);
+    case "received_check": return received.checkReceived(state);
+    case "received_reserve": return received.setReserve(state, body);
+    case "received_name": return received.nameReceived(state, body);
+    case "received_delete": return received.deleteReceived(state, body);
+    case "folder_check": return received.checkFolder(state, body);
+    // Never available here, so it is refused before this.
+    case "transfer_limit": throw new Refused("unavailable", "");
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

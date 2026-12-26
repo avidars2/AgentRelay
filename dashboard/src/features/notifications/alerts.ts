@@ -3,6 +3,7 @@ import { identity, identityCase } from "../machines/status";
 import { identityOpen } from "../../shared/attention";
 import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
 import { fileCount, givenName, openQuestions, questionTitle, sizeText, whyAsked } from "../../shared/questions";
+import { cannotReceive, receivedText } from "../../shared/receiving";
 import { recipientOf } from "../../shared/recipient";
 import type { Selection } from "../../shared/workspace";
 
@@ -177,6 +178,11 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
       ...givenName(question) !== null && { given: givenName(question)! },
       detail: [...question.kind === "files" ? [] : [`${fileCount(question.files)}.`], `${sizeText(question.bytes)} in all.`, ...whyAsked(question)].join(" "),
       at: question.askedAt, target: { section: "Approvals", selection: { question: question.id } } });
+  }
+  // As long as no computer may send files here, nothing is missed. The view does not say since when.
+  if (view.received && cannotReceive(view.received) && view.receives?.some(item => item.on)) {
+    add({ key: `received:${view.received.state}`, kind: "interrupted", tone: "danger", label: "Received folder", title: "No files can arrive on this computer",
+      detail: receivedText(view, view.received), at: null, target: { section: "Files", selection: {} } });
   }
   return alerts.sort((a, b) => alertKinds.indexOf(a.kind) - alertKinds.indexOf(b.kind) ||
     (b.at ?? 0) - (a.at ?? 0) || (a.key < b.key ? -1 : 1));

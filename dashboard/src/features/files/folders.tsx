@@ -1,13 +1,13 @@
 // The approved folders of this computer (AR7): add one in two steps, change who may send, switch
 // the secret check and remove. The service looks at the disk and decides.
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import type { ApprovedFolder, FolderLook, FolderUsers, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Empty, Facts, Field, Path } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { fileCount, sizeText } from "../../shared/questions";
 import { useDraft, useWorkspace } from "../../shared/workspace";
-import { lookFor, losesCheck, roleIn, sameUsers, someoneOnly, usersText } from "./model";
+import { isGit, lookFor, losesCheck, roleIn, sameUsers, someoneOnly, usersText } from "./model";
 import { choiceOf, Ended, noChoice, UsersField, useRunning, usersOf, type Choice } from "./users";
 
 const stateText = {
@@ -18,12 +18,14 @@ const checkOn = "Files from this folder are looked at for passwords and keys. On
 const checkOff = "Files from this folder are sent without a look for passwords and keys. Folders for keys stay closed. The check still runs where another approved folder of the same chat covers the file and has it on.";
 
 function Found({ look }: { look: FolderLook }) {
-  const { closed, moreClosed } = look;
+  const { moreClosed } = look, git = look.closed.filter(isGit), closed = look.closed.filter(path => !isGit(path));
   return <Facts rows={[
     ["Folder", <><Path>{look.path}</Path>{look.path !== look.given && <span className="text-muted fi-line">The path that you typed leads here.</span>}</>],
     ["In it", <>{look.whole ? "" : "At least "}{fileCount(look.files)}, {sizeText(look.bytes)}{!look.whole && <span className="text-muted fi-line">AgentRelay stopped counting there.</span>}</>],
-    ["Stays closed", closed.length ? <ul className="fi-closed">{closed.map(path => <li key={path}><Path>{path}</Path></li>)}
-      {moreClosed > 0 && <li>{moreClosed.toLocaleString("en-GB")} more</li>}</ul> : "Nothing that AgentRelay found"]
+    ...git.length ? [["Goes along", <><ul className="fi-closed">{git.map(path => <li key={path}><Path>{path}</Path></li>)}</ul>
+      <span className="text-muted fi-line">The history of a repository. It goes along when the folder around it is sent, and what is in it is not counted above. If it is a file or a link, it is left out.</span></>] as [string, ReactNode]] : [],
+    ["Stays closed", closed.length || moreClosed ? <ul className="fi-closed">{closed.map(path => <li key={path}><Path>{path}</Path></li>)}
+      {moreClosed > 0 && <li>{moreClosed.toLocaleString("en-GB")} more, not named here. A .git folder among them goes along all the same.</li>}</ul> : "Nothing that AgentRelay found"]
   ]} />;
 }
 
@@ -97,10 +99,18 @@ function Unchecked({ entry, after }: { entry: ApprovedFolder; after: FolderUsers
     <ul className="fi-closed">{open.map(path => <li key={path}><Path>{path}</Path></li>)}</ul></div> : null;
 }
 function Entry({ entry, start }: { entry: ApprovedFolder; start: (what: What) => void }) {
-  const { view, nameOf, can } = useWorkspace();
+  const { view, nameOf, can, submit } = useWorkspace();
   const { path, users, secrets, state, lookedAt, usedAt, addedAt } = entry;
   const wrong = state === "moved" || state === "away" ? stateText[state] : null;
   const label = (text: string) => `${text}: ${path}`;
+  // Two presses are one look.
+  const [looking, setLooking] = useState(false);
+  async function again() {
+    if (looking) return;
+    setLooking(true);
+    await submit({ kind: "folder_check", folderId: entry.id });
+    setLooking(false);
+  }
   return <li className="fi-entry">
     <h3><Path>{path}</Path></h3>
     {wrong ? <p className="callout" data-tone="danger">When AgentRelay last looked{lookedAt !== null && `, ${ago(view, lookedAt)}`}, {wrong[0]}. It looks again before each use. {wrong[1]}</p>
@@ -109,6 +119,7 @@ function Entry({ entry, start }: { entry: ApprovedFolder; start: (what: What) =>
       ["Secret check", <Chip tone={secrets ? "ok" : "warn"}>{secrets ? "On" : "Off"}</Chip>],
       ["Last used", usedAt === null ? "Never" : ago(view, usedAt)], ["Added", ago(view, addedAt)]]} />
     <div className="fi-actions">
+      {state !== "works" && <Button gate={can("folder_check")} aria-label={label("Look again")} onClick={() => void again()}>{looking ? "Looking" : "Look again"}</Button>}
       <Button gate={can("folder_users")} aria-haspopup="dialog" aria-label={label("Change who may send")} onClick={() => start("users")}>Change who may send</Button>
       <Button gate={can("folder_secrets")} aria-haspopup="dialog" aria-label={label(`Turn the secret check ${secrets ? "off" : "on"}`)} onClick={() => start("secrets")}>
         Turn the secret check {secrets ? "off" : "on"}</Button>

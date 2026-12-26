@@ -3,6 +3,7 @@ import type { DifferingSetting, Machine, WorkspaceView } from "../../contracts";
 import { identityOpen } from "../../shared/attention";
 import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
+import { EndsReceiving } from "./receiving";
 import { GatedAction, Reasons } from "./gated";
 import { EndedWork } from "./sessions";
 import { agentsOn, closedOff, identityCase, trustStop, type IdentityCase } from "./status";
@@ -72,6 +73,7 @@ function Ended({ seen, machine }: { seen: WorkspaceView; machine: Machine }) {
       <li>Every working session on it ends now: {names(sessions)}. They can no longer report.</li>
       <EndedWork seen={seen} agents={sessions} />
     </>}
+    <EndsReceiving seen={seen} machine={machine} />
     {clients > 0 && <li>{clients === 1 ? "1 waiting client on it is" : `${clients} waiting clients on it are`} dropped.</li>}
   </>;
 }

@@ -4,6 +4,7 @@ import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOp
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { comeBack, presentOtherKey, setConnected } from "./people";
+import { changeReceived, folderEvents } from "./received";
 import type { PreviewSource, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
@@ -75,6 +76,8 @@ export function previewSource(first: Scenario): PreviewSource {
     writeToOperator: agentId => happen(next => writeToOperator(next, agentId)),
     comeBack: agentId => happen(next => comeBack(next, agentId)),
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
+    changeReceived: event => happen(next => changeReceived(next, event)),
+    receivedEvents: folderEvents,
     failNext(next) { failure = next; },
     get failure() { return failure; },
     setService(next) {

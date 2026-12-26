@@ -7,6 +7,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { DeviceActions, Fingerprints, Shown } from "./device";
 import { Platform } from "./list";
 import { OwnComputer } from "./own";
+import { ReceiveFiles } from "./receiving";
 import { SessionList } from "./sessions";
 import { agentsOn, authorization, connection, discovery, identityCase, trust, trustStop, type Status } from "./status";
 
@@ -65,6 +66,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
     ]} />
     <DeviceActions machine={machine} />
     <OwnComputer machine={machine} />
+    <ReceiveFiles machine={machine} />
     <h3>Working sessions on {machine.name}</h3>
     <SessionList agents={agentsOn(view, machine.id)} />
     {waiting > 0 && <p className="text-muted">{waiting === 1 ? "1 client here is" : `${waiting} clients here are`}

@@ -1142,3 +1142,22 @@ It changes only the page and its preview.
 - **Known.** At 390 pixels designs A and B are wider than the window, also in older sections. The menu of design D takes
   several rows there now.
 - **Next.** The received folder and the transfers on the same page.
+
+## 2026-12-26 · AR7, sixth piece: receiving on the pages
+
+On the branch `feat/ar7-6c-receiving`, from the types of the fifth piece. It changes only the pages and their
+preview. The service does not fill these fields yet, so the live page says that receiving is not connected.
+
+- **The switch.** Machines has "Receive files from this computer" at each paired computer. It is off at first and needs
+  the mark on both sides. Before it goes on, the dialog shows the full path of the folder.
+- **The received folder.** Files shows its path, its state with the reason and what helps, what is in it, the free space
+  and the space that has to stay free. He can test it again and change that space, from 5 GB on.
+- **Another folder takes two steps,** like approving one. A folder with something in it needs a tick, and so does ending
+  transfers that run. A transfer that came whole and has no final name holds the change back. He can try its name again or delete it.
+- **The bell** rings when the folder cannot be written while a computer may send here. It names no path.
+- **`.git`.** The look at a folder listed `.git` under what stays closed. It now stands apart as what goes along.
+  The question tells of a `.git` folder and of how many links are left out, and such a folder is never approved with one answer.
+- **Looking again.** An approved folder that is missing, moved or not looked at yet has a button for it.
+- **Preview.** The scenario "Your own computers" has the folder. The menu Simulate locks, fills or unplugs it.
+- **Not run.** Anything with the service or a real disk, the question of macOS, and Windows.
+- **Next.** The limit of transfers in Agents.
