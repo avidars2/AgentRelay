@@ -18,6 +18,8 @@ export type Known = Readonly<{
   mode: RemoteAccess["mode"]; open: boolean; epoch: number; damaged: RemoteAccess["damaged"];
   unsaved: boolean; folderSyncs: boolean; undeleted: readonly OldRemoteEntry[]; deleting: readonly OldRemoteEntry[];
   store: boolean; addresses: Readonly<RemoteAddresses> | null; link: RemoteLink; workspace: string | null;
+  // A new try after one that did not reach the relay. Only shownLink reads it.
+  stillAway: boolean;
   password: Readonly<{ set: boolean; works: boolean }>;
   // The name is plain text in one line.
   browsers: readonly Readonly<ManagedBrowser>[]; mostBrowsers: number;
@@ -41,7 +43,7 @@ function knownOf(value: unknown): Known | null {
   if (!isAccess(value)) return null;
   const { mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, addresses, password } = value;
   return {
-    mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers,
+    mode, open, epoch, damaged, unsaved, folderSyncs, store, link, workspace, mostBrowsers, stillAway: false,
     undeleted: [...value.undeleted], deleting: [...value.deleting],
     addresses: addresses && { page: plainLine(addresses.page, 500), relayAddress: plainLine(addresses.relayAddress, 500), way: addresses.way },
     password: { set: password.set, works: password.works },
@@ -49,6 +51,12 @@ function knownOf(value: unknown): Known | null {
       ({ id, name: plainLine(name, 80), method, synchronised, state, enrolledAt, connectedAt, usedAt, removedAt, tries }))
   };
 }
+// Each new try of the service is "connecting" for some seconds. While the relay stays away that is
+// still the same outage, so the page does not change its words with every try.
+const after = (before: Known | null, now: Known): Known => ({ ...now, stillAway: now.link === "connecting" && before !== null &&
+  shownLink(before) === "waiting" && now.mode === before.mode && now.epoch === before.epoch });
+// For the words about the connection only. Whatever decides something reads the link itself.
+export const shownLink = ({ link, stillAway }: Pick<Known, "link" | "stillAway">): RemoteLink => stillAway ? "waiting" : link;
 // The service took none of these for a request, so it did nothing.
 const notTaken = [400, 404, 405, 413, 415];
 // They end access, so they never wait for another answer.
@@ -63,7 +71,7 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
   let turn = 0;
 
   function set(next: Partial<RemoteState>) {
-    state = { ...state, ...next };
+    state = { ...state, ...next, ...next.now && { now: after(state.now, next.now) } };
     for (const call of [...listeners]) call();
   }
   async function look() {
@@ -139,8 +147,9 @@ export function useRemoteAccess() {
 // With either of these there is no link, whatever the mode says, and none comes by itself. So no
 // browser gets in, and none can be added.
 export const hasNoLink = ({ link }: Pick<Known, "link">) => link === "bad_address" || link === "broken";
-// Whether "Add a browser" can do anything now. How many there can be is not looked at here.
-export const canAddBrowser = (now: Pick<Known, "open" | "link">) => now.open && !hasNoLink(now);
+// Whether "Add a browser" can do anything now. A link made without a connection would lead nowhere
+// until there is one, and its time would run out. How many there can be is not looked at here.
+export const canAddBrowser = (now: Pick<Known, "open" | "link">) => now.open && now.link === "connected";
 export const badAddress = "The stored addresses cannot be used, so there is no connection. Enter other ones with “Change addresses”.";
 
 export type RemoteProblem = { key: string; text: string };

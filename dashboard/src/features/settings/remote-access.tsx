@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from "react";
 import { Button, Chip, Facts } from "../../components/ui";
 import type { Capability } from "../../contracts";
-import { canAddBrowser, hasNoLink, remoteProblems, useRemoteAccess, type Known } from "../../shared/remote-access";
+import { canAddBrowser, hasNoLink, remoteProblems, shownLink, useRemoteAccess, type Known } from "../../shared/remote-access";
 import { useWorkspace } from "../../shared/workspace";
 import { AddressDialog, PasswordDialog, RemoteDialog, StartOverDialog, unfinished, type Remote } from "./remote-forms";
 import { linkText, notHere, saidOf, stateText, synchronised, trust, weaker, type Said } from "./remote-words";
@@ -54,7 +54,7 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
   const ending = connection.state !== "online" ? open : undefined;
 
   const access = <div className="settings-control">
-    <p>{now.mode === "on" && hasNoLink(now) ? <Chip tone="warn">No connection</Chip> : now.open ? <Chip tone="active">On</Chip> : <Chip tone={now.mode === "off" ? "neutral" : "warn"}>Closed</Chip>} {stateText(now)}</p>
+    <p>{now.mode === "on" && now.link !== "connected" && now.link !== "none" ? <Chip tone={shownLink(now) === "connecting" ? "neutral" : "warn"}>No connection</Chip> : now.open ? <Chip tone="active">On</Chip> : <Chip tone={now.mode === "off" ? "neutral" : "warn"}>Closed</Chip>} {stateText(now)}</p>
     {isUnfinished && isOver && <p className="callout" data-tone="warn">{unfinished}</p>}
     <div className="settings-inline">
       {!now.addresses && !now.damaged && <AddressDialog remote={remote} now={now} gate={stored} trigger="Set up" />}
@@ -84,7 +84,7 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
     <Problems now={now} again={<Button gate={stored} onClick={() => press("delete_old")}>Try to delete them again</Button>} />
     <Facts rows={[
       ["Access", access],
-      ["Relay", <p>{linkText[now.link]}</p>],
+      ["Relay", <p>{linkText[shownLink(now)]}</p>],
       ["Workspace id", id],
       ["Addresses", <div className="settings-control">
         {now.addresses ? <><p>Page: <code>{now.addresses.page}</code></p><p>Relay: <code>{now.addresses.relayAddress}</code></p>
@@ -124,7 +124,7 @@ function BrowsersPlace({ now }: { now: Known }) {
     <p>{here.length ? `${here.length} of up to ${now.mostBrowsers} added, ${keys.length} with a passkey and ${here.length - keys.length} with the password.` : "None is added."}</p>
     {keys.some(row => row.synchronised) && <p className="text-muted">A passkey: {synchronised}</p>}
     <p className="text-muted">The list and “Add a browser” are not part of this version yet.</p>
-    {hasNoLink(now) && !canAddBrowser(now) && <p>No browser can be added while there is no connection.</p>}
+    {now.link !== "none" && !canAddBrowser(now) && <p>No browser can be added while there is no connection.</p>}
   </div>;
 }
 const LetBackInPlace = () => <p>Only “Let back in” opens it again, for the browsers that you choose. It is not part of this version yet.</p>;

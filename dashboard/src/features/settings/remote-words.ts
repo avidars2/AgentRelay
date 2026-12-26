@@ -1,6 +1,6 @@
 // What Settings says about remote access, in one place.
 import type { RemoteAnswer, RemoteDo, RemoteLink, RemoteWhy, WeakPassword } from "../../live/contracts/remote";
-import { badAddress, hasNoLink, type Known, type Told } from "../../shared/remote-access";
+import { badAddress, hasNoLink, shownLink, type Known, type Told } from "../../shared/remote-access";
 
 export type Said = { tone: "warn" | "danger" | "unknown"; text: string };
 
@@ -14,8 +14,14 @@ export const stateText = (now: Known): string => {
   if (now.damaged) return "Something stored is damaged. No remote browser gets in.";
   switch (now.mode) {
     case "off": return now.addresses ? "Off. No remote browser gets in." : "Not set up.";
-    case "on": return hasNoLink(now) ? "On, but without a connection. No remote browser gets in." : now.open ? "On. The remote browsers that you added can get in."
-      : "On, but closed. It could not be opened when the service started. No remote browser gets in.";
+    case "on":
+      if (hasNoLink(now)) return "On, but without a connection. No remote browser gets in.";
+      if (!now.open) return "On, but closed. It could not be opened when the service started. No remote browser gets in.";
+      if (shownLink(now) === "waiting") return "On, but the relay cannot be reached at the moment. No remote browser gets in until it can.";
+      if (now.link === "replaced") return "On, but another copy of this service has the place at the relay. No remote browser gets in here while it does.";
+      if (now.link === "refused") return "On, but the relay does not know this computer yet. No remote browser gets in until it does.";
+      if (now.link === "connecting") return "On. The service is connecting to the relay. No remote browser gets in until it is connected.";
+      return "On. The remote browsers that you added can get in.";
     case "revoked": return "Ended, by a revoke or by other addresses. No remote browser gets in.";
     case "locked": return "Locked after five wrong passwords. No remote browser gets in.";
   }
@@ -25,7 +31,7 @@ export const linkText: Record<RemoteLink, string> = {
   connecting: "Connecting.",
   connected: "Connected.",
   waiting: "The relay cannot be reached. The service tries again by itself.",
-  replaced: "Another copy of this service has the place at the relay, so this one is not connected.",
+  replaced: "Another copy of this service has the place at the relay, so this one is not connected. It looks again by itself, at most about an hour later. Start AgentRelay again here to take the place back at once.",
   refused: "The relay does not know this computer yet. Put the workspace id into the configuration of the relay.",
   bad_address: badAddress,
   broken: "Remote access has stopped because of a fault. Start AgentRelay again. It does not come back before the service starts again."

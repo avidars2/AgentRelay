@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { RemoteAccess, RemoteRequest } from "../live/contracts/remote";
-import { canAddBrowser, createRemoteAccess, hasNoLink, lookAgainMs, type SendRemote } from "./remote-access";
+import { canAddBrowser, createRemoteAccess, hasNoLink, lookAgainMs, remoteProblems, shownLink, type Known, type SendRemote } from "./remote-access";
 
 const now = (more: Partial<RemoteAccess> = {}): RemoteAccess => ({
   mode: "on", open: true, epoch: 1, damaged: null, unsaved: false, folderSyncs: true, undeleted: [], deleting: [], store: true,
@@ -109,8 +109,42 @@ test("it looks again while somebody watches and the page is in sight, and never 
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("a browser can be added only while access is open and a link can come", () => {
-  for (const [link, is] of [["connected", true], ["connecting", true], ["waiting", true], ["refused", true], ["replaced", true], ["bad_address", false], ["broken", false]] as const) {
-    expect([canAddBrowser({ open: true, link }), canAddBrowser({ open: false, link }), hasNoLink({ link })], link).toEqual([is, false, !is]);
+test("a browser can be added only while access is open and connected", () => {
+  for (const [link, is] of [["connected", true], ["connecting", false], ["waiting", false], ["refused", false], ["replaced", false], ["bad_address", false], ["broken", false], ["none", false]] as const) {
+    expect([canAddBrowser({ open: true, link }), canAddBrowser({ open: false, link }), hasNoLink({ link })], link).toEqual([is, false, link === "bad_address" || link === "broken"]);
+  }
+});
+
+test("a new try is told as the same outage, and the kept word never outlives it", async () => {
+  const { calls, store } = world();
+  let at = 0;
+  // The real link and the one for the words.
+  const reads = async (more: Partial<RemoteAccess>) => {
+    const read = store.read();
+    await calls[at++]!.answer(200, now(more));
+    await read;
+    return [store.state().now!.link, shownLink(store.state().now!)];
+  };
+  expect(await reads({ link: "connecting" })).toEqual(["connecting", "connecting"]);
+  expect(await reads({ link: "waiting" })).toEqual(["waiting", "waiting"]);
+  for (let again = 0; again < 3; again++) expect(await reads({ link: "connecting" })).toEqual(["connecting", "waiting"]);
+  expect(await reads({ link: "connected" })).toEqual(["connected", "connected"]);
+  for (const other of [{ epoch: 2 }, { mode: "off" }] as const) {
+    await reads({ link: "waiting" });
+    expect(await reads({ link: "connecting", ...other })).toEqual(["connecting", "connecting"]);
+  }
+  for (const link of ["connected", "none", "refused", "replaced", "bad_address", "broken"] as const) {
+    await reads({ link: "waiting" });
+    await reads({ link: "connecting" });
+    expect(await reads({ link }), link).toEqual([link, link]);
+    expect(await reads({ link: "connecting" }), link).toEqual(["connecting", "connecting"]);
+  }
+});
+
+test("only the words read the kept link", () => {
+  for (const link of ["none", "connecting", "connected", "waiting", "replaced", "refused", "bad_address", "broken"] as const) {
+    const { events: _, ...rest } = now({ link }), real: Known = { ...rest, stillAway: false }, kept: Known = { ...rest, stillAway: true };
+    expect(shownLink(kept), link).toBe("waiting");
+    expect([canAddBrowser(kept), hasNoLink(kept), remoteProblems(kept)], link).toEqual([canAddBrowser(real), hasNoLink(real), remoteProblems(real)]);
   }
 });

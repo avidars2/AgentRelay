@@ -100,8 +100,58 @@ test("without a link that can come back the page says why, and nowhere that a br
     }
   }
   await show("On, connecting to the relay");
+  expect(panel()).not.toHaveTextContent("can get in");
+  expect(panel()).toHaveTextContent("No browser can be added while there is no connection.");
+  await act(async () => source.remoteSituations!.show("On and connected"));
   expect(panel()).toHaveTextContent("can get in");
   expect(panel()).not.toHaveTextContent("No browser can be added");
+});
+
+test("without a connection that comes back by itself the page does not say that a browser gets in", async () => {
+  await show();
+  for (const [situation, says, relay] of [
+    ["The relay cannot be reached", "On, but the relay cannot be reached at the moment. No remote browser gets in until it can.", "The service tries again by itself."],
+    ["Another copy has the place at the relay", "On, but another copy of this service has the place at the relay. No remote browser gets in here while it does.",
+      "It looks again by itself, at most about an hour later. Start AgentRelay again here to take the place back at once."],
+    ["The relay does not know this computer", "On, but the relay does not know this computer yet. No remote browser gets in until it does.", "Put the workspace id into the configuration of the relay."],
+    ["On, connecting to the relay", "On. The service is connecting to the relay. No remote browser gets in until it is connected.", "Connecting."]
+  ] as const) {
+    await act(async () => source.remoteSituations!.show(situation));
+    expect(row("Access"), situation).toHaveTextContent(`No connection ${says}`);
+    expect(row("Relay"), situation).toHaveTextContent(relay);
+    expect(panel(), situation).not.toHaveTextContent("can get in");
+    expect(panel(), situation).toHaveTextContent("No browser can be added while there is no connection.");
+    expect(buttons(), situation).not.toContain("Try again");
+    expect(isOff(button("Turn off")), situation).toBe(false);
+    expect(line() !== null, situation).toBe(situation === "The relay does not know this computer");
+    await act(async () => source.remoteSituations!.show("On and connected"));
+    expect(row("Access"), situation).toHaveTextContent("On. The remote browsers that you added can get in.");
+    expect(panel(), situation).not.toHaveTextContent("No browser can be added");
+  }
+});
+
+test("while the relay stays away the page says the same during every new try", async () => {
+  let more: Partial<RemoteAccess> = { link: "connecting" };
+  await show(undefined, wanted => wanted ? null : state(more).then(body => ({ status: 200, body })));
+  const next = (then: Partial<RemoteAccess>) => { more = then; return act(async () => source.remoteSituations!.show("On and connected")); };
+  // The first try after turning on.
+  expect(row("Access")).toHaveTextContent("The service is connecting to the relay.");
+  await next({ link: "waiting" });
+  const said = panel().textContent;
+  expect(said).toContain("the relay cannot be reached at the moment");
+  for (const link of ["connecting", "connecting", "waiting", "connecting"] as const) {
+    await next({ link });
+    expect(panel().textContent, link).toBe(said);
+  }
+  await next({ link: "connected" });
+  expect(row("Access")).toHaveTextContent("can get in");
+  await next({ link: "connecting" });
+  expect(row("Access")).toHaveTextContent("The service is connecting to the relay.");
+  // Other access than the one that was away.
+  await next({ link: "waiting" });
+  await next({ link: "connecting", epoch: 99 });
+  expect(row("Access")).toHaveTextContent("The service is connecting to the relay.");
+  expect(row("Relay")).toHaveTextContent("Connecting.");
 });
 
 test("other addresses lead out of bad ones, and nothing but a restart out of a fault", async () => {
@@ -219,7 +269,7 @@ test("an answer that is no answer may have happened, and the page looks again", 
   await user.click(button("Turn on"));
   await user.click(button("Turn on", dialog()));
   // It did happen, and the page says so. Its dialog went with that, so a notice has the rest.
-  expect(row("Access")).toHaveTextContent("On. The remote browsers");
+  expect(row("Access")).toHaveTextContent("On. The service is connecting to the relay.");
   expect(screen.getByRole("region", { name: "Results of your actions" })).toHaveTextContent("No answer. It may have happened.");
   expect(document.body).not.toHaveTextContent(/nothing was done|not done/i);
   expect(sent).toHaveLength(1);
