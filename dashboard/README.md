@@ -37,6 +37,9 @@ The address holds the design, section and scenario, for example
 `#/D/overview/overnight`. All four designs use the same data and the same actions.
 Nothing in the preview reaches a real agent, machine or repository.
 
+In Settings, "Remote access" has a list "Show this situation". It loads invented states of
+remote access, such as one that is not set up or one whose stored state is damaged.
+
 ## Live dashboard
 
 Install and build both parts once, and again after each update:

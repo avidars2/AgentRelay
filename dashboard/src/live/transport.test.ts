@@ -667,3 +667,34 @@ test("a sign-out elsewhere drops the old proof at once, also while a new link is
   expect(tab.kept.size).toBe(0);
   expect(tab.states.at(-1)).toBe("connecting");
 });
+
+test("remote access has one path, and the proof of the session goes only into its header", async () => {
+  const { source, seen } = await online();
+  answers[`GET ${paths.remote}`] = { status: 200, body: { mode: "off" } };
+  answers[`POST ${paths.remote}`] = { status: 500, body: { error: "internal" } };
+  requests.length = 0;
+  const read = await source.remoteAccess!(), asked = await source.remoteAccess!({ do: "revoke" });
+  expect([read, asked]).toEqual([{ status: 200, body: { mode: "off" } }, { status: 500, body: { error: "internal" } }]);
+  expect(requests).toEqual([
+    { method: "GET", path: paths.remote, headers: { [proofHeader]: session.proof }, body: undefined, credentials: "omit" },
+    { method: "POST", path: paths.remote, headers: { "content-type": "application/json", [proofHeader]: session.proof }, body: { do: "revoke" }, credentials: "omit" }]);
+  // A path cannot be given, also not by a caller that ignores the types.
+  await (source.remoteAccess as (...all: unknown[]) => Promise<unknown>)({ do: "on", path: "/api/intents" }, paths.intents);
+  expect(requests.at(-1)!.path).toBe(paths.remote);
+  // Nothing that comes back or is told has the proof, also when no answer comes or it is refused.
+  const console_ = (["log", "info", "warn", "error", "debug"] as const).map(name => vi.spyOn(console, name));
+  answers[`GET ${paths.remote}`] = "down";
+  expect(await source.remoteAccess!()).toBeNull();
+  answers[`GET ${paths.remote}`] = ended;
+  valid.clear();
+  const refused = await source.remoteAccess!();
+  expect(refused).toEqual(ended);
+  await settle();
+  expect(JSON.stringify([read, asked, refused, seen])).not.toContain(session.proof);
+  for (const spy of console_) { expect(spy).not.toHaveBeenCalled(); spy.mockRestore(); }
+  // Refused, so the page finds out whether it is still signed in. Without a session nothing is sent.
+  await vi.advanceTimersByTimeAsync(timing.askMs);
+  expect(seen.at(-1)).toMatchObject({ state: "signed_out" });
+  requests.length = 0;
+  expect([await source.remoteAccess!({ do: "revoke" }), requests]).toEqual([null, []]);
+});

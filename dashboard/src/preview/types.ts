@@ -1,4 +1,6 @@
 import type { Claims, DenialCode, HistoryEntry, Role, Scenario, Tier, WorkspaceSource, WorkspaceView } from "../contracts";
+import type { RemoteSituations } from "../shared/preview";
+import type { SendRemote } from "../shared/remote-access";
 
 // Extra controls that only the synthetic source has. The shell declares the
 // same shape, so neither side has to import the other.
@@ -28,6 +30,8 @@ export interface PreviewSource extends WorkspaceSource {
   // Shown as a remote browser gets it. null: as at the machine.
   readonly remote: RemoteShow | null;
   setRemote(next: RemoteShow | null): void;
+  readonly remoteAccess: SendRemote;
+  readonly remoteSituations: RemoteSituations;
   // The time of a proof runs out, and the page of the remote browser is loaded again.
   endProofTime(): void;
   loadAgain(): void;
@@ -87,6 +91,8 @@ export type State = {
   copies: Record<string, number>;
   // Messages that the operator wrote in a remote browser. They pass no limit on wake-ups.
   afar: string[];
+  // Those of them that he let go on. They pass such a limit once.
+  letGo: string[];
   // Messages whose simulated answers are still to come.
   moving: string[];
   // Tasks the operator touched. Only these move by themselves, so a seed is still.

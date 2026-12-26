@@ -7,14 +7,15 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled"> & {
   tone?: "plain" | "primary" | "danger" | "quiet";
   // Unavailable controls stay focusable and explain themselves.
   gate?: Capability | undefined;
-  // The whole reason stands beside the group already. row: here a short one as well.
-  told?: "group" | "row" | undefined;
+  // The whole reason stands beside the group already. row: here a short one as well. words: it
+  // stands nowhere else, so it is shown here whatever it is.
+  told?: "group" | "row" | "words" | undefined;
 };
 export function Button({ tone = "plain", gate, told, className = "", onClick, children, ...rest }: ButtonProps) {
   const id = useId();
   const blocked = gate && !gate.available;
   // Greyed out on purpose, and a touch screen shows no title.
-  const said = isAtMachine(gate) && !told;
+  const said = told === "words" || (isAtMachine(gate) && !told);
   return <>
     <button type="button" {...rest} className={`btn btn-${tone} ${className}`}
       aria-disabled={blocked || undefined} aria-describedby={blocked ? id : rest["aria-describedby"]}

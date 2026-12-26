@@ -1,6 +1,9 @@
 import { workKinds, type TaskView, type Work, type WorkspaceView } from "../contracts.js";
 import { hasMark } from "./secret.js";
 
+// The most waiting messages that one chain_resume can name, for the service and the page.
+export const mostNamed = 10_000;
+
 // Whether a remote browser got every text whole that the approval page shows of a task (#50). The
 // page and the service ask this of the same view, the one that was sent.
 
@@ -25,10 +28,10 @@ export function partsOf(view: Pick<WorkspaceView, "agents">, task: Texts & Pick<
 }
 
 // Whether it got the name of each of these agents whole. One that it did not get, or
-// that is empty, is none.
+// that is empty, is none. Nor is a label that stands in for a name, or one of which that is not known.
 export const areReadersShown = (view: Pick<WorkspaceView, "agents">, ids: readonly (string | undefined)[]): boolean => ids.length > 0 && ids.every(id => {
-  const name = id === undefined ? undefined : view.agents.find(item => item.id === id)?.name;
-  return typeof name === "string" && name !== "" && !hasMark(name) && !isCut(name);
+  const agent = id === undefined ? undefined : view.agents.find(item => item.id === id), name = agent?.name;
+  return agent?.named === true && typeof name === "string" && name !== "" && !hasMark(name) && !isCut(name);
 });
 
 // The receipt of the switch at the machine.
