@@ -434,14 +434,19 @@ test("a text that became too old is taken back by the machine of its sender", sl
   line.state({ in: [{ id, state: "waiting", code: null }] });
   await waits(f, "Old one");
   // The limit of the machine that holds it counts, and that can be 48 hours.
-  f.time.advance(47 * hour);
-  line.state({ in: [{ id, state: "waiting", code: null }] });
-  await settle();
-  assert.equal(line.last("chat_state")!.out.find(item => item.id === id)?.want, "go");
-  f.time.advance(hour + minute);
+  // Its last state may still be unconfirmed. In 47 hours of repeats at once it would close the link.
+  const wants = async () => {
+    const rev = token();
+    line.state({ rev, in: [{ id, state: "waiting", code: null }] });
+    await until(() => line.last("chat_state")!.seen === rev, "the answer");
+    return line.last("chat_state")!.out.find(item => item.id === id)?.want;
+  };
+  sleeps([f], 47 * hour);
+  assert.equal(await wants(), "go");
+  sleeps([f], hour + minute);
+  assert.equal(await wants(), "recall");
   // Also asked again, it does not say that this one may be handed over.
-  await until(() => { line.state({ in: [{ id, state: "waiting", code: null }] });
-    return line.last("chat_state")!.out.some(item => item.id === id && item.want === "recall"); }, "the end of the text");
+  assert.equal(await wants(), "recall");
   line.state({ in: [{ id, state: "failed", code: "recalled" }] });
   await becomes(f, "Old one", "failed", /longer than a message may wait/);
 });
