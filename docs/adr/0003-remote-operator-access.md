@@ -8,13 +8,32 @@ enrolment, the threats and the checklist.
 **Status.** Avi made decisions 1 to 12 on 23 December 2026. On 24 December he
 put AR12 before AR11, and on 25 December he allowed items 11.1 and 11.2 to start
 before the AR12 gate. Later that day he accepted AR12 for macOS and opened AR11.
-He allowed 11.3 and 11.4 to be designed and built on the branch `epic/ar11`.
-Item 11.4 is built on the orchestrator's recommendations for the open points it
-needs, each marked as an assumption. He confirms or changes them later, and what
-he changes is redone. Items 11.5 to 11.8, any deployment and a merge into main
-need him. Nothing of the relay, the enrolment or the remote role is built yet.
-His review of this record is still to come, and [some points](#open) wait for
-his answer.
+He allowed 11.3, 11.4 and 11.5 to be designed and built on the branch `epic/ar11`.
+Any deployment, any spending and a merge into main need him. His review of this
+record is still to come. He has since answered most of the [open points](#open), in a
+[record of their own](0004-remote-browser-moves.md), and the others wait for him.
+
+This is what `epic/ar11` holds on 26 December 2026. Items 11.1 and 11.2 are merged
+there, and so are these parts of the next three:
+
+- **11.3.** The sealed channel, the relay as an app of its own, the service's link to
+  the relay, the page's side of the channel and the attack tests. The relay inside an
+  app that already runs is not built. The owner was asked whether to build it, with two
+  limits that a review found, and chose to decide later. What the relay costs in memory
+  is not measured yet.
+- **11.4.** The stored state, the passkey and password proofs, the sign-in and the
+  service's side of an enrolment. The screens, the page's side and the joining to the
+  channel are missing, so no browser can be enrolled yet. This item rests on the
+  orchestrator's recommendations for points 7, 9, 10, A and B, each an assumption that
+  he confirms or changes later. What he changes is redone.
+- **11.5.** The rule for each action, what the service sends to a remote browser, and
+  how messages and resumes from there behave. The page is not built, nor is the full
+  view that the owner chose afterwards.
+
+Nothing of this is joined into the shipped program, nothing is deployed, and no code of
+AR11 is in main. Items 11.6 to 11.8 are not open. They wait for the first stage of
+[user guidance checkpoint 2](0004-remote-browser-moves.md#open), in which the owner
+tries a remote browser at the machine.
 
 ## In short
 
@@ -261,6 +280,10 @@ a list too, but it is not part of the owner's decision text, so it settles no ro
 "Not named" means that no text of the owner names the action. Those rows are
 [open](#open).
 
+The table shows what was known before the owner answered the questions of #50. The
+[later record](0004-remote-browser-moves.md#what-each-action-needs) has the table that
+holds now.
+
 The general rule covers a new primary orchestrator or builder, because the service
 lets only the primary orchestrator create tasks and only the primary builder accept
 them. The exclusions rule out a "trust change". The brief counts confirming,
@@ -299,52 +322,42 @@ revoking and forgetting a machine and a changed key to the life cycle of trust.
 
 ## Open
 
-Points 1 to 11 wait for the owner, and point 12 for the design of 11.3. Each says
-which issue it has to be answered before. None has to be answered before 11.2
-(#47). That item changes no behaviour and sends its view only to the local page, so
-point 6 does not touch it either.
+The owner's answers are in the [later record](0004-remote-browser-moves.md). They settle
+points 1, 4, 5, 6 and 11 and nearly all of points 2 and 3. Points 7 to 10, A and B
+wait for him, and point 12 is for the design of 11.3. Each says which issue it has to be
+answered before.
 
-1. **Approvals after an extension.** Should extending a working session at the
-   same tier keep the approvals already given? Today it voids them, and the brief
-   asks for a decision. Options: keep them, void them as now, or void them only
-   when the session had ended. *Before #50.* The code that voids them is outside
-   the files that #50 may change.
-2. **Actions that came with AR12.** Which of them raise authority, and are those
-   that only reduce free? They are the 13 new kinds: the settings for waking,
-   chains, messages and waiting times, letting chains go on, forgetting a folder,
-   and the role prompts and reminders. AR12 also added marking a trusted machine as
-   the operator's own computer and taking that back (`own` and `disown`), and
-   confirming a message that looks like a secret. Options for each action, and for
-   each direction of one that goes both ways: it raises authority, so it stays at
-   the machine; it does not, and is free; it does not, and still stays at the
-   machine. Allowing one that raises authority with a proof would change decision
-   3. *Before #50.*
-3. **Older actions that no source settles.** The same question and the same options
-   for `deliver`, `interrupt`, `verify`, `resolve`, `reconcile` and `retire`, an
-   earlier end of a working session, a new primary reviewer, a change of role
-   without a new primary, a replacement that only moves tasks, a lower tier, a
-   stricter role communication limit, and keeping a machine's recorded identity. For
-   a lower tier and a stricter limit the owner's texts contradict each other. The
-   brief's threat list says that `tier` and `route` are refused "in both
-   directions", while the exclusions and decision 3 keep only the raising at the
-   machine. Making the two free would change the threat list. Keeping them at the
-   machine would go further than decision 3 says. *Before #50.*
-4. **Revoking a paired machine.** May a remote browser do it? #50 says yes, and
-   the exclusions of the brief say no remote trust change. Options: freely, which
-   would change the exclusions, or only at the machine, which would change #50. With
-   one proof would be new in both texts. *Before #50.*
-5. **A message of the operator.** Decision 3 makes it free. Does it stay free
-   without a proof, now that it lets stopped chains go on, wakes chats past the
-   limits on wakes and can direct agents? A stolen, unlocked phone can send one too.
-   Options: free as decided; free without those effects on chains and wakes; with a
-   proof, always or only when it has such an effect; or only at the machine when it
-   goes to an agent. All but the first would change decision 3. *Before #50.*
-6. **Paths in the view.** Decision 3 says "view all". AR12 then added paths of
-   the computer to the view: where the service runs from, the Codex programs it
-   found and the folders where chats worked. Should they be an exception?
-   Options: show them as decided, leave them out, or show them after a proof. The
-   last two would change decision 3. *Before #50*, which gives a remote browser its
-   own capabilities with the view.
+1. **Approvals after an extension.** *Answered by
+   [decision 10](0004-remote-browser-moves.md#10-approvals-will-stay-valid-when-a-running-working-session-is-extended).*
+   They will stay valid when a working session that is still running is extended. This is
+   a later change in the task service, and until then each extension ends them.
+2. **Actions that came with AR12.** *Answered but for two, by decisions
+   [3](0004-remote-browser-moves.md#3-letting-stopped-agents-go-on-has-its-own-button-and-costs-one-proof) and
+   [7](0004-remote-browser-moves.md#7-turning-a-limit-down-is-free).* Turning a limit down is
+   free, and letting stopped agents go on costs one proof. The rest stays at the machine.
+   Still open are marking a trusted machine as the operator's own computer and taking that
+   back (`own` and `disown`), and confirming a message that looks like a secret.
+   Options for each: it raises authority, so it stays at the machine; it does not, and
+   is free; it does not, and still stays at the machine. Allowing one that raises
+   authority with a proof would change decision 3. Until he answers, both are possible only
+   at the machine.
+3. **Older actions that no source settles.** *Answered but for one, by decisions
+   [1](0004-remote-browser-moves.md#1-tasks-can-be-sent-closed-and-settled-from-a-remote-browser) and
+   [6](0004-remote-browser-moves.md#6-making-the-rules-between-agents-stricter-is-free).* The
+   steps of a task and an earlier end of a working session are free or cost one proof.
+   Changing roles stays at the machine. A lower tier and a stricter role communication
+   limit are free, which changes the threat list of the brief. Still open is keeping a
+   machine's recorded identity, with the same options as in point 2. Until he answers, it
+   is possible only at the machine.
+4. **Revoking a paired machine.** *Answered by
+   [decision 5](0004-remote-browser-moves.md#5-taking-away-the-trust-in-a-paired-machine-costs-one-proof).*
+   A remote browser may do it with one proof.
+5. **A message of the operator.** *Answered by
+   [decision 2](0004-remote-browser-moves.md#2-a-message-is-free-and-lifts-no-limit).* It
+   stays free, and from a remote browser it lifts no limit.
+6. **Paths in the view.** *Answered by
+   [decision 8](0004-remote-browser-moves.md#8-a-remote-browser-shows-what-the-page-at-the-machine-shows).*
+   They are shown, and a switch at the machine can turn on a stricter view without them.
 7. **A taken-over page.** In every way of deploying, a page that was taken over can
    do [three things](#what-a-taken-over-page-can-do) that the operator may not
    notice. It acts within the remote role, and gets proofs by deception. At an
@@ -361,7 +374,8 @@ point 6 does not touch it either.
    - trust no server with the page. None of the three ways gives that, so it would
      change decision 2, and the page would have to reach the browser in another way.
 
-   *Before #49*, and for the last option before #48.
+   *Before #49*, and for the last option before #48. **Assumed in 11.4 until he answers:**
+   the first two of the three things are accepted, and access returns only at the machine.
 8. **The rest of #51.** Where are the lasting key for `tasks.js client` and
    `coordinate.js join` and the guest's life and turns of decision 12 built? The
    owner moved #51 to AR12, and only the connector has its key. Options, for both
@@ -377,26 +391,39 @@ point 6 does not touch it either.
      operator unlocks it at the machine, or do such tries not count?
    - Does the password stay as it is after a revoke, or must a new one be set at the
      machine before it brings access back? The second would change decision 6.
+
+   **Assumed in 11.4 until he answers:** the operator chooses each browser that comes back.
+   With the assumption of point 7 no password brings access back.
 10. **The password in a browser with a passkey** (new). Decision 5 says "a passkey,
     or a password". Does a password that was set also count in a browser that has a
     passkey? If so, whoever knows it needs no passkey there. Options: it counts in
     every enrolled browser, it counts only in browsers without a passkey, or the
     operator chooses for each browser. If it does not count there, it is also open
     whether it still brings access back in such a browser. If not, that would
-    change decision 6. *Before #49.*
-11. **Extending a running session of tier C** (new). Decision 3 asks for one proof
-    for each remote extension. Decision 7 says that a tier C session that is still
-    running "asks for no confirmation, as before". At the machine, that confirmation
-    is a question on the page, and there is no proof. Options: a remote browser
-    gives the proof without that question; it gives neither, which would change
-    decision 3; or it gives the proof and is asked, which would change decision 7.
-    *Before #50.*
+    change decision 6. *Before #49.* **Assumed in 11.4 until he answers:** it counts only in
+    browsers without a passkey.
+11. **Extending a running session of tier C** (new). *Answered by
+    [decision 9](0004-remote-browser-moves.md#9-one-proof-extends-a-running-working-session-of-tier-c).*
+    One proof is enough, without the extra question.
 12. **The service's place at the relay** (new, for the design). The relay matches by
     a workspace id and keeps no key. #48 says that only the service with the room's
     secret can take the room. No text says how a relay that keeps no key checks that
     after a restart, or how a stranger who knows the id is kept from filling the
     places for browsers. Until that is answered, he may be able to keep the operator
-    out. 11.3 has to propose an answer. *Before #48 is built.*
+    out. 11.3 has to propose an answer. *Before #48 is built.* The
+    [protocol](../ar11/channel.md#the-claim) now has one, and it is built. The service proves a
+    key of its own for the place, and the relay admits only browsers that the service has
+    named to it.
+
+Two more points came up while 11.2 was built, in
+[a comment on #47](https://github.com/avidars2/AgentRelay/issues/47#issuecomment-8061153393).
+They wait for the owner too.
+
+- **A. Places for sign-ins.** Do remote browsers count toward the limit of sign-ins at the
+  machine? **Assumed in 11.4 until he answers:** they have a count of their own, so none of
+  them signs out the page at the machine.
+- **B. The link from the terminal.** May it be used through the relay? **Assumed in 11.4
+  until he answers:** no.
 
 ## Corrected in the brief
 
