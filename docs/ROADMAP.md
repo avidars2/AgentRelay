@@ -145,7 +145,8 @@ What was tried is in the [evidence](ar12/evidence.md).
   Tested in terminal sessions and similar hosts. In the VS Code panel a test
   kit, not the built plugin and service, woke each client four times, the
   last after about 3.5 idle hours in Claude Code and almost four in Codex and
-  Antigravity. The owner then saw a Claude Code chat and a Codex chat wake each other there once with the built parts.
+  Antigravity. The owner then saw a Claude Code chat and a Codex chat wake each other there once with the built parts,
+  and again when he ran the gate on 2026-12-25.
   Stop, a window reload and `/clear` in the panel are not proven, and
   neither are hours of idling with the built wake-up.
 - [ ] **12.2** #59 record the decisions and update the architecture text.

@@ -475,7 +475,9 @@ test("every answer with the longest prompt and no message fits in one line, with
   // join and status ask with this one, in a call of its own.
   await measure("role", "role");
   await measure("inbox", "inbox");
-  await measure("wait", "wait", { ms: 1 }, async () => { setTimeout(() => f.time.advance(1), 200); });
+  // The time goes on until the answer is there. Passed once, it could be over before the service had the wait.
+  const passes = setInterval(() => f.time.advance(1), 20);
+  await measure("wait", "wait", { ms: 1 }).finally(() => clearInterval(passes));
   await measure("agents", "agents");
   // The answer about a message to another agent, with a copy for the primary orchestrator.
   assert.equal((await measure("send", "send", { opId: "long".repeat(16), to: { agent: irisId }, text: "Hello", ack: true })).deliveries!.length, 2);
