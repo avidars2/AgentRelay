@@ -2720,3 +2720,26 @@ checks of the small run. 47 planted faults in a copy were each caught, 11 of the
 Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
 
 Next permitted step: the review of step 5b.
+
+## 2026-12-26 · AR11.4 step 5b: "Start over" after the security review
+
+Scope: the service's side of the review. All of it can be reached only at the machine, and most of it only after somebody
+edited the database. The page is fixed on a branch of its own.
+
+- "Start over" writes over damaged numbers only when they are damaged at that moment. Before, one read that failed at the
+  start looked like damage, and new addresses were then written over good ones.
+- Where the number of the key set was taken out of the database, "Start over" said ok while the browsers, their pins and
+  the access secret stayed. "Let back in" or an old copy of the files could bring the browsers back. Now all of them go.
+- It deletes the keys of both stored numbers. Without a credential store it changes nothing and says so.
+- After a revoke over damaged numbers and "Start over", "Try again" says that it is done.
+
+Known limits, both only in an edited database. When somebody wrote "revoked" or "locked" into it, the old access secret stays
+in the store. When also the numbers of the keys were taken out, an old copy of the files can then open access, with no browser
+in. When access was revoked before and no browser is left, old keys can stay, and they let nobody in.
+
+Checks: the typecheck and all 2,326 tests of the full root suite pass, none skipped. 10 planted faults, one at a time in a
+copy of the built files, were each caught by a failed assertion.
+
+Not run: the unit tests of the dashboard, a joined route, a phone, a passkey, the real credential store and Windows.
+
+Next permitted step: the check of this round by the reviewer.
