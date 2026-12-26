@@ -8,16 +8,19 @@ import type { Session } from "./sessions.js";
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 
 // Stands for one proof that the operator gave for one action: a frozen object with the two
-// fields of its note. Nothing makes one yet. #49 adds the one file that does, and only that
-// file knows whether an object is a real one. The host checks the form alone.
+// fields of its note. Only proofs.ts makes one, and only that file knows whether an object is a
+// real one. The host checks the form alone.
 declare const mark: unique symbol;
 export type Proof = ProofNote & { readonly [mark]: true };
+// Stands for one action that an earlier proof covers. The note is that of the earlier one. Its
+// own field tells it from a proof, and the receipt says "covered" and never "proven".
+export type Covering = ProofNote & { readonly covering: true; readonly [mark]: true };
 // Whether this session may do this now. Only exactly true allows it. input is the object
 // that the action layer gets. Null: the action came without a proof. A rule must refuse a
 // proof that it did not verify, or the receipt names one that nobody gave.
-export type MayAct = (input: object, session: Session, proof: Proof | null) => boolean;
+export type MayAct = (input: object, session: Session, proof: Proof | Covering | null) => boolean;
 // What to tell about a refused action, asked only after mayAct said no. Null: the general sentence.
-export type Why = (input: object, session: Session, proof: Proof | null) => string | null;
+export type Why = (input: object, session: Session, proof: Proof | Covering | null) => string | null;
 // What leaves for a remote browser in place of the view, of a history page and of the answer of
 // an action. It is all of these or none.
 export type RemoteSent = {
@@ -66,10 +69,13 @@ const unknown = (message: string): Outcome => ({ status: "unknown", message });
 const proofNote = z.object({ method: z.enum(["passkey", "password"]), at: z.number() });
 // Throws unless the proof has the right form. A frozen field with a value can never read
 // differently, so mayAct sees in the proof itself what stands here.
-function noteOf(proof: Proof): ProofNote {
+function noteOf(proof: Proof | Covering): { proven: ProofNote } | { covered: ProofNote } {
   if (typeof proof !== "object" || !Object.isFrozen(proof)) throw Error("The proof is not frozen.");
-  const field = (name: keyof ProofNote) => Object.getOwnPropertyDescriptor(proof, name)?.value;
-  return Object.freeze(proofNote.parse({ method: field("method"), at: field("at") }));
+  const field = (name: keyof Covering) => Object.getOwnPropertyDescriptor(proof, name)?.value;
+  const note = Object.freeze(proofNote.parse({ method: field("method"), at: field("at") }));
+  if (!("covering" in proof)) return { proven: note };
+  if (field("covering") !== true) throw Error("The proof is of no kind.");
+  return { covered: note };
 }
 
 export type Requests = ReturnType<typeof createRequests>;
@@ -94,21 +100,21 @@ export function createRequests(options: {
 
   // What the receipt will say about this action, or null when it may not run. A rule that is
   // missing, throws or answers later refuses.
-  function allow(input: object, session: Session, proof: Proof | null): ActionOrigin | null {
+  function allow(input: object, session: Session, proof: Proof | Covering | null): ActionOrigin | null {
     const origin = { transport: session.transport, session: session.id };
     try {
-      const proven = proof === null ? null : noteOf(proof);
+      const note = proof === null ? null : noteOf(proof);
       const answer: unknown = mayAct(input, session, proof);
       // Refused already. If it fails later, that must not end the service.
       if (answer instanceof Promise) answer.catch(() => {});
-      return answer === true ? { ...origin, ...proven && { proven } } : null;
+      return answer === true ? { ...origin, ...note } : null;
     } catch {
       return null;
     }
   }
 
   // Only a fixed sentence is passed on. Anything else, a throw and a promise give the general one.
-  function refusal(input: object, session: Session, proof: Proof | null): Answer {
+  function refusal(input: object, session: Session, proof: Proof | Covering | null): Answer {
     try {
       const said: unknown = why && holds(session) ? why(input, session, proof) : null;
       if (said instanceof Promise) said.catch(() => {});
@@ -119,7 +125,7 @@ export function createRequests(options: {
   }
 
   // No answer in time is reported as unknown, never as a refusal.
-  function decide(input: object, session: Session, proof: Proof | null, onGone: (stop: () => void) => void): Promise<Answer> {
+  function decide(input: object, session: Session, proof: Proof | Covering | null, onGone: (stop: () => void) => void): Promise<Answer> {
     return new Promise(resolve => {
       const timer = timers.set(
         () => resolve({ status: 504, body: unknown("The service took too long to answer.") }), options.actionMs);
@@ -138,7 +144,7 @@ export function createRequests(options: {
 
   return {
     // onGone gets what to call when nobody waits for the answer any more.
-    async submit(session: Session, body: Body, onGone: (stop: () => void) => void, proof: Proof | null): Promise<Answer> {
+    async submit(session: Session, body: Body, onGone: (stop: () => void) => void, proof: Proof | Covering | null): Promise<Answer> {
       // The body may take its time. The session can end while it arrives.
       if (!holds(session)) return ended();
       if ("status" in body) {

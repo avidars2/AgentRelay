@@ -20,6 +20,12 @@ function actionOf({ kind, detail }: AuditEntry) {
   return kind === "device" ? String(detail.action) : kind;
 }
 
+// The time of day on this computer. The proof was given at most two hours before the action.
+const clockOf = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// Added when the page is read and not stored in the summary, so the receipt that a repeat gets says the same as before.
+const coveredBy = ({ origin }: AuditEntry) => origin?.covered
+  ? ` Covered by the ${origin.covered.method} proof of ${clockOf(origin.covered.at)}, given for another action.` : "";
+
 // The recorded operator decisions as history, newest first. The cursor is the
 // number of the last row shown.
 export function createActionHistory(ledger: Ledger): ActionHistory {
@@ -36,7 +42,7 @@ export function createActionHistory(ledger: Ledger): ActionHistory {
         const name = aboutAgent(row.kind) && row.target ? names.get(row.target) : undefined;
         return {
           id: `action-${row.seq}`, at: row.at, actor: row.actor, category: row.kind === "device" ? "device" : "authority",
-          action: actionOf(row), summary: name ? `${name}: ${row.summary}` : row.summary,
+          action: actionOf(row), summary: `${name ? `${name}: ` : ""}${row.summary}${coveredBy(row)}`,
           taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null, important: true
         };
       }),

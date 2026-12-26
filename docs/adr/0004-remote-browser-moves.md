@@ -32,8 +32,9 @@ decision:
 to 21 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
 rule for each action is there. So are the two views of decisions 8 and 14, the switch
 between them, the parts of decisions 17 and 18, the search of decision 20, decisions 15
-and 21, and the number of decision 19. For decision 16 the list of covered actions and
-the stored minutes are there, and nothing uses them yet. The page at the machine has
+and 21, and the number of decision 19. The service's side of decision 16 is there too:
+one proof covers the listed actions in the same browser for up to the set minutes. It is
+not joined to the stored minutes yet, and no page uses it. The page at the machine has
 controls for the switch and for the two numbers. Decision 10 is not built, and neither is
 the remote page.
 Nothing of this is joined into the shipped program, and nothing is deployed. Some
@@ -308,7 +309,11 @@ a one-time key.
   them. A sign-in does not start them.
 - **Not decided.** The other actions on the list [below](#what-one-proof-covers), which are
   [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
-- **As built.** The list and the stored minutes. No proof covers a second action yet.
+- **As built.** The list, the stored minutes and the service's side of the covered time. It is
+  not joined to the program, and the pages for it are missing. At a reload the page loses the
+  value that it needs for a covered action. The service keeps the time until its end, also when
+  the connection closes, so there a reload does not end the minutes yet. The reloaded page will
+  send `end_window` for that.
 
 ### 17. What has a hidden part is approved, confirmed and settled only at the machine
 
@@ -398,9 +403,8 @@ This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
 need one proof and 33 are only at the machine. The code is the authority where it and
 this table differ, except in the cells marked "not built". Those say what the owner
 decided on 26 December 2026, and the code does not follow them yet. An action that no
-decision of the owner names is only at the machine. Decision 16, which is not built
-either, lets one proof cover most of the third column for the set minutes. The table
-after this one says which.
+decision of the owner names is only at the machine. Decision 16 lets one proof cover
+most of the third column for up to the set minutes. The table after this one says which.
 
 | About | Free | One proof | Only at the machine |
 | --- | --- | --- | --- |
@@ -425,7 +429,7 @@ deploys, destructive work and merges, on confirming the result of a deploy or of
 destructive work, on extending a working session, on bringing a remote browser back and
 on letting stopped agents go on. The other entries are rulings of the orchestrator.
 "Covered" means that a proof for something else in the same browser, given within the
-set minutes, is enough. Nothing uses this list yet.
+set minutes, is enough. The service goes by this list.
 
 | Action | Covered |
 | --- | --- |
