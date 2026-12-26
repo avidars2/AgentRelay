@@ -193,7 +193,7 @@ def gcm(key, nonce, extra, plain):
     return sealed + (check ^ first).to_bytes(16, "big")
 
 
-# --- Noise, revision 34, pattern XK -------------------------------------------
+# --- Noise, revision 34, patterns XK and XKpsk3 -------------------------------------------
 
 seal = lambda key, n, extra, plain: gcm(key, bytes(4) + n.to_bytes(8, "big"), extra, plain)
 
@@ -206,11 +206,17 @@ def hkdf(chaining, material, count):
     return out
 
 
+XK, XK_PSK3 = b"Noise_XK_25519_AESGCM_SHA256", b"Noise_XKpsk3_25519_AESGCM_SHA256"
+
+
 class Handshake:
     """Both ends at once, since the generator has all keys. A `point` replaces the public
-    key that one end sends, to make messages that must be refused."""
+    key that one end sends, to make messages that must be refused. With a shared key it is
+    XKpsk3, without one XK."""
 
-    def __init__(self, prologue, service, name=b"Noise_XK_25519_AESGCM_SHA256"):
+    def __init__(self, prologue, service, shared=None):
+        self.shared = shared
+        name = XK if shared is None else XK_PSK3
         self.h = name.ljust(32, b"\0") if len(name) <= 32 else sha256(name)
         self.ck, self.key, self.n = self.h, None, 0
         self.service = service
@@ -220,9 +226,24 @@ class Handshake:
     def mix(self, data):
         self.h = sha256(self.h + data)
 
-    def agree(self, scalar, point):
-        self.ck, self.key = hkdf(self.ck, x25519(scalar, point), 2)
+    def mix_key(self, material):
+        self.ck, self.key = hkdf(self.ck, material, 2)
         self.n = 0
+
+    def mix_ephemeral(self, point):
+        """Section 9.2: in a handshake with a shared key each `e` also calls MixKey."""
+        self.mix(point)
+        if self.shared is not None:
+            self.mix_key(point)
+
+    def mix_shared(self):
+        """The token psk: MixKeyAndHash of section 5.2."""
+        self.ck, extra, self.key = hkdf(self.ck, self.shared, 3)
+        self.mix(extra)
+        self.n = 0
+
+    def agree(self, scalar, point):
+        self.mix_key(x25519(scalar, point))
 
     def seal(self, plain):
         out = seal(self.key, self.n, self.h, plain)
@@ -232,7 +253,7 @@ class Handshake:
 
     def first(self, ephemeral, payload=b"", point=None):
         self.browser_point = point or public(ephemeral)
-        self.mix(self.browser_point)
+        self.mix_ephemeral(self.browser_point)
         self.agree(self.service, self.browser_point)
         return self.browser_point + self.seal(payload)
 
@@ -240,14 +261,14 @@ class Handshake:
         """Message 1 as a service with another static key takes it. It cannot open it and
         goes on with the bytes as they came. It knows the public key it pretends to have."""
         self.browser_point = message[:32]
-        self.mix(self.browser_point)
+        self.mix_ephemeral(self.browser_point)
         self.agree(service, self.browser_point)
         self.mix(message[32:])
 
     def second(self, ephemeral, payload=b"", point=None):
         self.service_point = point or public(ephemeral)
         self.service_ephemeral = ephemeral
-        self.mix(self.service_point)
+        self.mix_ephemeral(self.service_point)
         self.agree(ephemeral, point or self.browser_point)
         return self.service_point + self.seal(payload)
 
@@ -255,6 +276,8 @@ class Handshake:
         point = point or public(static)
         sealed = self.seal(point)
         self.agree(self.service_ephemeral, point)
+        if self.shared is not None:
+            self.mix_shared()
         return sealed + self.seal(payload)
 
     def split(self):
@@ -311,9 +334,14 @@ def check_published():
               "b16aedf5aa0de657ba637b39"))
         == unhex("522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838"
                  "c5f61e6393ba7a0abcc9f662" "76fc6ece0f4e1768cddf8853bb2d551b"))
-    for vector in json.loads((HERE / "published.json").read_text())["vectors"]:
+    published = [vector for name in ("published.json", "published-enrol.json")
+                 for vector in json.loads((HERE / name).read_text())["vectors"]]
+    must("The published protocol names", [v["protocol_name"].encode() for v in published] == [XK, XK, XK_PSK3])
+    for vector in published:
         payloads = [unhex(m["payload"]) for m in vector["messages"]]
-        both = Handshake(unhex(vector["init_prologue"]), unhex(vector["resp_static"]))
+        shared = vector.get("init_psks", [None])
+        must("One shared key at most, the same at both ends", len(shared) == 1 and shared == vector.get("resp_psks", [None]))
+        both = Handshake(unhex(vector["init_prologue"]), unhex(vector["resp_static"]), shared[0] and unhex(shared[0]))
         made = [both.first(unhex(vector["init_ephemeral"]), payloads[0]),
                 both.second(unhex(vector["resp_ephemeral"]), payloads[1]),
                 both.third(unhex(vector["init_static"]), payloads[2])]
@@ -450,7 +478,7 @@ def handshake_file():
     refuse("Order: the last tag before the list", 3, stranger[:-1] + bytes([stranger[-1] ^ 1]), "H3")
     return {
         "note": NOTE,
-        "pattern": "Noise_XK_25519_AESGCM_SHA256",
+        "pattern": XK.decode(),
         "workspace": WORKSPACE.hex(),
         "prologue": PROLOGUE.hex(),
         "scalars": {"serviceStatic": KEYS["service static"].hex(), "serviceEphemeral": KEYS["service ephemeral"].hex(),
@@ -462,8 +490,113 @@ def handshake_file():
         "handshakeHash": both.h.hex(),
         "transport": {"toService": to_service.hex(), "toBrowser": to_browser.hex()},
         "mustFail": bad,
-        # The place for the vectors of #49.
-        "enrol": {"pattern": "Noise_XKpsk3_25519_AESGCM_SHA256", "label": ENROL.decode(), "issue": 49, "vectors": []},
+        "enrol": enrol_part(messages[0]),
+    }
+
+
+# --- The enrolment, in handshake.json ----------------------------------------------
+
+class WithoutExtra(Handshake):
+    """Forgets that an ephemeral key goes into the keys too."""
+
+    def mix_ephemeral(self, point):
+        self.mix(point)
+
+
+class SharedAsKey(Handshake):
+    """Takes the shared key with MixKey, so nothing of it goes into the hash."""
+
+    def mix_shared(self):
+        self.mix_key(self.shared)
+
+
+class SharedTooEarly(Handshake):
+    """Takes the shared key before `se` and not after it."""
+
+    def third(self, static, payload=b"", point=None):
+        sealed = self.seal(public(static))
+        self.mix_shared()
+        self.agree(self.service_ephemeral, public(static))
+        return sealed + self.seal(payload)
+
+
+def from_secret(secret):
+    """HKDF of RFC 5869 with an empty salt, for one block: the shared key and the knock."""
+    inner = hmac.digest(bytes(32), secret, "sha256")
+    return [hmac.digest(inner, label + b"\x01", "sha256") for label in (b"enrol psk", b"enrol knock")]
+
+
+def enrol_part(channel_first):
+    """channel_first is message 1 of the channel, which an enrolment must refuse."""
+    secret, prologue = made("enrol secret"), ENROL + b"\0" + WORKSPACE
+    shared, knock = from_secret(secret)
+    # The service has one lasting key for both. The browser makes a new one for each enrolment.
+    keys = {"serviceStatic": KEYS["service static"], "serviceEphemeral": made("enrol service ephemeral"),
+            "browserStatic": made("enrol browser static"), "browserEphemeral": made("enrol browser ephemeral")}
+    own = keys["browserEphemeral"]
+    bad = []
+
+    def refuse(name, number, message, check, **more):
+        bad.append({"name": name, "message": number, "bytes": message.hex(), "check": check, **more})
+
+    def until(number, kind=Handshake, with_=shared):
+        """Right up to the message with this number, which `kind` then makes in its own way."""
+        fresh = Handshake(prologue, keys["serviceStatic"], with_)
+        if number > 1:
+            fresh.first(own)
+        if number > 2:
+            fresh.second(keys["serviceEphemeral"])
+        fresh.__class__ = kind
+        return fresh
+
+    both, messages, hashes = until(1), [], []
+    for step, scalar in ((both.first, "browserEphemeral"), (both.second, "serviceEphemeral"), (both.third, "browserStatic")):
+        messages.append(step(keys[scalar]))
+        hashes.append(both.h)
+    to_service, to_browser = both.split()
+
+    for number, message in enumerate(messages, 1):
+        refuse(f"Message {number}, one byte short", number, message[:-1], "H1")
+        refuse(f"Message {number}, one byte long", number, message + b"\0", "H1")
+        refuse(f"Message {number}, last byte changed", number, message[:-1] + bytes([message[-1] ^ 1]), "H3")
+        refuse(f"Message {number}, first byte changed", number, bytes([message[0] ^ 1]) + message[1:], "H3")
+    zero = bytes(32)
+    refuse("The browser's ephemeral key is 0. The tag fits a shared secret of zeros", 1, until(1).first(own, point=zero), "H2")
+    refuse("The service's ephemeral key is 0", 2, until(2).second(keys["serviceEphemeral"], point=zero), "H2")
+    refuse("The browser's static key is 0", 3, until(3).third(keys["browserStatic"], point=zero), "H2")
+    for name, other in (("another version", b"AgentRelay enrol 2\0" + WORKSPACE), ("the label of a channel", PROLOGUE),
+                        ("another workspace", ENROL + b"\0" + workspace_id(made("another room")))):
+        refuse(f"Made with {name} in the prologue", 1, Handshake(other, keys["serviceStatic"], shared).first(own), "H3",
+               madeWith={"prologue": other.hex()})
+    refuse("Message 1 of a channel", 1, channel_first, "H3")
+    refuse("Made with the pattern of a channel", 1, Handshake(prologue, keys["serviceStatic"]).first(own), "H3")
+    refuse("Message 1 without the ephemeral key in the keys", 1, until(1, WithoutExtra).first(own), "H3")
+    false = Handshake(prologue, keys["serviceStatic"], shared)
+    false.taken(messages[0], made("false service"))
+    refuse("A service that has another static key", 2, false.second(keys["serviceEphemeral"]), "H3",
+           madeWith={"serviceStatic": made("false service").hex()})
+    refuse("Message 2 without the ephemeral key in the keys", 2, until(2, WithoutExtra).second(keys["serviceEphemeral"]), "H3")
+    refuse("Message 3 of an old connection. This one has a fresh ephemeral key of the service", 3, messages[2], "H3",
+           serviceEphemeral=made("second enrol service ephemeral").hex())
+    other = from_secret(made("another enrol secret"))[0]
+    refuse("A browser with the secret of another link", 3, until(3, with_=other).third(keys["browserStatic"]), "H3",
+           madeWith={"psk": other.hex()})
+    refuse("The shared key is not in the hash", 3, until(3, SharedAsKey).third(keys["browserStatic"]), "H3")
+    refuse("The shared key comes before the last agreement", 3, until(3, SharedTooEarly).third(keys["browserStatic"]), "H3")
+    listed = until(3).third(KEYS["browser static"])
+    refuse("A browser whose key is in the list already. The message opens", 3, listed, "H4")
+    refuse("Order: the last tag before the list", 3, listed[:-1] + bytes([listed[-1] ^ 1]), "H3")
+    return {
+        "pattern": XK_PSK3.decode(), "label": ENROL.decode(),
+        "secret": secret.hex(), "psk": shared.hex(), "knock": knock.hex(), "knockDigest": sha256(knock).hex(),
+        "prologue": prologue.hex(),
+        "scalars": {name: key.hex() for name, key in keys.items()},
+        "points": {name: public(key).hex() for name, key in keys.items()},
+        "messages": [{"number": i + 1, "from": "service" if i == 1 else "browser", "bytes": m.hex(), "hashAfter": h.hex()}
+                     for i, (m, h) in enumerate(zip(messages, hashes))],
+        "handshakeHash": both.h.hex(),
+        "transport": {"toService": to_service.hex(), "toBrowser": to_browser.hex()},
+        "mustFail": bad,
     }
 
 
