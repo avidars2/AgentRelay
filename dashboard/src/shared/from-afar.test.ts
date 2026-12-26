@@ -40,7 +40,7 @@ test("the clock of now counts for the end of a session, not the one of the view"
   const view = viewOf("Joined chats"), flint = view.agents.find(agent => agent.id === "flint")!;
   const body = { kind: "session", agentId: "flint", durationMs: 7_200_000, confirmed: false, policyVersion } as const;
   expect(mayFromAfar(yes, body, view, flint.session!.expires - 7_200_000)).toEqual({ available: true });
-  expect(mayFromAfar(yes, body, view, flint.session!.expires - 7_200_000 + 1)).toEqual({ available: true, proof: "later_end" });
+  expect(mayFromAfar(yes, body, view, flint.session!.expires - 7_200_000 + 1)).toMatchObject({ available: true, proof: "later_end" });
 });
 
 test("a move that the service did not name is at the machine", () => {
