@@ -640,6 +640,24 @@ test("the time ends when the door refuses the proven action itself, and stays wh
   ok(await denied.cover(only, unpause, kept));
 });
 
+test("a proven action that the door refuses late ends only its own time, not a newer one of another page", async t => {
+  for (const code of [401, 403]) {
+    let refuse: (() => void) | null = null;
+    const kit = await windowKit(t, { doorHas: door => ({ ...door, submit(...asked) {
+      if (refuse) return door.submit(...asked);
+      return new Promise(done => { refuse = () => done({ status: code, body: { error: "x" } }); });
+    } }) }), page = kit.at(1), other = kit.at(1);
+    const old = await kit.opened(page), value = await kit.opened(other);
+    assert.ok(old && value && old !== value);
+    refuse!();
+    await settle();
+    assert.equal(page.last("outcome")!.status, code);
+    assert.ok(other.last("account")!.window, String(code));
+    ok(await kit.cover(other, unpause, value), String(code));
+    assert.deepEqual(await kit.cover(page, unpause, old), refusal(needsProof));
+  }
+});
+
 test("what is shown is never more than the steady clock leaves", async t => {
   const kit = await windowKit(t), page = kit.at(1), value = await kit.opened(page);
   kit.pass(minute);
