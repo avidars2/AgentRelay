@@ -3,6 +3,7 @@
 import type { ApprovedFolder, Capability, FolderUsers, IntentBody, WorkspaceView } from "../contracts";
 import { askLimits, transferRefusals } from "../shared/transfer";
 import { recordAuthority } from "./people";
+import { limitReached, noYes } from "../shared/transfer-limit";
 import { clearLines } from "./transfers";
 import { need, type State } from "./types";
 
@@ -120,6 +121,7 @@ export function allowTransfer(state: State, { questionId, questionVersion, add: 
   need(found.state === "asked", "unknown_target", "This question is not waiting any more.");
   need(found.version === questionVersion, "stale", "This question changed after you opened it. Look at it and decide again.");
   need(!state.view.frozen, "frozen", "Everything is frozen. Resume before you allow a transfer.");
+  need(!limitReached(state.view.transferLimit), "capacity", noYes);
   need(folder === null || found.add?.path === folder, "stale", "This path leads to another place than the one that you saw. Look at it again.");
   // As in the service: an entry that is there already with its check on is enough.
   const users: FolderUsers = { kind: "named", roles: [found.role], agents: [] };

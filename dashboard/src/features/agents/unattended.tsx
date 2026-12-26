@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field } from "../../components/ui";
 import { clockOn, left } from "../../shared/format";
+import { transfers } from "../../shared/transfer-limit";
 import { useWorkspace } from "../../shared/workspace";
 import { count } from "./model";
 import { Outdated, TooHigh } from "./parts";
@@ -39,6 +40,7 @@ export function Unattended() {
         <ul className="agent-plain">
           <li>Each message can cost a turn of your subscription.</li>
           <li>It counts as if you take part now: agents that a limit had stopped go on, and all counts start at 0.</li>
+          {seen.transferLimit && <li>The limit of {transfers(seen.transferLimit.limit)} in a row holds all the same.</li>}
           <li>You can end it at any time, and “Freeze all” ends it too. Then each chain counts from 0 again.</li>
           <li>It holds on this computer only. Another computer still stops a chain with its chats at its own limit, unless you do the
             same there.</li>

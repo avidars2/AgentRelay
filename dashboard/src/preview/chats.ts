@@ -151,6 +151,7 @@ function changed(state: State, action: string, summary: string) {
 export function letGoOn(state: State) {
   for (const count of ["depths", "handed", "written", "answered"] as const) state[count] = {};
   if (state.view.chains) state.view.chains.ended = [];
+  if (state.view.transferLimit) Object.assign(state.view.transferLimit, { count: 0, stopped: [] });
 }
 
 const mayWrite = (view: WorkspaceView, from: Agent, to: Agent) => from.tier !== "A" && !(from.keptHere && to.kind === "remote") && !(to.keptHere && from.kind === "remote") &&

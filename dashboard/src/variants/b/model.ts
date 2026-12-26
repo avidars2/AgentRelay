@@ -115,7 +115,8 @@ export function describeNeed(view: WorkspaceView, alert: Alert): Need {
   if (question) return { title: alert.title, text: alert.detail, person: question.from, open: "Look at it" };
   const machine = alert.kind === "identity" ? view.machines.find(item => item.id === selection.machine) : undefined;
   return { title: machine ? identityText(machine) : named[alert.kind]?.(alert.title) ?? alert.title, text: alert.detail, person: task?.owner ?? selection.agent ?? null,
-    open: (section === "Tasks" ? kindText[alert.kind] : undefined) ?? sectionText[section] ?? `Open ${section}` };
+    // An alert about no single agent leads to all of them.
+    open: section === "Agents" && !selection.agent ? "Open Agents" : (section === "Tasks" ? kindText[alert.kind] : undefined) ?? sectionText[section] ?? `Open ${section}` };
 }
 
 const checkText: Record<TaskView["check"], string> = {

@@ -56,6 +56,8 @@ export function OwnRestarts() {
           chats are not woken any more when the wake-ups of an hour are used up. A message that you write on this page lifts both every
           time. One that you write on another computer of yours does so only this often. A message that does both counts once. Above
           that it still arrives, but it restarts no chain, and at a limit on wake-ups it waits.</p>
+        {seen.transferLimit && <p>A message that you write on this page also starts the count of transfers again. One from another computer of yours does so only
+          when the limit here had stopped a transfer, and that counts in this number too.</p>}
         <label className="check"><input type="checkbox" checked={always} onChange={event => setAlways(event.target.checked)} />
           No limit</label>
         {always ? <p className="callout" data-tone="warn">Without a limit, whoever takes over your other computer can keep the agents

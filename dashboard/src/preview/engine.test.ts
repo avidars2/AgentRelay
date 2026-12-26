@@ -47,17 +47,10 @@ const wake = (state: State, agentId: string, enabled: boolean, perHour: number):
 const say = (to: string, more = {}): IntentBody =>
   ({ kind: "message", to: { kind: "agent", id: to }, text: "Please check.", taskId: null, replyTo: null, ackRequested: true, ...more });
 
-// What the preview does not do. Each is refused with the reason that the page shows.
-const absent = { transfer_limit: { limit: 100 } };
 // received.test.ts has the examples for these.
 const receiving = ["receive_from", "received_look", "received_choose", "received_check", "received_reserve", "received_name", "received_delete", "folder_check"] as const;
-test.each(Object.entries(absent))("%s is refused with its reason", (kind, body) => {
-  const state = seed("Your own computers"), sent = { kind, ...body, ...rules(state) } as IntentBody;
-  refused(state, sent, "unavailable");
-  expect(state.view.capabilities[sent.kind]).toEqual({ available: false, reason: "Receiving files is not connected to this workspace service." });
-});
 // One allowed and one refused example for each other kind of action.
-const cases: Record<Exclude<IntentKind, keyof typeof absent | typeof receiving[number]>, { from: Scenario; allow: Make; deny: Make; code: DenialCode }> = {
+const cases: Record<Exclude<IntentKind, typeof receiving[number]>, { from: Scenario; allow: Make; deny: Make; code: DenialCode }> = {
   freeze: { from: "Normal day", allow: s => freeze(s, true), deny: () => ({ kind: "freeze", enabled: false, policyVersion: 1 }), code: "stale" },
   decide: { from: "Approvals pending", allow: s => decision(s, "demo-1", true),
     deny: s => ({ ...decision(s, "demo-1", true), policyVersion: 1 } as IntentBody), code: "stale" },
@@ -136,6 +129,8 @@ const cases: Record<Exclude<IntentKind, keyof typeof absent | typeof receiving[n
     deny: () => ({ kind: "folder_remove", folderId: "folder-none" }), code: "unknown_target" },
   transfer_allow: { from: "Your own computers", allow: s => ({ kind: "transfer_allow", questionId: "question-river", questionVersion: 1, add: "/work/game-art", ...rules(s) }),
     deny: s => ({ kind: "transfer_allow", questionId: "question-river", questionVersion: 1, add: "/work", ...rules(s) }), code: "stale" },
+  transfer_limit: { from: "Your own computers", allow: s => ({ kind: "transfer_limit", limit: 200, ...rules(s) }),
+    deny: s => ({ kind: "transfer_limit", limit: 1_001, ...rules(s) }), code: "invalid" },
   transfer_refuse: { from: "Your own computers", allow: () => ({ kind: "transfer_refuse", questionId: "question-river", silence: true }),
     deny: () => ({ kind: "transfer_refuse", questionId: "question-none", silence: false }), code: "unknown_target" },
   transfer_cancel: { from: "Files on the way", allow: () => ({ kind: "transfer_cancel", machine: "studio", transferId: "way-maps" }),
@@ -146,8 +141,8 @@ const cases: Record<Exclude<IntentKind, keyof typeof absent | typeof receiving[n
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };
 
-test("each kind of action is in exactly one of the three lists", () => {
-  expect([...Object.keys(cases), ...Object.keys(absent), ...receiving].sort()).toEqual([...intentKinds].sort());
+test("each kind of action is in exactly one of the two lists", () => {
+  expect([...Object.keys(cases), ...receiving].sort()).toEqual([...intentKinds].sort());
 });
 
 test.each(Object.keys(cases) as (keyof typeof cases)[])("%s is applied once when allowed and changes nothing when refused", kind => {
