@@ -6,7 +6,10 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { createDeviceProvider } from "../src/dashboard/devices/index.js";
 import { loopback, memoryCredentials } from "./ar4-devices-kit.js";
+import { journalWith } from "./store-journal.js";
 
+// What is killed here has the journal of the product.
+journalWith(() => {});
 const [path, name] = process.argv.slice(2);
 if (!path || !name) throw Error("Database path and machine name required");
 const lines = createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]();
