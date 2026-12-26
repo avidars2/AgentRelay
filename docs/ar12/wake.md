@@ -548,7 +548,7 @@ state and again when he ran the [gate](../BUILD-LOG.md#2026-12-25--ar12-accepted
 6. A message during a turn of several minutes in Claude Code, and two messages during one. Note whether
    `$.prompt.submit` resolves when its turn starts or when it ends.
 7. A connector process of Claude Code that is stopped. Its calls go to the background, and the mod pauses.
-8. Windows: `--codex` with the `.exe`, without a shell, and a program that was found.
+8. Windows: a wake-up with a program that the service found by itself, such as the one of the extension. One named with `--codex` woke a chat there.
 9. **A program that the service found by itself, with a real Codex chat:** one in a terminal and one in the panel, of
    different versions. Both should be woken, each by the program that its details name. Also whether a program of another
    version than the chat wakes it at all.
