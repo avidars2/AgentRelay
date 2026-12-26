@@ -72,6 +72,8 @@ its tier. All other raising of authority stays at the machine.
 - **Turned down.** The brief names no alternative.
 
 [What this says about each action](#the-remote-role-for-each-action) is below.
+The [record on what a remote browser may do](0004-remote-browser-moves.md) sets this
+role out action by action and changes it in the places that it names at its start.
 
 ### 4. Enrol once, prove again every 30 days
 
