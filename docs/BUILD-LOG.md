@@ -3080,10 +3080,12 @@ taken out.
 
 Not run: the page on a joined route, a phone, a passkey, the real credential store, Windows and the full browser run.
 
-**With step 5b merged in.** The place for adding a browser is there only while access is open and connected. Where it is
-not, the page says why. "Let back in" says that a browser can be added once there is a connection, and over a fault that
-none can be added. Three older expectations changed: the preview has 32 situations, and right after a return the page says
-that the service is connecting. Checks: both typechecks, 2,449 of 2,449 root tests, 1,576 of 1,576 unit tests of the
-dashboard and 130 of 130 browser checks of the small run. Six planted faults in a copy were each caught.
+**With step 5b merged in.** The place for adding a browser is there only while access is open and connected. Where it
+is not, the page says why. "Let back in" says that a browser can be added once there is a connection, and over a fault
+that none can be added. Its dialog says over a fault, as "Turn on" does, that nobody gets in before a new start. Three
+older expectations changed: the preview has 32 situations, and right after a return the page says that the service is
+connecting. Checks: both typechecks, 2,449 of 2,449 root tests, 1,577 of 1,577 unit tests of the dashboard and 130 of
+130 browser checks of the small run. The root tests ran before the last change, which is only in the page. Eight
+planted faults in a copy were each caught.
 
 Next permitted step: the merge of step 5c, then step 5d.

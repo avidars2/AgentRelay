@@ -46,6 +46,8 @@ export const linkText: Record<RemoteLink, string> = {
   bad_address: otherAddress,
   broken: "The connection has stopped because of a fault. It comes back only when you start AgentRelay again."
 };
+// In each dialog that opens access.
+export const openOverFault = `${linkText.broken} You can turn access on now, but no remote browser gets in before that.`;
 // A newer service may give a value that this page has no words for.
 export const knowsLink = ({ link }: Pick<Known, "link">) => Object.hasOwn(linkText, link);
 export const relayText = (now: Known) => !knowsLink(now) ? unclear

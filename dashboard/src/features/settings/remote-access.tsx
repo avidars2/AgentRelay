@@ -9,7 +9,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { AddressDialog, PasswordDialog, RemoteDialog, StartOverDialog, unfinished, type Remote } from "./remote-forms";
 import { Browsers, Events, RevokeAll } from "./remote-browsers";
 import { LetBackIn, useMarks } from "./remote-return";
-import { knowsLink, linkText, notHere, relayText, saidOf, stateText, trust, weaker, type Said } from "./remote-words";
+import { knowsLink, notHere, openOverFault, relayText, saidOf, stateText, trust, weaker, type Said } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 
@@ -63,7 +63,7 @@ function Managed({ remote: store, now }: { remote: Remote; now: Known }) {
       {!now.addresses && !now.damaged && <AddressDialog remote={remote} now={now} gate={stored} trigger="Set up" />}
       {now.addresses && now.mode === "off" && <RemoteDialog trigger="Turn on" title="Turn on remote access" confirm="Turn on" gate={ready}
         send={async () => saidOf("on", await remote.ask({ do: "on" }))}>
-        {now.link === "broken" ? <p>{linkText.broken} You can turn access on now, but no remote browser gets in before that.</p> : <>
+        {now.link === "broken" ? <p>{openOverFault}</p> : <>
           {here.length > 0 && <p>The remote browsers that you added can get in from then on.</p>}
           <p>The service connects to the relay at <code>{now.addresses.relayAddress}</code></p></>}
         <p>{trust[now.addresses.way]}</p></RemoteDialog>}

@@ -6,7 +6,7 @@ import type { Capability } from "../../contracts";
 import type { ManagedBrowser } from "../../live/contracts/remote";
 import { hasNoLink, type Known, type Told } from "../../shared/remote-access";
 import { RemoteDialog, type Remote } from "./remote-forms";
-import { noAdding, saidOf, synchronised, when, type Said } from "./remote-words";
+import { noAdding, openOverFault, saidOf, synchronised, when, type Said } from "./remote-words";
 
 const no = (reason: string) => ({ available: false as const, reason });
 type Row = Readonly<ManagedBrowser>;
@@ -78,7 +78,7 @@ export function LetBackIn({ remote, now, gate, heard: { marks, hear, hearCheck }
     setShown({ epoch: now.epoch, again: true });
     setTicked([]);
   }
-  const rows = now.browsers.filter(row => row.state === "suspended");
+  const rows = now.browsers.filter(row => row.state === "suspended"), isBroken = now.link === "broken";
   const { checked, check } = useCheck(remote, hearCheck);
   const flaws = new Map(rows.map(row => [row.id, flawOf(now, row, markOf(row, marks)) ?? (isSet(checked) && checked.has(row.id) ? null : notChecked)]));
   const chosen = rows.filter(row => ticked !== "nobody" && ticked.includes(signOf(row)) && flaws.get(row.id) === null);
@@ -91,6 +91,7 @@ export function LetBackIn({ remote, now, gate, heard: { marks, hear, hearCheck }
       hear(told);
       return saidOf("let_back_in", told, now);
     }}>
+    {isBroken && rows.length > 0 && <p>{openOverFault}</p>}
     <p>First remove what you do not know. Then choose who gets back in. The others stay suspended.</p>
     {shown.again && <p role="status" className="callout" data-tone="warn">Access was ended once more since you opened this. Nothing is chosen any more.</p>}
     {rows.length > 0 && <NotChecked checked={checked} />}
@@ -101,7 +102,7 @@ export function LetBackIn({ remote, now, gate, heard: { marks, hear, hearCheck }
           onChange={() => setTicked(old => old === "nobody" ? [sign] : isOn ? old.filter(item => item !== sign) : [...old, sign])} />
         <span><bdi>{row.name}</bdi><Sealed row={row} />{flaw && <small>{flaw}</small>}</span></label>;
     })}</fieldset> : <><p>No browser is suspended, so there is nobody to let back in. That is so after other addresses, because every browser was removed.
-      You can turn access on now and add them again.</p>
+      {isBroken ? openOverFault : "You can turn access on now and add them again once there is a connection."}</p>
       <p>It is also so after a “Start over” that was not finished. Then this does nothing and says so, and you start over again.</p></>}
     <div className="settings-choices"><label className="check"><input type="checkbox" checked={ticked === "nobody"} onChange={() => setTicked(ticked === "nobody" ? [] : "nobody")} />
       <span>Nobody yet<small>Access opens, and nobody gets in. {rows.length > 0 && "All of these stay suspended. "}{hasNoLink(now) ? noAdding

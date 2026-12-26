@@ -129,6 +129,22 @@ test("the return says that a browser can be added only once there is a connectio
   }
 });
 
+test("the return says over a fault that nobody gets in before a restart, and what turning on does otherwise", async () => {
+  const fault = "The connection has stopped because of a fault. It comes back only when you start AgentRelay again. You can turn access on now, but no remote browser gets in before that.";
+  const again = "You can turn access on now and add them again once there is a connection.";
+  let more: Partial<RemoteAccess> = {};
+  const { user } = await show("Revoked", over(() => more));
+  for (const name of ["Revoked", "Revoked, and no browser is left"]) for (const link of links) {
+    more = { link };
+    await situation(name);
+    await user.click(button("Let back in"));
+    const count = (text: string) => dialog().textContent!.split(text).length - 1;
+    expect([count(fault), count(again), count("turn access on now")], `${name} ${link}`)
+      .toEqual(link === "broken" ? [1, 0, 1] : name === "Revoked" ? [0, 0, 0] : [0, 1, 1]);
+    await user.click(button("Keep as is", dialog()));
+  }
+});
+
 test("a new name is sent as it was typed without the spaces around it, and a refused one says why", async () => {
   const { user, sent } = await show();
   await user.click(button("Rename Pocket phone"));
