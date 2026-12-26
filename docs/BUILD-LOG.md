@@ -1271,6 +1271,10 @@ side come first. [How it works](ar7/transfer.md) is on the page of the first par
   transfer that is being completed gets its name whatever the sender says, so the record and the disk agree. An offer can be stopped, and
   nothing of it stays on the other computer. A secret check that is switched on ends a transfer that went without it. The receiver asks its
   rules once more before the name. A chat is looked up only on its own side. The word for an end says whether the transfer failed.
+- **Joined with the limit and the received folder.** The first run counts, and one that ran before goes on at a full limit, also after a new yes. One
+  that the limit keeps back says so on the page. Giving a name and deleting go through this part, so deleting ends the transfer on both computers.
+- **Found in tests under load.** A word that a transfer is over got lost while a link came up, in 3 of 72 runs. An unanswered one goes again every five
+  minutes now. A computer that takes a transfer and then says each time that it is stopped gets the same file at most three times on one link.
 - **Next.** The rules of the receiving side. Then the program can connect this, and the first real transfer can be tried.
 
 ## 2026-12-26 · AR7, fifth piece, part b: receiving, the received folder and the limit

@@ -48,7 +48,7 @@ which the writing stops or an answer changes. A test found it to about 30 MB. Th
 
 **Two answers that are no state of the folder.** `limit`: that computer takes no new transfer until its operator acts. It ends a
 new transfer, and never one that goes on. `held`: that computer is stopped for now. It ends nothing, and the
-sender tries again later. This part has only the places for both. The rules behind them come later.
+sender tries again later. The rule behind `held` comes later. For `limit` see [the limit](#the-limit-of-transfers-in-a-row).
 
 **What the sender claims.** The offer says whether the operator there was asked about exactly this transfer. The receiver can
 refuse on it, which stops an honest mistake. Nothing proves it. The names of what was left out are checked like
@@ -121,6 +121,17 @@ before it gives the final name. When everything went, only a freeze still counts
   same files, and it stays one transfer with one count. If the files changed, the yes comes to nothing. A no ends it. So does a chat
   that may not ask any more. When the operator had said yes before, nothing is asked again.
 
+## The limit of transfers in a row
+
+Each computer counts a transfer once, when it runs there for the first time. [How the limit works](receiving.md#the-limit) is on its own page.
+
+- **It ran before.** Then the limit never stops it, not after a break and not after a tier fell to A. His yes to such a question works also while
+  the limit is reached, because this transfer was counted already. A yes to one that never ran is refused then.
+- **It never ran.** Another transfer can take the last place between the yes and the start. Then nothing goes out. The page says that the limit is reached and
+  whom it stopped, and the transfer starts once the chats may go on. If that takes ten minutes, it ends like every yes that nothing started on.
+- **The other computer reached its limit.** A new offer ends. If it had taken the transfer and could not begin, the transfer waits. The
+  sender asks again at least every five minutes and hears `limit` before a piece goes. The page of the sender names that computer.
+
 ## Breaks
 
 Every break leaves the complete files on the other computer, and the next try begins with the first file that was not
@@ -128,7 +139,8 @@ complete. A file of 50 GB begins again from its start. Going on inside a file co
 
 - The first new try comes after about ten seconds, and the time between two grows to five minutes. After three in a row without
   one new complete file, only a new link begins another. A large file that breaks off again and again is such a case. Tries that end
-  because the other computer is stopped or away do not count, and asking how a transfer ended goes on every five minutes.
+  because the other computer is away, or says that it is stopped before anything goes, do not count. If it takes the transfer first and
+  then says that it is stopped, that is a try. So it cannot have the same file read every five minutes without an end. Asking how a transfer ended goes on every five minutes.
 - Less than 64 MB in five minutes pauses a transfer and puts it behind the others that wait.
 - After seven days without a byte it ends on each computer by itself. A yes on which nothing went out ends after ten minutes.
 - The store never says that something runs without work. After a crash every transfer without work is paused. When all files had gone,
@@ -144,8 +156,13 @@ The operator can end a transfer on either computer. It ends in the same database
 the unfinished part is deleted. One that waits for his answer is refused under Approvals instead. When the receiving computer ends that one,
 the question goes too. When everything went, it cannot be cancelled any more, on neither computer.
 
+If the received folder cannot give such a transfer its name, the operator of that computer can ask for the name again or delete the transfer. Both are offered
+only after the sender said that everything went, and not while the name is being given. The name asks the rules once more. Deleting ends the
+transfer on both computers. If the disk shows that it has its name already, nothing is deleted.
+
 The other computer hears of each end that it cannot know. The word goes over the link that is there anyway and holds the number and whether the transfer failed. If that computer is away, the word waits
-for at most seven days, with at most 50 for each computer, and goes once at each new link until it is answered. The receiver of the word ends only a transfer
+for at most seven days, with at most 50 for each computer. It goes at each new link. A word can be lost while a link comes up, so one that is not answered goes
+again every five minutes, twelve times on one link. The receiver of the word ends only a transfer
 of its own with exactly that computer. It gives the same answer for a number that it does not know. So the word opens no new
 way in, and the answer tells nothing. The other computer shows the transfer as "failed" or "cancelled", without a reason. One that
 waits for an answer there can only become "cancelled".
@@ -184,7 +201,7 @@ begin at the last try that brought a byte.
 ## What is not built or tried
 
 - The program does not connect this yet. No chat can send a file with it, and the action to cancel is refused there.
-- The rules for the two chats, the limit and the freeze on the receiving side. This part has a place for them, and the tests fill it.
+- The rules for the two chats and the freeze on the receiving side. This part has a place for them, and the tests fill it.
 - Packing, and going on inside a file.
 - The number that the system gives a drive can change at a restart of the computer. A transfer that is paused over one can then end as "changed".
 - The least speed counts all of one transfer, so it also pauses one that waits long for its own disk.

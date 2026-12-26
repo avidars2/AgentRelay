@@ -16,6 +16,8 @@ export const wireEnds = {
   limit: "The other computer reached its limit of transfers in a row. Its operator has to act before more can come.",
   // No end: the transfer is tried again later.
   held: "The other computer is stopped for now. The transfer is tried again when it goes on.",
+  // No end either: the limit of this computer keeps it from its first start.
+  limit_here: "This computer reached its limit of transfers in a row. The transfer starts when the operator lets the agents go on.",
   known: "The other computer had a transfer with this number before.",
   list: "The other computer did not take the list of files.",
   lost: "The two computers were not connected for seven days."

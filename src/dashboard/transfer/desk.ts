@@ -214,6 +214,14 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   let news = false;
   const stopped = (from: string, to: Reader, kind: TransferKind, at: number) => { news = limit.stop({ at, where: "here", machine: to.machine, from, to: to.session, kind }) || news; };
 
+  // Whether the limit keeps a transfer from its first run. One that was counted goes on, also after a new yes.
+  const limited = (key: TransferKey) => record.wasCounted(key) !== true && limit.isFull();
+  // The same list for a transfer that has its line already. there: the other computer reached its limit.
+  function stoppedNow(key: TransferKey, where: "here" | "there", at: number) {
+    const line = record.one(key);
+    if (line) limit.stop({ at, where, machine: line.from.machine === machine() ? line.to.machine : line.from.machine, from: line.from.chat, to: line.to.chat, kind: line.kind });
+  }
+
   // Whether a request still stands under the rules of now. Null: it does. It needs no disk.
   function barred(row: StoredRequest): TransferNotice | null {
     const chat = people.chat(row.session), to = people.reader(row.to.session);
@@ -309,7 +317,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     review();
     const row = requests.get(id);
     if (!row || !isStarting(row)) return row?.state === "open" ? "waiting" : "over";
-    const free = () => ![row.session, row.to.session].some(session => people.held(session)) && !limit.isFull() && port.ready(row.to);
+    const free = () => ![row.session, row.to.session].some(session => people.held(session)) && !limited({ machine: machine(), id }) && port.ready(row.to);
     if (!free()) return "waiting";
     const chat = people.chat(row.session)!, paths = row.places.map(place => place.real);
     const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {},
@@ -567,8 +575,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (row.version !== version) return deny("stale", "This question changed after you opened it. Look at it and decide again.");
       const chat = people.chat(row.session)!, held = [row.session, row.to.session].map(session => people.held(session)).find(Boolean);
       if (held) return held === "frozen" ? deny("frozen", "Everything is frozen. Resume before you allow a transfer.") : deny("held", "One of these agents is paused, has used up its usage or is on a machine that is not trusted now.");
-      // It would run out unused.
-      if (limit.isFull()) return deny("capacity", "The limit of transfers in a row is reached. Let them go on first.");
+      // It would run out unused. One that ran before goes on, so the limit says nothing about it.
+      if (limited({ machine: machine(), id })) return deny("capacity", "The limit of transfers in a row is reached. Let them go on first.");
       if (add !== null) {
         if (row.add?.path !== add) return elsewhere;
         if (chat.role !== row.role) return deny("stale", "The role of this chat changed after it asked. Allow only this transfer, or add the folder in the list.");
@@ -618,7 +626,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   function run(key: TransferKey, now: number): "running" | "limit" | "unknown" {
     const before = record.wasCounted(key);
     if (before === null || !record.mayMove(key, "running")) return "unknown";
-    if (!before && limit.isFull()) return "limit";
+    if (limited(key)) return stoppedNow(key, "here", now), "limit";
     if (!record.move(key, "running", now)) return "unknown";
     if (!before) limit.count();
     return "running";
@@ -630,8 +638,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
     // For running.ts and nothing else: the lines of transfers that go on, and the rules at each piece.
     ways: {
-      move: record.move, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone,
-      run,
+      move: record.move, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone, run, limited, stopped: stoppedNow,
       // Whether a transfer that was started may still go, by the rules of now. It reads no disk. ask: it went without a
       // question, and the operator lowered a tier to A since. A yes names exactly this transfer, so nothing is asked then.
       leaves(id: string): "over" | "refused" | "rules" | "held" | "ask" | null {

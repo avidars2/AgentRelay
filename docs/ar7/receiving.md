@@ -46,7 +46,8 @@ The received folder and an approved folder never lie in each other. Whichever co
 
 A transfer that came whole and got no final name can get it later or be deleted. While one is there, no other
 folder can be chosen. To give the name, its files are compared with the list in the record. Once that list is gone, the
-transfer can only be deleted.
+transfer can only be deleted. Once the program receives files, both go through [the part that sends](transfer.md#ending-one-and-the-word-that-it-is-over),
+so the record says the same as the disk. Until the sender has said its last word, neither is offered.
 
 Some of this changes the disk, and that cannot be undone. So the rules are checked before it, and the
 database step after it only writes down what was done.
@@ -58,9 +59,9 @@ computer, for sent and received transfers together. The other computer counts fo
 
 - A transfer counts once, when it runs for the first time. This is one database step with its line in
   the record, so two at once cannot both take the last place.
-- Refused and stopped ones do not count, and going on after a break counts nothing.
+- Refused and stopped ones do not count, and going on after a break or after a new yes counts nothing.
 - When the limit is reached, a wish of a chat is refused before anything looks at the disk. A question that waits
-  stays, and a yes is refused, because it would run out unused. A wish that needed no question and has not started ends.
+  stays, and a yes is refused, because it would run out unused. Only a transfer that ran before and asks again gets its yes. A wish that needed no question and has not started ends.
 - The page says who was stopped, for whom, and with what kind of transfer. It knows no name or size, because nobody looked.
 
 What the operator does for chains of messages starts this count again too: a message to an agent

@@ -410,6 +410,7 @@ test("a freeze or a pause holds it at the next piece, and it goes on afterwards"
     stop(false);
     for (let n = 0; a.stored(id)!.state !== "arrived" && n < 50; n++) { for (const one of [a, b]) { one.pass(5 * minute); one.review(); } await new Promise(soon => setTimeout(soon, 50)); }
     await done(b, id);
+    await done(a, id);
     over(a, b, id, "arrived");
   }
 });
@@ -590,7 +591,11 @@ test("at most fifty of these words wait for one computer, for seven days, and ea
   assert.deepEqual(store.toTell(b.id).map(({ id }) => id), ids.slice(30));
   await b.begin();
   const heard: string[] = [], off = b.devices.onMessage((_, body) => { if ((body as { op: string }).op === "files_over") heard.push((body as { id: string }).id); });
+  // A word on a link that is just being replaced is lost and goes again later. Here each one is counted, so they wait for the link that stays.
+  a.control.counts = false;
   await relinked(a, b);
+  a.control.counts = true;
+  a.review();
   await until(() => a.toTell().length === 0, "the answers");
   for (let n = 0; n < 3; n++) a.review();
   await new Promise(soon => setTimeout(soon, 100));
@@ -837,4 +842,242 @@ test("another key of the other computer ends it, and a new yes is for exactly th
   const { id: next } = await other.ask();
   await done(a, next);
   assert.deepEqual([a.stored(next)!.state, a.stored(next)!.reason], ["cancelled", "over"]);
+});
+
+// The limit of this computer, and what waits for a name -------------------------------------------------------
+
+test("a transfer that ran before the limit was reached goes on, after a break and after a new yes, and counts nothing", long, async t => {
+  for (const how of ["break", "tier"] as const) {
+    const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
+    at(a, 1, () => id, () => { for (const one of [a, b]) one.fill(); if (how === "tier") a.control.tier = "A"; else cut(a); });
+    let id = "";
+    id = (await ask()).id;
+    if (how === "break") await goOn(a, b, id);
+    else {
+      await stands(a, id, "asked");
+      assert.equal(a.limit.isFull(), true);
+      assert.equal(await a.allow(id), "started");
+    }
+    await done(a, id);
+    await done(b, id);
+    over(a, b, id, "arrived");
+    for (const one of [a, b]) assert.deepEqual([one.limit.view().count, one.limit.view().stopped], [1, []]);
+    assert.deepEqual(a.read.toSorted(), ["f0", "f1", "f2"]);
+  }
+});
+
+test("the limit of the sending computer keeps a new transfer back: nothing goes, the page says why, and it starts once he lets the chats go on", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2), { make } = a.running.port;
+  // Another one took the last place after this one was let go.
+  a.running.port.make = transfer => { make(transfer); a.limit.set(1); a.limit.count(); };
+  const { id } = await ask();
+  await waits(a, id, () => a.one().reason === "limit_here", "the reason");
+  for (let n = 0; n < 5; n++) { a.pass(minute); a.review(); }
+  assert.deepEqual([a.one().state, a.stored(id)!.opened, a.line(id).counted, a.read, b.view(), a.limit.view().count], ["offered", 0, null, [], [], 1]);
+  assert.deepEqual(a.limit.view().stopped.map(({ at: _, ...one }) => one), [{ where: "here", machine: b.id, from: a.sable, to: a.peer.chat, kind: "folder" }]);
+  a.limit.reset();
+  a.review();
+  await done(a, id);
+  await done(b, id);
+  over(a, b, id, "arrived");
+  assert.deepEqual([a, b].map(one => one.limit.view().count), [1, 1]);
+});
+
+test("the limit of the receiving computer: a new offer ends, and one that it had taken already waits without a piece going again", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 3), there = { where: "there", machine: b.id, from: a.sable, to: a.peer.chat, kind: "folder" };
+  const stopped = (one: Site) => one.limit.view().stopped.map(({ at: _, ...row }) => row);
+  b.fill();
+  const { id: first } = await ask();
+  await done(a, first);
+  assert.deepEqual([a.stored(first)!.state, a.stored(first)!.reason, a.read, b.view(), stopped(a)], ["failed", "limit", [], [], [there]]);
+  b.limit.reset();
+  a.limit.reset();
+  // The last place goes to another one between the step that stores it and its first run.
+  const { ways } = b.desk, { add } = ways;
+  ways.add = (...what) => { const added = add(...what); b.limit.count(); return added; };
+  const { id } = await ask();
+  await waits(b, id, () => b.view()[0]?.reason === "limit_here", "the reason there");
+  await stands(a, id, "paused");
+  assert.deepEqual([a.stored(id)!.reason, b.one().state, b.line(id).counted, stopped(a), stopped(b)],
+    ["limit", "offered", null, [there], [{ where: "here", machine: a.id, from: b.peer.chat, to: b.sable, kind: "folder" }]]);
+  // However often it asks, it hears that before a piece goes.
+  await waits(a, id, () => a.running.talk.channels().length === 0, "the end of the connection");
+  const read = a.read.length;
+  for (let n = 0; n < 4; n++) {
+    a.pass(5 * minute);
+    await waits(a, id, () => Number(a.stored(id)!.next_try) > a.clock.now && a.running.talk.channels().length === 0, "the next answer");
+  }
+  assert.deepEqual([a.read.length, a.stored(id)!.reason, b.limit.view().count], [read, "limit", 1]);
+  b.limit.reset();
+  await through(a, b, id);
+  over(a, b, id, "arrived");
+  assert.equal(b.limit.view().count, 1);
+});
+
+test("the record says which computer ended it", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
+  at(a, 1, () => id, () => { assert.equal(b.cancel(a.id, id), null); });
+  let id = "";
+  id = (await ask()).id;
+  await done(a, id);
+  assert.deepEqual([a, b].map(one => [one.line(id).state, one.line(id).saidBy]), [["cancelled", "other_computer"], ["cancelled", "this_computer"]]);
+});
+
+const waiting = (one: Site) => one.folderDesk.view().unnamed.map(({ id }) => id);
+const codeOf = (said: unknown) => (said as { code?: string }).code;
+test("a name and a delete are offered only when the last word of the sender was heard and nothing works on it", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2);
+  let id = "", part = "", go = () => {};
+  const held = new Promise<void>(open => { go = open; }), refused = async () => {
+    assert.deepEqual([waiting(b), codeOf(await b.folderDesk.actions.name(part)), codeOf(await b.folderDesk.actions.remove(part))], [[], "held", "held"]);
+  };
+  // All files are there, and the sender still looks at its folder.
+  a.control.listing = async () => {
+    await waits(b, id, () => b.parts()[0]?.state === "full", "all files");
+    part = b.parts()[0]!.id;
+    assert.deepEqual(b.inFolder.unnamed().map(({ id }) => id), [part]);
+    await refused();
+  };
+  b.control.finish = async () => { await held; return receivedRefusal("unmarked"); };
+  id = (await ask()).id;
+  await stands(b, id, "checking");
+  await refused();
+  go();
+  await waits(b, id, () => b.one().reason === "here_unmarked" && waiting(b).length === 1, "the refusal");
+  assert.match(b.cancel(a.id, id)!.words, /delete it under the received folder/);
+  // The same refusal once more, in its own words.
+  assert.equal((await b.folderDesk.actions.name(part) as { words: string }).words, receivedRefusal("unmarked").words);
+  b.control.finish = null;
+  assert.equal(await b.folderDesk.actions.name(part), true);
+  await through(a, b, id);
+  over(a, b, id, "arrived");
+  assert.deepEqual([readdirSync(arrivedAt(b, id)).sort(), waiting(b), codeOf(await b.folderDesk.actions.remove(part))], [files(2), [], "unknown_target"]);
+});
+
+test("deleting one that gets no name ends the transfer on both computers", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2);
+  b.control.finish = async () => receivedRefusal("unmarked");
+  const { id } = await ask();
+  await waits(b, id, () => b.view()[0]?.reason === "here_unmarked" && waiting(b).length === 1, "the refusal");
+  await stands(a, id, "checking");
+  assert.equal(await b.folderDesk.actions.remove(waiting(b)[0]!), true);
+  assert.deepEqual([b.one().state, b.one().reason, b.line(id).state], ["cancelled", "stopped", "cancelled"]);
+  await done(a, id);
+  over(a, b, id, "cancelled", [null, "stopped"]);
+  await empty(b);
+  assert.deepEqual([b.parts(), readdirSync(b.inbox.place)], [[], []]);
+});
+
+test("the button for the name asks the rules first, and delete finds out whether it has its name already", long, async t => {
+  for (const how of ["held", "route", "named"] as const) {
+    const { a, b } = await sites(t), { ask } = await folderOf(a, 2), { finish } = b.inFolder;
+    b.control.finish = how !== "named" ? async () => receivedRefusal("unmarked") : async (...what) => {
+      b.control.finish = null;
+      // It has its name on the disk, and the answer did not come.
+      assert.ok((await finish(...what)).ok);
+      b.db.exec("UPDATE dash_received_parts SET state='placing'");
+      return receivedRefusal("slow");
+    };
+    const { id } = await ask();
+    await waits(b, id, () => b.view()[0]?.reason?.startsWith("here_") && b.inFolder.unnamed().length === 1 && b.running.unnamed.isFree(b.parts()[0]!), "the refusal");
+    const part = b.parts()[0]!.id;
+    if (how === "named") {
+      assert.equal(codeOf(await b.folderDesk.actions.remove(part)), "conflict");
+      await through(a, b, id);
+      over(a, b, id, "arrived");
+      assert.deepEqual(readdirSync(arrivedAt(b, id)).sort(), files(2));
+      continue;
+    }
+    b.control.finish = null;
+    if (how === "held") b.control.takes = "held"; else b.control.may = "route";
+    assert.equal(codeOf(await b.folderDesk.actions.name(part)), how === "held" ? "held" : "unavailable");
+    assert.deepEqual([b.one().state, readdirSync(b.inbox.place).filter(name => !name.startsWith("."))], [how === "held" ? "checking" : "cancelled", []]);
+    if (how === "route") await empty(b); else assert.equal(b.parts()[0]!.state, "full");
+  }
+});
+
+test("a word that came before the other computer counted this one goes again, and it ends there on the same link", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
+  at(a, 1, () => id, () => b.crash());
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "paused");
+  assert.equal(a.cancel(a.id, id), null);
+  b.control.counts = false;
+  await b.begin();
+  let heard = 0;
+  const off = b.devices.onMessage((_, body) => { if ((body as { op: string }).op === "files_over") heard++; });
+  a.control.counts = false;
+  await relinked(a, b);
+  a.control.counts = true;
+  a.review();
+  await until(() => heard === 1, "the first word");
+  b.control.counts = true;
+  b.review();
+  a.pass(5 * minute - 1);
+  await new Promise(soon => setTimeout(soon, 100));
+  assert.deepEqual([heard, a.toTell(), b.one().state, b.parts().length], [1, [id], "paused", 1]);
+  a.pass(1);
+  await done(b, id);
+  await until(() => a.toTell().length === 0, "the answer");
+  over(a, b, id, "cancelled", ["stopped", null]);
+  await empty(b);
+  // It was answered, so it does not go once more.
+  a.pass(60 * minute);
+  await new Promise(soon => setTimeout(soon, 100));
+  assert.equal(heard, 2);
+  off();
+});
+
+test("a word that nobody answers goes twelve times in an hour on one link, and then only on a new one", long, async t => {
+  const a = await site(t, "Studio"), c = await stranger(a as never), id = crypto.randomUUID();
+  let said = 0;
+  const listen = async () => { for (;;) if ((await c.told()).op === "files_over") said++; };
+  const again = async () => {
+    c.link.socket.destroy();
+    await until(() => !a.row(c.machine)?.connected, "the link to go");
+    a.review();
+    await c.relink();
+    listen().catch(() => {});
+  };
+  openRunning(a.db).tell(c.machine, id, a.clock.now, false);
+  await again();
+  for (let n = 1; n <= 12; n++) { await until(() => said === n, `word ${n}`); a.pass(5 * minute); }
+  for (let n = 0; n < 5; n++) { a.pass(5 * minute); a.review(); }
+  await new Promise(soon => setTimeout(soon, 150));
+  assert.deepEqual([said, a.toTell()], [12, [id]]);
+  await again();
+  await until(() => said === 13, "the word on the new link");
+  c.tell({ op: "files_over_heard", id });
+  await until(() => a.toTell().length === 0, "the answer to count");
+});
+
+test("a yes that is there and has not started ends with its transfer", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
+  at(a, 1, () => id, () => { a.control.tier = "A"; });
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "asked");
+  await stands(b, id, "paused");
+  const { version } = a.desk.view().transferQuestions[0]!, state = () => a.db.prepare("SELECT state FROM dash_transfer_requests WHERE id=?").get(id)!.state;
+  assert.ok("from" in a.tasks.batch(() => a.desk.actions.allow(id, version, null, a.clock.now)));
+  assert.equal(state(), "allowed");
+  assert.equal(b.cancel(a.id, id), null);
+  await done(a, id);
+  assert.deepEqual([state(), await a.desk.begin(id), a.read], ["ended", "over", ["f0"]]);
+  over(a, b, id, "cancelled", [null, "stopped"]);
+});
+
+test("a part that came whole and has no transfer here stays at the next start, and can be deleted", long, async t => {
+  const { a, b } = await sites(t), rows = [{ kind: "file" as const, parts: ["a"], bytes: 4 }];
+  const taken = await b.inFolder.accept({ machine: a.id, transfer: crypto.randomUUID(), kind: "file", first: "a", rows });
+  assert.ok(taken.ok);
+  assert.ok((await b.inFolder.write(taken.id, rows, async function* () { yield Buffer.from("aaaa"); })).ok);
+  await b.restart();
+  await new Promise(soon => setTimeout(soon, 200));
+  assert.deepEqual([b.parts().map(({ id, state }) => [id, state]), unfinished(b).length, waiting(b)], [[[taken.id, "full"]], 1, [taken.id]]);
+  // No list of it is kept, so nothing can be compared for a name.
+  assert.equal(codeOf(await b.folderDesk.actions.name(taken.id)), "unavailable");
+  assert.equal(await b.folderDesk.actions.remove(taken.id), true);
+  await empty(b);
 });

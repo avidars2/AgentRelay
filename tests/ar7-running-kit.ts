@@ -8,7 +8,9 @@ import type { TestContext } from "node:test";
 import type { FolderUsers, Tier } from "../dashboard/src/contracts.js";
 import type { TransferAsk } from "../dashboard/src/shared/transfer.js";
 import { createDesk, type Desk, type People } from "../src/dashboard/transfer/desk.js";
+import { openTransferLimit, type TransferLimits } from "../src/dashboard/transfer/limit.js";
 import { createReader } from "../src/dashboard/transfer/reader.js";
+import { createReceivedDesk, type ReceivedDesk } from "../src/dashboard/transfer/received-desk.js";
 import { createReceived, type Received, type ReceivedOptions } from "../src/dashboard/transfer/received.js";
 import { createRunning, type RunningOptions, type RunningTransfers } from "../src/dashboard/transfer/running.js";
 import type { Host } from "../src/dashboard/transfer/talk.js";
@@ -50,7 +52,7 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
   };
   // Which files were read, and what the desk and this told the page.
   const read: string[] = [], seen = { changed: 0, progress: 0, lists: 0 };
-  let sable = "", tasks!: TaskService, received!: Received, desk!: Desk, running!: RunningTransfers;
+  let sable = "", tasks!: TaskService, received!: Received, desk!: Desk, running!: RunningTransfers, limit!: TransferLimits, folderDesk!: ReceivedDesk;
   const reader = createReader({ places: made.places });
   self.prepare = (db: DatabaseSync) => {
     tasks = new TaskService(db, () => self.clock.now);
@@ -80,8 +82,11 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
       },
       changed() { seen.changed++; }, progress() { seen.progress++; }, free: machine => { control.free(machine); void startAll(); }, ...given
     });
+    limit = openTransferLimit(db);
+    // The page of the received folder, as slice 5c will connect it.
+    folderDesk = createReceivedDesk({ received, places: inbox.places, clock: () => self.clock.now, accepted: key => desk.accepted(key), transfers: running.unnamed, changed() {} });
     desk = createDesk({
-      db, tasks, clock: () => self.clock.now, machine: () => self.id, places: made.places, disk: reader, port: running.port, changed() {},
+      limit, db, tasks, clock: () => self.clock.now, machine: () => self.id, places: made.places, disk: reader, port: running.port, changed() {},
       people: {
         chat: id => id === sable && control.chat ? { session: sable, role: "builder" } : null, held: () => control.held,
         reader: id => id === peer.chat ? { session: id, role: "reviewer", key: peer.key, machine: peer.machine } : null,
@@ -122,9 +127,10 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
     async restart() { await it.stop(); await start(); }
   });
   Object.defineProperties(it, {
-    desk: { get: () => desk }, running: { get: () => running }, tasks: { get: () => tasks }, inFolder: { get: () => received }, sable: { get: () => sable }
+    desk: { get: () => desk }, running: { get: () => running }, tasks: { get: () => tasks }, inFolder: { get: () => received }, sable: { get: () => sable }, limit: { get: () => limit },
+    folderDesk: { get: () => folderDesk }
   });
-  return Object.assign(it as typeof it & { readonly desk: Desk; readonly running: RunningTransfers; readonly tasks: TaskService; readonly inFolder: Received; readonly sable: string }, {
+  return Object.assign(it as typeof it & { readonly desk: Desk; readonly running: RunningTransfers; readonly tasks: TaskService; readonly inFolder: Received; readonly sable: string; readonly limit: TransferLimits; readonly folderDesk: ReceivedDesk }, {
     review() { desk.review(); running.review(); },
     pass(ms: number) { self.clock.now += ms; timers.due(); },
     view: () => running.view(),
@@ -134,6 +140,8 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
     stored: (id: string) => self.db.prepare("SELECT * FROM dash_transfer_running WHERE id=?").get(id) ?? null,
     toTell: () => self.db.prepare("SELECT other, id FROM dash_transfer_over").all().map(row => String(row.id)),
     parts: () => received.parts(),
+    // As many transfers as the limit allows were counted before.
+    fill() { limit.set(1); tasks.batch(() => { while (limit.count()); }); },
     async approve(path: string, users: FolderUsers = { kind: "every" }) {
       const seen = await desk.actions.look(path);
       assert.equal(typeof seen, "function", JSON.stringify(seen));

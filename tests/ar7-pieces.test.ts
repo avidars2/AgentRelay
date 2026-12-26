@@ -10,7 +10,7 @@ import { receivedRefusal } from "../dashboard/src/shared/received.js";
 import { leftDigest } from "../src/dashboard/transfer/contract.js";
 import { contentsDigest } from "../src/dashboard/transfer/pieces.js";
 import { offerOf, lists, raw, stranger } from "./ar7-talk-kit.js";
-import { done, join, long, minute, site, stands, until, waits, type Site, type SiteOptions } from "./ar7-running-kit.js";
+import { day, done, join, long, minute, site, stands, until, waits, type Site, type SiteOptions } from "./ar7-running-kit.js";
 
 type Test = Parameters<typeof site>[0];
 type Talking = Awaited<ReturnType<Awaited<ReturnType<typeof stranger>>["files"]>>;
@@ -268,6 +268,26 @@ async function allSent(t: Test) {
 }
 const broken = (one: Site, id: string) => waits(one, id, () => one.running.talk.channels().length === 0 && Number(one.stored(id)!.next_try) > one.clock.now, "the break");
 const whole = contentsDigest([sha("aaaa"), sha("bbbb")]);
+
+test("a computer that says after each first piece that it is stopped gets that file three times on one link, and after seven days it ends", long, async t => {
+  const { one, id, taken, next } = await sending(t, ["aaaa", "bbbb"]);
+  for (let n = 1; n <= 3; n++) {
+    const talking = n === 1 ? await taken() : await next();
+    if (n > 1) assert.equal((await talking.hear())!.op, "again");
+    const seen = count(talking);
+    talking.say({ op: "take", done: 0, at: 0, digest: null });
+    await until(() => seen.bytes > small, "the first file");
+    talking.say({ op: "got", n: 1 }, { op: "no", code: "held" });
+    await waits(one, id, () => one.one().state === "paused" && Number(one.stored(id)!.tries) === n && one.running.talk.channels().length === 0, `round ${n}`);
+  }
+  const first = () => one.read.filter(name => name === "f0").length, read = first();
+  assert.deepEqual([one.one().reason, one.one().nextTry, read], ["held", null, 3]);
+  for (let n = 0; n < 5; n++) { one.pass(5 * minute); one.review(); }
+  await new Promise(soon => setTimeout(soon, 100));
+  assert.deepEqual([first(), one.running.talk.channels().length], [read, 0]);
+  one.pass(7 * day);
+  assert.deepEqual([one.stored(id)!.state, one.stored(id)!.reason], ["failed", "lost"]);
+});
 
 test("a computer that knows nothing any more of a file that it had gets no file twice", long, async t => {
   const { one, id, taken, next } = await sending(t, ["aaaa", "bbbb"]), talking = await taken(), seen = count(talking);
