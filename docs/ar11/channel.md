@@ -124,8 +124,8 @@ Both ends mix these 53 bytes into the hash before message 1. They are never sent
 | 21 | 32 | workspace id, raw |
 
 Another version, another workspace or the label of an enrolment makes message 1
-fail. An enrolment (#49) uses the label `AgentRelay enrol 1` and the pattern
-`Noise_XKpsk3_25519_AESGCM_SHA256`. #49 describes it.
+fail. An enrolment uses another label and another pattern, see
+[the handshake of an enrolment](#the-handshake-of-an-enrolment).
 
 ### Start values
 
@@ -194,6 +194,60 @@ leaves no choice, and no honest key gives zero.
 
 The browser stops at message 2 if the service has another key. It has not sent its
 own key then.
+
+### The handshake of an enrolment
+
+A browser that is being enrolled has a one-time link from the machine and no place in the list. Its
+handshake is `Noise_XKpsk3_25519_AESGCM_SHA256`, from section 9.4 of the Noise specification. The
+link gives it the service's public key, the workspace id and 32 random bytes, the *secret*.
+
+```
+XKpsk3:
+  <- s
+  ...
+  -> e, es         message 1, browser to service
+  <- e, ee         message 2, service to browser
+  -> s, se, psk    message 3, browser to service
+```
+
+**From the secret** both ends derive two values with HKDF-SHA-256 (RFC 5869), each with an empty
+salt and 32 bytes long. The info is ASCII, with no zero byte after it:
+
+| Value | Info | Use |
+| --- | --- | --- |
+| Shared key, `psk` | `enrol psk` | Only in the handshake. It is never sent |
+| Knock | `enrol knock` | The browser shows it to the relay, which knows its SHA-256 |
+
+The secret itself is used for nothing else. Nobody gets from the knock to the shared key.
+
+**What differs from the channel.** Everything else is as above: the start values, the three
+messages with their sizes and empty payloads, the counters, the nonce, the two transport keys and
+the handshake hash.
+
+1. The protocol name is the one of this section. It has exactly 32 bytes, so nothing is filled up.
+2. The prologue has 51 bytes: `AgentRelay enrol 1`, one zero byte and the workspace id.
+3. In messages 1 and 2 `MixKey` of the ephemeral public key follows its `MixHash`, before the
+   `MixKey` of the X25519.
+4. In message 3 `MixKeyAndHash(psk)` follows the `MixKey` of the X25519, before the last
+   `Seal("")`. It is HKDF with three outputs: `t = HMAC-SHA-256(ck, psk)`, then
+   `ck = HMAC-SHA-256(t, 0x01)`, `x = HMAC-SHA-256(t, ck || 0x02)` and `k = HMAC-SHA-256(t, x || 0x03)`
+   with the new `ck`. Then `MixHash(x)`, and the counter starts at 0 again.
+
+The checks are H1 to H3 in the same order. **H4** is another one here: the browser's key is *not*
+in the list, in any state, and no other key has used this link. If either is false the connection
+ends, and the browser learns no reason.
+
+A wrong shared key shows only at the last tag of message 3. The browser cannot see that the
+service has it. It knows the service by its key, as in a channel.
+
+**No byte says which handshake starts.** The service knows it from the digest of the knock, before
+message 1, and runs only that one. If a relay swaps the two, message 1 fails. The service
+remembers its ephemeral keys of both kinds together, see
+[below](#a-nonce-never-repeats-under-one-key). Both ends drop the shared key with the other keys of the
+handshake. All 32 bytes 0 are no shared key, and an end does not start with them.
+
+The frames afterwards are those of a channel. There is no door, so no text of the browser is
+larger than 8,192 bytes, and no `bye` is sent.
 
 ## Sealed frames
 
@@ -429,7 +483,8 @@ than a minute only if nothing has arrived for about 50 seconds.
 Only the service's fresh key stops a replayed handshake. If it repeated its ephemeral
 key, a relay could replay messages 1 and 3 of an old connection, and both transport keys
 would return. So the service remembers digests of its last 4,096 ephemeral public
-keys and ends remote access with an error if one comes again.
+keys, those of channels and of enrolments together, and ends remote access with an error if one
+comes again.
 
 **Not protected:** a saved state of a running machine that is brought back. Its memory
 returns with live keys and counters, and it can seal another frame under a used number.
@@ -1017,8 +1072,9 @@ They are in [`tests/ar11-vectors`](../../tests/ar11-vectors). All keys are made 
 
 | File | Content |
 | --- | --- |
-| `published.json` | The vectors of cacophony and snow for this protocol name |
-| `handshake.json` | One handshake with every value, and messages that must fail with H1 to H4 |
+| `published.json` | The vectors of cacophony and snow for the protocol name of a channel |
+| `published-enrol.json` | The vector of cacophony for that of an enrolment |
+| `handshake.json` | One handshake with every value, and messages that must fail with H1 to H4. In `enrol` the same for an enrolment |
 | `frames.json` | Frames of that connection in both directions with a message of 1 MiB, and frames that must fail |
 | `rules.json` | Window, reports, beats and delay, as events with two clocks |
 | `claim.json` | Workspace id, signed bytes, the header of a claim, what a browser offers, and claims that must fail with C0 to C5 |
@@ -1103,8 +1159,11 @@ The order in which several connections send is no part of the protocol.
 | The sequences of `relay`, with a wall clock that is moved | As in the file |
 | Each reason for which a browser is refused | The same 403, and the service hears nothing |
 
-**Enrolment.** `enrol` in `handshake.json` is the place for the `XKpsk3` vectors of
-[#49](https://github.com/avidars2/AgentRelay/issues/49). It is empty.
+**Enrolment.** `enrol` in `handshake.json` begins with the secret of a link and what is derived from
+it. In its H4 the list holds the browser of the channel in the same file. The published vector covers
+the steps of the pattern, with payloads and a prologue of its own. Our prologue, the
+derivation from the secret and the messages that must fail are only in our file. They rest on this text,
+the generator and the check with `node:crypto`.
 
 ### Making them again
 
@@ -1118,7 +1177,7 @@ package, and takes less than a minute. No test starts it.
 
 The generator shares no code with the product. X25519, Ed25519 and AES-256-GCM are written
 out in it. Before it writes, it must reproduce the examples of RFC 7748 with its 1,000
-rounds, two of RFC 8032, three of the GCM specification and both published Noise vectors. Then
+rounds, two of RFC 8032, three of the GCM specification and the three published Noise vectors. Then
 it compares each of the three with `node:crypto` on 1,000 random inputs. If anything differs,
 it writes nothing. Change it from this document and never from the TypeScript code.
 

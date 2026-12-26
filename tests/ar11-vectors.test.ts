@@ -116,8 +116,9 @@ class End {
   peer = nothing;
   // Takes a result of zeros, as an end that forgot check H2 would.
   careless = false;
-  constructor(prologue: Buffer, readonly own: Own, readonly service: Buffer) {
-    this.h.write(channel.noiseName, "latin1");
+  // With a shared key it is the handshake of an enrolment.
+  constructor(prologue: Buffer, readonly own: Own, readonly service: Buffer, readonly shared: Buffer | null = null) {
+    this.h.write(shared ? channel.enrolNoiseName : channel.noiseName, "latin1");
     this.ck = this.h;
     this.mix(prologue);
     this.mix(service);
@@ -130,6 +131,23 @@ class End {
       shared = Buffer.alloc(32);
     }
     [this.ck, this.k] = pair(this.ck, shared);
+    this.n = 0;
+  }
+  ephemeral(shown: Buffer) {
+    this.mix(shown);
+    if (!this.shared) return;
+    [this.ck, this.k] = pair(this.ck, shown);
+    this.n = 0;
+  }
+  // HKDF with three outputs, step by step.
+  takeShared() {
+    if (!this.shared) return;
+    const mac = (key: Buffer, ...data: Buffer[]) => createHmac("sha256", key).update(Buffer.concat(data)).digest();
+    const t = mac(this.ck, this.shared);
+    this.ck = mac(t, Buffer.from([1]));
+    const extra = mac(t, this.ck, Buffer.from([2]));
+    this.k = mac(t, extra, Buffer.from([3]));
+    this.mix(extra);
     this.n = 0;
   }
   seal(plain: Buffer) {
@@ -145,40 +163,47 @@ class End {
   // Messages 1 and 2: a fresh key, an agreement, a payload. with is the key of the other side.
   write(payload: Buffer, other: Buffer) {
     const mine = publicOf("6e", this.own.ephemeral);
-    this.mix(mine);
+    this.ephemeral(mine);
     this.agree(this.own.ephemeral, other);
     return Buffer.concat([mine, this.seal(payload)]);
   }
   read(message: Buffer, mine: Buffer) {
     this.peer = Buffer.from(message.subarray(0, 32));
-    this.mix(this.peer);
+    this.ephemeral(this.peer);
     this.agree(mine, this.peer);
     return this.open(message.subarray(32));
   }
   writeLast(payload: Buffer) {
     const name = this.seal(publicOf("6e", this.own.fixed));
     this.agree(this.own.fixed, this.peer);
+    this.takeShared();
     return Buffer.concat([name, this.seal(payload)]);
   }
   readLast(message: Buffer) {
     const who = this.open(message.subarray(0, 48));
     this.agree(this.own.ephemeral, who);
+    this.takeShared();
     return { who, payload: this.open(message.subarray(48)) };
   }
 }
 
-test("node:crypto gives the published vectors of cacophony and snow", () => {
+test("node:crypto gives the published vectors of cacophony and snow, also that of an enrolment", () => {
   type Published = { vectors: ({ source: string; protocol_name: string; handshake_hash?: string;
-    messages: { payload: string; ciphertext: string }[] } & Record<string, string>)[] };
+    init_psks?: string[]; resp_psks?: string[]; messages: { payload: string; ciphertext: string }[] } & Record<string, unknown>)[] };
   const { vectors } = read<Published>("published");
   assert.deepEqual(vectors.map(vector => vector.source), ["cacophony", "snow"]);
-  for (const v of vectors) {
-    assert.equal(v.protocol_name, channel.noiseName);
-    const at = (name: string) => hex(v[name]!);
+  const { vectors: enrolments } = read<Published>("published-enrol");
+  assert.deepEqual(enrolments.map(vector => vector.source), ["cacophony"]);
+  for (const v of [...vectors, ...enrolments]) {
+    const enrolment = v === enrolments[0];
+    assert.equal(v.protocol_name, enrolment ? channel.enrolNoiseName : channel.noiseName);
+    assert.deepEqual([v.init_psks?.length, v.init_psks], [enrolment ? 1 : undefined, v.resp_psks]);
+    const shared = enrolment ? hex(v.init_psks![0]!) : null;
+    const at = (name: string) => hex(v[name] as string);
     const service = publicOf("6e", at("resp_static"));
     assert.deepEqual(service, at("init_remote_static"));
-    const browser = new End(at("init_prologue"), { fixed: at("init_static"), ephemeral: at("init_ephemeral") }, service);
-    const home = new End(at("resp_prologue"), { fixed: at("resp_static"), ephemeral: at("resp_ephemeral") }, service);
+    const browser = new End(at("init_prologue"), { fixed: at("init_static"), ephemeral: at("init_ephemeral") }, service, shared);
+    const home = new End(at("resp_prologue"), { fixed: at("resp_static"), ephemeral: at("resp_ephemeral") }, service, shared);
     const [one, two, three, ...rest] = v.messages.map(message => ({ payload: hex(message.payload), sealed: hex(message.ciphertext) }));
     assert.deepEqual(browser.write(one!.payload, service), one!.sealed);
     assert.deepEqual(home.read(one!.sealed, home.own.fixed), one!.payload);
@@ -201,7 +226,11 @@ type HandshakeFile = {
   transport: { toService: string; toBrowser: string };
   mustFail: { name: string; message: 1 | 2 | 3; bytes: string; check: string; serviceEphemeral?: string;
     madeWith?: { prologue?: string; serviceStatic?: string } }[];
-  enrol: { pattern: string; label: string; vectors: unknown[] };
+  enrol: EnrolPart;
+};
+type EnrolPart = Pick<HandshakeFile, "pattern" | "prologue" | "scalars" | "points" | "messages" | "handshakeHash" | "transport"> & {
+  label: string; secret: string; psk: string; knock: string; knockDigest: string;
+  mustFail: (HandshakeFile["mustFail"][number] & { madeWith?: { psk?: string } })[];
 };
 const shake = read<HandshakeFile>("handshake");
 
@@ -240,9 +269,7 @@ test("the handshake has the bytes of the document", () => {
     assert.equal(end.h.toString("hex"), shake.handshakeHash);
     assert.deepEqual(pair(end.ck, nothing).map(key => key.toString("hex")), [shake.transport.toService, shake.transport.toBrowser]);
   }
-  // The place for #49. Whoever fills it takes this line out and adds a test.
   assert.equal(shake.pattern, channel.noiseName);
-  assert.deepEqual([shake.enrol.pattern, shake.enrol.label, shake.enrol.vectors], [channel.enrolNoiseName, labels.enrol, []]);
 });
 
 test("a bad handshake message fails at the check that is named", () => {
@@ -283,6 +310,119 @@ test("a bad handshake message fails at the check that is named", () => {
     }
   }
   assert.deepEqual([...seen].sort(), ["H1", "H2", "H3", "H4"]);
+});
+
+// Both ends of the enrolment up to the given message, which is not read yet.
+function enrolEnds(before: 1 | 2 | 3 | 4, given: { prologue?: string; psk?: string; serviceStatic?: string; serviceEphemeral?: string } = {}) {
+  const { scalars, points, psk, prologue } = { ...shake.enrol, ...given };
+  const service = hex(points.serviceStatic);
+  const browser = new End(hex(prologue), { fixed: hex(scalars.browserStatic), ephemeral: hex(scalars.browserEphemeral) }, service, hex(psk));
+  const home = new End(hex(prologue), { fixed: hex(scalars.serviceStatic), ephemeral: hex(given.serviceEphemeral ?? scalars.serviceEphemeral) }, service, hex(psk));
+  const sent = [browser.write(nothing, service)];
+  const hashes = [browser.h];
+  if (before > 1) {
+    home.read(sent[0]!, home.own.fixed);
+    sent.push(home.write(nothing, home.peer));
+    hashes.push(home.h);
+  }
+  if (before > 2) {
+    browser.read(sent[1]!, browser.own.ephemeral);
+    sent.push(browser.writeLast(nothing));
+    hashes.push(browser.h);
+  }
+  if (before > 3) home.readLast(sent[2]!);
+  return { browser, home, sent, hashes };
+}
+
+test("the handshake of an enrolment has the bytes of the document", () => {
+  const { enrol } = shake;
+  assert.deepEqual([enrol.pattern, enrol.label, enrol.pattern.length], [channel.enrolNoiseName, labels.enrol, 32]);
+  for (const name of Object.keys(enrol.points) as (keyof Points)[]) assert.equal(publicOf("6e", hex(enrol.scalars[name])).toString("hex"), enrol.points[name]);
+  // One lasting key of the service, and nothing else that both kinds share.
+  assert.deepEqual((Object.keys(enrol.points) as (keyof Points)[]).filter(name => enrol.points[name] === shake.points[name]), ["serviceStatic"]);
+  const derive = (info: string) => Buffer.from(hkdfSync("sha256", hex(enrol.secret), nothing, info, 32));
+  assert.deepEqual([derive("enrol psk"), derive("enrol knock"), sha256(derive("enrol knock"))].map(bytes => bytes.toString("hex")),
+    [enrol.psk, enrol.knock, enrol.knockDigest]);
+  const text = readFileSync("docs/ar11/channel.md", "utf8");
+  for (const info of ["enrol psk", "enrol knock"]) assert.ok(text.includes(`| \`${info}\` |`), info);
+  assert.deepEqual(hex(enrol.prologue), Buffer.concat([Buffer.from(`${labels.enrol}\0`), hex(shake.workspace)]));
+  assert.equal(hex(enrol.prologue).length, 51);
+  const { browser, home, sent, hashes } = enrolEnds(4);
+  assert.deepEqual(enrol.messages.map(message => [message.from, message.bytes, message.hashAfter]),
+    sent.map((bytes, i) => [i === 1 ? "service" : "browser", bytes.toString("hex"), hashes[i]!.toString("hex")]));
+  assert.deepEqual(sent.map(bytes => bytes.length), [...channel.handshakeSizes]);
+  for (const end of [browser, home]) {
+    assert.equal(end.h.toString("hex"), enrol.handshakeHash);
+    assert.deepEqual(pair(end.ck, nothing).map(key => key.toString("hex")), [enrol.transport.toService, enrol.transport.toBrowser]);
+  }
+});
+
+test("a bad message of an enrolment fails at the check that is named", () => {
+  const { enrol } = shake;
+  assert.equal(enrol.mustFail.length, 29);
+  const forgets = (end: End) => { end.ephemeral = shown => end.mix(shown); };
+  const asKey = (end: End) => {
+    [end.ck, end.k] = pair(end.ck, end.shared!);
+    end.n = 0;
+  };
+  const mistakes: Record<string, (end: End) => void> = {
+    "Message 1 without the ephemeral key in the keys": forgets,
+    "Message 2 without the ephemeral key in the keys": forgets,
+    "Made with the pattern of a channel"(end) {
+      Object.assign(end, new End(hex(enrol.prologue), end.own, end.service));
+    },
+    "The shared key is not in the hash"(end) { end.takeShared = () => asKey(end); },
+    "The shared key comes before the last agreement"(end) {
+      const { agree, takeShared } = End.prototype;
+      end.takeShared = () => {};
+      end.agree = (mine, theirs) => {
+        // Only in message 3, which its own key agrees on last.
+        if (end.n === 2) takeShared.call(end);
+        agree.call(end, mine, theirs);
+      };
+    }
+  };
+  let made = 0;
+  const checks = { H1: 0, H2: 0, H3: 0, H4: 0 };
+  const take = ({ browser, home }: ReturnType<typeof enrolEnds>, bad: EnrolPart["mustFail"][number]) => {
+    const bytes = hex(bad.bytes);
+    if (bytes.length !== channel.handshakeSizes[bad.message - 1]) throw new Failed("H1");
+    if (bad.message === 1) home.read(bytes, home.own.fixed);
+    if (bad.message === 2) browser.read(bytes, browser.own.ephemeral);
+    // The list has the browser of the channel.
+    if (bad.message === 3 && home.readLast(bytes).who.equals(hex(shake.points.browserStatic))) throw new Failed("H4");
+  };
+  for (const bad of enrol.mustFail) {
+    assert.equal(failure(() => take(enrolEnds(bad.message, { serviceEphemeral: bad.serviceEphemeral }), bad)), bad.check, bad.name);
+    checks[bad.check as keyof typeof checks]++;
+    if (bad.check === "H2") {
+      const again = enrolEnds(bad.message);
+      again.home.careless = again.browser.careless = true;
+      assert.doesNotThrow(() => take(again, bad), bad.name);
+    }
+    // Right for an end that makes the same mistake, so the row has no other fault.
+    if (mistakes[bad.name]) {
+      const again = enrolEnds(bad.message);
+      mistakes[bad.name]!(bad.message === 2 ? again.browser : again.home);
+      assert.doesNotThrow(() => take(again, bad), bad.name);
+      made++;
+    }
+    if (bad.madeWith?.serviceStatic) {
+      const { sent, browser: waiting } = enrolEnds(1);
+      const other = enrolEnds(1).home;
+      other.peer = sent[0]!.subarray(0, 32);
+      other.ephemeral(other.peer);
+      other.agree(hex(bad.madeWith.serviceStatic), other.peer);
+      // It cannot open message 1 and takes the bytes as they came.
+      other.mix(sent[0]!.subarray(32));
+      assert.deepEqual(other.h, waiting.h);
+      assert.deepEqual(other.write(nothing, other.peer).toString("hex"), bad.bytes, bad.name);
+    }
+    // Right but for the one value that is named.
+    if (bad.madeWith && !bad.madeWith.serviceStatic) assert.doesNotThrow(() => take(enrolEnds(bad.message, bad.madeWith), bad), bad.name);
+  }
+  assert.equal(made, Object.keys(mistakes).length);
+  assert.deepEqual(checks, { H1: 6, H2: 3, H3: 19, H4: 1 });
 });
 
 // --- Sealed frames ---
