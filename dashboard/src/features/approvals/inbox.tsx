@@ -1,12 +1,12 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import type { Approval, Outcome, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
-import { Button, Chip, Empty, Facts, TaskChip, TierBadge, Unknown } from "../../components/ui";
-import { ago, tierText } from "../../shared/format";
-import { askedBefore } from "../../shared/asks";
+import { approvalRows } from "../../components/approval-facts";
+import { Button, Chip, Empty, Facts, TaskChip } from "../../components/ui";
+import { ago } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
-  count, kindText, otherDecisions, roleText, sameRequest, shownApproval, waitingApprovals, type Followed
+  count, kindText, otherDecisions, sameRequest, shownApproval, waitingApprovals, type Followed
 } from "./model";
 import { Outdated } from "./parts";
 
@@ -16,28 +16,6 @@ const resultKey = "approvals.result";
 // the notice that can retry it says when it is settled.
 type Deciding = Pick<Approval, "taskId" | "kind" | "action"> & { approved: boolean };
 type Result = Deciding & { label: string; outcome: Exclude<Outcome, { status: "unknown" }> };
-
-// Everything the operator must see before a decision.
-function rows(view: WorkspaceView, approval: Approval, inDialog: boolean): [string, ReactNode][] {
-  const requester = view.agents.find(agent => agent.id === approval.requester);
-  const task = view.tasks.find(item => item.id === approval.taskId);
-  const before = task && askedBefore(view, task);
-  return [
-    ...inDialog ? [["Action", approval.action] as [string, ReactNode]] : [],
-    ["Requested by", requester ? `${requester.name}, ${roleText(requester)}`
-      : approval.requester === null ? <Unknown /> : approval.requester],
-    ["Target", approval.target],
-    ["Scope", approval.scope.length ? approval.scope.join(", ") : <Unknown />],
-    ["Revision", task && task.revision !== approval.revision
-      ? `${approval.revision}. The task is now at revision ${task.revision}.` : approval.revision],
-    ["Tier", <><TierBadge tier={approval.tier} /> · {tierText[approval.tier]}{before && <><br />{before}</>}</>],
-    ["Impact", approval.impact],
-    ["Instruction", task ? task.instruction : <Unknown>Not in this view</Unknown>],
-    ...approval.kind === "human_check"
-      ? [["Reported result", task?.report ?? <Unknown />] as [string, ReactNode]] : [],
-    ...inDialog ? [] : [["Asked", ago(view, approval.requestedAt)] as [string, ReactNode]]
-  ];
-}
 
 // The decision inbox. Selecting a request shows it in ApprovalDetail. With
 // link it also opens the Approvals section, for use outside that section.
@@ -145,7 +123,7 @@ export function ApprovalDetail() {
         <h3 id={heading} className="ap-heading">{approval.action}</h3></div>
       {followed?.id === approval.id && followed.changed && <p className="callout" data-tone="warn">
         This request changed while it was open here. These are its current details.</p>}
-      <Facts rows={rows(view, approval, false)} />
+      <Facts rows={[...approvalRows(view, approval), ["Asked", ago(view, approval.requestedAt)]]} />
       <p className="text-muted">The tier is the narrowest of the sender, the recipient and any limit
         between their roles. A stricter one that applied to this task before still counts.{view.frozen && !check
           && " Everything is frozen. You can reject this now, or approve it after you resume."}</p>
@@ -167,7 +145,7 @@ export function ApprovalDetail() {
         if (!current) return <p className="callout" data-tone="warn">
           This request is no longer waiting. There is nothing to decide.</p>;
         return <>
-          <Facts rows={rows(seen, current, true)} />
+          <Facts rows={[["Action", current.action], ...approvalRows(seen, current)]} />
           <p>{deciding?.approved ? `Your decision covers revision ${current.revision} as shown here.`
             : "Rejecting puts the task on hold until the hold is resolved. It does not undo anything that already happened."}
             {" "}If the task or the access rules change first, the service refuses the decision.</p>

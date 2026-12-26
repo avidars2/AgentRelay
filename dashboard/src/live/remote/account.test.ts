@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { serviceChallenge, serviceProofs } from "../../../e2e/support/remote-proofs";
 import { snapshot, tab, twoClocks } from "../../../e2e/support/remote-tab";
 import type { Intent, Outcome } from "../../contracts";
+import type { Prover } from "../../shared/proof";
 import { byeReasons } from "../contracts/channel";
 import { limits } from "../contracts/wire";
 import { accountText, accountTiming, openAccount, emptied, type AccountState, type Request, type SignedOut, type Unready, type Untouched } from "./account";
@@ -733,7 +734,9 @@ test("through the real source and channel the real service finds its own challen
   page.wire.say(hello);
   await page.idle();
   const service = serviceProofs(browser, clocks, () => hash);
-  const wanted = watch(account.proof.prepare(thaw));
+  // As the dialogs see it. The type is the check.
+  const seam: Prover = account.proof;
+  const wanted = watch(seam.prepare(thaw));
   await page.idle();
   page.wire.say(service.begin(page.wire.texts.at(-1)));
   await page.idle();

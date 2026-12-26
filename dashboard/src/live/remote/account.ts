@@ -74,7 +74,7 @@ export type AccountState = Standing & {
 
 // Nothing was proven and nothing was done. It takes a new request and a new tap.
 export type Untouched = { status: "untouched"; message: string };
-// The same shape as in shared/proof.ts, which part 5 brings.
+// Fits Prepared in shared/proof.ts, and a test holds the two together.
 export type Request<Answer> = {
   readonly method: Method;
   readonly forMs: number;

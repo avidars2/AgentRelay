@@ -1,6 +1,7 @@
 import type { Intent, Outcome, WorkspaceSource } from "../contracts";
 import { clock } from "./format";
-import { readableOutcome } from "./plain-text";
+import { plainText, readableOutcome } from "./plain-text";
+import type { Touched } from "./proof";
 
 export type Notice = {
   id: string; tone: "ok" | "danger" | "unknown"; title: string; text: string;
@@ -28,53 +29,62 @@ export function createActions() {
     state = { ...state, ...next };
     for (const call of [...watchers]) call();
   };
+  const readable = (answer: Touched): Touched => answer.status === "untouched"
+    ? { ...answer, message: plainText(answer.message) } : readableOutcome(answer);
+  // now: the time of the workspace when the answer comes. confirmed runs before anyone sees it.
+  // ask runs in this turn, because it can open the prompt of the device.
+  async function run<Answer extends Touched>(ask: () => Promise<Answer>, intent: Intent, now: () => number, confirmed: () => void): Promise<Answer | Outcome> {
+    const started = generation;
+    change({ busy: state.busy + 1 });
+    let outcome: Touched;
+    try {
+      outcome = readable(await ask());
+    } catch {
+      outcome = { status: "unknown", message: "The service did not answer." };
+    }
+    // Nothing was sent. What an earlier attempt left open stays as it is.
+    if (outcome.status === "untouched" || started !== generation) {
+      change({ busy: state.busy - 1 });
+      return outcome as Answer;
+    }
+    if (outcome.status === "confirmed") confirmed();
+    const notice: Notice = outcome.status === "confirmed"
+      ? { id: intent.operationId, tone: "ok", title: "Confirmed", text: outcome.summary }
+      : outcome.status === "denied"
+        ? { id: intent.operationId, tone: "danger", title: "Not done", text: outcome.message }
+        : { id: intent.operationId, tone: "unknown", title: noAnswer, text: outcome.message, intent };
+    const all = state.notices;
+    const before = all.find(item => item.id === notice.id);
+    const tries = (before?.tries ?? 0) + 1;
+    // The same words again would tell nobody that anything happened. What the
+    // service says stays: it can know that the action was done, or what to check.
+    const again = `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(now())}.`;
+    const next = before?.intent && notice.intent
+      ? { ...notice, tries, again, text: `${again} ${notice.text.trim() || "Still no answer."}` } : notice;
+    change({
+      busy: state.busy - 1,
+      // Never drop an unresolved one. It holds the only safe way to retry.
+      // The answer to a retry has the same operation and takes the place of its notice.
+      notices: [...before ? [] : [next], ...all.flatMap(item => item === before ? [next] : item.tone === "ok" ? [] : [item])]
+        .filter((item, index) => index < 5 || item.intent || item === next),
+      ...(outcome.status === "unknown" ? {} : {
+        settled: [[intent.operationId, outcome] as [string, Settled],
+          ...state.settled.filter(([id]) => id !== intent.operationId)].slice(0, settledKept)
+      })
+    });
+    return outcome;
+  }
   return {
     state: () => state,
     subscribe(call: () => void) {
       watchers.add(call);
       return () => { watchers.delete(call); };
     },
-    // now: the time of the workspace when the answer comes. confirmed runs before anyone sees it.
-    async send(source: WorkspaceSource, intent: Intent, now: () => number, confirmed: () => void): Promise<Outcome> {
-      const started = generation;
-      change({ busy: state.busy + 1 });
-      let outcome: Outcome;
-      try {
-        outcome = readableOutcome(await source.submit(intent));
-      } catch {
-        outcome = { status: "unknown", message: "The service did not answer." };
-      }
-      if (started !== generation) {
-        change({ busy: state.busy - 1 });
-        return outcome;
-      }
-      if (outcome.status === "confirmed") confirmed();
-      const notice: Notice = outcome.status === "confirmed"
-        ? { id: intent.operationId, tone: "ok", title: "Confirmed", text: outcome.summary }
-        : outcome.status === "denied"
-          ? { id: intent.operationId, tone: "danger", title: "Not done", text: outcome.message }
-          : { id: intent.operationId, tone: "unknown", title: noAnswer, text: outcome.message, intent };
-      const all = state.notices;
-      const before = all.find(item => item.id === notice.id);
-      const tries = (before?.tries ?? 0) + 1;
-      // The same words again would tell nobody that anything happened. What the
-      // service says stays: it can know that the action was done, or what to check.
-      const again = `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(now())}.`;
-      const next = before?.intent && notice.intent
-        ? { ...notice, tries, again, text: `${again} ${notice.text.trim() || "Still no answer."}` } : notice;
-      change({
-        busy: state.busy - 1,
-        // Never drop an unresolved one. It holds the only safe way to retry.
-        // The answer to a retry has the same operation and takes the place of its notice.
-        notices: [...before ? [] : [next], ...all.flatMap(item => item === before ? [next] : item.tone === "ok" ? [] : [item])]
-          .filter((item, index) => index < 5 || item.intent || item === next),
-        ...(outcome.status === "unknown" ? {} : {
-          settled: [[intent.operationId, outcome] as [string, Settled],
-            ...state.settled.filter(([id]) => id !== intent.operationId)].slice(0, settledKept)
-        })
-      });
-      return outcome;
-    },
+    send: (source: Pick<WorkspaceSource, "submit">, intent: Intent, now: () => number, confirmed: () => void): Promise<Outcome> =>
+      run(() => source.submit(intent), intent, now, confirmed),
+    // With a proof. touch is that of the request for this very action.
+    prove: (touch: () => Promise<Touched>, intent: Intent, now: () => number, confirmed: () => void): Promise<Touched> =>
+      run(touch, intent, now, confirmed),
     tell: (title: string, text: string) =>
       change({ notices: [{ id: crypto.randomUUID(), tone: "danger", title, text }, ...state.notices] }),
     dismiss: (id: string) => change({ notices: state.notices.filter(item => item.id !== id) }),
