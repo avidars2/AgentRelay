@@ -10,7 +10,7 @@ import {
 import { transferLimits, type NameParts, type TransferRefusal, type TransferRow } from "../../../dashboard/src/shared/transfer.js";
 import { holdsGit, listDigest, type SentFile } from "./contract.js";
 import { finishedName, markArrivals, partFolder, tooLong, twigs, type Nearby, type Place, type Tidied, type Weight } from "./place.js";
-import type { Places } from "./places.js";
+import { touches, type Places } from "./places.js";
 import { badOffer, type Offer } from "./received-list.js";
 import { markPart } from "./arrival-mark.js";
 import { createReader, type ReaderOptions, type Step } from "./reader.js";
@@ -114,7 +114,10 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       if (!said.ok || !said.more) return said;
     }
   }
+  const nothingToDo: Tidied = { ok: true, strange: [], held: [], here: [], more: false };
   async function tidied(place: string): Answer<Tidied> {
+    // It waited, and another place was chosen meanwhile. The rows are of that one now.
+    if (chosen() !== place) return nothingToDo;
     const now = clock();
     for (const { id, state, at, place: its, mark } of store.parts()) {
       // Without a mark the service ended while the folder was made. One that came whole is never
@@ -136,24 +139,34 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     return said;
   }
 
-  // left: the place before this one, when it was another.
-  async function move(real: string, filled: boolean): Answer<{ ok: true; path: string; left: string | null }> {
-    const place = await look(real), old = chosen();
-    if (!place.ok) return place;
+  // left: the place before this one, when it was another. Everything is checked first, and the transfers of the
+  // old place end last, in one step with the new place. A refusal ends none of them.
+  async function move(real: string, filled: boolean, signal?: AbortSignal): Answer<{ ok: true; path: string; left: string | null }> {
+    const place = await look(real, signal), old = chosen();
     // Its files would go with the old place. It gets its name first, or is dropped.
-    if (real !== old && store.parts().some(({ state }) => state === "full" || state === "placing")) return receivedRefusal("unnamed");
+    const unnamed = () => real !== old && store.parts().some(({ state }) => state === "full" || state === "placing");
+    if (!place.ok) return place;
+    if (unnamed()) return receivedRefusal("unnamed");
     if (place.real !== real) return receivedRefusal("changed");
     if (place.near.length) return receivedRefusal(place.near[0]!);
     if (place.filled && !filled && real !== old) return receivedRefusal("filled");
     const made = await run<{ ok: true; free: bigint }>(real, async step => {
       const said = await step<{ ok: true }>({ do: "make", path: real }, most.test, "slow");
       return said.ok ? tried(step, real) : said;
-    });
+    }, signal);
     if (!made.ok) return made;
-    const left = old === real ? null : old;
-    if (left !== null) for (const { id } of store.parts()) store.remove(id);
-    store.setPath(real);
-    return { ok: true, path: real, left };
+    if (signal?.aborted) return receivedRefusal("stopped");
+    // What works now stops at once, and what came stays until the last step below.
+    const working = [...active.values()];
+    for (const { stop } of working) stop.abort();
+    await Promise.all(working.map(({ over }) => over));
+    // Whoever asked heard that nothing was changed. What was stopped can go on.
+    if (signal?.aborted) return receivedRefusal("stopped");
+    // A folder was approved meanwhile, or a transfer came whole.
+    if (nearby().approved.some(path => touches(path, real, system))) return receivedRefusal("approved");
+    if (unnamed()) return receivedRefusal("unnamed");
+    store.choose(real);
+    return { ok: true, path: real, left: old === real ? null : old };
   }
 
   const finalName = (number: number, kind: Offer["kind"], first: string, files: number) => finishedName(number, first, kind, kind === "file" ? files - 1 : 0);
@@ -188,20 +201,30 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     }) };
   }
 
+  // Came whole, has no final name, and nothing works on it now.
+  const isUnnamed = ({ id, state }: Part) => (state === "full" || state === "placing") && !active.has(id) && !dropping.has(id);
+
   return {
     // Whether a place can be chosen, and its real path. The page shows that one.
     look,
     // real: the path that look() gave. filled: the operator said that a folder with something in it is fine.
-    async choose(real: string, filled?: boolean): Answer<{ ok: true; path: string }> {
+    // behind: the answer does not wait for the cleaning of the old place. A signal stops it before the place is stored, and never after.
+    // running: true ends the transfers that are not complete, false refuses when there is one, and without it only one that works now refuses.
+    // first: only when no other place was chosen meanwhile.
+    async choose(real: string, filled?: boolean, { signal, behind = false, running, first = false }: { signal?: AbortSignal; behind?: boolean; running?: boolean; first?: boolean } = {}): Answer<{ ok: true; path: string }> {
       const said = await inTurn(async (): ReturnType<typeof move> => {
-        if (active.size) return receivedRefusal("running");
+        const old = chosen(), other = real !== old;
+        if (first && other && old !== null) return receivedRefusal("changed");
+        if (active.size && !(running && other) || running === false && other && store.parts().some(({ state }) => state === "open")) return receivedRefusal("running");
         moving = true;
-        try { return await move(real, filled === true); } finally { moving = false; }
+        try { return await move(real, filled === true, signal); } finally { moving = false; }
       })();
       if (!said.ok) return said;
       const { path, left } = said;
       // The old drive may be gone. Then the parts stay there. It can also be chosen again meanwhile.
-      if (left !== null) await untilGone(async () => chosen() === left ? { ok: true, strange: [], held: [], here: [], more: false } : swept(left, [], []));
+      const cleaned = left === null ? null : untilGone(async () => chosen() === left ? nothingToDo : swept(left, [], []));
+      if (behind) cleaned?.catch(() => { /* The parts stay there. No record knows them. */ });
+      else await cleaned;
       return { ok: true, path };
     },
     setReserve(bytes: number): { ok: true } | ReceivedRefusal {
@@ -354,6 +377,31 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     },
     // For the page and for going on after a break.
     parts: (): Part[] => store.parts(),
+    // Those that came whole, have no final name, and nothing works on them now.
+    unnamed: (): Part[] => store.parts().filter(isUnnamed),
+    setting: () => store.setting(),
+    // For the view alone: the place, and the transfers without a name.
+    shown() { const { setting, parts } = store.shown(); return { ...setting, unnamed: parts.filter(isUnnamed) }; },
+    // How much of all finished transfers still lies there, the oldest first. whole: false when there are more of
+    // them, when one is too large to count, or when the time was over. One child does all of it.
+    async weighAll(count: number, spend: number): Answer<{ ok: true; transfers: number; bytes: number; oldest: number; whole: boolean }> {
+      const place = chosen(), here = store.parts().filter(part => part.state === "here" && part.place === place), end = Date.now() + spend;
+      const all = { ok: true as const, transfers: 0, bytes: 0, oldest: 0, whole: here.length <= count };
+      if (place === null || !here.length) return all;
+      return run(place, async step => {
+        for (const part of here.slice(0, count)) {
+          const left = end - Date.now(), said = left > 0 ? await step<Weight>({ do: "weigh", place, name: part.folder!, mark: part.mark }, Math.min(left, most.look), "slow") : null;
+          // Without an answer the child is held up, and it would answer the next question late.
+          if (!said || !said.ok && ["slow", "stopped", "failed"].includes(said.code)) return { ...all, whole: false };
+          // Somebody removed it or put another folder there. Then nothing of it lies there.
+          if (!said.ok) { all.whole &&= said.code === "missing" || said.code === "changed"; continue; }
+          if (!all.transfers++) all.oldest = part.at;
+          all.bytes += Number(said.bytes);
+          all.whole &&= said.whole;
+        }
+        return all;
+      });
+    },
     // How much of a finished transfer still lies there.
     async weigh(id: string, signal?: AbortSignal): Answer<Weight> {
       const part = store.part(id), place = chosen();

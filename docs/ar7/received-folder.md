@@ -1,7 +1,8 @@
 # AR7 · The received folder
 
 Files from the other computer land in one folder of this computer. This piece chooses that folder,
-checks it, takes a transfer into it and cleans up. Nothing in the running program uses it yet. The
+checks it, takes a transfer into it and cleans up. The operator can choose and test it, see [receiving](receiving.md).
+No transfer arrives in it yet. The
 code is in `src/dashboard/transfer/`, mostly `received.ts`, `place.ts` and the last part of
 `disk.ts`. The words are in `dashboard/src/shared/received.ts`.
 
@@ -25,7 +26,9 @@ path is stored. Before each use the path still has to lead to itself, with no li
 
 The marks of a project are `.git`, `.hg`, `.svn`, `.p4config`, `package.json`, `AGENTS.md`,
 `CLAUDE.md` and `GEMINI.md`. A project without one of them is not noticed. A
-project or an approved folder that comes near the place later is a warning and not a refusal.
+project that comes near the place later, or a chat that works there later, is a warning and not a refusal. An approved folder
+cannot come near it later: adding one that holds the received folder or lies in it is refused. The operator approves a
+folder beside it, or chooses another received folder first.
 
 A folder that is not empty and that AgentRelay does not use yet needs a yes. A place that looks like
 a cloud folder brings a warning. It is known by its name, by files that some cloud programs leave
@@ -99,11 +102,12 @@ disk gives no answer, the transfer stays too and the drop can be tried again.
 
 Cleaning removes parts that no record knows, and unfinished parts where nothing moved for seven days.
 The days count from the stop of the last try that brought something. It touches only folders whose name is `.incoming-` and one of our
-ids. Anything else with `.incoming` in front stays and is reported, and so does a part that cannot be
+ids, and a test file that was left there. Anything else with `.incoming` in front stays and is reported, and so does a part that cannot be
 removed. The rest is still cleaned.
 
 A transfer that came whole and has no final name yet is kept without a time limit and reported.
-Another received folder can be chosen only after it got its name or was dropped. A folder of a finished
+Another received folder can be chosen only after it got its name or was dropped. The unfinished parts of the old folder leave the record
+in the same database step that stores the new one, and then they are removed from the disk. If the old folder is chosen again meanwhile, that removal stops. A folder of a finished
 transfer is removed only when it is empty. **A finished file is never removed.**
 
 ## What remains
@@ -129,6 +133,6 @@ transfer is removed only when it is empty. **A finished file is never removed.**
 - Marking 20,000 small files took about a second on a Mac. Making or
   removing 20,000 folders took about half a minute on a busy Mac.
 - A look for a project reads the names in each folder from the place up to the top of the drive.
-- A test file, `.incoming-test-<id>`, can stay in the received folder if the service is killed at that moment. It is reported and not removed.
+- A test file, `.incoming-test-<id>`, can stay in the received folder if the service is killed at that moment. The next cleaning removes it. Something else with such a name, or a larger file, is reported and stays.
 - Receiving is off on Windows, like sending. The code for Windows is there and has not been run.
   `tests/ar7-windows-check.ts` has lines for it.

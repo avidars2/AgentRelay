@@ -2,7 +2,7 @@
 // are those of src/dashboard/transfer/record.ts as far as the page meets them.
 import type { IntentBody, WorkspaceView } from "../contracts";
 import type { TransferProgress } from "../shared/progress";
-import { recordLimitsShown, type TransferDetail, type TransferFile, type TransferLeft, type TransferLine, type TransferRecordPage } from "../shared/transfer-record";
+import { recordLimitsShown, type TransferDetail, type TransferFile, type TransferLeft, type TransferLine, type TransferRecordPage } from "../shared/transfer-shown";
 import { elsewhereOf, isOver, keyOf } from "../shared/transfers";
 import { recordAuthority } from "./people";
 import { need, type State } from "./types";

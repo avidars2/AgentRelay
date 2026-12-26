@@ -9,6 +9,7 @@ import type { TestContext } from "node:test";
 import type { FolderUsers, Role, Tier } from "../dashboard/src/contracts.js";
 import type { TransferSize } from "../dashboard/src/shared/transfer.js";
 import { createDesk, type DecidedTransfer, type Denied, type DeskOptions } from "../src/dashboard/transfer/desk.js";
+import { openTransferLimit } from "../src/dashboard/transfer/limit.js";
 import { createReader, type Reader } from "../src/dashboard/transfer/reader.js";
 import { TaskService } from "../src/task-service.js";
 import { computer, ownFolder } from "./ar7-kit.js";
@@ -31,10 +32,14 @@ export function world(t: TestContext) {
   const roles = new Map<string, Role>([[sable, "builder"], [moss, "builder"], [iris, "reviewer"]]);
   const readers = new Map<string, { role: Role; key: string; machine: string }>([[heron, { role: "reviewer", key: "k1", machine: "laptop" }], [wren, { role: "reviewer", key: "k2", machine: "laptop" }]]);
   const held = new Map<string, "paused" | "frozen" | "other">(), primary = new Map<Role, string>([["reviewer", heron]]);
-  const control = { tier: "B" as Tier | null, takes: true, ready: true, tells: true };
+  const control = { tier: "B" as Tier | null, takes: true, ready: true, tells: true, received: null as string | null };
   const offers: TransferSize[] = [], sent: DecidedTransfer[] = [], told: [string, string][] = [];
   const reader = createReader({ places: made.places });
+  // Which chat got which message, and from whom.
+  const handed = new Map<string, { to: string; sender: string }>();
+  let limit = openTransferLimit(db);
   let looks = 0;
+  const news = { count: 0 };
   // Another answer than the disk gave, for what cannot be made in a folder of a test.
   type Look = Awaited<ReturnType<Reader["look"]>>;
   type List = Awaited<ReturnType<Reader["list"]>>;
@@ -57,19 +62,21 @@ export function world(t: TestContext) {
     },
     port: { offer: async (_, size) => { offers.push(size); return control.takes; }, ready: () => control.ready, make(transfer) { assert.ok(db.isTransaction); sent.push(transfer); } },
     tell: (id, _, words) => { if (control.tells) told.push([id, words]); return control.tells; },
-    changed() {}
+    limit, heard: (session, message) => handed.get(message)?.to === session ? handed.get(message)!.sender : null,
+    received: () => control.received, changed() { news.count++; }
   });
   let desk = createDesk(options());
   t.after(() => { desk.close(); db.close(); });
   const file1 = (path: string) => ({ kind: "file" as const, path });
   return {
-    ...made, sable, moss, iris, heron, wren, roles, readers, held, primary, control, offers, sent, told, swapped,
+    ...made, sable, moss, iris, heron, wren, roles, readers, held, primary, control, offers, sent, told, swapped, handed, news,
+    get tasks() { return tasks; }, get limit() { return limit; },
     // What slice 4 does with a transfer that was made.
     read: reader.read,
     get desk() { return desk; }, get db() { return db; }, get looks() { return looks; }, get now() { return now; },
     pass(ms: number) { now += ms; desk.review(); },
-    ask: (from: string, what: string | object, to = heron, reason: string | null = null) =>
-      desk.ask(from, { what: typeof what === "string" ? file1(what) : what, to: { kind: "agent", id: to }, reason }),
+    ask: (from: string, what: string | object, to = heron, reason: string | null = null, message: string | null = null) =>
+      desk.ask(from, { what: typeof what === "string" ? file1(what) : what, to: { kind: "agent", id: to }, reason, message }),
     questions: () => desk.view().transferQuestions,
     async approve(path: string, users: FolderUsers = every, secrets = true) {
       const seen = await desk.actions.look(path);
@@ -96,6 +103,7 @@ export function world(t: TestContext) {
       db.close();
       db = new DatabaseSync(file);
       tasks = new TaskService(db, () => now);
+      limit = openTransferLimit(db);
       desk = createDesk(options());
     }
   };

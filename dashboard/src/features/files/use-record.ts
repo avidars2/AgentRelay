@@ -1,6 +1,6 @@
 // The record of transfers and the files of one transfer, both in parts. Newest lines first.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TransferDetail, TransferLine, TransferRecordPage } from "../../shared/transfer-record";
+import type { TransferDetail, TransferLine, TransferRecordPage } from "../../shared/transfer-shown";
 import { isOver } from "../../shared/transfers";
 import { useWorkspace } from "../../shared/workspace";
 
@@ -38,7 +38,7 @@ export function useRecord() {
   const load = useCallback((newest: boolean) => {
     const mine = ++ticket.current, version = latest.current.recordVersion;
     setRecord(old => newest && old.lines ? { ...old, loading: "newest", moreProblem: null } : blank);
-    source.transferRecord!(null).then(page => {
+    source.transferLines!(null).then(page => {
       if (mine === ticket.current) setRecord(old => ({ ...blank, ...join(old, page), version, loading: null }));
     }, error => { if (mine === ticket.current) setRecord(old => ({ ...old, loading: null, problem: reason(error), failedAt: version })); });
   }, [source]);
@@ -48,7 +48,7 @@ export function useRecord() {
     // A newer first page that is on its way is dropped, and asked for again after this.
     const mine = ++ticket.current;
     setRecord(old => ({ ...old, loading: "more", moreProblem: null }));
-    source.transferRecord!(next).then(page => {
+    source.transferLines!(next).then(page => {
       if (mine !== ticket.current) return;
       setRecord(old => {
         const have = new Set(old.lines?.map(line => line.seq));

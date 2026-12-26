@@ -22,6 +22,8 @@ export type RequestFacts = {
   print: string;
   files: number; bytes: number; modified: number | null; leftOut: number; notSent?: number; git?: true; reason: string | null;
   add: { path: string; files: number } | null; noAdd: AddBar | null;
+  // The message that made the chat ask, when it was handed to this chat. Null: only the chat says so.
+  askedBy?: TransferQuestion["askedBy"];
 };
 export type RequestState = "open" | "allowed" | "clear" | "used" | "refused" | "ended";
 export type StoredRequest = RequestFacts & {
@@ -150,7 +152,7 @@ export function shownQuestion(row: StoredRequest, most: number = askLimits.shown
     more: Math.max(0, places.length - most), outside: outside.length, tierA: row.under === "A",
     files: row.files, bytes: row.bytes, modifiedAt: row.modified, leftOut: row.leftOut, ...row.notSent && { notSent: row.notSent }, ...row.git && { git: row.git },
     from: row.session, role: row.role, to: row.to.session, machine: row.to.machine, reason: row.reason,
-    add: row.add, noAdd: row.noAdd, askedAt: row.asked!, ends: row.ends
+    add: row.add, noAdd: row.noAdd, askedAt: row.asked!, ends: row.ends, askedBy: row.askedBy ?? null
   };
 }
 export const questionBytes = (rows: readonly StoredRequest[]) => Buffer.byteLength(JSON.stringify(rows.map(row => shownQuestion(row))));
