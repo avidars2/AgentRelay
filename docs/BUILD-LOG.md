@@ -2702,4 +2702,37 @@ After the security review, which found no fault in the program: a test now holds
 copy of the shared key in each of 17 ways to end an enrolment. Without the overwrite it fails. Two sentences in
 `docs/ar11/channel.md` are more exact.
 
+A second reader found three orders of calls that the product does not reach today. A finished handshake whose
+connection is over takes the one place from nobody, a stop inside the question for the shared key ends the new
+connection too, and a connection counts only once its end is there. Each has a test, and so has the memory of used
+keys over a lost link. After that: both typechecks, 2,343 of 2,343 root tests and 1,328 of 1,328 of the dashboard.
+
 Next permitted step: the merge of this step, then 7c.
+
+## 2026-12-26 · AR11.4, step 7c: the parts of remote access joined
+
+Scope: the step of [issue #49](https://github.com/avidars2/AgentRelay/issues/49) that joins the stored state, the
+enrolments, the sign-in with the time after a proof, the revoke, the freeze, the page at the machine and the link.
+Nothing in the shipped program turns it on. No page changed. The contract of the page at the machine got the word
+`bad_address`.
+
+- **One place.** `src/dashboard/remote/join.ts` makes each part once for one service. The assembly reaches it only
+  through its option `remoteAccess`, which `src/dashboard.ts` does not give. The old option `remote`, the link
+  alone, stays, and both together are refused.
+- **Links come and go.** Each opening of access makes a new link behind the one door of the host. There are never
+  two. All of them share the memory of used ephemeral keys, and after a repeated key, a refused list or a link that
+  cannot be made none comes until the program starts anew.
+- **After a restart** access that was on comes back by itself. The stored addresses are looked at first. A bad one
+  gets no link, also after On and Let back in, and the page at
+  the machine hears `bad_address`. The service does not wait for the credential store.
+- **The end of access** sends no list. The pages hear why, and the link goes two seconds later.
+- **A freeze** at the machine, from a page or with "Revoke all" ends every time after a proof, with the real task
+  service. Other minutes and "End now" end one at once.
+- **The stop** goes from the enrolments over the revoke and the pages to the state and the link. Whoever waits for
+  the answer to a revoke gets it first.
+
+
+Not run: a browser, a real passkey, a real credential store, a relay on another computer, Windows. The relay of these
+tests is in memory. The rule for a handoff to a chat on another computer was not tried in the joined service.
+
+Next permitted step: the security review of this step, then 7d.

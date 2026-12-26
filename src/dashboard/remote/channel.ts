@@ -20,6 +20,9 @@ export type ServiceEndsOptions = {
   // An ephemeral key came a second time, so the generator of this computer is broken. All
   // connections have ended and open() gives none any more. Called once.
   onRepeatedKey(): void;
+  // The digests of the ephemeral keys that were used, oldest first. Whoever makes one of these after
+  // another gives each the same set. Absent: a new one.
+  usedKeys?: Set<string>;
 };
 export type ServiceEndOptions = {
   // One browser, already open. close() is called once, unless the socket closed first.
@@ -122,7 +125,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     for (const end of [...live]) end.stop(why);
   }
   // Of both kinds of handshake together, oldest first.
-  const remembered = new Set<string>();
+  const remembered = options.usedKeys ?? new Set<string>();
   // Null when it came before. Only a fresh key keeps an old handshake from working again.
   function freshKey() {
     const made = makeKey();
