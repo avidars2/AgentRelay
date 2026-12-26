@@ -3600,3 +3600,27 @@ sign-out was lost.
 Not tried: Safari and a phone.
 
 Next permitted step: the read of this step.
+
+## 2026-12-26 · AR11.5 step 8: the browser checks of the remote page
+
+Tests only. No file of the program changed.
+
+- **The page of a remote browser in the matrix.** All designs and scenarios at 1280 pixels, one with the stricter view, and at 390 what
+  fits a phone today. The smoke set has one cell for each design, so it has 137 tests and takes as long as before.
+- **The control check from afar** in four scenarios for each design. All 11 passed once in each design, and they would nearly double the
+  full run.
+- **In the preview:** the minutes after a proof together with "Freeze all", "Let them go on" with its number, and the line about remote
+  access above every page at the machine.
+- **The built page under the policy of the relay:** both stops before the first view and none without a sign-in, an old view with its
+  time, twelve goodbyes, "End now", and a dialog and the menu in each design.
+- **The whole path:** five wrong passwords suspend only their browser, the other one goes on, and "Let back in" brings it back.
+
+What does not fit a phone at 390 pixels, and is a step of its own: design "Catch-up" is 1031 wide, and Overview of "Command Center" cuts
+off its second and third column. Most controls of the workspace are lower than 44 pixels. No test expects this.
+
+One sentence is not exact. A new tab of a suspended browser, or a reload, says "Service offline" and that the browser may have been
+removed. The service gives a suspended browser no answer, so the page cannot know it.
+
+Not tried: Safari, a phone and a screen reader.
+
+Next permitted step: the review of this step.

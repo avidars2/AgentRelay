@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { address, ready, slug, type Scenario, type Section, type Variation } from "./cells";
+import { address, afar, ready, slug, type Role, type Scenario, type Section, type Variation } from "./cells";
 
 export type Control = {
   // What the operator would call it, and what tells it from its neighbours.
@@ -135,8 +135,9 @@ const state = (item: Control) => `${item.key} ${item.off === null ? "on" : "off"
 // Controls with the same name, tag and place in a section count as one.
 // Each path starts from the untouched scenario.
 export async function crawl(page: Page, design: Variation, section: Section, scenario: Scenario,
-  { depth, frame, done }: { depth: number; frame: boolean; done: Set<string> }): Promise<Crawl> {
+  { depth, frame, done, role = "machine" }: { depth: number; frame: boolean; done: Set<string>; role?: Exclude<Role, "stricter"> }): Promise<Crawl> {
   const result: Crawl = { tried: 0, off: 0, never: [], chosen: 0, outside: [], confirmed: [], stuck: [], dead: [] };
+  let rolePicked = false;
   const elsewhere: Section = section === "Settings" ? "Machines" : "Settings";
   const start = async () => {
     // Leaving the section and the design drops what only the view remembers. Reset restores the scenario.
@@ -153,11 +154,16 @@ export async function crawl(page: Page, design: Variation, section: Section, sce
     }, { away: `#/${design === "A" ? "B" : "A"}/${slug(elsewhere)}/${slug(scenario)}`, home: address(design, section, scenario).slice(1) });
     await ready(page, design, section, scenario);
     // Reset keeps the choice of whose page the preview shows. As in a remote browser some controls are off.
-    const afar = page.locator(".synthetic", { hasText: "as in a remote browser" });
-    if (await afar.count()) {
+    if (role === "remote" && (rolePicked || !await afar(page).count())) {
+      // Its address says whose page it is. The stricter view does not show in the page, so the choice is remembered here.
+      rolePicked = false;
+      await page.reload();
+      await ready(page, design, section, scenario);
+      await afar(page).waitFor();
+    } else if (role === "machine" && await afar(page).count()) {
       await page.getByRole("button", { name: "Simulate" }).click();
       await page.getByRole("menuitem", { name: /^Show the page at the machine/ }).click();
-      await afar.waitFor({ state: "detached" });
+      await afar(page).waitFor({ state: "detached" });
     }
     // Otherwise the skip link, which only moves the focus, would seem to do nothing.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -196,6 +202,7 @@ export async function crawl(page: Page, design: Variation, section: Section, sce
           before = await look(page, found.index);
         }
         await use(page, found);
+        rolePicked ||= /^Show (the page|it with)/.test(found.name);
         await page.waitForTimeout(25);
         if (step !== control) shown = await list(page);
       }

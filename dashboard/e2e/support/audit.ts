@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 // WCAG 2.2 AA, 1.4.3. Large is 24 px, or 18.66 px and bold.
 export const threshold = { text: 4.5, large: 3 } as const;
@@ -240,4 +240,13 @@ export async function walk(page: Page): Promise<Walk> {
       ?? item.textContent ?? "").trim().slice(0, 60)}"`;
   }), await rest());
   return { stops, missed, hidden, unmarked };
+}
+
+// Wholly on the screen, and nothing lies over the middle of it.
+export async function isFree(control: Locator) {
+  await expect(control).toBeInViewport({ ratio: 1 });
+  expect(await control.evaluate(item => {
+    const box = item.getBoundingClientRect(), top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return item.contains(top) ? "free" : top?.outerHTML.slice(0, 120);
+  })).toBe("free");
 }
