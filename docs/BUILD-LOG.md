@@ -947,3 +947,5 @@ that the tests made were a suspected cause. Avi decided to change the setting in
   journal file exists. Before, it failed. The task service still refuses to start there.
 - **Not run.** Windows, and a real power cut. It is not shown that these journal files made the
   system service grow, or that it now stops. A write still changes files.
+- **Added on 2026-12-26.** The journal check has since been run on Windows 11 with Node 24.19.0, at the
+  revision of the pull request (#162). Every expected line matched.
