@@ -1,7 +1,8 @@
 // What the page of a remote browser says about an action before it is sent (#50). The rule is the
 // one of the service, asked with the facts of the view. It only labels buttons: the service decides.
-import type { Capability, IntentBody, IntentKind, WorkspaceView } from "../contracts.js";
-import { factsOfView, machineOnly, moveOf, type Move } from "./remote-role.js";
+import type { Capability, IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts.js";
+import type { Method } from "./proof.js";
+import { changedMeanwhile, factsOfView, machineOnly, moveOf, remoteProofNeeded, type Move } from "./remote-role.js";
 
 // proof: the move, when it costs one.
 export type May = { available: true; proof?: Move } | Extract<Capability, { available: false }>;
@@ -29,7 +30,19 @@ const whyProof: Partial<Record<Move, string>> = {
   deliver_looser: "The agent that gets the task does nearly all without asking you, or is not known.",
   later_end: "The working session would end later than now."
 };
-export const proofText = (move: Move) => `This needs your passkey or password.${whyProof[move] ? ` ${whyProof[move]}` : ""}`;
+// A browser has one of the two. Both are named only while the page does not know which.
+export const proofName = (method: Method | null) => method === null ? "your passkey or password" : `your ${method}`;
+export const proofText = (move: Move, method: Method | null) => `This needs ${proofName(method)}.${whyProof[move] ? ` ${whyProof[move]}` : ""}`;
+
+// The rules or the task are other ones than the action names, so the service would refuse it after
+// the touch.
+export const isOvertaken = (body: IntentBody, seen: WorkspaceView, view: WorkspaceView) =>
+  ("policyVersion" in body ? body.policyVersion : seen.policyVersion) !== view.policyVersion ||
+  ("taskVersion" in body && view.tasks.find(task => task.id === body.taskId)?.version !== body.taskVersion);
+// The service does not say which of the two this browser has.
+export const inOwnWords = (outcome: Outcome, method: Method | null): Outcome => outcome.status === "denied" && outcome.message === remoteProofNeeded
+  ? { ...outcome, message: outcome.message.replace(proofName(null), proofName(method)) } : outcome;
+export const saysChanged = (message: string) => message === changedMeanwhile;
 
 // Limits that a remote browser may only turn down.
 const onlyDown: ReadonlySet<IntentKind> = new Set(["wake", "wake_total", "chain", "write_limit", "own_restarts", "remote_places", "remote_minutes"]);

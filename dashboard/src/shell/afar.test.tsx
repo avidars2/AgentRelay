@@ -1,7 +1,7 @@
 // The page of a remote browser: which buttons are off, what they say, and what the dialogs say before
 // anything is sent. The engine of the preview answers, behind the same rule as the service.
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { IntentBody, Scenario, Section, WorkspaceView } from "../contracts";
@@ -18,7 +18,7 @@ afterEach(() => { cleanup(); closeSources(); });
 beforeEach(() => { location.hash = ""; });
 const user = userEvent.setup();
 const madeUp = `ghp_${"a1".repeat(12)}`;
-const needsProof = "This needs your passkey or password.";
+const needsProof = "This needs your passkey.";
 
 async function at(start: Scenario | WorkspaceView, section: Section, remote: "full" | "stricter" | null = "full") {
   location.hash = `#/A/${section.toLowerCase()}`;
@@ -39,7 +39,9 @@ test("approving says before the tap that it needs a proof, and rejecting does no
   await user.click(button(/^(Approve|Confirm result)$/));
   expect(within(dialog()).getByText(needsProof)).toBeVisible();
   await user.type(within(dialog()).getByRole("textbox"), "Read it");
-  await user.click(within(dialog()).getByRole("button", { name: /^(Approve|Confirm result)$/ }));
+  const confirm = within(dialog()).getByRole("button", { name: /^(Approve|Confirm result)$/ });
+  await waitFor(() => expect(isOff(confirm)).toBe(false));
+  await user.click(confirm);
   expect(sent).toEqual([expect.objectContaining({ kind: "decide", approved: true })]);
 });
 
@@ -276,7 +278,8 @@ test("a dialog goes by the view that it shows, also when a newer one arrives", a
   await user.click(screen.getByRole("menuitem", { name: "Change instruction" }));
   await screen.findByRole("dialog");
   await user.type(within(dialog()).getByRole("textbox"), " now");
-  expect(dialog()).toHaveTextContent(needsProof);
+  // This page does not know which of the two the browser has.
+  expect(dialog()).toHaveTextContent("This needs your passkey or password.");
   expect(dialog()).toHaveTextContent("does nearly all without asking you");
 });
 
@@ -343,7 +346,13 @@ test("every step that the page offers for a task is one that the engine takes fr
   for (const scenario of ["Normal day", "Conflicting instructions", "Build failure", "Joined chats"] as const) {
     const source = previewSource(scenario, "full");
     let turn = 0;
-    const submit = (body: IntentBody) => source.submit({ ...body, operationId: `op-${turn++}`, expectedVersion: 1 });
+    const submit = async (body: IntentBody) => {
+      const intent = { ...body, operationId: `op-${turn++}`, expectedVersion: 1 };
+      const request = await source.proof.prepare(intent);
+      const answer = "refused" in request ? await source.submit(intent) : await request.touch();
+      if (answer.status === "untouched") throw Error(answer.message);
+      return answer;
+    };
     for (const { id } of (await source.snapshot()).tasks) {
       const now = async () => (await source.snapshot()).tasks.find(task => task.id === id)!;
       if (!offered(await now()).includes("correct")) continue;

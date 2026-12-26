@@ -1,5 +1,8 @@
 import type { Agent, Hold, Phase, TaskView, Tier, WorkspaceView } from "../contracts";
 
+export const roleText = (agent: Pick<Agent, "role" | "primary">) =>
+  `${agent.primary ? "primary" : "supporting"} ${agent.role}`;
+
 export type Tone = "neutral" | "active" | "ok" | "warn" | "danger" | "unknown";
 
 export function span(ms: number) {
