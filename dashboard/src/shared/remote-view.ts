@@ -146,7 +146,7 @@ function copy(value: unknown, rule: AnyRule): unknown {
 // The moves of each kind. A test compares it with moveOf().
 export const movesOf = {
   freeze: ["freeze_on", "freeze_off"], decide: ["deny", "approve", "approve_hidden"], message: ["message", "message_elsewhere", "message_secret"],
-  create: ["create"], deliver: ["deliver"], correct: ["correct"], cancel: ["cancel"], interrupt: ["interrupt"], verify: ["verify"],
+  create: ["create"], deliver: ["deliver"], correct: ["correct"], cancel: ["cancel"], interrupt: ["interrupt"], verify: ["verify", "verify_hidden"],
   resolve: ["resolve"], reconcile: ["reconcile"], handoff: ["handoff_same", "handoff_stopped", "handoff_looser", "handoff_unknown"], retire: ["retire"],
   grant: ["grant"], role: ["role_primary", "role_other"], replace: ["replace"], tier: ["tier_higher", "tier_lower"],
   route: ["route_looser", "route_stricter"], pause: ["pause_on", "pause_off"], session: ["later_end", "earlier_end", "session_unknown"],

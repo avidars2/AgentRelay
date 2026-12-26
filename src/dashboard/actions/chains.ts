@@ -55,8 +55,11 @@ export function textWait({ tx }: Step, { hours, failing, policyVersion }: Body<"
     summary: `A message that waits fails after ${hours} ${hours === 1 ? "hour" : "hours"}.${old ? ` ${texts} failed because of this.` : ""}` };
 }
 
-// The counts start again after the commit.
-export function chainResume({ tx }: Step, { policyVersion }: Body<"chain_resume">): Committed {
+// The counts start again after the commit. letPass: also lets the waiting messages from a
+// remote browser wake their chats past the limits, and says how many those are.
+export function chainResume({ tx }: Step, { policyVersion }: Body<"chain_resume">, letPass?: () => number): Committed {
   checkPolicy(tx, policyVersion);
-  return { target: null, result: {}, summary: "Agents may go on writing to each other. All chains start again." };
+  const passed = letPass?.() ?? 0;
+  return { target: null, result: passed ? { passed } : {}, summary: "Agents may go on writing to each other. All chains start again." +
+    (passed ? ` ${passed} waiting ${passed === 1 ? "message that you wrote in a remote browser may wake its chat" : "messages that you wrote in a remote browser may wake their chats"} past a wake limit.` : "") };
 }

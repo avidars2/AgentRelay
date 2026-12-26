@@ -162,11 +162,12 @@ const nothingKnown: Facts = { now: 1_000, endOf: () => null, agentOf: () => null
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
 const judged = (body: object, facts: Partial<Facts> = {}) => moveOf(body as IntentBody, { ...nothingKnown, ...facts });
 
-test("there are 61 moves, and each one has the need that was decided", () => {
-  assert.equal(moves.length, 61);
-  assert.deepEqual(needing("nothing").sort(), ["cancel", "correct", "create", "deny", "freeze_on", "handoff_same", "message", "pause_on", "revoke"]);
-  assert.deepEqual(needing("proof").sort(), ["approve", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "pause_off"]);
-  assert.equal(needing("machine").length, 46);
+test("there are 62 moves, and each one has the need that was decided", () => {
+  assert.equal(moves.length, 62);
+  assert.deepEqual(needing("nothing").sort(), ["cancel", "chain_shorter", "correct", "create", "deliver", "deny", "earlier_end", "freeze_on", "handoff_same", "interrupt", "message",
+    "own_restarts_less", "pause_on", "retire", "revoke", "route_stricter", "tier_lower", "unattended_off", "wake_all_off", "wake_less", "wake_total_less", "write_limit_less"]);
+  assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "pause_off", "reconcile", "resolve", "verify"]);
+  assert.equal(needing("machine").length, 29);
   assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), []);
   assert.deepEqual(Object.keys(whyMachine).filter(move => remoteNeeds[move as Move] !== "machine"), []);
 });
@@ -198,7 +199,8 @@ async function busy(t: TestContext) {
     return taskId;
   };
   const approving = await accepted(), denying = await accepted(), secret = await accepted({ instruction: hiddenText }), going = await accepted(), stuck = await accepted();
-  const running = await f.running(one), fresh = await f.create(), old = await f.create();
+  const running = await f.running(one), reported = await f.running(one), fresh = await f.create(), old = await f.create();
+  await f.step(one, "report", reported, { evidence: "It is done" });
   confirmed(await f.submit(handoff(f, stuck, flint)));
   confirmed(await f.submit({ kind: "pause", agentId: flint, paused: true }));
   const on = (kind: string, taskId: string, more: object = {}): Body => ({ kind, taskId, taskVersion: f.row(taskId).version, ...more });
@@ -225,7 +227,7 @@ async function busy(t: TestContext) {
     role_primary: () => ({ kind: "role", agentId: moss, role: "builder", primary: true }), role_other: () => ({ kind: "role", agentId: moss, role: "reviewer", primary: false }),
     replace: () => ({ kind: "replace", agentId: sable, replacementId: moss, evidence, tasks: [] }),
     deliver: () => on("deliver", fresh), interrupt: () => on("interrupt", running), retire: () => on("retire", fresh, { outcome: "failed", evidence }),
-    verify: () => on("verify", running, { evidence }), resolve: () => on("resolve", running, { evidence }),
+    verify: () => on("verify", reported, { evidence }), verify_hidden: () => on("verify", secret, { evidence }), resolve: () => on("resolve", denying, { evidence }),
     reconcile: () => on("reconcile", running, { evidence, outcome: "no_effect" }),
     wake_less: () => ({ kind: "wake", agentId: iris, enabled: false, perHour }), wake_more: () => ({ kind: "wake", agentId: iris, enabled: true, perHour: perHour + 1 }),
     wake_all_off: () => ({ kind: "wake_all", enabled: false }), wake_all_on: () => ({ kind: "wake_all", enabled: true }),
@@ -241,10 +243,10 @@ async function busy(t: TestContext) {
     device_revoke: () => machine("revoke"), device_trust: () => machine("trust"), device_forget: () => machine("forget", null),
     device_accept_change: () => machine("accept_change"), device_own: () => machine("own"), device_disown: () => machine("disown", null)
   };
-  return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, fresh, old } };
+  return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, reported, fresh, old } };
 }
 
-test("each of the 61 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
+test("each of the 62 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
   const { f, bodies, ids } = await busy(t), far = await remote(t, f);
   // The kinds as the action layer has them.
   const kinds = [...readFileSync("src/dashboard/actions/schema.ts", "utf8").matchAll(/^ {2}intent\("(\w+)"/gm)].map(match => match[1]!);
@@ -273,7 +275,10 @@ test("each of the 61 moves passes the door only in its own way, and nothing else
   const free = async (move: Move) => { ran(await far.plain(far.text(bodies[move]())), move); answers.push(move); };
   const costly = async (move: Move) => {
     assert.deepEqual(await far.plain(far.text(bodies[move]())), refusal, move);
-    ran(await far.prove(far.text(bodies[move]())), move);
+    const { action, given } = await far.proven(far.text(bodies[move]()));
+    ran(await far.act(action, given), move);
+    // Never twice with the same proof.
+    assert.deepEqual(await far.act(action, given), refusal, move);
     answers.push(move);
   };
   for (const move of ["deny", "create", "correct", "cancel", "handoff_same", "message", "pause_on", "revoke"] as const) await free(move);
@@ -286,7 +291,21 @@ test("each of the 61 moves passes the door only in its own way, and nothing else
   assert.equal(f.view().frozen, true);
   await costly("freeze_off");
   assert.equal(f.view().frozen, false);
-  assert.deepEqual(answers.sort(), [...needing("nothing"), ...needing("proof")].sort());
+  // What a task needs until its end.
+  for (const move of ["deliver", "interrupt"] as const) await free(move);
+  assert.deepEqual([f.row(ids.fresh).phase, f.row(ids.running).phase], ["delivered", "uncertain"]);
+  for (const move of ["reconcile", "resolve", "verify"] as const) await costly(move);
+  assert.deepEqual([f.row(ids.running).phase, f.row(ids.denying).hold, f.row(ids.reported).phase], ["accepted", null, "completed"]);
+  await free("retire");
+  assert.equal(f.row(ids.fresh).phase, "failed");
+  // The rules get stricter, and the limits go down.
+  for (const move of ["earlier_end", "tier_lower", "route_stricter", "wake_less", "wake_all_off", "wake_total_less", "chain_shorter", "write_limit_less", "own_restarts_less", "unattended_off"] as const) await free(move);
+  await costly("chain_resume");
+  // Nobody has that computer, so only the door lets it pass. See the test with a real one.
+  assert.deepEqual(await far.plain(far.text(bodies.device_revoke())), refusal);
+  const none = await far.prove(far.text(bodies.device_revoke()));
+  assert.deepEqual([none.status, (none.body as Outcome).status], [200, "denied"]);
+  assert.deepEqual([...answers, "device_revoke"].sort(), [...needing("nothing"), ...needing("proof")].sort());
   // Each of them is on the record as one from afar.
   const stored = far.db.prepare("SELECT COUNT(*) AS n FROM dash_actions WHERE operation LIKE 'relay:%'").get()!;
   assert.equal(stored.n, answers.length);
@@ -516,6 +535,8 @@ test("a missing fact makes no move free", slow, async t => {
     [{ kind: "session", agentId: "x", durationMs: 1 }, { agentOf: () => builder("A"), endOf: () => 1_001 }, "earlier_end"],
     [{ kind: "decide", taskId: "x", approved: true }, {}, "approve_hidden"], [{ kind: "decide", taskId: "x", approved: true }, { taskOf: owned }, "approve"],
     [{ kind: "decide", taskId: "x", approved: false }, {}, "deny"],
+    [{ kind: "verify", taskId: "x" }, {}, "verify_hidden"], [{ kind: "verify", taskId: "x" }, { taskOf: owned }, "verify"],
+    [{ kind: "verify", taskId: "x" }, { taskOf: () => ({ ...owned(), hidden: true }) }, "verify_hidden"],
     [{ kind: "tier", agentId: "x", tier: "A" }, {}, "tier_higher"], [{ kind: "wake", agentId: "x", enabled: false, perHour: 1 }, {}, "wake_more"],
     [{ kind: "wake_total", perHour: 1 }, {}, "wake_total_more"], [{ kind: "chain", limit: 1 }, {}, "chain_longer"], [{ kind: "write_limit", limit: 1 }, {}, "write_limit_more"],
     [{ kind: "own_restarts", perHour: 1 }, {}, "own_restarts_more"],
@@ -543,11 +564,138 @@ test("a missing fact makes no move free", slow, async t => {
   await closed(far, { kind: "decide", approvalId: "gate-x-1", approved: true, note: "Yes", taskId: "x", taskVersion: 1 }, "decide");
   await closed(far, { kind: "handoff", taskId: "x", target: builderId, evidence: "x", taskVersion: 1 }, "an unknown task");
   await closed(far, handoff(f, open, builderId), "a task without an owner");
+  // A wake setting that was kept is none of an agent whose access was revoked, as in the view.
+  const wakeOf = () => ({ enabled: true, perHour: 5 }), kept = createRoleFacts({ db: far.db, clock: f.app.sessions.clock, trusted: () => true, frozenAt: () => false,
+    wakeOf, numberOf: () => null, restarts: () => undefined });
+  const gone = (await joins(f, "Gone", "builder")).id;
+  assert.deepEqual([kept.facts().wakeOf(gone), kept.facts().wakeOf("x")], [wakeOf(), null]);
+  confirmed(await f.submit({ kind: "revoke", agentId: gone }));
+  assert.equal(kept.facts().wakeOf(gone), null);
   // The working session is known and its record is gone.
   const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
   db.prepare("DELETE FROM dash_sessions WHERE session=?").run(builderId);
   db.close();
   assert.equal(far.facts().stoppedOf(builderId), null);
+});
+
+test("whatever only turns down is free, also with the value of now, and whatever gives more is only for the machine", slow, async t => {
+  const f = await assembled(t), one = await f.peer();
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  const sable = await f.start(one, "Sable", "builder", { tier: "C", confirmed: true }), iris = (await joins(f, "Iris", "reviewer")).id;
+  const far = await remote(t, f), view = () => f.view(), agent = (name: string) => f.agent(name);
+  for (const [from, to] of [["builder", "reviewer"], ["reviewer", "builder"]]) confirmed(await f.submit({ kind: "route", from, to, tier: "C" }));
+  confirmed(await f.submit({ kind: "own_restarts", perHour: 9 }));
+  confirmed(await f.submit({ kind: "unattended", hours: 2 }));
+  const limitOf = (from: string, to: string) => view().routes.find(rule => rule.from === from && rule.to === to)?.tier ?? null;
+  const tier = (tier: Tier): Body => ({ kind: "tier", agentId: sable, tier, confirmed: true });
+  const route = (tier: Tier | null, from = "builder", to = "reviewer"): Body => ({ kind: "route", from, to, tier });
+  const wake = (enabled: boolean, perHour: number): Body => ({ kind: "wake", agentId: iris, enabled, perHour });
+  // What reads the value, what makes it less and which value that gives, and what would give more.
+  const cases: [string, () => unknown, [Body, unknown][], Body[]][] = [
+    ["tier", () => agent("Sable").tier, [[tier("B"), "B"], [tier("A"), "A"]], [tier("B"), tier("C")]],
+    ["route", () => limitOf("builder", "reviewer"), [[route("B"), "B"], [route("A"), "A"]], [route(null), route("B"), route("C")]],
+    // Without a limit, no message passes and tasks have as much room as with tier C.
+    ["a limit of tier C that goes", () => limitOf("reviewer", "builder"), [[route(null, "reviewer", "builder"), null]], [route("B", "reviewer", "builder"), route("C", "reviewer", "builder")]],
+    ["wake", () => ({ ...agent("Iris").wake }), [[wake(true, 5), { enabled: true, perHour: 5 }], [wake(true, 4), { enabled: true, perHour: 4 }], [wake(false, 4), { enabled: false, perHour: 4 }]], [wake(true, 4), wake(false, 5), wake(true, 5)]],
+    ["wake_total", () => view().waking!.total.perHour, [[{ kind: "wake_total", perHour: 7 }, 7]], [{ kind: "wake_total", perHour: 8 }]],
+    ["chain", () => view().chains!.limit, [[{ kind: "chain", limit: 7 }, 7]], [{ kind: "chain", limit: 8 }]],
+    ["write_limit", () => view().chains!.perAgent, [[{ kind: "write_limit", limit: 7 }, 7]], [{ kind: "write_limit", limit: 8 }]],
+    ["own_restarts", () => view().own!.restarts, [[{ kind: "own_restarts", perHour: 7 }, 7]], [{ kind: "own_restarts", perHour: 8 }, { kind: "own_restarts", perHour: null }]],
+    ["unattended", () => view().chains!.unattended!.until, [[{ kind: "unattended", hours: null }, null]], [{ kind: "unattended", hours: 1 }]],
+    ["wake_all", () => view().waking!.enabled, [[{ kind: "wake_all", enabled: false }, false]], [{ kind: "wake_all", enabled: true }]]
+  ];
+  for (const [what, value, less, more] of cases) {
+    for (const [body, now] of less) for (const again of [false, true]) {
+      // The action knows no limit to take away then.
+      if (again && body.tier === null) continue;
+      // One that is free takes no proof.
+      assert.equal(far.begin(far.text(body)).ok, false, what);
+      ran(await far.plain(far.text(body)), `${what} ${JSON.stringify(body)} ${again}`);
+      assert.deepEqual(value(), now, what);
+    }
+    for (const body of more) {
+      assert.equal(remoteNeeds[far.move(body)], "machine", `${what} ${JSON.stringify(body)}`);
+      assert.equal(far.moveOfPage(body), far.move(body));
+      await closed(far, body, what);
+      assert.deepEqual(value(), less.at(-1)![1], what);
+    }
+  }
+  // What stays at the machine beside them.
+  for (const body of [{ kind: "inbox_hold", minutes: 1 }, { kind: "text_wait", hours: 1, failing: 0 }, { kind: "role", agentId: sable, role: "reviewer", primary: false }]) await closed(far, body, body.kind);
+
+  // The end of a working session. A later one needs a proof.
+  const end = () => agent("Sable").session!.expires, until = (durationMs: number): Body => ({ kind: "session", agentId: sable, confirmed: false, durationMs });
+  for (const again of [false, true]) {
+    ran(await far.plain(far.text(until(sessionPresets[0]))), `an earlier end ${again}`);
+    assert.equal(end(), f.time.clock() + sessionPresets[0]);
+  }
+  const later = until(sessionPresets[1]);
+  assert.deepEqual([await far.plain(far.text(later)), far.move(later)], [refusal, "later_end"]);
+  // A moment later the same length is a later end.
+  f.time.advance(1);
+  assert.equal(far.move(until(sessionPresets[0])), "later_end");
+});
+
+test("trust in a paired computer is taken away with one proof, and given only at the machine", slow, async t => {
+  const { host, awayId, irisThere } = await own(t), far = await remote(t, host);
+  const { fingerprint } = host.machine(awayId)!, device = (action: string): Body => ({ kind: "device", machineId: awayId, action, fingerprint });
+  for (const action of ["trust", "accept_change", "forget", "own", "disown"]) await closed(far, device(action), action);
+  assert.deepEqual(await far.plain(far.text(device("revoke"))), refusal);
+  assert.equal(host.machine(awayId)!.trust, "paired");
+  const { action, given } = await far.proven(far.text(device("revoke")));
+  ran(await far.act(action, given), "revoke");
+  assert.equal(host.machine(awayId)!.trust, "revoked");
+  assert.equal(host.view().agents.find(item => item.id === irisThere)?.session ?? null, null);
+  assert.deepEqual(await far.act(action, given), refusal);
+  for (const action of ["trust", "accept_change", "own"]) await closed(far, device(action), action);
+});
+
+test("a rule that changes after the prompt wins over the proof of each move that got one", slow, async t => {
+  const { f, bodies, ids } = await busy(t), far = await remote(t, f);
+  // Each of them could run.
+  confirmed(await f.submit(bodies.deny()));
+  const moved: Move[] = ["verify", "resolve", "reconcile", "chain_resume", "device_revoke"];
+  let tier: Tier = "A";
+  for (const move of moved) for (const way of ["prompt", "door"] as const) {
+    const text = far.text(bodies[move]()), begun = far.begin(text);
+    assert.ok(begun.ok, move);
+    const change = async () => confirmed(await f.submit({ kind: "tier", agentId: ids.moss, tier: tier = tier === "A" ? "B" : "A", confirmed: false }));
+    if (way === "prompt") await change();
+    const done = await far.touch(begun, text);
+    assert.equal(done === null, way === "prompt", move);
+    if (!done) continue;
+    await change();
+    const before = far.dump();
+    assert.deepEqual(await far.act(done.action, done.given), refusal, move);
+    assert.equal(far.dump(), before, move);
+  }
+  // A task that has changed as well.
+  const text = far.text(bodies.verify()), done = await far.proven(text);
+  confirmed(await f.operate("correct", ids.reported, { instruction: "Another way" }));
+  assert.deepEqual(await far.act(done.action, done.given), refusal);
+});
+
+test("a result with a hidden part is confirmed only at the machine, also by the other action that does it", slow, async t => {
+  const f = await assembled(t), one = await f.peer();
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  await f.start(one, "Sable", "builder");
+  const far = await remote(t, f);
+  const reported = async (evidence: string) => {
+    const taskId = await f.running(one);
+    await f.step(one, "report", taskId, { evidence });
+    return { taskId, body: { kind: "verify", taskId, taskVersion: f.row(taskId).version, evidence: "Looked at it" } };
+  };
+  const hidden = await reported(`Used ${samples[2]}`), clean = await reported("Used nothing");
+  assert.deepEqual([far.move(hidden.body), far.moveOfPage(hidden.body)], ["verify_hidden", "verify_hidden"]);
+  await closed(far, hidden.body, "hidden");
+  await closed(far, { ...hidden.body, taskId: "nobody" }, "not known");
+  const begun = far.begin(far.text(hidden.body));
+  assert.ok(!begun.ok);
+  assert.equal(begun.send.body.message, "Only at the machine. Part of this task is hidden from a remote browser, or the task is not known here. Read it there. This attempt did nothing.");
+  assert.deepEqual(await far.plain(far.text(clean.body)), refusal);
+  ran(await far.prove(far.text(clean.body)), "clean");
+  assert.deepEqual([f.row(hidden.taskId).phase, f.row(clean.taskId).phase], ["verification", "completed"]);
+  confirmed(await f.submit(hidden.body));
 });
 
 // Every move that reads an agent, a task or a limit, from the view and from the store.
@@ -566,11 +714,13 @@ function agreeOn(f: Service, far: Remote, page: Facts) {
     for (const durationMs of sessionPresets) same({ kind: "session", agentId, durationMs });
     for (const tier of ["A", "B", "C"]) same({ kind: "tier", agentId, tier });
     for (const taskId of tasks) same({ kind: "handoff", taskId, target: agentId });
+    for (const perHour of [1, 1_000]) for (const enabled of [true, false]) same({ kind: "wake", agentId, enabled, perHour });
     assert.equal(page.stoppedOf(agentId), stored.stoppedOf(agentId), agentId);
     assert.deepEqual(page.agentOf(agentId), stored.agentOf(agentId));
   }
   for (const taskId of tasks) {
     for (const approved of [true, false]) same({ kind: "decide", taskId, approved });
+    same({ kind: "verify", taskId });
     assert.deepEqual(page.taskOf(taskId), stored.taskOf(taskId), taskId);
   }
   for (const from of roles) for (const to of roles) for (const tier of [null, "A", "B", "C"]) same({ kind: "route", from, to, tier });
@@ -638,8 +788,9 @@ test("a handoff replaces no approval, no resume and no extension without a proof
   // It ended by the clock, and nothing has raised the policy version since.
   f.time.advance(2 * hour);
   await costs(fourth, moss, "handoff_stopped");
+  // A result is never confirmed without a proof either.
   const { version } = f.row(fourth);
-  await closed(far, { kind: "verify", taskId: fourth, taskVersion: version, evidence: "Done" }, "verify");
+  assert.deepEqual(await far.plain(far.text({ kind: "verify", taskId: fourth, taskVersion: version, evidence: "Done" })), refusal);
 });
 
 test("a request with a hidden part is approved only at the machine, whichever text holds it", slow, async t => {

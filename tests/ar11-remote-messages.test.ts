@@ -25,7 +25,7 @@ import { plainDoor } from "./ar11-remote-plain.js";
 import { cut, freeze, joins, openRoutes, write } from "./ar12-machines-kit.js";
 import { own } from "./ar12-own-kit.js";
 import { boards, makePrimary } from "./ar12-own-tasks-kit.js";
-import { chat, opId, pair, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
+import { chat, opId, pair, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 import { listenHello, watch } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 120_000 };
@@ -80,7 +80,7 @@ async function phone(t: TestContext, f: Service) {
     facts: role.facts, text, free, proven, ran,
     writes: async (to: string, words: string, more: object = {}) => ran(await free(text(message(toAgent(to), words, more))), words),
     // As a page does it: a resume with the passkey, everything else without.
-    does: async (body: Body) => ran(await (body.paused === false || body.enabled === false ? proven : free)(text(body)), JSON.stringify(body)),
+    does: async (body: Body) => ran(await (body.paused === false || body.enabled === false || body.kind === "chain_resume" ? proven : free)(text(body)), JSON.stringify(body)),
     async closed(body: Body, what: string) {
       const seen = f.view().messages.length;
       assert.deepEqual(await free(text(body)), refusal, what);
@@ -303,6 +303,171 @@ test("the message service hears of a resume from afar as one that keeps the chai
   // The repeat of the freeze needs no proof, and what is stored by now is the resume.
   far.ran(await far.free(on), "freeze again");
   assert.deepEqual(did(), [["freeze", true, true], ["freeze", false, true], ["freeze", false, true]]);
+});
+
+const goesOnAll: Body = { kind: "chain_resume" };
+const passing = (n: number) => `Agents may go on writing to each other. All chains start again.${n === 0 ? ""
+  : ` ${n} waiting ${n === 1 ? "message that you wrote in a remote browser may wake its chat" : "messages that you wrote in a remote browser may wake their chats"} past a wake limit.`}`;
+// A chat that has had its one wake-up of this hour, and listens again.
+async function atItsLimit(t: TestContext) {
+  const f = await assembled(t), who = await chat(f, new Identity(), listenHello), agent = await f.start(who, "Moss", "builder"), far = await phone(t, f);
+  const spent = () => f.view().waking!.total.lastHour;
+  const listens = async () => { const open = watch(who); await settle(); return open; };
+  const passes = () => f.app.messages.waitingFromOperator(agent).map(message => f.view().messages.find(item => item.id === message)!.text);
+  await act(f, { kind: "wake", agentId: agent, enabled: true, perHour: 1 });
+  const first = await listens();
+  await far.writes(agent, "The one of this hour");
+  assert.equal((await first.answer()).end, "waiting");
+  assert.deepEqual([await who.reads(), spent()], [["The one of this hour"], 1]);
+  return { f, who, agent, far, spent, listens, passes };
+}
+
+test("letting agents go on from a remote browser takes a proof and starts the stopped chains", slow, async t => {
+  const { f, iris, sableId, goesOn, far } = await stopped(t);
+  // What the agent is told is true for a remote browser too.
+  assert.match((await write(iris, sableId, "Once more")).reason!, /The operator has to let the agents go on, which is possible from a remote browser too/);
+  assert.deepEqual(await far.free(far.text(goesOnAll)), refusal);
+  assert.deepEqual([ended(f), await goesOn()], [1, "chain_ended"]);
+  // Nobody waits, so the answer names no message.
+  assert.equal(far.ran(await far.proven(far.text(goesOnAll)), "go on").summary, passing(0));
+  assert.deepEqual([ended(f), await goesOn()], [0, null]);
+});
+
+test("letting agents go on from a remote browser wakes a chat past its wake limit, once and only for what waited", slow, async t => {
+  const { f, who, agent, far, spent, listens, passes } = await atItsLimit(t);
+  const open = await listens();
+  await far.writes(agent, "Waits");
+  await settle(150);
+  assert.deepEqual([open.done, passes(), spent()], [false, [], 1]);
+  assert.deepEqual(await far.free(far.text(goesOnAll)), refusal);
+  await settle(150);
+  assert.deepEqual([open.done, passes()], [false, []]);
+  const text = far.text(goesOnAll);
+  assert.equal(far.ran(await far.proven(text), "go on").summary, passing(1));
+  assert.equal((await open.answer()).end, "waiting");
+  assert.deepEqual([passes(), spent()], [["Waits"], 2]);
+  // It has not read yet. Nothing wakes it a second time for the same message.
+  const again = await listens();
+  assert.equal(far.ran(await far.proven(far.text(goesOnAll)), "again").summary, passing(0));
+  await settle(150);
+  assert.deepEqual([again.done, spent()], [false, 2]);
+
+  // What he writes after the proof waits, also after a repeat of it and after each resume.
+  await far.writes(agent, "After it");
+  assert.equal(far.ran(await far.proven(text), "a repeat").duplicate, true);
+  for (const [, bodies] of resumes) for (const body of bodies(agent)) await far.does(body);
+  await settle(150);
+  assert.deepEqual([again.done, passes(), spent(), stateOf(f, "After it").state], [false, ["Waits"], 2, "queued"]);
+  // The next proof is for that one.
+  assert.equal(far.ran(await far.proven(far.text(goesOnAll)), "the next").summary, passing(1));
+  assert.equal((await again.answer()).end, "waiting");
+  assert.deepEqual([await who.reads(), spent()], [["Waits", "After it"], 3]);
+});
+
+test("a repeat that makes up for a fault lets no message go that was written after the proof", slow, async t => {
+  const { f, agent, far, passes } = await atItsLimit(t), { messages } = f.app, { letGoOn } = messages;
+  t.after(() => { messages.letGoOn = letGoOn; });
+  // One of the machine passes anyway, so it is not counted.
+  await tell(f, agent, "At the machine");
+  await far.writes(agent, "Before");
+  await far.writes(agent, "Before too");
+  messages.letGoOn = () => { throw Error("disk is full"); };
+  const text = far.text(goesOnAll);
+  assert.equal(far.ran(await far.proven(text), "go on").summary, `${passing(2)} The message service did not follow. Check Messages.`);
+  await far.writes(agent, "Later");
+  messages.letGoOn = letGoOn;
+  assert.equal(far.ran(await far.proven(text), "a repeat").duplicate, true);
+  assert.deepEqual(passes(), ["At the machine", "Before", "Before too"]);
+  // The service says that something has changed, also when no chain was stopped.
+  let told = 0;
+  t.after(messages.onChange(() => { told += 1; }));
+  assert.equal(ended(f), 0);
+  messages.letGoOn();
+  assert.equal(told, 1);
+});
+
+test("letting agents go on wakes nobody while waking is turned off, and the same at the machine lets no message from afar go", slow, async t => {
+  const { f, who, agent, far, spent, listens, passes } = await atItsLimit(t), open = await listens();
+  await far.writes(agent, "Waits");
+  // At the machine it is for the chains. A message that he writes there wakes the chat anyway.
+  assert.equal((await act(f, goesOnAll)).summary, passing(0));
+  await settle(150);
+  assert.deepEqual([open.done, passes(), spent()], [false, [], 1]);
+  for (const off of [{ kind: "wake_all", enabled: false }, { kind: "wake", agentId: agent, enabled: false, perHour: 1 }]) await act(f, off);
+  await far.does(goesOnAll);
+  await settle(150);
+  assert.deepEqual([open.done, passes(), spent()], [false, ["Waits"], 1]);
+  await act(f, { kind: "wake", agentId: agent, enabled: true, perHour: 1 });
+  await settle(150);
+  assert.equal(open.done, false);
+  await act(f, { kind: "wake_all", enabled: true });
+  assert.equal((await open.answer()).end, "waiting");
+  assert.deepEqual([await who.reads(), spent()], [["Waits"], 2]);
+});
+
+test("one proof releases a stopped chain and a wake limit together", slow, async t => {
+  const f = await assembled(t), far = await phone(t, f);
+  const join = async (name: string, role: string) => { const who = await chat(f, new Identity(), listenHello); return { who, id: await f.start(who, name, role) }; };
+  const sable = await join("Sable", "builder"), iris = await join("Iris", "reviewer");
+  await route(f, "builder", "reviewer");
+  await route(f, "reviewer", "builder");
+  await act(f, { kind: "chain", limit: 1 });
+  await act(f, { kind: "wake", agentId: iris.id, enabled: true, perHour: 1 });
+  const first = watch(iris.who);
+  await settle();
+  assert.equal((await write(sable.who, iris.id, "Question")).error, undefined);
+  assert.equal((await first.answer()).end, "waiting");
+  await iris.who.reads();
+  const answers = async () => (await write(iris.who, sable.id, "Answer")).error ?? null;
+  assert.equal(await answers(), "chain_ended");
+  const open = watch(iris.who);
+  await settle();
+  await far.writes(iris.id, "Waits");
+  await settle(150);
+  assert.deepEqual([open.done, ended(f)], [false, 1]);
+  await far.does(goesOnAll);
+  assert.equal((await open.answer()).end, "waiting");
+  assert.deepEqual([ended(f), await answers(), await iris.who.reads()], [0, null, ["Waits"]]);
+});
+
+test("what was let go still passes the wake limit after a restart, and nothing else does", slow, async t => {
+  const { f, who, agent, far } = await atItsLimit(t);
+  await far.writes(agent, "Waits");
+  await far.does(goesOnAll);
+  await far.writes(agent, "Later");
+  const [waits] = ["Waits"].map(text => f.view().messages.find(item => item.text === text)!.id);
+  await f.restart();
+  assert.deepEqual(f.app.messages.waitingFromOperator(agent), [waits]);
+  const back = await chat(f, who.identity, listenHello), open = watch(back);
+  assert.equal((await open.answer()).end, "waiting");
+  assert.deepEqual(await back.reads(), ["Waits", "Later"]);
+});
+
+test("a message for a role that was let go wakes the next holder of the role past its limit, and never leaves for the other own computer", slow, async t => {
+  const { f, agent, far, spent } = await atItsLimit(t);
+  const fern = await chat(f, new Identity(), listenHello), fernId = await f.start(fern, "Fern", "builder");
+  await makePrimary(f, agent);
+  await act(f, { kind: "wake_total", perHour: 1 });
+  far.ran(await far.free(far.text(message({ kind: "role", role: "builder" }, "To the builder"))), "a role");
+  assert.equal(stateOf(f, "To the builder").agent, agent);
+  await far.does(goesOnAll);
+  const open = watch(fern);
+  await settle(150);
+  assert.equal(open.done, false);
+  await makePrimary(f, fernId);
+  assert.equal((await open.answer()).end, "waiting");
+  assert.deepEqual([await fern.reads(), spent()], [["To the builder"], 2]);
+
+  const there = await boards(t), { host, away, sable, heronThere } = there, other = await phone(t, host);
+  await makePrimary(host, sable.id);
+  other.ran(await other.free(other.text(message({ kind: "role", role: "builder" }, "Let go"))), "a role");
+  assert.equal(stateOf(host, "Let go").state, "queued");
+  await other.does(goesOnAll);
+  await makePrimary(host, heronThere);
+  const { state, reason } = stateOf(host, "Let go");
+  assert.ok(state === "unsupported" && reason!.endsWith(notThere), `${state} ${reason}`);
+  await settle(150);
+  assert.equal(away.view().messages.some(item => item.text === "Let go"), false);
 });
 
 // The message service cannot read or write its tables.

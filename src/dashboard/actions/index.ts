@@ -31,7 +31,7 @@ export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
   // the queued deliveries that were addressed to that role. from is null when
   // nobody held the role, for example after its primary was made supporting.
   primaryChanged?(role: Role, from: string | null, to: string): void;
-} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "tooOldAfter" | "followTextWait" | "letWork">>;
+} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "letWaitingPass" | "tooOldAfter" | "followTextWait" | "letWork">>;
 
 export type ActionOptions = {
   // The one shared handle. The task service must use the same one.
@@ -210,7 +210,10 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       }
       // The same holds for these.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
-      case "chain_resume": return chainResume(step, intent);
+      // With a proof from a remote browser also for the messages from there that wait at this
+      // moment. Not after the commit, because a repeat could then name later ones. The same action
+      // at the machine leaves them waiting.
+      case "chain_resume": return chainResume(step, intent, intent.operationId.startsWith("relay:") ? messages!.letWaitingPass : undefined);
       case "unattended": return unattended(step, intent, messages!.letWork!);
       case "write_limit": return writeLimit(step, intent, messages!.setTextLimit!);
       case "text_wait": return textWait(step, intent, messages as Required<Messaging>);

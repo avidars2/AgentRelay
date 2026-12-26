@@ -38,25 +38,29 @@ export const remoteNeeds = {
   freeze_on: "nothing", freeze_off: "proof",
   pause_on: "nothing", pause_off: "proof",
   deny: "nothing", approve: "proof", approve_hidden: "machine",
-  later_end: "proof", earlier_end: "machine", session_unknown: "machine",
+  later_end: "proof", earlier_end: "nothing", session_unknown: "machine",
   revoke: "nothing", create: "nothing", correct: "nothing", cancel: "nothing",
   handoff_same: "nothing", handoff_stopped: "proof", handoff_looser: "proof", handoff_unknown: "machine",
   // A message from afar lifts no limit here. On another computer of the operator it could, so
   // one to an agent there stays at the machine, and so does one to a role that nobody holds.
   message: "nothing", message_elsewhere: "machine", message_secret: "machine",
-  grant: "machine", tier_higher: "machine", tier_lower: "machine", route_looser: "machine", route_stricter: "machine",
+  grant: "machine", tier_higher: "machine", tier_lower: "nothing", route_looser: "machine", route_stricter: "nothing",
   role_primary: "machine", role_other: "machine", replace: "machine",
-  deliver: "machine", interrupt: "machine", retire: "machine",
+  deliver: "nothing", interrupt: "nothing", retire: "nothing",
   // verify must never be free. It runs the command that confirms the operator's own check, which
-  // costs a proof as an approval.
-  verify: "machine",
-  resolve: "machine", reconcile: "machine",
-  wake_less: "machine", wake_more: "machine", wake_all_off: "machine", wake_all_on: "machine",
-  wake_total_less: "machine", wake_total_more: "machine", chain_shorter: "machine", chain_longer: "machine",
-  write_limit_less: "machine", write_limit_more: "machine", own_restarts_less: "machine", own_restarts_more: "machine",
-  unattended_off: "machine", unattended_on: "machine", chain_resume: "machine", inbox_hold: "machine", text_wait: "machine",
+  // costs a proof as an approval. verify_hidden is there so that it is no way around approve_hidden.
+  verify: "proof", verify_hidden: "machine",
+  resolve: "proof", reconcile: "proof",
+  // Turning down is free. Whatever gives agents more is at the machine.
+  wake_less: "nothing", wake_more: "machine", wake_all_off: "nothing", wake_all_on: "machine",
+  wake_total_less: "nothing", wake_total_more: "machine", chain_shorter: "nothing", chain_longer: "machine",
+  write_limit_less: "nothing", write_limit_more: "machine", own_restarts_less: "nothing", own_restarts_more: "machine",
+  unattended_off: "nothing", unattended_on: "machine",
+  // It also lets the messages from a remote browser that wait now pass the limits on wakes.
+  chain_resume: "proof",
+  inbox_hold: "machine", text_wait: "machine",
   forget_folder: "machine", role_prompt: "machine", role_reminder: "machine",
-  device_revoke: "machine", device_trust: "machine", device_forget: "machine", device_accept_change: "machine",
+  device_revoke: "proof", device_trust: "machine", device_forget: "machine", device_accept_change: "machine",
   device_own: "machine", device_disown: "machine"
 } as const satisfies Record<string, Need>;
 export type Move = keyof typeof remoteNeeds;
@@ -67,10 +71,14 @@ const notMore = (asked: number, stored: number | null) => stored !== null && ask
 // No default, so a new kind stops the build. At run time a kind that is not known gives
 // undefined, and whoever asks has to take that as "machine".
 export function moveOf(body: IntentBody, facts: Facts): Move {
+  // Whether a remote browser sees every text of the task. Not of one that is not known. The one
+  // place for all moves that confirm what the operator has read.
+  const isShown = (taskId: string) => facts.taskOf(taskId)?.hidden === false;
   switch (body.kind) {
     case "freeze": return body.enabled ? "freeze_on" : "freeze_off";
     case "pause": return body.paused ? "pause_on" : "pause_off";
-    case "decide": return !body.approved ? "deny" : facts.taskOf(body.taskId)?.hidden === false ? "approve" : "approve_hidden";
+    case "decide": return !body.approved ? "deny" : isShown(body.taskId) ? "approve" : "approve_hidden";
+    case "verify": return isShown(body.taskId) ? "verify" : "verify_hidden";
     case "session": {
       const end = facts.agentOf(body.agentId) ? facts.endOf(body.agentId) : null;
       return end === null ? "session_unknown" : facts.now + body.durationMs > end ? "later_end" : "earlier_end";
@@ -114,7 +122,7 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     case "unattended": return body.hours === null ? "unattended_off" : "unattended_on";
     case "device": return `device_${body.action}`;
     case "revoke": case "create": case "correct": case "cancel": case "grant": case "replace": case "deliver": case "interrupt":
-    case "retire": case "verify": case "resolve": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
+    case "retire": case "resolve": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
     case "forget_folder": case "role_prompt": case "role_reminder": return body.kind;
   }
 }
@@ -165,26 +173,25 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
 }
 
 const tier = "It decides how much agents may do without asking you.", chat = "It decides which chat directs or takes the work.";
-const limits = "These limits hold agents back while you are away.", trust = "Trust in a computer is given, changed and taken away only there.";
-const words = "They tell every chat with that role what to do.", settling = "Settling this task is not open to a remote browser yet.";
+const limits = "These limits hold agents back while you are away.", more = `${limits} From a remote browser you can only turn them down.`;
+const trust = "Trust in a computer is given and changed only there.";
+const words = "They tell every chat with that role what to do.";
 // Why a move is only at the machine, for the page. "There" is the machine.
 export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   grant: "A new working session gives a chat access. Start it there.",
-  tier_higher: tier, tier_lower: tier, route_looser: tier, route_stricter: tier,
+  tier_higher: tier, route_looser: tier,
   role_primary: chat, role_other: chat, replace: chat,
-  earlier_end: "From here you can only set a later end. To stop this agent now, pause it or revoke its access.",
   session_unknown: "This agent has no working session here. A new one starts only there.",
   approve_hidden: "Part of this request is hidden from a remote browser. Read it there. You can still reject it here.",
+  verify_hidden: "Part of this task is hidden from a remote browser, or the task is not known here. Read it there.",
   message_secret: "A message that looks like it holds a secret is confirmed only there.",
   message_elsewhere: "This agent is on another computer, or it is not known where it is. A message from here could lift limits there.",
   handoff_unknown: "The task or the new owner is not known here any more.",
-  device_revoke: trust, device_trust: trust, device_forget: trust, device_accept_change: trust, device_own: trust, device_disown: trust,
-  wake_less: limits, wake_more: limits, wake_all_off: limits, wake_all_on: limits, wake_total_less: limits, wake_total_more: limits,
-  chain_shorter: limits, chain_longer: limits, chain_resume: limits, write_limit_less: limits, write_limit_more: limits,
-  own_restarts_less: limits, own_restarts_more: limits, unattended_off: limits, unattended_on: limits,
+  device_trust: trust, device_forget: trust, device_accept_change: trust, device_own: trust, device_disown: trust,
+  wake_more: more, wake_all_on: more, wake_total_more: more, chain_longer: more, write_limit_more: more,
+  own_restarts_more: more, unattended_on: more,
   inbox_hold: limits, text_wait: limits, forget_folder: limits,
-  role_prompt: words, role_reminder: words,
-  deliver: settling, interrupt: settling, retire: settling, verify: settling, resolve: settling, reconcile: settling
+  role_prompt: words, role_reminder: words
 };
 
 // What a refused remote browser is told. Only these sentences leave the service, besides its

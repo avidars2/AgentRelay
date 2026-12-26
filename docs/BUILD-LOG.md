@@ -2036,3 +2036,35 @@ of the full root suite, none skipped. Three planted faults in the new fact each 
 a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program.
 
 Next permitted step: the review of the fixes to step 3.
+
+## 2026-12-25 · AR11.5 step 3c: the operator's answers in the rule
+
+Scope: what a remote browser may do, as Avi decided it for #50. The rule has 62 moves now: 22 are free, 11
+need one proof and 29 stay at the machine. Before, these were 9, 6 and 46 of 61.
+
+- Free: send a task to the builder, interrupt it, close it, end a working session earlier, lower a tier,
+  tighten a role communication limit, and turn down each limit on wakes and writing. A limit that is
+  only sent again with its present value counts as turned down.
+- One proof: confirm a result, take back a hold, settle the outcome of stopped work, take away the trust in
+  a paired computer, and let the agents go on that a limit has stopped.
+- Whatever gives agents more stays at the machine. So does taking away a role communication limit of
+  tier A or B, and confirming the result of a task that has a part hidden from a remote browser.
+- "Let the agents go on" from a remote browser also lets the messages from there that wait at that moment
+  wake their chats past a wake limit. A new table, `dash_let_go`, keeps which ones, in the same
+  transaction as the action. A message written later waits as before, also when the action is repeated.
+  The same action at the machine leaves these messages waiting.
+- The hint for an agent that a limit has stopped says that the operator can let it go on from a remote
+  browser too.
+
+A message for a role that was let go also wakes the next holder of the role past its limit. It still
+never leaves for the operator's other computer.
+
+Checks: both typechecks pass, all 776 `ar11` tests, all 1,241 unit tests of the dashboard and all 2,021 tests
+of the full root suite, none skipped. 47 files on messages, actions, chains, limits, waking and other
+computers, run one at a time, pass with 828 of 828. 45 planted faults, one at a time in a copy of the built
+files, were each caught by a failed assertion, three of them only after assertions were added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program,
+because nothing joins it yet.
+
+Next permitted step: the review of this revision.

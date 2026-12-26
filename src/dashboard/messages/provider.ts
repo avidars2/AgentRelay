@@ -94,7 +94,7 @@ export type MessageService = MessageProvider & {
   waitingFor(agent: string): string[];
   // Those of them that the operator wrote on the signed-in page of this computer. No text
   // that came over any other way is one, whatever name its sender has. One that he wrote
-  // in a remote browser is not here either, because these pass the limits on wakes.
+  // in a remote browser is here only once he has let it go, because these pass the limits on wakes.
   waitingFromOperator(agent: string): string[];
   // Those of them that he wrote on another computer of his.
   waitingFromOwn(agent: string): string[];
@@ -114,6 +114,10 @@ export type MessageService = MessageProvider & {
   // agents starts again, as after an operator text to an agent and after a
   // resume of the workspace.
   letGoOn(): void;
+  // Lets the messages that he wrote in a remote browser and that wait now pass the limits on
+  // wakes, and says how many are new. Those that he writes later do not. Stored, and safe
+  // inside the transaction of an action. The next change that is told wakes their chats.
+  letWaitingPass(): number;
   // No chain is stopped for the next hours, from now on, and all counts start
   // again. null ends that at once. Only an operator channel may call this. Stored,
   // and safe inside the transaction of an action. The freeze action ends it too.
@@ -162,7 +166,7 @@ export const mostSince = 500;
 const sentPrefix = "send:";
 // The same for what he wrote in a remote browser. The action layer takes an id that begins
 // with "relay:" from there and from nowhere else. See ActionOrigin.
-// That it lifts no limit is decided in one place for each: send() for the chains here,
+// That it lifts no limit by itself is decided in one place for each: send() for the chains here,
 // waitingFromOperator() for the limits on wakes, and submit() in text/chats.ts for the
 // operator's other computer.
 const isFromAfar = (operation: string) => operation.startsWith(`${sentPrefix}relay:`);
@@ -788,7 +792,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     received: (id: string, agent: string) => confirm(id, agent, "delivered"),
     waitingFor: (agent: string) => openFor(agent).map(row => idOf(row.message)),
     waitingFromOperator: (agent: string) => openFor(agent)
-      .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix) && !isFromAfar(row.operation)).map(row => idOf(row.message)),
+      .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix) && (!isFromAfar(row.operation) || store.isLetGo(row.message))).map(row => idOf(row.message)),
     waitingFromOwn: (agent: string) => openFor(agent).filter(isFromOwn).map(row => idOf(row.message)),
     waiting: () => waitingTexts().counts,
     waitingTexts,
@@ -816,7 +820,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       });
     },
 
-    letGoOn: () => { unit(letGoOn); },
+    // Told also when no chain was stopped: a message that was let go can wake its chat now.
+    letGoOn: () => { unit(() => { letGoOn(); dirty = true; }); },
+    letWaitingPass: () => store.letGo(),
     letWork(hours: number | null) {
       if (hours === null) chains.endWindow();
       else chains.startWindow(clock() + z.int().min(1).max(mostWindowHours).parse(hours) * hourMs);

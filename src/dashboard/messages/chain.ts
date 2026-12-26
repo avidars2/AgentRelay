@@ -36,7 +36,7 @@ export class TextRefused extends MessageRefused {
     super("capacity", message);
   }
 }
-const untilThen = "The operator has to write to an agent, resume one, or let the agents go on.";
+const untilThen = "The operator has to let the agents go on, which is possible from a remote browser too, or write to an agent or resume one at the machine.";
 
 // A depth, and whether only the word of another machine makes it so deep.
 export type Depth = { depth: number; reported: boolean };

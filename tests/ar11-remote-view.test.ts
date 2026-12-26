@@ -233,10 +233,11 @@ test("a remote browser is told what each move needs, and a kind that is only at 
     assert.equal(can.available, moves.some(move => (remoteNeeds as Record<Move, string>)[move] !== "machine"), kind);
     if (!can.available) assert.match(can.reason, /^Only at the machine\./);
   }
-  assert.deepEqual(kinds.filter(kind => seen.capabilities[kind]!.available).sort(), ["cancel", "correct", "create", "decide", "freeze", "handoff", "message", "pause", "revoke", "session"]);
+  assert.deepEqual(kinds.filter(kind => seen.capabilities[kind]!.available).sort(), ["cancel", "chain", "chain_resume", "correct", "create", "decide", "deliver", "device", "freeze", "handoff", "interrupt",
+    "message", "own_restarts", "pause", "reconcile", "resolve", "retire", "revoke", "route", "session", "tier", "unattended", "verify", "wake", "wake_all", "wake_total", "write_limit"]);
   // What the service cannot do itself stays so, with its own reason, and what is missing stays missing.
-  const some = forRemote({ ...provider.snapshot(), capabilities: { freeze: { available: false, reason: `No ${secret}` }, tier: { available: false, reason: "Not here" } } });
-  assert.deepEqual(some.capabilities, { freeze: { available: false, reason: `No ${maskMark}` }, tier: { available: false, reason: "Only at the machine. It decides how much agents may do without asking you." } });
+  const some = forRemote({ ...provider.snapshot(), capabilities: { freeze: { available: false, reason: `No ${secret}` }, grant: { available: false, reason: "Not here" } } });
+  assert.deepEqual(some.capabilities, { freeze: { available: false, reason: `No ${maskMark}` }, grant: { available: false, reason: "Only at the machine. A new working session gives a chat access. Start it there." } });
   // moveOf() names no move under another kind, whatever the facts are.
   const known: Facts = { now: 1, endOf: () => 1e15, agentOf: () => ({ role: "builder", tier: "B" }), stoppedOf: () => false, limitOf: () => "B", taskOf: () => ({ version: 1, owner: "a", hidden: false }),
     elsewhere: () => "no", wakeOf: () => ({ enabled: true, perHour: 5 }), numberOf: () => 5, restarts: () => 5 };
@@ -250,7 +251,7 @@ test("a remote browser is told what each move needs, and a kind that is only at 
       found.add(move);
     }
   }
-  assert.equal(found.size, 61);
+  assert.equal(found.size, 62);
 });
 
 test("every text that the rule reads of a task is one that is masked, and the other way round", slow, async t => {
@@ -517,7 +518,7 @@ test("a refusal names the machine or the proof, and is the same for an agent tha
   }
   assert.deepEqual(await phone.act(far.text({ kind: "freeze", enabled: false })), refusal(remoteProofNeeded));
   assert.equal(remoteProofNeeded, "This needs your passkey or password. This attempt did nothing.");
-  assert.deepEqual(await phone.act(far.text({ kind: "deliver", taskId, taskVersion: 1 })), refusal("Only at the machine. Settling this task is not open to a remote browser yet. This attempt did nothing."));
+  assert.deepEqual(await phone.act(far.text({ kind: "forget_folder", folder: "/work" })), refusal("Only at the machine. These limits hold agents back while you are away. This attempt did nothing."));
   // An approval with a hidden text says so. One of a task that is not there has nothing hidden.
   const secretive = await f.create({ instruction: `Use ${secret}` });
   for (const [about, told] of [[secretive, refusal(remoteRefusalOf("approve_hidden")!)], ["nobody", refusal()]] as const) {
