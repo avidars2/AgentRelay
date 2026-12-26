@@ -179,8 +179,8 @@ function unavailable(reason: string): SharedStore {
 
 // The only store a normal launch can get. No setting selects another one,
 // and a platform without a supported store has no durable pairing. label is
-// for the owner check alone. It keeps the entries of one check apart, so
-// removing them can never reach a real pairing.
+// for the owner check and for the practice workspace of try/. It keeps their
+// entries apart, so removing them can never reach a real pairing.
 export function platformCredentialStore(host: {
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
