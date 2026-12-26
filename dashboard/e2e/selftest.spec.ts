@@ -55,3 +55,13 @@ test("the control check comes back to a control that another step makes availabl
   const { dead } = await crawl(page, "B", "Settings", "Normal day", { depth: 2, frame: false, done: new Set() });
   expect(dead).toEqual(["Later", "Picked"].map(name => ({ path: ["Opens the others", name], why: "nothing changed" })));
 });
+
+test("the control check starts each time from the page at the machine", { tag: "@smoke" }, async ({ page }) => {
+  await open(page, "B", "Settings", "Normal day");
+  await page.getByRole("button", { name: "Simulate" }).click();
+  await page.getByRole("menuitem", { name: /^Show the page of a remote browser/ }).click();
+  const afar = page.locator(".synthetic", { hasText: "as in a remote browser" });
+  await expect(afar).toHaveCount(1);
+  await crawl(page, "B", "Settings", "Normal day", { depth: 1, frame: false, done: new Set() });
+  await expect(afar).toHaveCount(0);
+});

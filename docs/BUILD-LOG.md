@@ -3183,3 +3183,13 @@ connecting. Checks: both typechecks, 2,449 of 2,449 root tests, 1,577 of 1,577 u
 planted faults in a copy were each caught.
 
 Next permitted step: the merge of step 5c, then step 5d.
+
+## 2026-12-26 · AR11: the browser check for dead controls starts at the machine again
+
+Since the page of a remote browser came into the preview (#177), the check could choose that page in the menu "Simulate"
+and stayed on it. "Reset" keeps that choice on purpose. What works only at the machine was off from then on, so designs A
+and C failed in Overview, and the sections after it were checked only as in a remote browser, in all four designs. The
+check now goes back to the page at the machine before each control. The page is not changed.
+
+Checks: both typechecks, 1,641 of 1,641 unit tests of the dashboard, 133 of 133 browser checks of the small run and 314 of
+314 of the full run. The new test of the check fails without the change. The root tests did not run.
