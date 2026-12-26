@@ -320,10 +320,10 @@ Codex chat the one that wakes it. The paths go to the signed-in page only, not t
 remote computer. Name the path there. An update can move the program inside the extension. Then the page says so,
 and an older extension that is still on the disk does not take its place.
 
-**Windows.** Built and never run there: `codex.exe` on the PATH and in the extension, whose folder name
-`windows-x86_64` is a guess from the names on macOS. The `.cmd` of npm is not used, because it needs a shell. When it is on the
-PATH and no program was found that can be started, the page lists it and says to name a `codex.exe`. The package of npm may hold one, which
-nobody has looked at yet. A full path with `--codex` that
+**Windows.** Tried on one computer: the search found the program of the extension, in `bin\windows-x86_64\codex.exe`. A Codex chat was
+woken with the `codex.exe` of the npm package, named with `--codex`. A wake-up with the program of the extension was not tried. The `.cmd` of npm is not used, because it needs a shell. When it is on the
+PATH and no program was found that can be started, the page lists it and says to name a `codex.exe`. In the try,
+the package of npm had one under `vendor\x86_64-pc-windows-msvc\bin`. A full path with `--codex` that
 does not end in `.exe`, or has no drive or share, is refused at the start of the dashboard. **Owner and
 permissions of a file are not checked there**, because Node does not tell them. So another user of the computer could place a
 `codex.exe` in a folder of the PATH that is open to all, for example one directly under `C:\`, and it would run with the
