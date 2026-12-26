@@ -200,8 +200,8 @@ holds the chat any more, it leaves the list by itself. Its messages and closed t
 
 "Remove from the list", in Machines and Agents, takes an old chat off at once. It appears when the working
 session is over. One without an end is never over by itself, so revoke it first. The dialog names every open
-task of the chat, and all of them close as replaced. To keep one, hand it over or replace the agent first. The
-history, the messages and the closed tasks stay.
+task of the chat and who else owns or directs it, and all of them close as replaced. To keep one, hand it over
+or replace the agent first. The history, the messages and the closed tasks stay.
 
 The button is grey while something still uses the chat, and the page says what to do:
 
@@ -217,9 +217,10 @@ A removed chat that connects again is a new client. It gets no role, task or app
 new working session for it.
 
 A chat of your other computer or of a guest is removed from the list of this computer only. The other
-computer still lists it and is not told, so remove it there as well to take it off both lists. A chat of a
-computer that you marked as yours stays out with the working session that it has there now, as long as the
-pairing lasts. After a new one there it comes back here.
+computer still lists it, so remove it there as well to take it off both lists. It is not told of the removal.
+Its page only stops counting the work that the chat had here. A chat of a computer that you marked as yours
+stays out with the working session that it has there now, as long as the pairing lasts. After a new one there it comes back here. If you accept a new key of that computer, its mark
+ends. When you mark it again, removed chats can come back too.
 
 ### A chat is not woken
 
