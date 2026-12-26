@@ -126,8 +126,12 @@ export function createApi(options: {
     const still = gate.admit(req, needs);
     if ("status" in still) return send(res, still.status, { error: still.error }, close);
     const reply = await ask(body.value);
+    if (res.destroyed) return;
+    // It has been done, but a session that has ended hears nothing any more.
+    const last = gate.admit(req, needs);
+    if ("status" in last) return send(res, last.status, { error: last.error });
     // What was wrong is not said. It could repeat a password.
-    if (!res.destroyed) send(res, reply ? 200 : 400, reply ?? { error: "request" });
+    send(res, reply ? 200 : 400, reply ?? { error: "request" });
   }
 
   // path is the exact request path. query is the raw text after "?".

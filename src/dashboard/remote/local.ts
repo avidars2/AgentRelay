@@ -43,6 +43,8 @@ export function createLocalRemote({ state, enrolments, link }: LocalRemoteOption
     const gone = await store;
     return { ok: true as const, saved: permit || database || gone };
   };
+  // Asked each time, because it can change while something is waited for.
+  const mode = () => state.mode;
   // "Let back in" is meant for the end that the operator saw. After it there can have been a
   // return and another revoke, from a phone for example, that this page has not shown yet.
   const seen = (wanted: number) => wanted === state.epoch;
@@ -52,7 +54,14 @@ export function createLocalRemote({ state, enrolments, link }: LocalRemoteOption
     change_addresses: wanted => state.changeAddresses(wanted.addresses),
     on: () => state.turnOn(),
     off: () => ended(state.turnOff()),
-    start: () => state.start(),
+    // Only for a store that did not answer while access is on. Otherwise there is nothing to try
+    // again, and an old key has its own request.
+    async start() {
+      if (mode() !== "on") return notNow;
+      const started = await state.start();
+      // The start can find that access has to end, and others can have ended it since.
+      return !started.ok || state.open ? started : { ok: false, why: mode() === "locked" ? "locked" : "changed" };
+    },
     revoke: () => ended(state.revoke()),
     start_over: () => state.startOver(),
     delete_old: () => state.deleteOld(),
@@ -81,14 +90,18 @@ export function createLocalRemote({ state, enrolments, link }: LocalRemoteOption
   function events(): RemoteAccess["events"] {
     try { return state.log(); } catch { return null; }
   }
+  // The request may have been carried out before this fails, and then the page has to hear that.
+  function linkNow(): RemoteLink {
+    try { return link(); } catch { return "broken"; }
+  }
   // Field by field, so that a new field of a row does not leave by itself. A key and what
   // belongs to a passkey stay here.
   function read(): RemoteAccess {
     const keys = state.serviceKeys();
     return {
       mode: state.mode, open: state.open, epoch: state.epoch, damaged: state.damaged,
-      unsaved: state.unsaved, folderSyncs: state.folderSyncs, undeleted: state.undeleted, store: state.hasStore,
-      addresses: state.addresses, link: link(), workspace: keys && publicOf(keys).workspace.toString("base64url"),
+      unsaved: state.unsaved, folderSyncs: state.folderSyncs, undeleted: state.undeleted, deleting: state.deleting, store: state.hasStore,
+      addresses: state.addresses, link: linkNow(), workspace: keys && publicOf(keys).workspace.toString("base64url"),
       password: { set: state.hasPassword, works: state.passwordWorks },
       browsers: state.browsers().map(({ id, name, method, passkey, state, enrolledAt, connectedAt, usedAt, removedAt, tries }) =>
         ({ id, name, method, synchronised: passkey?.eligible === true, state, enrolledAt, connectedAt, usedAt, removedAt, tries })),

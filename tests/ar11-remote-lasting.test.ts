@@ -439,7 +439,7 @@ test("a changed page address takes the permit and every browser, and the service
   for (const mode of ["on", "off", "revoked", "locked"] as const) {
     const of = await ready(t, 2, true, { password: right });
     await inMode(of, mode);
-    const old = fs.readFileSync(file(of)), epoch = of.state.epoch + (mode === "revoked" ? 0 : 1), keys = of.entries("remote.key").concat(of.entries("remote.room"));
+    const old = fs.readFileSync(file(of)), epoch = of.state.epoch + 1, keys = of.entries("remote.key").concat(of.entries("remote.room"));
     of.lost.length = 0;
     assert.deepEqual(of.state.changeAddresses(moved), ok, mode);
     // In this turn.

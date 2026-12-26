@@ -45,11 +45,12 @@ async function machine(t: TestContext, remote: LocalRemote, more: Parameters<typ
 // One with everything: a browser with a passkey and one with a password, access on.
 async function full(t: TestContext, more: Parameters<typeof start>[1] = {}) {
   const kit = await enrolKit(t);
-  let link: RemoteLink = "connected";
+  let link: RemoteLink | null = "connected";
   // After a restart both are others, so they are looked up each time.
-  const local = () => createLocalRemote({ state: kit.of.state, enrolments: kit.enrolments, link: () => link });
+  const local = () => createLocalRemote({ state: kit.of.state, enrolments: kit.enrolments, link: () => { if (!link) throw Error("No link"); return link; } });
   const at = await machine(t, { read: () => local().read(), ask: input => local().ask(input) }, more);
-  return { kit, of: kit.of, at, setLink(next: RemoteLink) { link = next; } };
+  return { kit, of: kit.of, at, // Null: asking for it fails.
+    setLink(next: RemoteLink | null) { link = next; } };
 }
 // Only a stored state, for what needs no enrolment.
 async function bare(t: TestContext, of: World) {
@@ -184,6 +185,11 @@ test("a session that ends while the body arrives does nothing, and only one righ
     const reply = await call(host, paths.remote, { method: "POST", headers: { ...other.write, "content-type": type }, body });
     assert.deepEqual([reply.status, reply.json()], [status, { error: "body" }]);
   }
+  // The length is not known before.
+  const chunks = { ...other.write, "transfer-encoding": "chunked" };
+  const long = await at.post({ do: "set_password", password: "x".repeat(8_192) }, chunks);
+  assert.deepEqual([long.status, long.json()], [413, { error: "body" }]);
+  assert.equal((await at.post({ do: "enrol_cancel", enrolment }, chunks)).status, 200);
   assert.equal(of.dump(), before);
   // What fails inside is told without its cause.
   t.mock.method(of.state, "turnOff", () => { throw Error("SECRET cause"); });
@@ -196,7 +202,7 @@ test("remote access from the first set-up to starting over, each step through th
   const of = world(t);
   of.open();
   const at = await bare(t, of);
-  assert.deepEqual(await at.read(), { mode: "off", open: false, epoch: 0, damaged: null, unsaved: false, folderSyncs: true, undeleted: [], store: true, addresses: null, link: "none",
+  assert.deepEqual(await at.read(), { mode: "off", open: false, epoch: 0, damaged: null, unsaved: false, folderSyncs: true, undeleted: [], deleting: [], store: true, addresses: null, link: "none",
     workspace: null, password: { set: false, works: false }, browsers: [], mostBrowsers: 8, events: [] });
   assert.deepEqual(await at.answer({ do: "on" }), no("not_set_up"));
   assert.deepEqual(await at.answer({ do: "change_addresses", addresses: moved }), no("not_set_up"));
@@ -269,10 +275,77 @@ test("a return is for the revoke that the page has shown, and not for a later on
     const late = await at.ask(body);
     assert.deepEqual([late.answer, late.now.open, late.now.epoch > first], [no("changed"), false, true]);
   }
+  for (const epoch of [of.state.epoch - 1, of.state.epoch + 1]) {
+    assert.deepEqual(await at.answer({ do: "let_back_in", epoch, browsers: both }), no("changed"));
+    assert.deepEqual(await at.answer({ do: "let_back_one", epoch, browser: id(1) }), no("changed"));
+  }
   assert.deepEqual(await at.answer({ do: "let_back_in", epoch: of.state.epoch, browsers: [id(2)] }), ok);
   assert.deepEqual(of.inside(), [id(2)]);
   assert.deepEqual(await at.answer({ do: "let_back_one", epoch: first, browser: id(1) }), no("changed"));
   assert.deepEqual(of.inside(), [id(2)]);
+});
+
+test("a page that still shows the old addresses opens nothing at the new ones", async t => {
+  for (const end of ["revoke", "lock"] as const) {
+    const { of, at } = await full(t);
+    of.state[end]();
+    await of.idle();
+    const { epoch } = await at.read();
+    const changed = await at.ask({ do: "change_addresses", addresses: moved });
+    assert.deepEqual([changed.answer, changed.now.epoch, changed.now.mode], [ok, epoch + 1, "revoked"], end);
+    const late = await at.ask({ do: "let_back_in", epoch, browsers: [] });
+    assert.deepEqual([late.answer, late.now.open], [no("changed"), false], end);
+    const back = await at.ask({ do: "let_back_in", epoch: epoch + 1, browsers: [] });
+    assert.deepEqual([back.answer, back.now.open], [ok, true], end);
+  }
+});
+
+test("what was carried out is told, also when the state of the link cannot be read", async t => {
+  const { of, at, setLink } = await full(t);
+  setLink(null);
+  const { answer, now } = await at.ask({ do: "revoke" });
+  assert.deepEqual([answer, now.mode, now.link, of.state.open], [{ ok: true, saved: true }, "revoked", "broken", false]);
+  assert.equal((await at.read()).link, "broken");
+});
+
+test("a session that ends while a request waits gets no answer to it, and the request goes on", async t => {
+  const { of, at } = await full(t), { arrived, release } = of.hold(), reply = at.post({ do: "revoke" });
+  await arrived;
+  assert.equal((await call(at.host, paths.session, { method: "DELETE", headers: at.session.write })).status, 200);
+  release();
+  const { status, json } = await reply;
+  assert.deepEqual([status, json(), of.state.mode], [401, { error: "session" }, "revoked"]);
+});
+
+test("start opens access when the store answers again, and says ok for nothing else", async t => {
+  const of = await ready(t), at = await bare(t, of);
+  of.abandon();
+  of.failing.add("store");
+  assert.deepEqual(await of.open().start(), no("store_locked"));
+  const locked = await at.ask({ do: "start" });
+  assert.deepEqual([locked.answer, locked.now.mode, locked.now.open], [no("store_locked"), "on", false]);
+  of.failing.clear();
+  const opened = await at.ask({ do: "start" });
+  assert.deepEqual([opened.answer, opened.now.open, of.inside()], [ok, true, both]);
+  assert.deepEqual(await at.answer({ do: "start" }), ok);
+
+  // In any other mode it asks the store for nothing, although it has something to delete.
+  of.failing.add("store");
+  await at.ask({ do: "remove", browser: id(1) });
+  for (const end of ["off", "revoke"] as const) {
+    await at.ask({ do: end });
+    of.calls.length = 0;
+    const { answer, now } = await at.ask({ do: "start" });
+    assert.deepEqual([answer, now.open, of.calls], [no("not_now"), false, []], end);
+  }
+
+  // Five wrong passwords, and the service ended before it could lock.
+  const tried = await ready(t, 2, true, { password: right }), there = await bare(t, tried);
+  tried.db.exec("UPDATE dash_remote_browsers SET tries=5");
+  tried.abandon();
+  tried.open();
+  const { answer, now } = await there.ask({ do: "start" });
+  assert.deepEqual([answer, now.mode, now.open], [no("locked"), "locked", false]);
 });
 
 test("the link of an enrolment is in one answer and nowhere else, and only the right groups add the browser", async t => {
@@ -376,12 +449,57 @@ test("try again deletes the old key once, at the machine only, and says done onl
   const presses = [1, 2].map(() => at.ask({ do: "delete_old" }).then(reply => { answered++; return reply; }));
   await arrived;
   while (at.asked.filter(item => (item as { do?: string }).do === "delete_old").length < 3) await turn();
-  assert.deepEqual([answered, (await at.read()).undeleted], [0, ["access"]]);
+  const under = await at.read();
+  assert.deepEqual([answered, under.undeleted, under.deleting], [0, [], ["access"]]);
   release();
   for (const { answer, now } of await Promise.all(presses)) assert.deepEqual([answer, now.undeleted, now.mode], [ok, [], "revoked"]);
+  assert.deepEqual((await at.read()).deleting, []);
   assert.deepEqual([of.calls.length, of.vault.has(old), of.self().leftovers], [2, false, ""]);
   // With nothing left it asks for nothing.
   assert.deepEqual([await at.answer({ do: "delete_old" }), of.calls.length], [ok, 2]);
+});
+
+test("a deletion that is under way is no reason to warn, and nobody asks for it twice", async t => {
+  // What a request that worked still has the store do after its answer.
+  for (const [before, body, at, deleting] of [[[], { do: "change_addresses", addresses: moved }, 1, ["browser", "access"]], [[{ do: "change_addresses", addresses: moved }], { do: "start_over" }, 4, ["service"]],
+    [[], { do: "remove_password" }, 1, ["password"]]] as const) {
+    const { of, at: page } = await full(t);
+    for (const first of before) await page.ask(first);
+    await of.idle();
+    const { release } = of.hold(at), { answer, now } = await page.ask(body);
+    assert.deepEqual([answer, now.undeleted, [...now.deleting].sort()], [ok, [], [...deleting].sort()], body.do);
+    release();
+    await of.idle();
+    const after = await page.read();
+    assert.deepEqual([after.undeleted, after.deleting], [[], []], body.do);
+  }
+  // "Try again" beside a revoke that waits: one attempt for both, and one outcome.
+  for (const fail of [false, true]) {
+    const { of, at } = await full(t);
+    of.calls.length = 0;
+    const { arrived, release } = of.hold(), revoked = at.ask({ do: "revoke" });
+    await arrived;
+    const seen = await at.read(), again = at.ask({ do: "delete_old" });
+    assert.deepEqual([seen.mode, seen.undeleted, seen.deleting], ["revoked", [], ["access"]]);
+    while (!at.asked.some(item => (item as { do?: string }).do === "delete_old")) await turn();
+    release(fail);
+    assert.deepEqual([(await revoked).answer, (await again).answer], [{ ok: true, saved: true }, fail ? no("store_locked") : ok]);
+    assert.deepEqual([of.calls, of.state.undeleted, of.state.deleting], [["delete " + names.access(1)], fail ? ["access"] : [], []]);
+  }
+  // One list has a failed entry too. It ends there as well.
+  const of = await ready(t, 2), { state } = of;
+  of.failing.add("store");
+  await state.remove(id(1));
+  await state.revoke().store;
+  of.failing.clear();
+  of.calls.length = 0;
+  const { arrived, release } = of.hold(), under = state.deleteOld();
+  await arrived;
+  assert.deepEqual(state.changeAddresses(moved), ok);
+  release(true);
+  assert.deepEqual(await under, no("store_locked"));
+  await of.idle();
+  assert.deepEqual([of.calls, state.undeleted], [["delete " + names.access(1), "delete " + names.pin(id(1))], ["access", "browser"]]);
 });
 
 test("try again: the access secret first, the rest after it, and the first failure ends it", async t => {
@@ -528,6 +646,43 @@ test("both ways to store an address go through that one place, and the form that
   }
   assert.deepEqual(of.state.changeAddresses({ ...addresses, relayAddress: "wss://agents.example.com:443/" }), ok);
   assert.deepEqual([of.dump() === before, of.inside(), none.vault.size], [true, both, 0]);
+});
+
+test("start over takes no stored address that would be refused, and does not ask a store again that has just failed", async t => {
+  const of = await ready(t);
+  for (const [column, value, why] of [["relayAddress", "ws://localhost:4000", "relay"], ["relayAddress", "ws://evil.example.com", "relay"], ["relayAddress", "wss://10.0.0.1", "relay"],
+    ["relayAddress", "file:///etc", "relay"], ["page", "http://agents.example.com", "address"]] as const) {
+    const right = of.self()[column] as string;
+    of.db.prepare(`UPDATE dash_remote_self SET ${column}=?`).run(value);
+    await of.restart();
+    const before = of.dump();
+    assert.deepEqual([await of.state.startOver(), of.dump() === before], [no(why), true], value);
+    of.db.prepare(`UPDATE dash_remote_self SET ${column}=?`).run(right);
+  }
+  of.db.exec("UPDATE dash_remote_self SET relayAddress='wss://agents.example.com:443/'");
+  await of.restart();
+  of.failing.add("store");
+  of.calls.length = 0;
+  assert.deepEqual(await of.state.startOver(), no("store_locked"));
+  await of.idle();
+  assert.equal(of.calls.filter(line => line === "delete " + names.access(1)).length, 1);
+  // Closed, and it stays so, until the store works.
+  assert.deepEqual([of.state.mode, of.state.open, of.hasPermit(), of.rows(), of.state.undeleted.includes("access")], ["revoked", false, false, { [id(1)]: "removed", [id(2)]: "removed" }, true]);
+  assert.deepEqual([await of.state.turnOn(), await of.state.letBackIn([])], [no("not_set_up"), no("not_set_up")]);
+  of.failing.clear();
+  assert.deepEqual([await of.state.startOver(), of.state.addresses], [ok, addresses]);
+  await of.idle();
+  assert.deepEqual([of.state.undeleted, of.entries("remote.access").length], [[], 1]);
+});
+
+test("set-up writes nothing over a damaged row, and off is the way out", async t => {
+  const of = await ready(t);
+  of.db.exec(`UPDATE dash_remote_self SET keySet=0; UPDATE dash_remote_browsers SET tries=-1 WHERE id='${id(1)}'`);
+  await of.restart();
+  const before = of.dump();
+  assert.deepEqual([of.state.damaged, await of.state.setUp(addresses), of.state.damaged, of.dump() === before], ["rows", no("damaged"), "rows", true]);
+  of.state.turnOff();
+  assert.deepEqual([of.state.damaged, await of.state.setUp(addresses)], [null, ok]);
 });
 
 test("only local.ts calls what checks nothing itself, and only the route of the host is given it", () => {

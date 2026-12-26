@@ -2493,4 +2493,19 @@ again with only the tests that check it.
 
 Not run: this route from a real page, a phone, a passkey, the real credential store, Windows and the full browser run.
 
-Next permitted step: the security review of this step.
+**After the security review.** The review found no way in and nothing that had to be fixed first. A second model read
+the step too, and four of its points were right. What changed:
+
+- A changed address raises the epoch also when access had ended before. A page that still shows the old addresses can
+  then let nobody back in at the new ones. This changes step 4b in the stricter direction, and one expectation there.
+- A deletion that is under way is told apart from one that failed. The store is asked once for each, whoever wants it.
+- "Start over" refuses stored addresses that would not be taken today. "Set up" writes nothing over a damaged row.
+- The request `start` says ok only when access is open, and does nothing unless the mode is "on".
+- A link whose state cannot be read is told as broken, so a revoke that worked never ends in an error for that reason. A
+  session that ended while its request waited gets no answer to it.
+
+Checks after the merge of `epic/ar11`: both typechecks, 2,191 of 2,191 root tests and 916 of 916 in the AR11 files. 18
+planted faults for these changes were each caught. The unit and browser checks of the dashboard were not run again,
+because only types changed there.
+
+Next permitted step: the merge into `epic/ar11`.

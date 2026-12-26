@@ -166,6 +166,10 @@ export class RemoteState {
   #stopped = false;
   // Entries that are being written now. They are noted for deletion already.
   readonly #making = new Set<string>();
+  // The deletions that the store has not answered yet, each asked for once.
+  readonly #going = new Map<string, Promise<boolean>>();
+  // Every run through a list of deletions. ended: one in its list failed.
+  readonly #lists = new Set<{ names: readonly string[]; ended: boolean }>();
   // The last end of access, until the permit is destroyed and the database has it.
   #end: End | null = null;
   // Removals that the database did not get: the browser, its pin, and whether that is gone.
@@ -225,9 +229,12 @@ export class RemoteState {
   get damaged(): "numbers" | "rows" | null { return this.#unsound ? "numbers" : this.#foreign ? "rows" : null; }
   get hasStore() { return this.#secrets.available(); }
   get addresses(): Addresses | null { return structuredClone(this.#stored.self.addresses); }
-  // What the store has not confirmed as deleted, by kind and never by name. An entry that is
-  // being made is noted too, and is none of these.
-  get undeleted(): OldEntry[] { return [...new Set(this.#owed().map(kindOf))]; }
+  // What the store has not deleted, by kind and never by name. An entry that is being made is
+  // noted too, and is none of these. Neither is one whose deletion is under way: that is in
+  // deleting, and nobody may say of it that it is gone.
+  get undeleted(): OldEntry[] { return this.#kinds(false); }
+  get deleting(): OldEntry[] { return this.#kinds(true); }
+  #kinds(underWay: boolean) { return [...new Set(this.#owed().filter(name => this.#underWay(name) === underWay).map(kindOf))]; }
   // Copies, so nobody can change a row from outside.
   browsers(): Browser[] { return structuredClone(this.#stored.browsers); }
   browser(id: string): Browser | null { return structuredClone(this.#find(id) ?? null); }
@@ -558,10 +565,11 @@ export class RemoteState {
     if (!this.#save(next)) this.#stored = next;
   }
 
-  // Makes the first key set and leaves the mode "off". The caller has checked the addresses.
+  // Makes the first key set and leaves the mode "off". As everywhere, nothing is written over a
+  // damaged row before the operator has answered it.
   async setUp(addresses: Addresses): Promise<Result> {
     if (this.#stopped) return no("stopped");
-    if (this.#unsound) return no("damaged");
+    if (this.#unsound || this.#foreign) return no("damaged");
     if (this.#stored.self.keySet) return no("not_now");
     const wanted = addressesOf(addresses, this.#localPage);
     return typeof wanted === "string" ? no(wanted) : this.#makeKeys(wanted);
@@ -572,7 +580,9 @@ export class RemoteState {
   // when only that worked, nothing else has happened. So an old copy of the database cannot open
   // access at the old address. The keys of the service and the password stay. Afterwards access is
   // revoked, and only "Let back in" opens it. [A7] It waits for nothing. The same goes for
-  // another address of the relay and another way of deploying.
+  // another address of the relay and another way of deploying. The epoch rises in any case, also
+  // when access had ended before, so that a page that still shows the old addresses cannot let
+  // anybody back in at the new ones.
   changeAddresses(addresses: Addresses): Result {
     if (this.#stopped) return no("stopped");
     if (this.#unsound || this.#foreign) return no("damaged");
@@ -581,8 +591,10 @@ export class RemoteState {
     if (typeof wanted === "string") return no(wanted);
     const { page, relayAddress, way } = wanted, old = this.#stored.self.addresses;
     if (old?.page === page && old.relayAddress === relayAddress && old.way === way) return this.#settled() ? done : no("database");
+    const { epoch } = this;
     if (!this.revoke().database) return no("database");
     const next = structuredClone(this.#stored), gone = this.#strikeAll(next);
+    if (next.self.epoch === epoch) next.self.epoch = ++next.self.lastEpoch;
     next.self.addresses = { page, relayAddress, way };
     if (!this.#save(next, gone.map(id => this.#entry("removed", id)))) return no("database");
     for (const id of gone) this.guard.changed(id);
@@ -638,11 +650,16 @@ export class RemoteState {
   }
 
   // For a damaged key, a row that is not ours and numbers that are none. Every browser is removed
-  // and has to be added again. When the database fails, nothing has happened but a revoke.
+  // and has to be added again. When the database fails, nothing has happened but a revoke. When
+  // the store fails, every browser is removed already and there are no keys. Access is closed then
+  // and stays so, and only another "Start over" or "Set up" goes on from there.
   async startOver(): Promise<Result> {
     if (this.#stopped) return no("stopped");
     const { addresses, keySet } = this.#stored.self;
     if (!addresses) return no(this.#unsound ? "damaged" : "not_set_up");
+    // Somebody can have edited them since they were stored.
+    const wanted = addressesOf(addresses, this.#localPage);
+    if (typeof wanted === "string") return no(wanted);
     if (this.#unsound) {
       const failed = this.#renumber();
       if (failed) return failed;
@@ -654,8 +671,9 @@ export class RemoteState {
       next.self.keySet = 0;
       if (!this.#save(next, gone.map(id => this.#entry("removed", id))) || !this.#removalLasts(gone)) return no("database");
     } else if (!this.#settled()) return no("database");
-    const result = await this.#makeKeys(addresses);
-    void this.#clean();
+    const result = await this.#makeKeys(wanted);
+    // A store that has just failed is not asked again.
+    if (result.ok) void this.#clean();
     return result;
   }
 
@@ -1262,9 +1280,22 @@ export class RemoteState {
     self.leftovers = self.leftovers.filter(name => !names.includes(name));
   }
 
-  // Deletes one entry and then its note. A note that stays only costs one more deletion.
-  async #discard(name: string): Promise<boolean> {
-    if (!await this.#secrets.delete(name)) return false;
+  // Deletes one entry and then its note. A note that stays only costs one more deletion. Whoever
+  // wants the same deletion meanwhile gets the same answer, so the system asks once.
+  #discard(name: string): Promise<boolean> {
+    const going = this.#going.get(name);
+    if (going) return going;
+    const job = this.#discardOnce(name);
+    this.#going.set(name, job);
+    return job;
+  }
+  async #discardOnce(name: string): Promise<boolean> {
+    const isGone = await this.#secrets.delete(name);
+    this.#going.delete(name);
+    if (!isGone) {
+      for (const list of this.#lists) if (list.names.includes(name)) list.ended = true;
+      return false;
+    }
     for (const item of this.#unsavedRemovals.values()) if (item.pin === name) item.gone = true;
     if (this.#end?.secrets.has(name)) this.#end.secrets.set(name, true);
     if (this.#stored.self.leftovers.includes(name)) {
@@ -1275,11 +1306,13 @@ export class RemoteState {
     return true;
   }
 
+  #underWay(name: string) { return this.#going.has(name) || [...this.#lists].some(list => list.names.includes(name)); }
   #owed() { return this.#stored.self.leftovers.filter(name => !this.#making.has(name)); }
 
   // "Try again", at the machine only, because each attempt may open a dialog of the system. One
   // attempt for everything that is owed, the access secrets first, and it ends at the first
-  // failure. A second call during it gets the same answer. ok: the store has confirmed all.
+  // failure. A second call during it gets the same answer, and a deletion that is under way for
+  // another reason is waited for. ok: the store has confirmed all.
   deleteOld(): Promise<Result> {
     return this.#deleting ??= this.#deleteOnce().finally(() => { this.#deleting = null; });
   }
@@ -1299,12 +1332,18 @@ export class RemoteState {
 
   // The deletions that were put off, until the first one fails. False when one did.
   async #clean(names: readonly string[] = [...this.#stored.self.leftovers]): Promise<boolean> {
-    for (const name of names) {
-      if (this.#stopped) return false;
-      // Looked at again before each one: a return may have made and used it meanwhile.
-      if (!this.#stored.self.leftovers.includes(name) || this.#making.has(name)) continue;
-      if (!await this.#discard(name)) return false;
+    const list = { names, ended: false };
+    this.#lists.add(list);
+    try {
+      for (const name of names) {
+        if (this.#stopped || list.ended) return false;
+        // Looked at again before each one: a return may have made and used it meanwhile.
+        if (!this.#stored.self.leftovers.includes(name) || this.#making.has(name)) continue;
+        if (!await this.#discard(name)) return false;
+      }
+      return !list.ended;
+    } finally {
+      this.#lists.delete(list);
     }
-    return true;
   }
 }

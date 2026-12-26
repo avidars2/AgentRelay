@@ -41,15 +41,17 @@ export type RemoteAccessEvent = {
     "unchecked_password" | "session_not_ended" | "watcher_failed";
   browser: string | null;
 };
+export type OldRemoteEntry = "access" | "browser" | "password" | "service";
 // Everything that the page shows. Without a secret, a key, a link or the id of an enrolment.
 export type RemoteAccess = {
   mode: "off" | "on" | "revoked" | "locked";
   // Whether a browser can get in now. False with the mode "on": the store did not answer at the
   // start, or something is damaged.
   open: boolean;
-  // Rises at each revoke, lock and return. "Let back in" has to name the one that was shown.
+  // Rises at each revoke, lock, return and change of the addresses. "Let back in" has to name the one that was shown.
   epoch: number;
-  // "numbers": only "Start over" helps, and without addresses nothing in the program does.
+  // "numbers": only "Start over" helps, and it needs stored addresses that would be taken today.
+  // Without them nothing in the program helps.
   // "rows": "Off", a revoke or "Start over" comes first.
   damaged: "numbers" | "rows" | null;
   // Something is not sure to outlive a restart. No cause is known here.
@@ -58,7 +60,9 @@ export type RemoteAccess = {
   folderSyncs: boolean;
   // What the credential store has not deleted yet. An old copy of the files could use it.
   // "access" is the old key of a revoke. "Try again" is delete_old.
-  undeleted: ("access" | "browser" | "password" | "service")[];
+  undeleted: OldRemoteEntry[];
+  // The same, but the store is being asked right now. No reason to warn, and not gone yet either.
+  deleting: OldRemoteEntry[];
   // Whether this computer has a credential store that can be used.
   store: boolean;
   // Null until it is set up.
@@ -90,7 +94,8 @@ export type RemoteRequest =
   // Both take the addresses as one. Another one of them removes every browser and ends access.
   | { do: "set_up" | "change_addresses"; addresses: RemoteAddresses & { way: "alone" | "apart" } }
   | { do: "on" | "off" | "revoke" | "start_over" | "remove_password" }
-  // "Try again" when the store did not answer at the start.
+  // "Try again" when the mode is "on" and the store did not answer at the start. "not_now" in
+  // any other mode. ok only when access is open.
   | { do: "start" }
   // One attempt to delete what the store did not. ok only when the store has confirmed all of it.
   | { do: "delete_old" }
