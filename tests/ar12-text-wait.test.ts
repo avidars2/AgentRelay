@@ -271,10 +271,10 @@ test("the limit of the machine that holds a text counts, and the other one learn
   // It does not wait here any more, so nothing here counts it or fails it.
   assert.deepEqual([setting(host).waitingSince, setting(away).waitingSince.length], [[], 1]);
   confirmed(await set(host, 1));
-  for (const f of [host, away]) f.time.advance(5 * hour);
+  sleeps([host, away], 5 * hour);
   await settle(100);
   assert.deepEqual([states(host, "Held there"), states(away, "Held there")], [["queued"], ["queued"]]);
-  for (const f of [host, away]) f.time.advance(hour + minute);
+  sleeps([host, away], hour + minute);
   await becomes(away, "Held there", "failed", /longer than a message may wait/);
   await becomes(host, "Held there", "failed", /longer than the limit of that machine allows/);
   assert.deepEqual(await iris.reads(), []);
@@ -283,7 +283,7 @@ test("the limit of the machine that holds a text counts, and the other one learn
   await settle();
   await write(sable, irisThere, "Held here");
   await becomes(host, "Held here", "queued", /frozen/);
-  for (const f of [host, away]) f.time.advance(hour + minute);
+  sleeps([host, away], hour + minute);
   await becomes(host, "Held here", "failed", /longer than a message may wait/);
   assert.equal(away.view().messages.some(item => item.text === "Held here"), false);
 });
@@ -350,7 +350,7 @@ test("a text that arrives older than the other machine allows fails there, and b
   await settle();
   await write(sable, irisThere, "Old on arrival");
   await becomes(host, "Old on arrival", "queued", /frozen/);
-  for (const f of [host, away]) f.time.advance(3 * hour);
+  sleeps([host, away], 3 * hour);
   await freeze(away, false);
   await becomes(away, "Old on arrival", "failed", /longer than a message may wait/);
   await becomes(host, "Old on arrival", "failed", /longer than the limit of that machine allows/);
@@ -367,13 +367,13 @@ test("a text brings its whole age along to a machine where it may still wait", s
   await settle();
   await write(sable, irisThere, "Five hours old");
   await becomes(host, "Five hours old", "queued", /frozen/);
-  for (const f of [host, away]) f.time.advance(5 * hour);
+  sleeps([host, away], 5 * hour);
   await freeze(away, false);
   await waits(away, "Five hours old");
-  for (const f of [host, away]) f.time.advance(4 * hour);
+  sleeps([host, away], 4 * hour);
   await settle();
   assert.deepEqual(states(away, "Five hours old"), ["queued"]);
-  for (const f of [host, away]) f.time.advance(hour + minute);
+  sleeps([host, away], hour + minute);
   await becomes(away, "Five hours old", "failed", /longer than a message may wait/);
 });
 

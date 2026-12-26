@@ -626,7 +626,8 @@ test("the folder of a chat keeps a planted program out after the chat left, was 
   confirmed(await forget(work));
   f.settled("a folder that is removed");
   assert.equal(search(f)!.folders, undefined);
-  await until(ran, "the program that nothing keeps any more");
+  // The start of a program takes seconds on a busy machine, and no clock of the test drives it.
+  await until(ran, "the program that nothing keeps any more", 20_000);
   const { entries } = await f.history();
   assert.ok(entries.some(item => item.action === "forget_folder" && item.actor === "operator"));
   assert.ok(!JSON.stringify(entries).includes(home));
