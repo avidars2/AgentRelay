@@ -12,7 +12,7 @@ import type { Service } from "./ar12-text-kit.js";
 
 export const madeUp = (t: TestContext) => computer(t, ownFolder(t));
 
-// Each action on approved folders once, as the page sends it.
+// Each action on approved folders once, and that on the record, as the page sends it.
 export async function folderActions(f: Service, path: string) {
   confirmed(await f.submit({ kind: "folder_look", path }));
   const look = f.view().folderLook!;
@@ -22,6 +22,7 @@ export async function folderActions(f: Service, path: string) {
   confirmed(await f.submit({ kind: "folder_secrets", folderId: id, folderVersion: 2, enabled: false }));
   confirmed(await f.submit({ kind: "folder_secrets", folderId: id, folderVersion: 2, enabled: true }));
   confirmed(await f.submit({ kind: "folder_remove", folderId: id }));
+  confirmed(await f.submit({ kind: "record_clear" }));
 }
 
 // Sable on Studio, and Iris on another computer of the operator.

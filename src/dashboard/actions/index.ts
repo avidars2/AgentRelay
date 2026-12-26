@@ -135,7 +135,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       own_restarts: own ? yes : { available: false, reason: noOwn },
       role_prompt: prompting, role_reminder: prompting,
       folder_look: files, folder_add: files, folder_users: files, folder_secrets: files, folder_remove: files,
-      transfer_allow: files, transfer_refuse: files, device
+      transfer_allow: files, transfer_refuse: files, record_clear: files, device
     } satisfies Record<IntentKind, Capability>;
   }
 

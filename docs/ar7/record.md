@@ -1,0 +1,60 @@
+# AR7 · The record of transfers
+
+This piece of AR7 keeps what chats asked to send and what came of it. No transfer exists yet, so
+only questions and their answers fill it. The page does not show it, and no chat has a tool that
+reads it. The code is in `src/dashboard/transfer/record.ts`.
+
+## What a line holds
+
+- The id, which the sending service makes at random. It always goes with the number of the sending
+  computer, because another computer can use the same id.
+- Both chats and both computers, by their numbers.
+- What allowed it: an approved folder, a yes for once, or a yes that also approved the folder.
+- The state, from one closed list, and when it was first in each state.
+- The number of files, the size, and the digest of the list of names and sizes. At the end also how
+  much arrived and the digest of the contents.
+- Why it ended, as a fixed code.
+- The full path on this computer, in a field of its own. Several named files each have their own.
+- The reason that the chat gave, marked as its words.
+- What the other computer says came of it, marked as its claim. A claim moves no state.
+
+"Outcome unknown" is a state of its own. It is for a crash while the last check ran, when nobody can
+tell whether the files are complete at the other end.
+
+## Who can read and change it
+
+Only the service writes it. No frame, route or tool changes a line. The one action that
+reaches it clears it, and only the operator at the machine can do that.
+
+A chat can only learn of transfers that it sent or received on this computer. It gets the same answer for
+the transfer of another chat as for one that does not exist. It is not told what allowed a transfer, and it
+gets no digest. Until a transfer was offered to the other computer, its chat gets only the id, the state
+with its times, the receiver, why it ended, and its own words. So it cannot use a question to learn where a link leads or how
+much lies in a folder that it cannot read.
+
+**The record is no proof.** It is a table in the store of AgentRelay on this computer. Every program that
+runs as the same user can read and change it.
+
+Nothing of the record leaves the computer, and nothing of it goes to a browser yet.
+
+## How long it is kept
+
+Lines stay until the operator clears them. Lists of files are kept for the last 200 transfers and for at
+most 200,000 rows. After that a line has only the digest of its list. Lists of transfers that wait or
+run stay longest, and those of questions that came to nothing go first.
+
+A refused call has no line. AgentRelay counts refused calls for each chat and hour, and refused offers
+of other computers for each computer and hour. The count of refused calls is written at most once in five seconds
+for each chat, and the calls in between are added with the next write. When the service ends, those not yet written are lost.
+
+Clearing removes all lines that are over, and leaves one with the time and the number. What waits or
+runs stays. No limit starts again:
+refusals, the hourly counts of now and of the hour before, and the times at which transfers were counted all stay.
+Paths of refused questions stay in the list of questions as long as the working session of the chat,
+because a refusal could not hold without them. Those of other ended questions stay there for a day.
+Clearing does not wipe the disk, so parts of old lines can remain in the file of the store or in a backup.
+
+## The count for the limit
+
+A transfer is counted once, with the time, in the same database step in which it first runs. Going on
+after a break does not count again, and a refused offer never counts. The limit itself comes later.

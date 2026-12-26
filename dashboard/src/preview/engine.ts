@@ -159,6 +159,7 @@ function perform(state: State, body: IntentBody): string {
     case "folder_remove": return files.removeFolder(state, body);
     case "transfer_allow": return files.allowTransfer(state, body);
     case "transfer_refuse": return files.refuseTransfer(state, body);
+    case "record_clear": return files.clearRecord(state);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

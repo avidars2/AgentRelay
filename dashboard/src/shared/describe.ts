@@ -46,6 +46,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "folder_remove": return "Remove an approved folder";
     case "transfer_allow": return intent.add === null ? "Allow a transfer once" : "Allow a transfer once and approve its folder";
     case "transfer_refuse": return intent.silence ? "Refuse a transfer and all further questions about files from this chat" : "Refuse a transfer";
+    case "record_clear": return "Clear the record of transfers";
     case "device": return `${{ own: "Mark as your own computer:", disown: "Remove the mark as your own computer of", trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
       forget: "Forget" }[intent.action]} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
     case "handoff": return `Hand ${task(intent.taskId)} to ${agent(intent.target)}`;

@@ -9,9 +9,9 @@ import type { Body, Step } from "./tasks.js";
 
 export type { FolderControls } from "../transfer/desk.js";
 export const noFolders = "Sending files is not connected to this workspace service.";
-type Ours = Body<"folder_look" | "folder_add" | "folder_users" | "folder_secrets" | "folder_remove" | "transfer_allow" | "transfer_refuse">;
+type Ours = Body<"folder_look" | "folder_add" | "folder_users" | "folder_secrets" | "folder_remove" | "transfer_allow" | "transfer_refuse" | "record_clear">;
 const kinds: Record<Ours["kind"], true> = { folder_look: true, folder_add: true, folder_users: true, folder_secrets: true,
-  folder_remove: true, transfer_allow: true, transfer_refuse: true };
+  folder_remove: true, transfer_allow: true, transfer_refuse: true, record_clear: true };
 export const isAboutFiles = (intent: { kind: string }): intent is Ours => Object.hasOwn(kinds, intent.kind);
 
 function sure<T>(answer: T | Denied): T {
@@ -66,6 +66,11 @@ export function aboutFiles({ tx }: Step, intent: Ours, folders: FolderControls, 
       const { from } = sure(folders.refuse(intent.questionId, intent.silence, tx.now));
       return { target: from, result: {}, summary: intent.silence
         ? "Refused this transfer, and all questions about files from this chat in this working session." : "Refused this transfer." };
+    }
+    case "record_clear": {
+      checkPolicy(tx, intent.policyVersion);
+      const lines = folders.clearRecord(tx.now);
+      return { target: null, result: { lines }, summary: `Cleared the record of transfers, ${lines} ${lines === 1 ? "line" : "lines"}. What waits or runs stays in it, and no limit starts again.` };
     }
   }
 }

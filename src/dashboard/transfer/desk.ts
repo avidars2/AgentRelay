@@ -15,12 +15,13 @@ import {
 } from "../../../dashboard/src/shared/transfer.js";
 import type { TaskService } from "../../task-service.js";
 import { redact } from "../messages/redact.js";
-import { askShape, refusal, transferPrint, type DecidedFile, type Seen, type SeenRow } from "./contract.js";
+import { askShape, listDigest, refusal, sentRows, transferPrint, type DecidedFile, type Seen, type SeenRow } from "./contract.js";
 import { namedRows, standing, type Standing } from "./decide.js";
 import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
 import { broad, touches, type Places } from "./places.js";
 import type { Reader as Disk } from "./reader.js";
+import { openRecord, type AllowedBy, type EndReason } from "./record.js";
 import { openRequests, questionBytes, shownQuestion, type Place, type Reader, type RequestFacts, type StoredRequest } from "./requests.js";
 import { inName } from "./secrets.js";
 
@@ -58,6 +59,8 @@ export type Denied = { code: DenialCode; words: string };
 
 export type DeskOptions = {
   db: DatabaseSync; tasks: Pick<TaskService, "batch">; clock: () => number;
+  // The number of this computer, as the other ones know it.
+  machine: () => string;
   places: Places; disk: Pick<Disk, "look" | "list" | "survey">; people: People;
   port?: TransferPort;
   // Hands a fixed text to the chat. False when it has to be tried again. Slice 7 fills it.
@@ -73,8 +76,8 @@ const strictest = (one: Tier, other: Tier) => one < other ? one : other;
 type Found = { places: Place[]; print: string; size: TransferSize; modified: number | null; leftOut: number; rows: SeenRow[]; files: DecidedFile[]; used: FolderEntry[] };
 const lookHolds = 600_000;
 
-export function createDesk({ db, tasks, clock, places, disk, people, port = noTransfers, tell = () => true, changed, timers }: DeskOptions) {
-  const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system), gate = createGate(clock);
+export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, changed, timers }: DeskOptions) {
+  const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system), record = openRecord(db, machine), gate = createGate(clock);
   // What the last look at each approved folder showed. In memory, because only a new look counts.
   const looks = new Map<string, { state: NonNullable<ApprovedFolder["state"]>; at: number }>();
   let look: (FolderLook & { typed: string; mark: string }) | null = null;
@@ -188,23 +191,32 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     return row.places.some(place => !place.outside && !folders.around(chat, place.real).length) ? "rules" : null;
   }
 
+  // Each step of a request, together with its line in the record. A yes that is used up stays
+  // "allowed" there until the transfer itself goes on.
+  function move(row: StoredRequest, to: Parameters<typeof requests.move>[1] & { by?: AllowedBy }): boolean {
+    if (!requests.move(row, to)) return false;
+    const state = to.state === "open" ? "asked" : to.state === "ended" ? "cancelled" : to.state, over = state === "refused" || state === "cancelled";
+    if (to.state !== row.state && state !== "used" && state !== "clear")
+      record.move({ machine: machine(), id: row.id }, state, to.at, { ...to.by && { by: to.by }, ...over && to.notice && { reason: to.notice as EndReason } });
+    return true;
+  }
   // Ends what the rules or the time have ended, and keeps the strictest tier. It runs after each
   // commit, so a pause ends a yes also when the agent is resumed at once, and in the step that acts.
   function judge(now: number) {
     let moved = false;
     for (const row of requests.live()) {
       const notice = barred(row);
-      if (notice) { moved = requests.move(row, { state: "ended", at: now, notice }) || moved; continue; }
+      if (notice) { moved = move(row, { state: "ended", at: now, notice }) || moved; continue; }
       // What he refused does not go out by a wish that waited beside it.
-      if (row.state === "clear" && requests.refused(row.session, row.places)) { moved = requests.move(row, { state: "ended", at: now, notice: "rules" }) || moved; continue; }
+      if (row.state === "clear" && requests.refused(row.session, row.places)) { moved = move(row, { state: "ended", at: now, notice: "rules" }) || moved; continue; }
       const under = strictest(row.under, people.limit(row.session, row.to.session)!);
       // A yes names exactly this transfer, so a lower tier takes nothing from it. What went
       // without a question asks now. Raising a tier answers nothing.
       const asks = row.state === "clear" && under === "A";
       if (under === row.under && !asks) continue;
-      if (!asks) { moved = requests.move(row, { state: row.state, at: now, under }) || moved; continue; }
+      if (!asks) { moved = move(row, { state: row.state, at: now, under }) || moved; continue; }
       const stop = requests.silent(row.session) || requests.refused(row.session, row.places) || requests.full(row.session, now) || !fits(row);
-      moved = requests.move(row, stop ? { state: "ended", at: now, under, notice: "rules" }
+      moved = move(row, stop ? { state: "ended", at: now, under, notice: "rules" }
         : { state: "open", at: now, under, ends: now + askLimits.waits }) || moved;
     }
     return moved;
@@ -267,7 +279,7 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
       judge(tx.now);
       const now = requests.get(id);
       if (!now || !isStarting(now)) return now?.state === "open" ? "waiting" : "over";
-      const end = (notice: TransferNotice) => { requests.move(now, { state: "ended", at: tx.now, notice }); return "over" as const; };
+      const end = (notice: TransferNotice) => { move(now, { state: "ended", at: tx.now, notice }); return "over" as const; };
       if (!result.ok) return end("changed");
       const { found } = result;
       if (found.print !== now.print || found.places.some((place, at) => place.real !== paths[at])) return end("changed");
@@ -276,7 +288,9 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
       // The list changed while the disk was looked at, so another folder may cover it now, or another check.
       if (!free()) return "waiting";
       if (found.used.some(entry => folders.get(entry.id)?.version !== entry.version) || !sameList(chat, people.chat(now.session)!, found)) return "again";
-      if (!requests.move(now, { state: "used", at: tx.now })) return "over";
+      if (!move(now, { state: "used", at: tx.now })) return "over";
+      // Names below a sent folder are written only now, so that a question that came to nothing leaves no long list.
+      if (now.kind === "folder") record.list({ machine: machine(), id }, sentRows(found.rows));
       port.make({ id, from: now.session, to: now.to, files: found.files, rows: found.rows, print: found.print, under: now.under });
       folders.touch(found.used.map(entry => entry.id), tx.now);
       return "started";
@@ -295,7 +309,15 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     return all.length <= askLimits.reason ? all.join("") : all.slice(0, askLimits.reason - 1).join("").replace(/\\u?\{?[0-9a-f]*$/, "") + "…";
   };
   // The wish of a chat. Only for the tool of the connector (slice 7), which no frame leads to yet.
-  async function ask(session: string, input: { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null }): Promise<Asked> {
+  type Wish = { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null };
+  async function ask(session: string, input: Wish): Promise<Asked> {
+    let lined = false;
+    const answer = await asking(session, input, () => { lined = true; });
+    // A refused call has no line of its own, only a place in the count of its hour (M54).
+    if (!answer.ok && !lined && !closed && db.isOpen) record.refusedCall(session, clock());
+    return answer;
+  }
+  async function asking(session: string, input: Wish, lined: () => void): Promise<Asked> {
     const what = askShape.safeParse(input.what), reason = input.reason?.trim() || null;
     if (!what.success || (reason?.length ?? 0) > askLimits.reason) return no("invalid");
     // The chat that holds a role is fixed now, also when the role moves before the answer.
@@ -311,7 +333,7 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
     try {
       return await gate(session, async step => {
         review();
-        const chat = people.chat(session)!, { key, machine } = people.reader(id!)!, to = { session: id!, key, machine };
+        const chat = people.chat(session)!, { key, machine: there } = people.reader(id!)!, to = { session: id!, key, machine: there };
         const paths = what.data.kind === "files" ? what.data.paths : [what.data.path];
         const strays = paths.some(path => !folders.around(chat, path).length);
         // Before the disk is asked. What the disk shows of a place outside is told only to a chat that may still
@@ -370,9 +392,18 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
           const next = row({ ...offered, under, state: question ? "open" : "clear", asked: question ? tx.now : null, ends: tx.now + askLimits.waits });
           if (question && !fits(next)) return no("too_large");
           requests.add(next, tx.now);
+          const rows = sentRows(found.rows), line = { machine: machine(), id: next.id };
+          record.add({ ...line, from: session, to: { chat: to.session, machine: to.machine }, kind: next.kind, state: question ? "asked" : "allowed", by: question ? null : "folder",
+            path: next.kind === "files" ? null : named[0]!.real, ...size, digest: listDigest(rows), words: next.reason }, tx.now);
+          // Named files have different names, so each name leads to its path.
+          if (next.kind !== "folder") {
+            const real = new Map(found.rows.map((row, at) => [row.parts[0], named[at]!.real]));
+            record.list(line, rows, rows.map(row => real.get(row.parts[0])!));
+          }
           return { ok: true, id: next.id, state: question ? "asked" : "waiting" };
         });
         if (!made.ok) return made;
+        lined();
         review();
         if (made.state === "asked") { changed(); return made; }
         const begun = await begin(made.id);
@@ -457,21 +488,23 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
         // off this yes would say something about the check that is not true.
         if (typeof entry !== "string" && entry !== known) return entry;
       }
-      requests.move(row, { state: "allowed", at: now, ends: now + askLimits.holds, notice: "allowed" });
+      move(row, { state: "allowed", at: now, ends: now + askLimits.holds, notice: "allowed", by: add === null ? "once" : "added" });
       return { from: row.session, role: row.role };
     },
     // Also takes back a yes that nothing has started on.
     refuse(id: string, silence: boolean, now: number): Denied | { from: string } {
       const row = requests.get(id);
       if (row?.state !== "open" && row?.state !== "allowed") return deny("unknown_target", "This question is not waiting any more.");
-      requests.move(row, { state: "refused", at: now, notice: silence ? "silenced" : "refused" });
+      move(row, { state: "refused", at: now, notice: silence ? "silenced" : "refused" });
       if (silence) {
         requests.silence(row.session);
         // A yes that he gave to another transfer of this chat stands.
-        for (const other of questions()) if (other.session === row.session && other.state === "open") requests.move(other, { state: "refused", at: now, notice: "silenced" });
+        for (const other of questions()) if (other.session === row.session && other.state === "open") move(other, { state: "refused", at: now, notice: "silenced" });
       }
       return { from: row.session };
     },
+    // The record is his to clear, at the machine only (M55).
+    clearRecord: (now: number) => record.clear(now),
     review, begin
   };
   const full = deny("capacity", "The list of approved folders is full. Remove one first.");
@@ -489,6 +522,8 @@ export function createDesk({ db, tasks, clock, places, disk, people, port = noTr
 
   return {
     ask, begin, review, actions,
+    // Only for reading: the page of the machine gets lines, and a chat its own ones.
+    record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
     // For the view. It reads no disk.
     view: (): { approvedFolders: ApprovedFolder[]; folderLook: FolderLook | null; transferQuestions: TransferQuestion[] } => {
       const { typed: _, mark: __, ...shown } = look ?? { typed: "", mark: "" };
