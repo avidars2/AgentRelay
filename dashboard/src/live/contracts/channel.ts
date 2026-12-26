@@ -73,6 +73,16 @@ export const earlyTexts = { most: 32, bodyBytes: 8_192 } as const;
 // What passes while a page with a session waits for its first view. intent goes to
 // the door and may be as large as always. The others belong to #49.
 export const beforeFirstView = ["intent", "revoke_all", "sign_out", "prove_begin", "prove"] as const;
+// What passes only once a page has its first view, besides what the door knows. Both are about the time
+// in which one proof covers other actions.
+export const afterFirstView = ["covered", "end_window"] as const;
+// To the page that gave the proof, once, on this connection only. value is 32 random bytes in base64url. The
+// page keeps it in memory and gives it to nobody but its own tabs. until is the latest end.
+export type WindowFrame = { type: "window"; value: string; until: number };
+// ref is chosen by the page, 1 to 64 letters, digits, "-" or "_", and the outcome names it. body is the
+// text of the action, as in an intent, and policyVersion the one of the view that the page shows.
+export type CoveredFrame = { type: "covered"; ref: string; value: string; policyVersion: number; body: string };
+export type EndWindowFrame = { type: "end_window" };
 
 export const byeReasons = ["expired", "shutdown", "slow", "tabs", "busy", "locked", "revoked", "removed",
   "signed_out", "off", "idle", "view_changed"] as const;

@@ -58,6 +58,8 @@ export const requestFrameSize = 2 * limits.intentBytes + 1_024;
 // them. Each session has this many of its own for those, with no common limit, so that other
 // actions that hang can never keep a freeze out, whoever sent them.
 export const sessionRunning = 2;
+export const tooMany: Answer = { status: 429, body: { status: "denied", code: "failed",
+  message: "Too many actions wait for an answer. Nothing was sent. Try again in a moment." } };
 // Only the freeze of everything, and not its end. Read as the action itself will be read, so one
 // that is too large is none.
 function isFreeze(body: string) {
@@ -280,8 +282,7 @@ export function createChannels(options: {
     const freeze = isFreeze(frame.body);
     const near = [...running].filter(action => action.transport === transport && action.freeze === freeze);
     if ((!freeze && near.length >= options.maxRunning) || near.filter(action => action.session === client.session.id).length >= sessionRunning) {
-      return reply({ status: 429, body: { status: "denied", code: "failed",
-        message: "Too many actions wait for an answer. Nothing was sent. Try again in a moment." } });
+      return reply(tooMany);
     }
     const action = { transport, session: client.session.id, freeze, stop() {} };
     running.add(action);

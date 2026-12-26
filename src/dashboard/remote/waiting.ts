@@ -1,6 +1,7 @@
-import { beforeFirstView, earlyTexts } from "../../../dashboard/src/live/contracts/channel.js";
+import { afterFirstView, beforeFirstView, earlyTexts } from "../../../dashboard/src/live/contracts/channel.js";
 import type { Browser } from "./records.js";
 import type { Standing, Why } from "./standing.js";
+import type { WindowShown } from "./window.js";
 
 // The waiting room: channels that have no view yet, of enrolled browsers and of one that is
 // being enrolled, and what may come on them. The number and the size of the texts and all beats belong to the channel.
@@ -34,10 +35,12 @@ const known = (kind: unknown): kind is Kind => typeof kind === "string" && Objec
 
 type Frame = { type: Kind; [field: string]: unknown };
 const large = (text: string) => Buffer.byteLength(text) > earlyTexts.bodyBytes;
-function read(text: string): Frame | null {
+function read(text: string): Frame | null;
+function read(text: string, also: (kind: unknown) => boolean): OwnFrame | null;
+function read(text: string, also = (_kind: unknown) => false): OwnFrame | null {
   try {
-    const frame = JSON.parse(text) as Frame | null;
-    return known(frame?.type) ? frame : null;
+    const frame = JSON.parse(text) as OwnFrame | null;
+    return known(frame?.type) || also(frame?.type) ? frame : null;
   } catch {
     return null;
   }
@@ -54,15 +57,21 @@ export function mayWait(place: Place, text: string): boolean {
   return place !== "locked" || frame.type !== "prove_begin" || frame.purpose === "sign_in";
 }
 
+type After = typeof afterFirstView[number];
+type OwnFrame = Frame | { type: After; [field: string]: unknown };
+// Not in the list above, so before the first view and on a locked page they end the channel.
+const after = (kind: unknown): kind is After => (afterFirstView as readonly unknown[]).includes(kind);
+const carriers = ["prove_begin", "covered"] as const;
+
 // A frame of this folder, or null for one that goes to the door. After the first view only
-// prove_begin may be larger than the others, because it carries an action. It is told by its
+// those two may be larger than the others, because they carry an action. They are told by their
 // beginning, as JSON.stringify writes it. So a password or an answer of a passkey above
 // 8,192 bytes is never parsed here. The door does not know these kinds and ends the channel.
-export function ownFrame(text: string): Frame | null {
-  const big = large(text);
-  if (big && !text.startsWith('{"type":"prove_begin",')) return null;
-  const frame = read(text);
-  return frame && passes[frame.type].by === "here" && (!big || frame.type === "prove_begin") ? frame : null;
+export function ownFrame(text: string): OwnFrame | null {
+  const big = large(text), carrier = carriers.find(kind => text.startsWith(`{"type":"${kind}",`));
+  if (big && !carrier) return null;
+  const frame = read(text, after);
+  return frame && (after(frame.type) || passes[frame.type].by === "here") && (!big || frame.type === carrier) ? frame : null;
 }
 
 // A frame of an enrolment, or null for everything that may not come on its connection.
@@ -71,15 +80,18 @@ export function enrolFrame(text: string): Frame | null {
 }
 
 // The first frame on every channel of an enrolled browser, and again when a proof moved the
-// end. The page keeps the epoch, so that its next "Revoke all" names the right one.
+// end, when the time that a proof covers began or ended, and after each covered action. The page keeps the epoch, so that its next "Revoke all" names the right one.
 export type Account = {
   type: "account"; now: number; epoch: number; state: Exclude<Place, "enrolment">;
   // The end of the sign-in.
   expires: number | null;
   // Why the page is locked. needs: what ends that.
   why: Why | null; needs: Browser["method"];
+  // The time in which an earlier proof covers other actions, and how many it has covered. now above says
+  // what the clock of the service shows. Every page of the browser gets it, and never the value.
+  window: WindowShown | null;
 };
-export function accountOf(standing: Standing, { method }: Pick<Browser, "method">, now: number, epoch: number): Account {
+export function accountOf(standing: Standing, { method }: Pick<Browser, "method">, now: number, epoch: number, window: WindowShown | null): Account {
   return { type: "account", now, epoch, needs: method, ...standing.signedIn
-    ? { state: "signed_in", expires: standing.expires, why: null } : { state: "locked", expires: null, why: standing.why } };
+    ? { state: "signed_in", expires: standing.expires, why: null, window } : { state: "locked", expires: null, why: standing.why, window: null } };
 }
