@@ -63,9 +63,9 @@ settle the outcome of stopped work. Changing roles stays at the machine.
 - **Accepted cost.** Whoever holds the unlocked phone can write a task and send it
   to a builder without a proof. The builder's permission tier still applies. At
   tier A the task needs an approval first. At tier B the builder needs one before
-  it pushes, merges, uploads, spends, deploys or does destructive work, and at tier
-  C before it deploys or does destructive work. An approval costs a proof, and
-  "Freeze all" is free.
+  it pushes, merges, deploys or does destructive work, and at tier C before it
+  deploys or does destructive work. A task to upload or to spend does not start at
+  any tier. An approval costs a proof, and "Freeze all" is free.
 
 ### 2. A message is free and lifts no limit
 
