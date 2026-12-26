@@ -3,18 +3,16 @@
 // parent hands the entries in on the first stdin line and reads them back,
 // so they can outlive a killed process the way a real store would.
 import { createInterface } from "node:readline";
-import { DatabaseSync } from "node:sqlite";
+import { openDatabase } from "../src/database.js";
 import { createDeviceProvider } from "../src/dashboard/devices/index.js";
 import { loopback, memoryCredentials } from "./ar4-devices-kit.js";
-import { journalWith } from "./store-journal.js";
 
-// What is killed here has the journal of the product.
-journalWith(() => {});
 const [path, name] = process.argv.slice(2);
 if (!path || !name) throw Error("Database path and machine name required");
 const lines = createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]();
 const vault = memoryCredentials(JSON.parse((await lines.next()).value ?? "{}"));
-const db = new DatabaseSync(path);
+// What is killed here has the journal of the product.
+const db = openDatabase(path, 3000);
 const devices = createDeviceProvider({
   db, self: { name, platform: "Windows" }, address: loopback, credentials: vault.store
 });
