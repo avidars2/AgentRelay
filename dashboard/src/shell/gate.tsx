@@ -38,8 +38,8 @@ export function LiveGate({ source, connection, gone }: { source: LiveSource; con
         : connection.state === "connecting" && connection.signingIn ? "Checking the link from the terminal."
         : "Connecting to the workspace service on this computer."}</p>
       {out && gone?.texts && <p>Agents keep working. Texts that you had not sent are gone.</p>}
-      {out && gone?.actions && <p>An action that you sent had no answer. It may have happened. You can check it only at
-        the machine.</p>}
+      {out && gone?.actions && <p>An action that you sent had no answer. It may have happened. Check it at the
+        machine.</p>}
       {out && !source.remote && <p>Open a new link from the terminal. Run the dashboard command there again, with --link if the
         service is still running. Then open the link that it prints in this browser, also in this tab.</p>}
     </div>
