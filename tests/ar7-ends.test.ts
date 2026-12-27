@@ -7,6 +7,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { receivedRefusal } from "../dashboard/src/shared/received.js";
+import { refusal } from "../src/dashboard/transfer/contract.js";
+import { createReader } from "../src/dashboard/transfer/reader.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { station, until } from "./ar4-devices-kit.js";
 import { cut, freeze } from "./ar12-machines-kit.js";
@@ -20,6 +22,13 @@ const pause = (ms: number) => new Promise(done => setTimeout(done, ms));
 const store = (f: Service) => f.app.transferParts.received;
 const later = (f: Between, ms: number) => { for (const one of f.both) one.time.advance(ms); };
 const cancel = (f: Between, on: Service, id: string) => on.submit({ kind: "transfer_cancel", machine: f.hostId, transferId: id });
+// The process ids of all children of this process that still live.
+const held = () => (process as unknown as { _getActiveHandles(): Partial<ChildProcess>[] })._getActiveHandles().flatMap(({ pid, exitCode, signalCode }) => pid && exitCode === null && signalCode === null ? [pid] : []);
+// The system holds this one, as it does in a folder that does not answer.
+function hold(t: TestContext, pid: number) {
+  process.kill(pid, "SIGSTOP");
+  t.after(() => { try { process.kill(pid, "SIGKILL"); } catch { /* It is gone. */ } });
+}
 function quiet(t: TestContext) {
   const problems: unknown[] = [], seen = (problem: unknown) => { problems.push(problem); };
   process.on("unhandledRejection", seen);
@@ -36,7 +45,7 @@ async function sent(f: Between, back = "busy" as const) {
 }
 
 test("a stop ends every child of the received folder, also one that the system holds and that no transfer waits for", long, async t => {
-  const f = await between(t, both), { away } = f, { made } = f.sides.away, held = () => (process as unknown as { _getActiveHandles(): Partial<ChildProcess>[] })._getActiveHandles().flatMap(({ pid, exitCode, signalCode }) => pid && exitCode === null && signalCode === null ? [pid] : []);
+  const f = await between(t, both), { away } = f, { made } = f.sides.away;
   await f.receive(true);
   await until(() => !held().length, "no child");
   made.put("wait");
@@ -45,8 +54,7 @@ test("a stop ends every child of the received folder, also one that the system h
   await until(() => held().length === 1, "the child");
   const [pid] = held();
   await pause(300);
-  process.kill(pid!, "SIGSTOP");
-  t.after(() => { try { process.kill(pid!, "SIGKILL"); } catch { /* It is gone. */ } });
+  hold(t, pid!);
   const from = performance.now();
   await away.app.stop();
   assert.ok(performance.now() - from < 4_000, `${performance.now() - from}`);
@@ -64,6 +72,29 @@ test("a stop ends every child of the received folder, also one that the system h
   const id = await f.send(path);
   await f.ends(id);
   assert.deepEqual([f.said(id), seen.length, f.arrived().length], [["arrived null", "arrived null"], 1, 1]);
+});
+
+test("the close ends a held look at a folder that is to be sent from, and after it no child starts", long, async t => {
+  const f = await between(t), { host } = f, { made } = f.sides.host, path = await f.folder(2);
+  await until(() => !held().length, "no child");
+  const looked = host.submit({ kind: "folder_look", path }).catch(() => null);
+  while (!held().length) await new Promise(done => setImmediate(done));
+  const [pid] = held();
+  hold(t, pid!);
+  // The part alone, because the page's server waits for its open requests, and this one would end by its own time limit.
+  await f.sides.host.running.close();
+  const left = held().includes(pid!);
+  if (left) process.kill(pid!, "SIGKILL");
+  assert.equal(left, false);
+  await looked;
+
+  const reader = createReader({ places: made.places });
+  assert.equal((await reader.available()).ok, true);
+  await reader.close();
+  assert.deepEqual(await reader.available(), refusal("stopped"));
+  await f.receive(true);
+  await f.sides.away.running.close();
+  assert.deepEqual([await store(f.away).clean(), held()], [receivedRefusal("stopped"), []]);
 });
 
 test("one that was sent in full can be ended by him where it came from. Its outcome stays unknown, and its place is free again", long, async t => {
@@ -86,10 +117,12 @@ test("one that was sent in full can be ended by him where it came from. Its outc
   assert.equal(f.row(host, id)!.state, "outcome_unknown");
 });
 
-test("one that was sent in full waits while the other computer is away, and ends when the mark or the pairing is taken back here", long, async t => {
+test("one that was sent in full waits while the other computer is away, and ends when the mark or the pairing is taken back here or belongs to another key", long, async t => {
   const gone: Record<string, (f: Between) => Promise<unknown>> = {
     "the mark": async f => { confirmed(await unmark(f.host, f.awayId)); },
-    "the pairing": async f => { confirmed(await f.host.submit({ kind: "device", machineId: f.awayId, action: "revoke", fingerprint: null })); }
+    "the pairing": async f => { confirmed(await f.host.submit({ kind: "device", machineId: f.awayId, action: "revoke", fingerprint: null })); },
+    // As after both were taken back and given again for another key, without a look in between.
+    "the key": async f => { (f.host.app.tasks as unknown as { db: DatabaseSync }).db.exec("UPDATE dash_transfer_running SET peer_key='another'"); await f.linked(); f.sides.host.running.review(); }
   };
   for (const [what, take] of Object.entries(gone)) await t.test(what, async t => {
     const f = await between(t, both), { host } = f;
@@ -156,7 +189,8 @@ test("a freeze or a pause while the name is prepared holds the name back, and it
     await pause(500);
     await hold(f, true);
     rmSync(made.at("wait"));
-    await f.until(() => f.row(away, id)?.reason === "held", "the hold", id);
+    await until(() => f.row(away, id)?.reason, "the hold");
+    assert.equal(f.row(away, id)!.reason, "held");
     later(f, 30_000);
     await pause(700);
     assert.deepEqual([f.arrived(), f.row(away, id)!.state, store(away).parts().map(({ state }) => state)], [[], "checking", ["full"]]);
@@ -237,7 +271,10 @@ test("a connection for files is closed as long as nobody takes them", long, asyn
   for (const one of [a, b]) { one.create(); await one.devices.start(); }
   await linkFrom(b, a);
   const opened = await b.devices.openFiles(a.id);
+  // Without a taker the limit for a connection that says nothing would close it too, but only after five seconds.
+  const from = performance.now();
   if (opened) await until(() => opened.socket.destroyed, "its end");
+  assert.ok(performance.now() - from < 2_500, `${performance.now() - from}`);
   let taken = 0;
   a.devices.takeFiles(({ socket }) => { taken++; socket.on("error", () => {}); });
   const second = await b.devices.openFiles(a.id);
