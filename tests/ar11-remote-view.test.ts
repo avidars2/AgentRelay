@@ -9,8 +9,8 @@ import { test } from "node:test";
 import { sessionPresets, type Agent, type HistoryPage, type IntentBody, type Machine, type Outcome, type TaskView, type WorkspaceView } from "../dashboard/src/contracts.js";
 import type { StateProvider } from "../dashboard/src/live/contracts/service.js";
 import type { Delta } from "../dashboard/src/live/contracts/wire.js";
-import { changedMeanwhile, factsOfView, isRefusal, moveOf, remoteRefusalOf, remoteNeeds, remoteProofNeeded, type Facts, type Move } from "../dashboard/src/shared/remote-role.js";
-import { movesOf, sentEntry, sentOutcome, sentView, stricterSent, type AnyRule, type Sent } from "../dashboard/src/shared/remote-view.js";
+import { changedMeanwhile, factsOfView, isRefusal, machineOnly, moveOf, remoteRefusalOf, remoteNeeds, remoteProofNeeded, type Facts, type Move } from "../dashboard/src/shared/remote-role.js";
+import { movesOf, plainSent, sentEntry, sentOutcome, sentView, stricterSent, type AnyRule, type Sent } from "../dashboard/src/shared/remote-view.js";
 import { endBeforeSecret, maskMark } from "../dashboard/src/shared/secret.js";
 import { createAccess } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
@@ -71,7 +71,7 @@ function filled(rule: AnyRule): unknown {
 }
 
 test("what leaves is listed: these texts masked, these ids as they are, and these fields not at all", () => {
-  assert.deepEqual(at("leave out"), ["agents[].reach.yours", "agents[].tierFromAfar", "agents[].wakeProgram", "capabilities", "remote", "runsFrom", "waking.codex"]);
+  assert.deepEqual(at("leave out"), ["agents[].reach.yours", "agents[].tierFromAfar", "agents[].wakeProgram", "capabilities", "noEnd", "remote", "runsFrom", "waking.codex"]);
   assert.deepEqual(at("last name"), ["agents[].claims.folder", "clients[].claims.folder"]);
   assert.deepEqual(at("masked"), [
     "agents[].claims.name", "agents[].claims.version", "agents[].messaging.reason", "agents[].model", "agents[].name", "agents[].provider", "agents[].reach.reason", "agents[].usage.unit",
@@ -128,6 +128,16 @@ test("every listed text is masked, and a field that nobody listed stays here", (
   assert.deepEqual([pageForRemote(page).next, Object.keys(pageForRemote({ ...page, more: home } as never))], ["cursor", ["entries", "next"]]);
   for (const outcome of [{ status: "confirmed", duplicate: false, version: 3, summary: `Paired ${secret}.` }, { status: "denied", code: "stale", message: `No ${secret}.` }, { status: "unknown", message: `Lost ${secret}.` }] as Outcome[]) {
     assert.deepEqual(answerForRemote({ ...outcome, nobodyListed: home } as never), JSON.parse(JSON.stringify(outcome).replace(secret, maskMark)));
+  }
+});
+
+test("both views say of a working session without an end that it is only at the machine, whatever the service says", () => {
+  const view = stateDouble(() => 1).provider.snapshot(), only = { available: false, reason: machineOnly("no_end") };
+  for (const sent of [plainSent, stricterSent]) {
+    for (const noEnd of [{ available: true }, { available: false, reason: `No ${secret}` }] as const) assert.deepEqual(sent.view({ ...view, noEnd }).noEnd, only);
+    // A service that knows of none says nothing here either.
+    const { noEnd: _, ...older } = view;
+    assert.ok(!("noEnd" in sent.view(older)));
   }
 });
 

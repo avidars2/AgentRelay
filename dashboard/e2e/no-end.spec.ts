@@ -54,3 +54,23 @@ for (const design of variations) test(`${design} asks twice for tier C without a
   await look("extend");
   expect(seen).toEqual({ problems: [], outside: [] });
 });
+
+for (const design of variations) test(`${design} shows no end on the page of a remote browser at 390 pixels, and the choice greyed out with the reason`, { tag: "@smoke" }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const seen = watch(page);
+  await open(page, design, "Machines", "Your own computers", "remote");
+  const wren = page.locator("li").filter({ has: page.locator(".session-who strong", { hasText: "Wren" }) }).first();
+  await expect(wren).toContainText("No end");
+  await page.getByRole("button", { name: "Extend the working session of Wren" }).first().click();
+  const extend = page.getByRole("dialog", { name: "Extend the working session of Wren" }), none = extend.getByRole("radio", { name: "No end" });
+  await expect(none).toBeDisabled();
+  const reason = extend.getByText("Only at the machine. A working session without an end is given and confirmed there. Here you can choose a length.");
+  await reason.scrollIntoViewIfNeeded();
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  await sound(page);
+  if (folder) await page.screenshot({ path: `${folder}/${design}-remote.png`, animations: "disabled" });
+  await extend.getByRole("button", { name: "Set to 8 hours" }).click();
+  await expect(extend).toHaveCount(0);
+  await expect(wren).not.toContainText("No end");
+  expect(seen).toEqual({ problems: [], outside: [] });
+});

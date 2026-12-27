@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { roles, sessionPresets, type IntentBody, type Outcome, type Role, type Tier } from "../dashboard/src/contracts.js";
-import { changedMeanwhile, factsOfView, moveOf, remoteRefusalOf, ruleOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
+import { changedMeanwhile, factsOfView, machineOnly, moveOf, remoteRefusalOf, ruleOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
 import { plainSent, stricterSent } from "../dashboard/src/shared/remote-view.js";
 import { hasMark, masked, maskMark, secretShapes } from "../dashboard/src/shared/secret.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
@@ -29,7 +29,7 @@ import { device, id, ready } from "./ar11-remote-kit.js";
 import { own } from "./ar12-own-kit.js";
 import { cut, freeze, joins } from "./ar12-machines-kit.js";
 import { boards, does } from "./ar12-own-tasks-kit.js";
-import type { Service } from "./ar12-text-kit.js";
+import { chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 120_000 };
 const refusal = { status: 403, body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. This attempt did nothing." } };
@@ -167,12 +167,12 @@ const nothingKnown: Facts = { now: 1_000, endOf: () => null, agentOf: () => null
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
 const judged = (body: object, facts: Partial<Facts> = {}) => moveOf(body as IntentBody, { ...nothingKnown, ...facts });
 
-test("there are 71 moves, and each one has the need that was decided", () => {
-  assert.equal(moves.length, 71);
+test("there are 72 moves, and each one has the need that was decided", () => {
+  assert.equal(moves.length, 72);
   assert.deepEqual(needing("nothing").sort(), ["cancel", "chain_shorter", "correct", "create", "deliver", "deny", "earlier_end", "freeze_on", "handoff_same", "interrupt", "message",
     "own_restarts_less", "pause_on", "remote_minutes_less", "remote_places_less", "retire", "revoke", "route_stricter", "tier_lower", "unattended_off", "wake_all_off", "wake_less", "wake_total_less", "write_limit_less"]);
   assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "correct_looser", "deliver_looser", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "message_secret", "pause_off", "reconcile", "resolve", "verify"]);
-  assert.equal(needing("machine").length, 33);
+  assert.equal(needing("machine").length, 34);
   assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), []);
   assert.deepEqual(Object.keys(whyMachine).filter(move => remoteNeeds[move as Move] !== "machine"), []);
 });
@@ -221,6 +221,7 @@ async function busy(t: TestContext) {
     deny: () => decide(f, denying, false), approve: () => decide(f, approving, true), approve_hidden: () => decide(f, secret, true),
     later_end: () => ({ kind: "session", agentId: sable, confirmed: false, durationMs: sessionPresets[2] }),
     earlier_end: () => ({ kind: "session", agentId: sable, confirmed: false, durationMs: sessionPresets[0] }),
+    no_end: () => ({ kind: "session", agentId: sable, confirmed: false, durationMs: null }),
     session_unknown: () => ({ kind: "session", agentId: "nobody", confirmed: true, durationMs: sessionPresets[2] }),
     revoke: () => ({ kind: "revoke", agentId: extra }), create: () => ({ kind: "create", task: task() }),
     correct_looser: () => on("correct", loose, { instruction: "Do it in another way" }), deliver_looser: () => on("deliver", next),
@@ -257,7 +258,7 @@ async function busy(t: TestContext) {
   return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, reported, fresh, old, loose, next } };
 }
 
-test("each of the 71 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
+test("each of the 72 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
   const { f, bodies, ids } = await busy(t), far = await remote(t, f);
   // The kinds as the action layer has them.
   const kinds = [...readFileSync("src/dashboard/actions/schema.ts", "utf8").matchAll(/^ {2}intent\("(\w+)"/gm)].map(match => match[1]!);
@@ -476,7 +477,7 @@ test("what changes at the prompt or before the door wins over a proof", slow, as
     ["a revoke", agentId => set({ kind: "revoke", agentId })]
   ] as [string, (agent: string) => Promise<void>][]) for (const way of ["prompt", "door"] as const) {
     const agent = await f.start(await f.peer(), `Extra ${++count}`, "builder", { tier: "A" });
-    let end: number | undefined;
+    let end: number | null | undefined;
     assert.equal(await attempt(extend(agent), way, async () => { await change(agent); end = endOf(agent); }), way, `${what} at the ${way}`);
     assert.equal(endOf(agent), end);
     if (f.view().frozen) await set({ kind: "freeze", enabled: false });
@@ -1340,4 +1341,130 @@ test("what was sent or changed for free asks before it starts, also after the ma
   await free(handoff(f, moved, sable), "handoff_same");
   await f.step(two, "acknowledge", moved);
   await asks(two, moved, "handed on");
+});
+
+// The three ways to a working session without an end, and what else a body can carry beside it.
+test("no end is only at the machine, whatever else the body says", () => {
+  const held = (tier: Tier, end: number): Partial<Facts> => ({ agentOf: () => ({ role: "builder", tier }), endOf: () => end });
+  const session = { kind: "session", agentId: "x", confirmed: false }, tier = { kind: "tier", agentId: "x", confirmed: false };
+  for (const facts of [{}, held("A", 9_000), held("C", 0), held("C", Infinity)]) {
+    assert.equal(judged({ ...session, durationMs: null }, facts), "no_end");
+    // Alone each of these would be free or cost one proof.
+    assert.equal(judged({ ...session, durationMs: null, confirmed: true, noEndConfirmed: true }, facts), "no_end");
+    assert.equal(judged({ ...session, durationMs: 1, noEndConfirmed: true }, facts), "no_end");
+    for (const to of ["A", "B", "C"]) for (const word of [true, false]) assert.equal(judged({ ...tier, tier: to, noEndConfirmed: word }, facts), "tier_higher");
+    assert.equal(judged({ kind: "grant", durationMs: null, tier: "C", noEndConfirmed: true }, facts), "grant");
+  }
+  assert.deepEqual([remoteNeeds.no_end, remoteNeeds.grant], ["machine", "machine"]);
+  // A length for one that has no end takes something away, so it is free as every earlier end is.
+  for (const durationMs of sessionPresets) assert.equal(judged({ ...session, durationMs }, held("B", Infinity)), "earlier_end");
+});
+
+test("a remote browser cannot start, choose or confirm a working session without an end, also not with a proof", slow, async t => {
+  const f = await assembled(t), waiting = (await chat(f)).fingerprint;
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  const sable = (await joins(f, "Sable", "builder")).id, teal = (await joins(f, "Teal", "builder", { tier: "C", confirmed: true })).id;
+  const endless = (agentId: string, more: object = {}): Body => ({ kind: "session", agentId, confirmed: false, durationMs: null, ...more });
+  confirmed(await f.submit(endless(teal, { noEndConfirmed: true })));
+  const far = await remote(t, f), start: Body = { kind: "grant", clientId: waiting, name: "New", role: "builder", tier: "B", confirmed: false, durationMs: null };
+  const bodies: [string, Body, Move][] = [
+    ["a start", start, "grant"], ["a start at tier C", { ...start, tier: "C", confirmed: true, noEndConfirmed: true }, "grant"],
+    ["a change", endless(sable), "no_end"], ["the same again", endless(teal, { noEndConfirmed: true }), "no_end"],
+    ["a change with the word for tier C", endless(sable, { confirmed: true, noEndConfirmed: true }), "no_end"],
+    ["an earlier end with that word", { ...endless(teal), durationMs: sessionPresets[0], noEndConfirmed: true }, "no_end"],
+    ["a raise with that word", { kind: "tier", agentId: sable, tier: "C", confirmed: true, noEndConfirmed: true }, "tier_higher"],
+    ["a lower tier with that word", { kind: "tier", agentId: teal, tier: "A", confirmed: false, noEndConfirmed: true }, "tier_higher"]
+  ];
+  const before = far.dump();
+  for (const [what, body, move] of bodies) {
+    const text = far.text(body);
+    assert.deepEqual([far.move(body), far.moveOfPage(body)], [move, move], what);
+    // Signed in, and then with a proof of this moment for something else. For this none is given.
+    assert.deepEqual(await far.plain(text), refusal, what);
+    const begun = far.begin(text);
+    assert.ok(!begun.ok, what);
+    assert.deepEqual([begun.why, (begun.send as { body: { message: string } }).body.message], ["kind", remoteRefusalOf(move)], what);
+    const other = await far.proven(far.text({ kind: "freeze", enabled: false }));
+    assert.deepEqual(await far.act(JSON.parse(text), other.given), refusal, what);
+    // Behind the door the action layer refuses the same, should the door ever let one pass.
+    const method = { method: "passkey", at: f.time.clock() } as const;
+    for (const origin of [{ transport: "relay", session: "s" }, { transport: "relay", session: "s", proven: method }, { transport: "relay", session: "s", covered: method }] as const) {
+      const answer = await f.app.actions.submit(JSON.parse(far.text(body)), origin);
+      assert.deepEqual(answer.status === "denied" && [answer.code, answer.message], ["forbidden", "A working session without an end is given and confirmed only at the machine."], what);
+    }
+  }
+  // The word has one value. Any other is no action at all, also on a change to a lower tier.
+  const lower: Body = { kind: "tier", agentId: teal, tier: "A", confirmed: false };
+  await closed(far, { ...lower, noEndConfirmed: false }, "a lower tier with another word");
+  assert.equal(far.dump(), before);
+  // Without the word it is free, as before.
+  assert.equal(far.move(lower), "tier_lower");
+  // The tier that it has changes nothing, so there is nothing to confirm. A length takes the end back, and tier C stays.
+  ran(await far.plain(far.text({ kind: "tier", agentId: teal, tier: "C", confirmed: true })), "the same tier");
+  assert.deepEqual([f.agent("Teal").tier, f.agent("Teal").session!.expires], ["C", null]);
+  ran(await far.plain(far.text({ ...endless(teal), durationMs: sessionPresets[1] })), "a length at tier C");
+  assert.deepEqual([f.agent("Teal").tier, f.agent("Teal").session!.expires], ["C", f.time.clock() + sessionPresets[1]]);
+  // The same bodies at the machine, so nothing else was wrong with them.
+  confirmed(await f.submit(endless(sable)));
+  confirmed(await f.submit({ kind: "tier", agentId: sable, tier: "C", confirmed: true, noEndConfirmed: true }));
+  confirmed(await f.submit(start));
+  assert.deepEqual(["Sable", "New"].map(name => f.agent(name).session!.expires), [null, null]);
+});
+
+test("a working session without an end counts as running for a remote browser, and it can end it or give it a length", slow, async t => {
+  const f = await assembled(t), one = await f.peer();
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  const sable = await f.start(one, "Sable", "builder"), iris = (await joins(f, "Iris", "reviewer")).id, moss = await f.start(await f.peer(), "Moss", "builder");
+  const taskId = await f.delivered();
+  await f.step(one, "accept", taskId);
+  // Sable is no chat, so the service would give it none. Its task is what counts here.
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+  db.prepare("UPDATE task_grants SET expires=NULL WHERE session=?").run(sable);
+  db.close();
+  confirmed(await f.submit({ kind: "session", agentId: iris, confirmed: false, durationMs: null }));
+  const far = await remote(t, f), toRole = { kind: "role", role: "reviewer" } as const;
+  // Long after every length, so that nothing here still runs for another reason.
+  f.time.advance(6 * hour);
+  await turn();
+  for (const sent of [plainSent, stricterSent]) {
+    const [page, service] = far.both(sent), shown = sent.view(f.view());
+    for (const facts of [page, service]) assert.deepEqual([facts.endOf(sable), facts.stoppedOf(sable), facts.elsewhere(toRole), facts.readersShown(toRole)], [Infinity, false, "no", true]);
+    assert.deepEqual(shown.agents.find(item => item.id === sable)!.session, { expires: null, paused: false });
+    assert.deepEqual(shown.noEnd, { available: false, reason: machineOnly("no_end") });
+  }
+  // A message to the role reaches whoever holds it, and a handoff from there is no start of stopped work.
+  ran(await far.plain(far.text({ kind: "message", to: toRole, text: "Hello", taskId: null, replyTo: null, ackRequested: false })), "a message to its role");
+  assert.equal(far.move(handoff(f, taskId, moss)), "handoff_same");
+  ran(await far.plain(far.text({ kind: "pause", agentId: sable, paused: true })), "a pause");
+  assert.equal(far.facts().stoppedOf(sable), true);
+  ran(await far.prove(far.text({ kind: "pause", agentId: sable, paused: false })), "a resume");
+  ran(await far.plain(far.text({ kind: "tier", agentId: sable, tier: "A", confirmed: false })), "a lower tier");
+  assert.equal(f.agent("Sable").session!.expires, null);
+  // The longest length is an earlier end too. The one after it is judged by the new end.
+  ran(await far.plain(far.text({ kind: "session", agentId: sable, confirmed: false, durationMs: sessionPresets[4] })), "a length");
+  assert.equal(f.agent("Sable").session!.expires, f.time.clock() + sessionPresets[4]);
+  f.time.advance(1);
+  assert.equal(far.move({ kind: "session", agentId: sable, confirmed: false, durationMs: sessionPresets[4] }), "later_end");
+  ran(await far.plain(far.text({ kind: "revoke", agentId: iris })), "a revoke");
+  assert.equal(f.agent("Iris")?.session ?? null, null);
+});
+
+test("what a remote browser sees and may do of a copy without an end, whose home is another computer", slow, async t => {
+  const { host, away, sable, sableThere } = await own(t);
+  confirmed(await host.submit({ kind: "session", agentId: sable.id, confirmed: false, durationMs: null }));
+  await until(() => away.agent("Sable")?.session?.expires === null, "no end there");
+  const far = await remote(t, away), extend: Body = { kind: "session", agentId: sableThere, confirmed: false, durationMs: sessionPresets[0] };
+  for (const sent of [plainSent, stricterSent]) {
+    const row = sent.view(away.view()).agents.find(item => item.id === sableThere)!;
+    assert.deepEqual([row.session, row.home, row.kind, row.tier], [{ expires: null, paused: false }, { tier: "B", paused: false }, "remote", "B"]);
+    for (const facts of far.both(sent)) assert.equal(facts.endOf(sableThere), Infinity);
+  }
+  // Only its home gives it a length, as at the machine.
+  const answer = await far.plain(far.text(extend));
+  assert.deepEqual([answer.status, (answer.body as unknown as Outcome).status], [200, "denied"]);
+  await closed(far, { ...extend, durationMs: null }, "no end");
+  assert.equal(away.agent("Sable").session!.expires, null);
+  ran(await far.plain(far.text({ kind: "revoke", agentId: sableThere })), "a revoke");
+  assert.equal(away.agent("Sable")?.session ?? null, null);
+  assert.equal(host.agent("Sable").session!.expires, null);
 });

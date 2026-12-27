@@ -229,9 +229,21 @@ test("no query and no comparison reads the end of a grant without the helpers", 
   // Read by hand: a time that is a number there in any case, or a NULL that must not match.
   const known = ["session.expires <= tx.now + durationMs", "WHERE expires>0", "Number(row.expires) }))",
     'at: agent.session?.expires ?? null'];
+  // Also read by hand, each with its file. None is the end of a working session. In browsers.ts, index.ts, window.ts and
+  // the first two of proofs.ts it is the end of a browser's sign-in, in the third the one of a proof request, and in
+  // add-browser-state.ts the one of a one-time link.
+  const others: [string, string][] = [["remote/browsers.ts", "return session && session.expires > clock() && sessions.get(browser) === session && look(browser).signedIn"],
+    ["remote/index.ts", "for (const [id, { session: old }] of sessions) if (old.expires <= wall) sessions.delete(id);"],
+    ["remote/window.ts", "const left = ({ until, ends, session }: Window) => Math.min(until - clock(), session.expires - clock(), ends - steady());"],
+    ["remote/proofs.ts", 'if (!session || session.id !== browser || !(session.expires > clock())) return refuse("not_signed_in");'],
+    ["remote/proofs.ts", "const inTime = () => fresh() && (session === null || session.expires > clock());"],
+    ["remote/proofs.ts", 'if (!wholeTime(expires - requestMs)) return refuse("not_now");'],
+    ["settings/add-browser-state.ts", "if (life.expires !== shown.expires) life = { expires: shown.expires, until: performance.now() + Math.min(mostMs, shown.expires - Date.now()) };"],
+    ["settings/add-browser-state.ts", "return Math.max(0, Math.ceil(Math.min(life.until - performance.now(), shown.expires - Date.now()) / 1_000));"]];
   const wrong = [...files("src"), ...files("dashboard/src")].filter(file => !apart.test(file.replaceAll("\\", "/"))).flatMap(file =>
     readFileSync(file, "utf8").split("\n").flatMap((line, at) =>
       /expires!?\)? *(<|>|-|\?\?)|Number\([a-z.]*expires\)/i.test(line.replace(/^\s*\/\/.*/, "").replace(/timerEnd\([^)]*\)/g, "")) &&
-      !known.some(part => line.includes(part)) ? [`${file}:${at + 1} ${line.trim()}`] : []));
+      !known.some(part => line.includes(part)) &&
+      !others.some(([name, text]) => file.replaceAll("\\", "/").endsWith(name) && line.trim() === text) ? [`${file}:${at + 1} ${line.trim()}`] : []));
   assert.deepEqual(wrong, []);
 });

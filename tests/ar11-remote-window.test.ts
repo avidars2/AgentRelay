@@ -11,7 +11,7 @@ import { test, type TestContext } from "node:test";
 import { workKinds, type Outcome, type Work } from "../dashboard/src/contracts.js";
 import { beatMs } from "../dashboard/src/live/contracts/channel.js";
 import { stricterSent } from "../dashboard/src/shared/remote-view.js";
-import type { Facts, ProofMove } from "../dashboard/src/shared/remote-role.js";
+import { remoteRefusalOf, type Facts, type Move, type ProofMove } from "../dashboard/src/shared/remote-role.js";
 import { createActionProvider } from "../src/dashboard/actions/index.js";
 import type { RelayDoor } from "../src/dashboard/host/access.js";
 import { createRequests, type Covering, type MayAct, type Proof } from "../src/dashboard/host/requests.js";
@@ -605,6 +605,17 @@ test("an action that something overtook says so, and one that is no longer cover
   kit.known.facts = { agentOf: () => ({ role: "builder", tier: "C" }), endOf: () => 0 };
   for (const confirmed of [false, true]) assert.equal((await kit.cover(page, { ...costly.later_end, confirmed }, value))!.status, 403);
   assert.equal(kit.acts.calls.length, 1);
+});
+
+test("the minutes after a proof never cover a working session without an end", async t => {
+  const kit = await windowKit(t), page = kit.at(1), value = await kit.opened(page);
+  kit.known.facts = { agentOf: () => ({ role: "builder", tier: "C" }), endOf: () => Infinity };
+  for (const [body, move] of [[{ ...costly.later_end, durationMs: null }, "no_end"], [{ ...costly.later_end, noEndConfirmed: true }, "no_end"],
+    [{ kind: "tier", agentId: "a", tier: "A", confirmed: false, noEndConfirmed: true }, "tier_higher"]] as [Body, Move][]) {
+    assert.deepEqual(await kit.cover(page, body, value), refusal(remoteRefusalOf(move)!), JSON.stringify(body));
+  }
+  assert.equal(kit.acts.calls.length, 1);
+  assert.equal(kit.list()[0]!.count, 0);
 });
 
 test("a page that is gone before its covered action runs takes it along, and the others keep the time", async t => {

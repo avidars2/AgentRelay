@@ -711,7 +711,7 @@ test("a message to an agent, a group or a role is free only when all its readers
 
   // The page counts the end of a working session to the millisecond, as the service does.
   const builder: To = { kind: "role", role: "builder" }, view = host.view();
-  const { expires } = view.agents.find(item => item.id === sable.id)!.session!;
+  const { expires } = view.agents.find(item => item.id === sable.id)!.session! as { expires: number };
   assert.deepEqual([expires - 1, expires].map(now => factsOfView(view, now).elsewhere(builder as never)), ["no", "yes"]);
   assert.deepEqual([expires - 1, expires].map(now => factsOfView(view, now).elsewhere(toAgent(sable.id) as never)), ["no", "no"]);
 

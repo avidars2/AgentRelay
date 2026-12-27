@@ -399,8 +399,8 @@ These are no decisions of the owner. He can change each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 26 December 2026. It has 71 kinds of action, of which 24 are free, 14
-need one proof and 33 are only at the machine. The code is the authority where it and
+`epic/ar11` on 26 December 2026. It has 72 kinds of action, of which 24 are free, 14
+need one proof and 34 are only at the machine. The code is the authority where it and
 this table differ, except in the cells marked "not built". Those say what the owner
 decided on 26 December 2026, and the code does not follow them yet. An action that no
 decision of the owner names is only at the machine. Decision 16 lets one proof cover
@@ -410,7 +410,7 @@ most of the third column for up to the set minutes. The table after this one say
 | --- | --- | --- | --- |
 | Stopping and resuming | "Freeze all", pause an agent | Resume after a freeze or a pause, let stopped agents go on | |
 | Requests | Deny | Approve | Approve one with a hidden part |
-| Working sessions and access | Set an earlier end, revoke access | Set a later end, for one that is running or has ended | Start a new one, change one that is not known |
+| Working sessions and access | Set an earlier end, also for one that has no end. Revoke access | Set a later end, for one that is running or has ended | Start a new one, change one that is not known, take the end away, confirm tier C without an end |
 | Tasks | Create, cancel, interrupt, close, send to a builder of tier A or B, correct one that such an agent or nobody has | Send to a builder of tier C or while nobody is the primary builder. Correct one whose owner has tier C or is not known. Confirm a result, take back a hold, settle the outcome of stopped work | Confirm a result or take back a hold when a part is hidden |
 | Handoffs | To a builder that may do no more, from one that is not stopped | To a builder that may do more, or from one that is stopped | When the task or the new owner is not known |
 | Messages | To chats on this machine | One that looks like a secret | To a chat on another computer or whose place is not known. One that looks like a secret, when the name of a reader is hidden |
