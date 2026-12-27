@@ -258,6 +258,30 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     return row.places.some(place => !place.outside && !folders.around(chat, place.real).length) ? "rules" : null;
   }
 
+  // Every step of a line but its start goes through here, those of running.ts too. One that ends and never ran counts for the limit now, in the
+  // same database step. So a chat whose transfers fail before they run cannot go on without the operator. One that ran was counted by
+  // run(), and an end is the last step of a line, so nothing counts twice. What he ended himself here does not count: his no and his cancel.
+  function moveLine(key: TransferKey, state: Parameters<typeof record.move>[1], at: number, more: Parameters<typeof record.move>[3] = {}): boolean {
+    const counts = endedTransfer.includes(state) && state !== "refused" && more.reason !== "refused" && more.reason !== "stopped" && record.wasCounted(key) === false;
+    if (!record.move(key, state, at, more)) return false;
+    if (counts) countEnd();
+    return true;
+  }
+  let failing = false;
+  // The end counts more than its place in the row, so an error here does not undo it. Only when the database gave up the whole step the error goes on.
+  function countEnd() {
+    try {
+      limit.count();
+      failing = false;
+    } catch (error) {
+      if (!db.isTransaction) throw error;
+      // One line for the operator until it works again. Only the code of the error, because its words can name a file.
+      const { code } = Object(error) as { code?: unknown };
+      if (!failing) console.error(`AgentRelay could not count a transfer for the limit (${typeof code === "string" && /^\w{1,40}$/.test(code) ? code : "unknown"}).`);
+      failing = true;
+    }
+  }
+
   // Each step of a request, together with its line in the record. A yes that is used up stays
   // "allowed" there until the transfer itself goes on.
   function move(row: StoredRequest, to: Parameters<typeof requests.move>[1] & { by?: AllowedBy }): boolean {
@@ -266,22 +290,24 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     if (to.state === "open" && row.state !== "open") chatNews?.add({ chat: row.session, machine: machine(), id: row.id, direction: "out", state: "asked", reason: null }, to.at);
     const state = to.state === "open" ? "asked" : to.state === "ended" ? "cancelled" : to.state, over = state === "refused" || state === "cancelled";
     if (to.state !== row.state && state !== "used" && state !== "clear")
-      record.move({ machine: machine(), id: row.id }, state, to.at, { ...to.by && { by: to.by }, ...over && to.notice && { reason: to.notice as Exclude<TransferNotice, "allowed"> } });
+      moveLine({ machine: machine(), id: row.id }, state, to.at, { ...to.by && { by: to.by }, ...over && to.notice && { reason: to.notice as Exclude<TransferNotice, "allowed"> } });
     return true;
   }
   // Ends what the rules or the time have ended, and keeps the strictest tier. It runs after each
   // commit, so a pause ends a yes also when the agent is resumed at once, and in the step that acts.
   function judge(now: number) {
     let moved = false, full: boolean | null = null;
+    // An end counts, so the limit can be full after it.
+    const end = (row: StoredRequest, notice: TransferNotice, under = row.under) => { moved = move(row, { state: "ended", at: now, notice, under }) || moved; full = null; };
     for (const row of requests.live()) {
       const notice = barred(row);
-      if (notice) { moved = move(row, { state: "ended", at: now, notice }) || moved; continue; }
+      if (notice) { end(row, notice); continue; }
       // What he refused does not go out by a wish that waited beside it.
-      if (row.state === "clear" && requests.refused(row.session, row.places)) { moved = move(row, { state: "ended", at: now, notice: "rules" }) || moved; continue; }
+      if (row.state === "clear" && requests.refused(row.session, row.places)) { end(row, "rules"); continue; }
       // One that needed no answer does not wait for the operator to let the chats go on.
       if (row.state === "clear" && (full ??= limit.isFull())) {
         stopped(row.session, row.to, row.kind, now);
-        moved = move(row, { state: "ended", at: now, notice: "own_limit" }) || moved;
+        end(row, "own_limit");
         continue;
       }
       const under = strictest(row.under, people.limit(row.session, row.to.session)!);
@@ -291,8 +317,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (under === row.under && !asks) continue;
       if (!asks) { moved = move(row, { state: row.state, at: now, under }) || moved; continue; }
       const stop = requests.silent(row.session) || requests.refused(row.session, row.places) || requests.full(row.session, now) || !fits(row);
-      moved = move(row, stop ? { state: "ended", at: now, under, notice: "rules" }
-        : { state: "open", at: now, under, ends: now + askLimits.waits, places: withChecks(people.chat(row.session)!, row.places) }) || moved;
+      if (stop) { end(row, "rules", under); continue; }
+      moved = move(row, { state: "open", at: now, under, ends: now + askLimits.waits, places: withChecks(people.chat(row.session)!, row.places) }) || moved;
     }
     return moved;
   }
@@ -755,7 +781,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   }
 
   // A transfer begins to run or goes on, in the step of whoever moves it. Only the first time counts, in the
-  // same step as its line. limit: it may not begin. unknown: there is no such line, or it cannot run now.
+  // same step as its line. One that ends without it is counted by moveLine(). limit: it may not begin. unknown: there is no such line, or it cannot run now.
   function run(key: TransferKey, now: number): "running" | "limit" | "unknown" {
     const before = record.wasCounted(key);
     if (before === null || !record.mayMove(key, "running")) return "unknown";
@@ -779,7 +805,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
     // For running.ts and nothing else: the lines of transfers that go on, and the rules at each piece.
     ways: {
-      move: record.move, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone, run, limited, stopped: stoppedNow, refusedOffer: record.refusedOffer, saidAsked: record.saidAsked,
+      move: moveLine, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone, run, limited, stopped: stoppedNow, refusedOffer: record.refusedOffer, saidAsked: record.saidAsked,
       // Whether a transfer that was started may still go, by the rules of now. It reads no disk. ask: it went without a
       // question, and the operator lowered a tier to A since. A yes names exactly this transfer, so nothing is asked then.
       leaves(id: string): "over" | "refused" | "rules" | "held" | "ask" | null {
