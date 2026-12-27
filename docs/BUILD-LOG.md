@@ -1107,7 +1107,7 @@ Next permitted step: a short check of the fixes, then the word of the owner abou
 
 ## 2026-12-26 · Approve without a note
 
-Scope: what the operator has to type when he decides about a request. After his first try of the pages he asked for this, because
+Scope: what the operator has to type for a decision about a request. The owner asked for this after a first try of the pages, because
 every approval wanted a reason.
 
 - **Approving** an assignment or the start of work needs no note any more. "What you checked" is optional. Without one nothing is
@@ -1120,7 +1120,7 @@ every approval wanted a reason.
 - **What a chat reads.** A task whose last change was such an approval has no evidence, as after an offer or an acceptance.
 
 "Latest evidence" on a task is the last note that somebody wrote there. After an approval without a note it can still show an
-older one.
+older one. Agents calls the same text "Last note" now, where it said "Last decision or hold". What a chat reads has no older note.
 
 Unchanged: the checks for an old version, old rules and a freeze, the receipts, and the fields of the record. No migration.
 

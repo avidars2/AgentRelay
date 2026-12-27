@@ -103,9 +103,9 @@ test("an approval may come without a note, and a rejection and a confirmed resul
   const last = async (id: string) => (await f.history(`?taskId=${id}&limit=1`)).entries[0] as unknown as HistoryEntry;
   // What the chats read about the task. A missing note is no field at all.
   const reads = async (id: string) => {
-    const [mine, his] = [await builder.call({ op: "read", id }), await lead.call({ op: "read", id })];
-    for (const answer of [mine, his]) assert.doesNotMatch(JSON.stringify(answer), /undefined|"evidence":(null|"")/);
-    return (mine.job as { evidence?: string }).evidence;
+    const [owner, director] = [await builder.call({ op: "read", id }), await lead.call({ op: "read", id })];
+    for (const answer of [owner, director]) assert.doesNotMatch(JSON.stringify(answer), /undefined|"evidence":(null|"")/);
+    return (owner.job as { evidence?: string }).evidence;
   };
   const asked = async (work = "push") => {
     const id = await f.delivered({ work });
@@ -133,6 +133,14 @@ test("an approval may come without a note, and a rejection and a confirmed resul
   }
   confirmed(await decide(no, false, { note: "Rejected for now." }));
   assert.deepEqual([f.row(no).hold, f.row(no).evidence, await reads(no)], ["blocked", "Rejected for now.", "Rejected for now."]);
+
+  // Approved without a note after that, the task has an older note, and it is not that of the approval.
+  confirmed(await f.operate("resolve", no, { evidence: "Go on." }));
+  assert.equal(await reads(no), "Go on.");
+  confirmed(await decide(no, true));
+  const approval = await last(no);
+  assert.deepEqual([approval.action, approval.evidence, await reads(no)], ["approve", null, undefined]);
+  assert.equal(f.row(no).evidence, "Go on.");
 
   // The human check. The note is the evidence, and a rejection of the result needs its reason too.
   const result = await asked("deploy");

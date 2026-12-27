@@ -118,7 +118,21 @@ test("only an approval may come without evidence, and never with a blank one", t
   assert.equal(f.call("", "approve", 3).phase, "accepted");
   assert.equal(f.call(builder, "start", 4).execute, true);
   f.call(builder, "report", 5, receipt);
-  for (const op of ["verify", "block", "supersede"]) assert.throws(() => f.call("", op, 6), /invalid/, op);
+  // Exactly this code. A command in the wrong state has another one.
+  for (const op of ["verify", "block", "supersede"]) assert.throws(() => f.call("", op, 6), /^Error: invalid$/, op);
+
+  // Each of these works as soon as it has evidence.
+  const spare = f.grant(alternate), director = f.grant("e".repeat(32), "orchestrator");
+  for (const [id, op, extra] of [["given", "handoff", { target: spare }], ["passed", "transferOrigin", { target: director }], ["settled", "reconcile", { outcome: "no_effect" }]] as const) {
+    f.prepare("edit", {}, id);
+    if (op === "reconcile") f.call(builder, "start", 3, {}, id);
+    const { version } = f.read(id).job as { version: number };
+    if (op === "reconcile") f.call("", "interrupt", version, {}, id);
+    const at = version + Number(op === "reconcile");
+    for (const none of [{}, { evidence: " " }]) assert.throws(() => f.call("", op, at, { ...extra, ...none }, id), /^Error: invalid$/, op);
+    assert.equal((f.read(id).job as { version: number }).version, at);
+    assert.equal(f.call("", op, at, { ...extra, ...receipt }, id).version, at + 1);
+  }
 });
 
 test("merged revision requires a fresh owner acknowledgment and conflict resolution", t => {
