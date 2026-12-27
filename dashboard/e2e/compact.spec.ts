@@ -3,7 +3,7 @@
 //   npx playwright test -c e2e/full.config.ts e2e/compact.spec.ts
 import { expect, test, type Page } from "@playwright/test";
 import { broken, contrast, covered, cut, dots, isFree, low, staysFree, walk, wide } from "./support/audit";
-import { sizeName, slug, watch, type Scenario, type Variation } from "./support/cells";
+import { larger, named, sizeName, slug, watch, type Scenario, type Variation } from "./support/cells";
 
 const sizes = [{ width: 360, height: 560 }, { width: 360, height: 640 }, { width: 390, height: 844 }] as const;
 const view = (page: Page) => page.getByRole("main", { name: "Needs you", exact: true });
@@ -17,11 +17,6 @@ const simulate = async (page: Page, name: string) => {
   await page.getByRole("button", { name: "Simulate" }).click();
   await page.getByRole("menuitem", { name }).click();
 };
-// Only the page of the service names the workspace, so the preview is told here to draw that line too.
-const asLive = (page: Page) => page.route(/\/src\/(compact\/frame|shell\/bar)\.tsx/, async route => {
-  const answer = await route.fetch(), text = await answer.text();
-  await route.fulfill({ response: answer, body: text.replace("!preview && ", "").replace(/isLive\(source\) && source\.remote \?/, "true ?") });
-});
 const where = (page: Page) => view(page).getByText(/ · live through your relay$/);
 // The bar is as on the page of the service: without what only the preview has, and with the button that only the service's page has.
 async function asOnTheService(page: Page) {
@@ -34,13 +29,12 @@ async function asOnTheService(page: Page) {
   });
 }
 const inBar = (page: Page, name: string) => page.locator(".shell-bar").getByRole("button", { name, exact: true });
-const larger = (page: Page) => page.addStyleTag({ content: "html { font-size: 200%; }" });
 
 for (const size of sizes) for (const letters of ["usual", "twice as large"] as const) {
   test(`${sizeName(size)}, letters ${letters}: “Freeze all” and “This browser” are always in the window`,
     size.height === 560 ? { tag: "@smoke" } : {}, async ({ page }) => {
       const seen = watch(page);
-      await asLive(page);
+      const found = await named(page);
       await page.setViewportSize(size);
       for (const state of ["connected", "frozen", "not connected"] as const) await test.step(state, async () => {
         await show(page, "B", "Approvals pending");
@@ -64,6 +58,7 @@ for (const size of sizes) for (const letters of ["usual", "twice as large"] as c
         expect.soft(await low(page), "too low for a finger").toEqual([]);
         expect.soft(await dots(page), "a button ends in dots").toEqual([]);
       });
+      found();
       expect(seen).toEqual({ problems: [], outside: [] });
     });
 }

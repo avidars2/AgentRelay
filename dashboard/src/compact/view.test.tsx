@@ -137,7 +137,7 @@ test.each<[string, () => WorkspaceView, typeof plainSent, Connection, Record<str
   expect(found).toEqual(wanted);
   // Nothing that asks for something was left out: all others only lead to a page.
   const others = [...here.keys()].filter(name => !(name in found));
-  expect(others.filter(name => !/^(Open( |:|$)|See what failed: |(Overview|Agents|Tasks|Messages|Approvals|Machines|History|Settings)(\d|$))/.test(name))).toEqual([]);
+  expect(others.filter(name => !/^(Open( |:|$)|See what failed: |(Overview|Agents|Tasks|Messages|Approvals|Machines|History|Settings)\b)/.test(name))).toEqual([]);
   // And the gates are the ones that they should be, so two wrong ones cannot agree.
   const merge = view.approvals.find(one => one.taskId === "seam-merge")!.action;
   expect({ approve: found[`Approve: ${merge}`], reject: found[`Reject: ${merge}`], pause: found["Pause Flint"], resume: found["Resume Rowan"], limit: found["Let them go on"],
@@ -174,7 +174,7 @@ test("rule 5: the order for a reader and the keyboard is the one on the screen",
   view.messages.push(message(view, "iris", 5));
   await open(view, plainSent, lost);
   const main = screen.getByRole("main"), text = main.textContent!;
-  const places = ["Old data.", "Everything was frozen", "needed you at", "older tasks are left out", "Conflicting instructions", "A limit stopped", "Written to you", "1 older failure", "Rowan is paused.", "All pages"].map(part => text.indexOf(part));
+  const places = ["Old data.", "Everything was frozen", "needed you at", "older tasks are left out", "Conflicting instructions", "A limit stopped", "Written to you", "1 failure older than a day", "Rowan is paused.", "All pages"].map(part => text.indexOf(part));
   expect(places.filter(place => place < 0)).toEqual([]);
   expect(places).toEqual([...places].sort((a, b) => a - b));
   // Nothing takes a place of its own in the row of the keyboard.
@@ -330,12 +330,12 @@ test("messages stand as plain text, cut at a word, at most three, and never in t
 test("failures older than a day stand in one line until he asks for them", async () => {
   const view = quiet();
   for (const id of ["demo-1", "canyon-terrain"]) Object.assign(task(view, id), { phase: "failed", changedAt: view.now - 2 * day });
-  const { workspace } = await open(view), part = screen.getByRole("region", { name: "Older failures" });
-  expect(part).toHaveTextContent("2 older failures");
+  const { workspace } = await open(view), part = screen.getByRole("region", { name: "Failures older than a day" });
+  expect(part).toHaveTextContent("2 failures older than a day");
   expect(within(part).queryAllByRole("listitem")).toEqual([]);
-  await user.click(button("Show the older failures", part));
+  await user.click(button("Show the failures older than a day", part));
   expect(within(part).getAllByRole("listitem")).toHaveLength(2);
-  expect(button("Hide the older failures", part)).toHaveAttribute("aria-expanded", "true");
+  expect(button("Hide the failures older than a day", part)).toHaveAttribute("aria-expanded", "true");
   await user.click(button(/^See what failed: /, within(part).getAllByRole("listitem")[0]!));
   expect(workspace()).toMatchObject({ section: "Tasks", compact: false });
 });
@@ -351,4 +351,62 @@ test("a failure to draw keeps to the view, and the bar above it goes on", async 
   expect(screen.getByRole("alert")).toHaveTextContent("This view failed to draw.");
   await user.click(button("Draw it again"));
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Nothing needs you now.");
+});
+
+test("a freeze says only what is so, with nothing, one and many", async () => {
+  const view = { ...quiet(), frozen: true }, page = await open(view), said = () => screen.getByRole("region", { name: "Everything is frozen" }).querySelector("p")!.textContent;
+  expect(said()).toBe("No task is in flight. No task is held back.");
+  const count = async (flying: number, held: number) => {
+    const next = structuredClone(view), rows = next.tasks.slice(0, flying + held);
+    expect(rows).toHaveLength(flying + held);
+    rows.forEach((row, index) => Object.assign(row, { hold: null, pending: null, requires: [], evidence: null }, index < flying ? { phase: "running", activeRevision: row.revision, owner: "flint" } : { phase: "accepted", activeRevision: null, owner: "flint" }));
+    await page.show(next);
+    return said();
+  };
+  expect(await count(1, 1)).toBe("1 task is in flight, not interrupted. 1 task is held back until you resume.");
+  expect(await count(2, 3)).toBe("2 tasks are in flight, not interrupted. 3 tasks are held back until you resume.");
+  expect(await count(0, 2)).toBe("No task is in flight. 2 tasks are held back until you resume.");
+  expect(await count(2, 0)).toBe("2 tasks are in flight, not interrupted. No task is held back.");
+});
+
+test("beside “Nothing needs you now.” the pages say quietly what their numbers count", async () => {
+  const view = quiet();
+  // Between two agents, so he has nothing to do about it.
+  view.messages.push(message(view, "iris", 5, { to: { kind: "agent", id: "flint" }, deliveries: [{ agent: "flint", state: "failed", reason: null }] }));
+  const page = await open(view), pages = () => within(screen.getByRole("navigation", { name: "Sections" }));
+  const failed = view.messages.filter(one => one.deliveries.some(({ state }) => state === "failed" || state === "unknown")).length;
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Nothing needs you now.");
+  expect(pages().getByRole("button", { name: /^Messages/ })).toHaveAccessibleName(`Messages ${failed} failed or not known`);
+  expect(screen.getByRole("main")).not.toHaveTextContent("need attention");
+  // The colour of an alarm belongs to this class.
+  expect(screen.getByRole("main").querySelector(".count")).toBeNull();
+  await page.show(busy());
+  const other = busy(), names = pages().getAllByRole("button").map(one => one.textContent);
+  expect(names).toContain(`Approvals ${other.approvals.length} waiting`);
+  expect(names).toContain("Tasks 2 on hold or to settle");
+  const changed = structuredClone(view);
+  changed.machines.find(({ host }) => !host)!.trust = "changed";
+  await page.show(changed);
+  expect(pages().getByRole("button", { name: /^Machines/ })).toHaveAccessibleName("Machines 1 with a changed identity");
+});
+
+test("a row that stays for its dialog follows the agent as it is now, and leaves no empty list", async () => {
+  const start = busy(), page = await open(start), name = "Extend the working session of Sable";
+  await user.click(button(name));
+  await user.keyboard("{Escape}");
+  expect(gateOf(button(name))).toBe("on");
+  const gone = structuredClone(start);
+  agent(gone, "sable").session = null;
+  await page.show(gone);
+  expect(gateOf(button(name))).toBe("Sable has no working session. Start a new one for it in Agents.");
+  await page.show(quiet());
+  expect(document.querySelectorAll("li[hidden]")).toHaveLength(1);
+  expect(screen.queryByRole("list", { name: /What needs you/ })).toBeNull();
+});
+
+test("while the view is updating it offers here only what it has, and says where the rest is", async () => {
+  const page = await open(busy(), plainSent, updating), said = () => document.querySelector(".stale")!;
+  expect(said()).toHaveTextContent("You can already freeze all work and reject a request here, pause an agent in Agents and revoke a working session in Machines. Everything else waits for the view of now.");
+  await page.connect({ state: "online" });
+  expect(said()).toBeNull();
 });

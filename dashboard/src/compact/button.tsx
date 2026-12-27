@@ -12,7 +12,8 @@ export function CompactButton() {
 function WithCount() {
   const { openCompact } = useWorkspace(), { count, heading, leftOut } = useCompact();
   // Never a zero: that nothing needs him is said only where the view says it and knows it.
-  const said = count > 0 || !leftOut ? heading?.text : undefined;
-  return <button type="button" className="bar-button" aria-label={said && `${compactTitle}: ${said}`} onClick={openCompact}>
+  const told = count > 0 || !leftOut ? heading?.text : undefined;
+  const said = !leftOut ? told : `${told ? `${told}. ` : ""}Older rows are left out.`;
+  return <button type="button" className="bar-button" aria-label={said ? `${compactTitle}: ${said}` : undefined} onClick={openCompact}>
     {compactTitle}{count > 0 && <span className="count">{count}</span>}</button>;
 }

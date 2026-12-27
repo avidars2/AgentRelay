@@ -38,8 +38,14 @@
     .shell-bar { gap: .375rem .5rem; padding-inline: .5rem; }
     .shell-bar > :is(.stale, .remote-line, .cover-time) { margin-inline: -.5rem; }
     .synthetic { overflow-wrap: anywhere; min-width: 0; }
-    .bar-first:has(> .bar-button) { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-    .bar-first > .bar-button { flex-shrink: 0; }
+    /* The name of the workspace flows around the button "Needs you". So with large letters neither pushes "Freeze all" far
+       down, and the space between the rows does not grow with the letters. */
+    .bar-first:has(> .bar-button) { flex: 1 0 100%; display: flow-root; }
+    .bar-first > .bar-button { float: right; margin-left: .5rem; }
+    .bar-first > .bar-button + .synthetic[data-live] { display: block; overflow-wrap: normal; padding-top: max(0px, (44px - 2lh) / 2); }
+    /* A word that does not fit beside the button goes below it whole. Only a name with a very long word is broken. */
+    .bar-first > .bar-button + .synthetic[data-long] { overflow-wrap: anywhere; }
+    .frame[data-remote] .shell-bar { row-gap: min(.375rem, 6px); padding-block: min(.375rem, 6px); }
     .dialog-actions { flex-wrap: wrap; }
 
     .facts > div { grid-template-columns: minmax(0, min(6.5rem, 40%)) minmax(0, 1fr); }

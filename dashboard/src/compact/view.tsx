@@ -1,7 +1,7 @@
 // The view "Needs you" (#54): what waits for the operator, most pressing first, on one page for a phone. What
 // stands on it is worked out in model.ts. Nothing here acts: it opens the dialogs of the full pages.
 import { useMemo, useState, type ReactNode } from "react";
-import { sections, type Agent, type Message, type WorkspaceView } from "../contracts";
+import { sections, type Agent, type Message, type Section, type WorkspaceView } from "../contracts";
 import { Button } from "../components/ui";
 import { GoOnFromAfar } from "../features/agents";
 import { AgentActions } from "../features/agents/actions";
@@ -51,7 +51,7 @@ function Parts(openers: Pick<Parameters<typeof ItemCard>[0], "decision" | "start
       <h1 aria-live="polite" className={heading ? undefined : "sr-only"}>{heading?.text ?? compactTitle}</h1>
       {heading?.asOf && <p className="text-muted">{heading.asOf}</p>}
       {leftOut && <p>{leftOutText(leftOut)} <Button tone="quiet" onClick={() => go("History")}>Open History</Button></p>}
-      {rows.length > 0 && <ul className="compact-items" aria-label="What needs you, most pressing first">{rows.map(item =>
+      {rows.length > 0 && <ul className="compact-items" hidden={!items.length} aria-label="What needs you, most pressing first">{rows.map(item =>
         <li key={item.alert.key} hidden={!items.includes(item)} onClickCapture={() => hold(item)}>
           <ItemCard item={item} held={isHeld(item) ? view.agents.find(({ id }) => id === held!.agent.id) ?? held!.agent : null} {...openers} /></li>)}</ul>}
     </div>
@@ -61,9 +61,9 @@ function Parts(openers: Pick<Parameters<typeof ItemCard>[0], "decision" | "start
       {messages.more > 0 && <p>{messages.more === 1 ? "One more agent has" : `${messages.more} more agents have`} written to you.{" "}
         <Button tone="quiet" onClick={() => go("Messages")}>Open Messages</Button></p>}
     </Part>}
-    {olderFailures.length > 0 && <section className="compact-part" aria-label="Older failures">
-      <p className="compact-line"><span>{olderFailures.length} older {olderFailures.length === 1 ? "failure" : "failures"}</span>
-        <Button aria-expanded={older} aria-label={older ? "Hide the older failures" : "Show the older failures"} onClick={() => setOlder(!older)}>{older ? "Hide" : "Show"}</Button></p>
+    {olderFailures.length > 0 && <section className="compact-part" aria-label="Failures older than a day">
+      <p className="compact-line"><span>{some(olderFailures.length, "failure", "failures")} older than a day</span>
+        <Button aria-expanded={older} aria-label={`${older ? "Hide" : "Show"} the failures older than a day`} onClick={() => setOlder(!older)}>{older ? "Hide" : "Show"}</Button></p>
       {older && <ul className="compact-items">{olderFailures.map(alert =>
         <li key={alert.key}><ItemCard item={{ kind: "failed", alert }} held={null} {...openers} /></li>)}</ul>}
     </section>}
@@ -72,9 +72,9 @@ function Parts(openers: Pick<Parameters<typeof ItemCard>[0], "decision" | "start
   </>;
 }
 
-const some = (n: number, one: string, more: string) => `${n || "No"} ${n === 1 ? one : more}`;
+const some = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 const frozenText = ({ inFlight, held }: NonNullable<Compact["frozen"]>) =>
-  `${some(inFlight, "task is", "tasks are")} in flight, not interrupted. ${some(held, "is", "are")} held back until you resume.`;
+  `${inFlight ? `${some(inFlight, "task is", "tasks are")} in flight, not interrupted.` : "No task is in flight."} ${held ? `${some(held, "task is", "tasks are")} held back until you resume.` : "No task is held back."}`;
 function leftOutText({ tasks, messages }: WorkspaceView["omitted"]) {
   const parts = [...tasks ? [some(tasks, "older task", "older tasks")] : [], ...messages ? [some(messages, "older message", "older messages")] : []];
   const missing = [...tasks ? ["an old failure"] : [], ...messages ? ["an old message"] : []];
@@ -117,6 +117,12 @@ function Paused({ agent }: { agent: Agent }) {
     <Button key={label} gate={gate} aria-label={name} aria-haspopup="dialog" onClick={run}>{label}</Button>)}</li>;
 }
 
+// What the number of a page counts there. It is no alarm here: what needs him stands above, and a failed message
+// between two agents, for one, is only counted.
+const counted: Partial<Record<Section, (n: number) => string>> = {
+  Approvals: n => `${n} waiting`, Tasks: n => `${n} on hold or to settle`,
+  Messages: n => `${n} failed or not known`, Machines: n => `${n} with a changed identity`
+};
 // The way out, with the same names and counts as the navigation of the full pages.
 function Pages() {
   const { view, go } = useWorkspace();
@@ -124,6 +130,6 @@ function Pages() {
     <div className="compact-pages">{sections.map(section => {
       const count = waiting(view, section);
       return <button key={section} type="button" className="nav-item" onClick={() => go(section)}><span>{section}</span>
-        {count > 0 && <span className="count"><span aria-hidden="true">{count}</span><span className="sr-only">, {count} need attention</span></span>}</button>;
+        {count > 0 && <>{" "}<span className="text-muted">{counted[section]?.(count) ?? count}</span></>}</button>;
     })}</div></nav>;
 }

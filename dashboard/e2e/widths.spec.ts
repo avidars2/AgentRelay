@@ -5,7 +5,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Connection } from "../src/contracts";
 import { broken, covered, cut, dots, inside, isFree, low, sideways, staysFree, wide } from "./support/audit";
-import { goTo, open, ready, sections, shortSizes, sizeName, variations, type Section, type Variation } from "./support/cells";
+import { goTo, larger, longName, longWord, named, offlineAs, open, ready, sections, shortSizes, unconnected as connections, sizeName, variations, type Section, type Variation } from "./support/cells";
 
 const height = 844, roles = ["remote", "machine"] as const;
 // An approval from a remote browser takes a proof, and the line about it comes.
@@ -96,6 +96,30 @@ for (const [name, connection, line] of unconnected) for (const size of shortSize
     });
   });
 }
+
+// With letters twice as large the frame scrolls, and the bar goes with it. At the top of the page both stops have to be in
+// the smallest window all the same, with the longest name of a workspace and beside the button "Needs you".
+for (const design of variations) test(`${design} at 360x560 with letters twice as large: “Freeze all” and “This browser” are in the window at the start`,
+  design === "D" ? { tag: "@smoke" } : {}, async ({ page }) => {
+    for (const [state, name] of [["connected", longName], ["Updating", longName], ["lost", longName], ["lost", longWord]] as const) await test.step(`${state}, ${name}`, async () => {
+      await page.unrouteAll();
+      await page.goto("about:blank");
+      await page.setViewportSize({ width: 360, height: 560 });
+      const found = await named(page, name), goOffline = state === "connected" ? null : await offlineAs(page, connections[state]);
+      await page.goto(`/?remote#/${design}/tasks/approvals-pending`);
+      await expect(page.getByRole("main", { name: "Tasks", exact: true })).toBeVisible({ timeout: 20_000 });
+      await goOffline?.();
+      const [freeze, browser] = await asOnTheService(page);
+      await larger(page);
+      await page.locator(".frame").evaluate(item => { item.scrollTop = 0; });
+      for (const control of [page.locator(".shell-bar").getByRole("button", { name: /^Needs you/ }), freeze!, browser!]) await isFree(control);
+      expect.soft(await page.locator(".bar-first").innerText()).toContain(name);
+      expect.soft(await wide(page), "something scrolls sideways").toBeLessThanOrEqual(0);
+      expect.soft(await covered(page), "the bar lies over the page").toBeLessThanOrEqual(0.5);
+      if (name === longName) expect.soft((await broken(page)).filter(item => /synthetic|bar-/.test(item)), "a word of the bar is broken").toEqual([]);
+      found();
+    });
+  });
 
 // What opens above the page: the dialogs of the actions that matter most, and every menu of the page.
 const actions: [name: string, section: Section, act: (page: Page) => Promise<void>][] = [

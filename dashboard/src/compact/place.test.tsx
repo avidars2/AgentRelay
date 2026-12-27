@@ -1,7 +1,7 @@
 // Where the view "Needs you" stands: in the address, at the start on a phone, and behind a button in the bar.
 // All of it only on the page of a remote browser.
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -209,7 +209,8 @@ test("the button counts what the view counts, and shows no number for none or fo
   written.messages.push({ id: "new", sender: "iris", kind: "message", to: { kind: "agent", id: "operator" }, text: "Look", at: quiet.now, taskId: null, replyTo: null, ackRequested: false, deliveries: [] });
   expect(await shows(written)).toEqual(["Needs you: Nothing needs you now.", null]);
   // Rows are missing, a number is missing, or everything is frozen: nothing is said, and no zero.
-  expect(await shows({ ...quiet, omitted: { tasks: 1, messages: 0 } })).toEqual(["Needs you", null]);
+  expect(await shows({ ...quiet, omitted: { tasks: 1, messages: 0 } })).toEqual(["Needs you: Older rows are left out.", null]);
+  expect(await shows({ ...fixture("Approvals pending"), omitted: { tasks: 0, messages: 4 } })).toEqual(["Needs you: Five decisions wait for you. Older rows are left out.", "5"]);
   const { waitingFromAfar: _, ...unknown } = quiet;
   expect(await shows(unknown)).toEqual(["Needs you", null]);
   expect(await shows({ ...quiet, frozen: true })).toEqual(["Needs you", null]);
@@ -239,6 +240,19 @@ function live() {
   });
   return { source, tell };
 }
+
+test("the time of a proof stands in the view with “End now”, and goes with a press on it", async () => {
+  await start("#/A/needs-you/approvals-pending");
+  expect(screen.queryByRole("group", { name: "Time of your last proof" })).toBeNull();
+  await user.click(button("Approve: Start merge work for “Merge the seam fix”"));
+  const confirm = button("Approve", screen.getByRole("dialog"));
+  await waitFor(() => expect(confirm).not.toHaveAttribute("aria-disabled", "true"));
+  await user.click(confirm);
+  const time = await within(main()).findByRole("group", { name: "Time of your last proof" });
+  expect(time).toHaveTextContent("No touch for most actions until");
+  await user.click(button("End now", time));
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Time of your last proof" })).toBeNull());
+});
 
 test("the view says first which workspace it is and that it came through the relay, in the words of the full pages", async () => {
   await turn(390);

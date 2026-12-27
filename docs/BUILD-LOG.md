@@ -4115,10 +4115,25 @@ out. Only the page of a remote browser has it. At the machine its address opens 
   "This browser". The name of the workspace and the lines about old data and about the time of a proof come first in what scrolls.
 - **The buttons open the dialogs of the full pages.** A test compares the gate of each button that opens a dialog with the one on the full page: with a
   view of now, while updating, without a connection, frozen, and with a hidden part. A dialog stays open when its row goes away.
-- **The rule that the view does not act by itself** is a test of its source text. It compares the files and their imports with a list and looks for the
-  words of an action. A name that is put together from parts would get past it.
+- **The rule that the view does not act by itself** is a test of its source text. The files of the folder, their imports and the names that each import
+  takes are exactly those of a list. The word "import" and text that begins like a path (`./` or `../`) stand nowhere else in the files. The words of
+  an action, `submit` first, stand nowhere. The test does not see a name or a path that is put together from parts, nor what a function on the list
+  does inside.
 - **What is not known.** The service always tells a remote browser which chains a limit has stopped. When that is missing, the view says that it does not
   know. When the connection goes, a failure that had folded can stand in full again, because its age counts up to when the page last heard.
+
+The review found four things to change, and they are changed:
+
+- **The button "Needs you" pushed the bar down when letters are twice as large.** The name of the workspace now flows around the button. At 360 by 560,
+  with a name of 40 letters, "Freeze all" and "This browser" are in the window at the top of the page: connected, updating and after the connection was
+  lost. Further down the page the bar scrolls away with letters that large, as before.
+- **What a freeze says of its tasks** is a true sentence for none, one and many.
+- **The numbers at the links to the pages** are quiet and say what they count, such as "2 on hold or to settle". They can stand beside "Nothing needs you
+  now.", because they count other things than the view.
+- **The rule above** did not see an import with a comment inside. Now it does.
+
+While the page updates, the view names only what can be done there, and says on which page the rest is. "Older failures" is called "Failures older than
+a day". The button says when older rows are left out of its count.
 
 A phone in the test of the whole path now starts in the view. One test there goes to the Overview first, and its expectation is the same as before.
 

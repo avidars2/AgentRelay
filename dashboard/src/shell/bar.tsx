@@ -43,13 +43,13 @@ export function ShellBar() {
   const { view, source, preview, variation, setVariation, scenario } = workspace;
   const live = isLive(source) ? source : null;
   return <header className="shell-bar">
-    {/* On one row, so that the way back to "Needs you" takes no row of its own from the page. */}
+    {/* The way back to "Needs you" stands at the right, and the name flows around it. So it takes no row of its own from the page. */}
     <div className="bar-first">
+      <Boundary fallback={controlFailed}><CompactButton /></Boundary>
       {preview
         ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
             <span>Preview with synthetic data{view.remote ? ", as in a remote browser" : ""}.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
         : <Where />}
-      <Boundary fallback={controlFailed}><CompactButton /></Boundary>
     </div>
     <fieldset className="designs">
       <legend className="sr-only">Design</legend>
@@ -85,7 +85,7 @@ export function ShellBar() {
 // Which workspace this is and how the page reaches it.
 export function Where() {
   const { view, source } = useWorkspace();
-  return <p className="synthetic" data-live>{view.name} · {isLive(source) && source.remote ? "live through your relay" : "live on this computer"}</p>;
+  return <p className="synthetic" data-live data-long={/\S{15}/.test(view.name) || undefined}>{view.name} · {isLive(source) && source.remote ? "live through your relay" : "live on this computer"}</p>;
 }
 
 const controlFailed = (retry: () => void) => <span role="alert" className="control-failed">A control here failed to draw.
@@ -123,13 +123,15 @@ export function CompactBar() {
 
 // Says that everything below is from before, for as long as that is so.
 export function Stale() {
-  const { view, connection, currentAt, signedIn } = useWorkspace();
+  const { view, connection, currentAt, signedIn, compact } = useWorkspace();
   if (connection.state === "online") return null;
   if (isUpdating(view, connection) && !signedIn) return <p className="stale"><strong>Updating.</strong> What you see is
     from {currentAt === null ? "before" : clock(currentAt)}. Actions wait until the machine has confirmed that you are signed in.</p>;
   if (isUpdating(view, connection)) return <p className="stale"><strong>Updating.</strong> What you see is
-    from {currentAt === null ? "before" : clock(currentAt)}. You can already freeze all work, pause an agent, reject a request and revoke a working
-    session. Everything else waits for the view of now.</p>;
+    from {currentAt === null ? "before" : clock(currentAt)}. You can already {compact
+      // This view has no button for each of them.
+      ? "freeze all work and reject a request here, pause an agent in Agents and revoke a working session in Machines."
+      : "freeze all work, pause an agent, reject a request and revoke a working session."} Everything else waits for the view of now.</p>;
   return <p className="stale"><strong>Old data.</strong> The workspace below is as it was
     {currentAt === null ? " before the connection was lost" : ` at ${clock(currentAt)}`}. It may have
     changed. Actions wait until the connection is back.</p>;

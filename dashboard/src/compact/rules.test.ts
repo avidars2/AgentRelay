@@ -27,7 +27,7 @@ const allowed: Record<string, string[]> = {
   ],
   "view.tsx": [
     "react: ReactNode, useMemo, useState", "./item: ItemCard, usePause, useTime", "./model: Compact, Item, compact, compactTitle", "../components/ui: Button",
-    "../contracts: Agent, Message, WorkspaceView, sections", "../features/agents: GoOnFromAfar", "../features/agents/actions: AgentActions",
+    "../contracts: Agent, Message, Section, WorkspaceView, sections", "../features/agents: GoOnFromAfar", "../features/agents/actions: AgentActions",
     "../features/approvals/decision: useDecision", "../features/tasks/actions: useTaskActions", "../shared/plain-text: plainText",
     "../shared/workspace: useWorkspace", "../shell/nav: waiting"
   ]
@@ -38,6 +38,8 @@ function importsOf(text: string) {
     : `${from}: ${taken.replace(/^type\s+/, "").replace(/^\{|\}$/g, "").split(",").map(name => name.trim().replace(/^type\s+/, "").replace(/\s+as\s+.*$/, "")).sort().join(", ")}`).sort();
 }
 
+const countOf = (text: string) => ({ imports: [...text.matchAll(/\bimport\b/g)].length, paths: [...text.matchAll(/["'`]\.{1,2}\//g)].length });
+
 // Everything that sends an action, and what only an action has. The three kinds that name no version
 // are listed one by one. "submit" is not allowed as a word either, so that no other name hides it.
 const forbidden = [
@@ -45,7 +47,7 @@ const forbidden = [
   /\bIntent(Body|Kind)?\b/, /\boperationId\b/, /\bexpectedVersion\b/, /\bpolicyVersion\b/, /\btaskVersion\b/,
   /\bActionDialog\b/, /action-dialog/, /\bGatedAction\b/, /\bfetch\b/, /\bWebSocket\b/, /\bkind["'`]?\]?\s*:\s*["'`](message|create|device)["'`]/,
   // The other ways to load something.
-  /\bimport\s*\(/, /\bimport\.meta\b/, /\brequire\b/, /^\s*export\b[^;]*\bfrom\s*["']/m
+  /\bimport\b(?!\s+[\w{*"'])/, /\brequire\b/, /\beval\b/, /\bFunction\b/, /^\s*export\b[^;]*\bfrom\s*["']/m
 ];
 const found = (text: string) => forbidden.filter(rule => rule.test(text)).map(String);
 
@@ -57,8 +59,9 @@ test("no file of the view sends an action or builds one", () => {
 test("each file of the view takes only what stands in the list", () => {
   for (const [name, list] of Object.entries(allowed)) {
     expect([name, importsOf(read(name))]).toEqual([name, [...list].sort()]);
-    // None is written in a way that the list does not see.
-    expect([name, read(name).match(/^\s*import\b/gm)!.length]).toEqual([name, list.length]);
+    // None is written in a way that the list does not see: the word stands nowhere else, not in a comment either, and
+    // no other text looks like the path of a file.
+    expect([name, countOf(read(name))]).toEqual([name, { imports: list.length, paths: list.filter(item => item.startsWith(".")).length }]);
   }
 });
 
@@ -67,12 +70,14 @@ test("the rule sees each way to do it", () => {
     "const { submit } = useWorkspace();", "workspace[\"submit\"](body)", "void sendCovered(body, seen);", "await prepare(body, 1);", "retry(notice)",
     "useWorkspace().source", "import type { IntentBody } from \"../contracts\";", "{ kind: \"freeze\", enabled: true, policyVersion: 1 }",
     "{ kind: \"cancel\", taskId, taskVersion }", "{ kind: \"message\", to, text }", "{ \"kind\": \"message\", to, text }", "{ [\"kind\"]: \"create\" }",
-    "<ActionDialog kind=\"pause\" />", "from \"../components/action-dialog\"", "<GatedAction kind={kind} />", "await import(\"../shared/actions\")", "export { x } from \"../shared/actions\";"
+    "<ActionDialog kind=\"pause\" />", "from \"../components/action-dialog\"", "<GatedAction kind={kind} />", "await import(\"../shared/actions\")", "import/* later */(\"../shared/actions\")", "import\n  (\"../shared/actions\")", "import // later\n(\"../shared/actions\")", "import.meta.glob(\"../**\")", "export { x } from \"../shared/actions\";"
   ]) expect([text, found(text).length > 0]).toEqual([text, true]);
   // Opening what the full pages have is what the view is for.
   for (const text of ["const { gates, open, dialog } = useDecision();", "start({ kind: \"pause\", agentId, paused: true })", "go(\"Messages\", { message: id })"]) {
     expect([text, found(text)]).toEqual([text, []]);
   }
+  // What the words do not find, the count does.
+  expect(countOf("import { a } from \"./a\";\nconst b = import/* x */(\"./b\");\nexport {/* ; */ c } from/**/\"./c\";")).toEqual({ imports: 2, paths: 3 });
   // And another name does not hide what is taken.
   expect(importsOf("import { type A, GatedAction as Quiet } from \"../features/machines/gated\";\nimport \"./x.css\";")).toEqual(["../features/machines/gated: A, GatedAction", "./x.css"].sort());
 });
