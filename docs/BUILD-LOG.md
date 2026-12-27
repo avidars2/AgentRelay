@@ -4174,7 +4174,7 @@ Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), what the sec
 in a small window, except for one very low window. It concerns the dialogs of every page.
 
 - **Every width.** The rule that lets a dialog scroll as a whole held only up to 768 px. On a phone on its side the password and the buttons of
-  "Approve" and "Extend" could still not be reached. Now it holds everywhere, also for dialogs without a proof, which had shown one line of their text or less.
+  "Approve" and "Extend" could still not be reached. Now it holds everywhere, also for dialogs without a proof, some of which had shown one line of their text or less.
 - **What he approves stays in sight while he types.** The title stays at the top of a dialog that scrolls. "Approve", "Reject" and "Retry same request" have
   a title that names nothing, so the row "Action" stays with it. It is the same row as before and stands there once. In a narrow dialog with large
   letters its name is only for a screen reader, so that its text needs fewer lines. A text that is too long for the window scrolls at its place.
@@ -4188,10 +4188,13 @@ in a small window, except for one very low window. It concerns the dialogs of ev
 - "1 with a changed identity" in "Needs you" is now "1 where another key was shown".
 
 Still so: with large letters in a small window the buttons of most dialogs come only after scrolling, now also where there is no proof. Before, they were
-in sight at once and the text above them had almost no room. At 360 by 300 only a part of the title and none of the action stays in sight. The titles of "Start a working session"
-and "Let agents go on writing" do not name what they are about, and there only the title stays. The two dialogs "Revoke all" and "Freeze all" from
+in sight at once and the text above them had almost no room. At 360 by 300 only a part of the title and none of the action stays in sight. The titles of "Start a working session",
+"Let agents go on writing" and "Send this instruction" do not name what they are about, and there only the title stays. The two dialogs "Revoke all" and "Freeze all" from
 before a view, and those of "Remote access" in Settings, keep nothing at the top. They ask for no proof.
 
 Not run: a phone, Safari, a real passkey and real chats.
 
-Next permitted step: a review of this fix, then the merge into `epic/ar11`.
+A page review of this fix found nothing that has to change before the merge. It noted that with large letters one press of Page Down moves a dialog
+less than before, and that after going round with Tab the first control can have the focus while it is out of sight.
+
+Next permitted step: the merge into `epic/ar11`.
