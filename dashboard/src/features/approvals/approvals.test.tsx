@@ -744,6 +744,8 @@ test("a chat that has tier A from its own computer can be kept at tier A here, a
   expect(dialog.getByText(/^Heron stays at tier A here, also when it gets a higher tier on Build laptop\. Build laptop is not told of this\.$/)).toBeVisible();
   expect(dialog.getByText("If you revoke its working session on Build laptop and start a new one there, the chat comes here without this choice.")).toBeVisible();
   expect(dialog.getByText(/^Approvals you gave for work that has not started end\./)).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+  expect(dialog.queryByRole("button", { name: "Keep as is" })).toBeNull();
   const { policyVersion } = view();
   await user.click(dialog.getByRole("button", { name: "Keep at tier A here" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

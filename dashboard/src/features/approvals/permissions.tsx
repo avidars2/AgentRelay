@@ -105,7 +105,7 @@ function AgentTiers() {
       </table>}
     <ActionDialog kind="tier" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
       title={change?.keep ? `Keep ${change.name} at tier A here` : `Change ${change?.name} to tier ${change?.tier}`}
-      confirm={change?.keep ? "Keep at tier A here" : `Set tier ${change?.tier}`}
+      confirm={change?.keep ? "Keep at tier A here" : `Set tier ${change?.tier}`} leave={change?.keep && "Cancel"}
       tone={toC ? "danger" : "primary"}
       acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before upload, spend, deploy or destructive work.`
         : undefined}
