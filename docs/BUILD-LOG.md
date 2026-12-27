@@ -1147,3 +1147,24 @@ Not written down: the client and version of each chat and how it was signed in, 
 Not tried there: tasks between the two computers, removing trust, a change of a computer's key, Antigravity, two networks, Linux.
 
 Next permitted step: none follows from this record. #64 stays open until the owner decides.
+
+## 2026-12-27 · A message beside a task step, and three texts that misled a chat
+
+Scope: four points from a rehearsal of a day on two computers with simulated chats, for [#64](https://github.com/avidars2/AgentRelay/issues/64). The owner decided
+that task steps do not wake chats: a chat that takes a step the other one must act on sends it a message that names the task.
+
+- **Default role prompts.** The orchestrator is asked to write to the builder after it delivers or corrects a task or hears of an approval, and the builder to the
+  orchestrator after it reports or blocks one. A workspace with an edited role prompt keeps its own. The [guide](ar12/guide.md#what-a-role-prompt-does) has the lines to add.
+- **A message with the field `task` to a chat on another computer** is still refused with `unknown_task`. The reason now says to put the id of the task into the
+  text. It is the same whether or not there is such a task. When the sender may not read a task here, the reason also says what to do if the task is on another computer.
+- **Why it is still refused:** the message frame between two computers has no field for a task and refuses fields that it does not know. To carry the
+  id apart from the text needs a change of what a paired machine receives, which was not wanted here. Nothing on the link has changed.
+- **Pausing a chat** no longer says that it can report without a condition. It can report on tasks of the computer where it joined, and not on those of another one.
+- **`status` for an orchestrator** says that its tasks are on its own computer, and how a builder on the other one gets and sees them.
+
+The rehearsal had sent the message with a task id that did not exist. With an id that exists the service already had other words, which said to leave the task out
+and not how to name it.
+
+Not run: a try with real chats or two real computers. The words of the default role prompts wait for the owner's reading.
+
+Next permitted step: an independent review, then the word of the owner about the merge.

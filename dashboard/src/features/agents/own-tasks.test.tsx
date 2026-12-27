@@ -119,6 +119,24 @@ test("the home of a chat shows that it works for another computer", async () => 
   expect(agent(away, "flint").worksAt).toBeUndefined();
 });
 
+test("a pause says that a chat of this computer reports on tasks here alone, once there is another own computer", async () => {
+  const paused = (state: State, id: string) => done(state, { kind: "pause", agentId: id, paused: true, ...rules(state) });
+  const note = async (state: State, id: string) => {
+    await open(state.view, <SessionList agents={[agent(state, id)]} />);
+    const text = document.querySelector(".session-note")!.textContent;
+    cleanup();
+    return text;
+  };
+  const both = "It takes no new work. It can still report on tasks of this computer, but not on tasks of your other computer before you resume it.";
+  const flint = paused(seed(own), "flint");
+  expect(await note(flint, "flint")).toContain(both);
+  // The view does not say what it has there while that computer is away. The words stay true.
+  setConnected(flint, "mobile", false);
+  expect(await note(flint, "flint")).toContain(both);
+  expect(await note(paused(marked(), "linden"), "linden")).toContain("It takes no new work, and it cannot report before you resume it.");
+  expect(await note(paused(seed("Normal day"), "flint"), "flint")).toContain("It takes no new work. It can still report. ");
+});
+
 test("the mark names the risk with tasks, and its removal names what happens to them", async () => {
   const user = userEvent.setup();
   await open(own, <MachineDetail machineId="remote" />);
