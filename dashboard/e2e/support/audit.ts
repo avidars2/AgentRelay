@@ -251,6 +251,17 @@ export async function isFree(control: Locator) {
   })).toBe("free");
 }
 
+// Free at the top of the section, and still free when the section and the frame around it are scrolled to their ends.
+export async function staysFree(page: Page, controls: Locator[]) {
+  for (const control of controls) await isFree(control);
+  // A frame that scrolls takes the bar with it, and with one more line in the bar it takes the buttons too.
+  expect.soft(await page.locator(".frame").evaluate(item => item.scrollHeight - item.clientHeight), "the frame scrolls").toBeLessThanOrEqual(0);
+  await page.getByRole("main").evaluate(item => {
+    for (const box of [item, item.closest(".frame")!]) box.scrollTop = box.scrollHeight;
+  });
+  for (const control of controls) await isFree(control);
+}
+
 // What else has to hold on a phone.
 // A control of the bar at the top, wholly in the window.
 export const inside = async (page: Page, name: string) => {

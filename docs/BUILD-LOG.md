@@ -4038,6 +4038,46 @@ Not run: a real phone, Safari, a real passkey, the real credential store and a r
 
 Next permitted step: a review of these tests, then the merge into `epic/ar11`.
 
+## 2026-12-27 · AR11: "Freeze all" stays in the window of a phone
+
+Scope: the fault that the browser tests of step S3a found, for [#52](https://github.com/avidars2/AgentRelay/issues/52). It was measured through the real
+relay in Chromium, with the line about the last proof showing, in all eight sections of the four designs.
+
+- **The cause.** On a phone a section never got lower than 328 px and its padding. Together with the bar and the navigation that is more than a short window
+  has. The whole frame then scrolled by up to 86 px in "Workspace", and in "Catch-up" by up to 98 px in Overview and 202 px in the other sections. "Freeze all"
+  stands 82 px from the top, so it could leave the window. The frame of "Command Center" and "Mission Control" scrolled too, by at most 56 px, which left the button in sight.
+- **The section gives way.** In a remote browser, in a window up to 768 px wide and lower than 844 px, a section may now shrink to 96 px and its padding.
+  With letters twice as large it keeps the height it had. At 360 by 640, connected, every section still has 200 px or more. While the page
+  is updating, or the connection is lost or off, the lowest one in "Catch-up" has 136 px with its padding, and the frame scrolls a little.
+- **One row less in the bar.** In such a window up to 429 px wide, the state of the connection stands beside the designs. "Freeze all", "Alerts" and "This browser"
+  then share one row, which gives the section 54 px. The order for the keyboard and for a screen reader is unchanged.
+- **Where nothing changes.** The page at the machine has none of these rules. At 390 by 844 every measured place is as before.
+- **The tests.** `dashboard/e2e/path-designs.live.ts` holds every design at 360 by 640 and 390 by 664, at the top and at the end of each section, "End now" included.
+  `dashboard/e2e/widths.spec.ts` holds the same in the preview, and one of its cases is in the small run. Both also check that the frame does not scroll at all.
+  The preview also holds the buttons while the page is updating and while the connection is lost, and that the reason then has a row of its own.
+
+Not changed: with letters twice as large at 360 by 640, the bar alone is about 570 px high and the frame scrolls by 750 to 1,350 px, so "Freeze all" leaves the
+window in every design. That needs another bar and is left for a later step. The same goes for a phone on its side at 640 by 360, where it can leave the window
+in "Command Center" and, by 2 px, in "Catch-up".
+
+Still open, found by the review of this fix. "Freeze all" can leave the window in these states:
+
+- "Catch-up" at 360 by 640 while the page is updating, with the line about the last proof, an agent or a task selected, and the list in the line
+  "Since your mark" open. The button stands at 125 px. With an agent selected the frame scrolls by 155 px, against 391 px before this change, and at
+  390 by 664 by 110 px, against 346 px. With a task selected it is up to 176 px. The list with an agent is only about 60 px high there, so its limit of
+  11rem is not the cause: the frame scrolls by 89 px with the list closed. This stays open, because the ways that would
+  help change how "Catch-up" works.
+- "Catch-up" in a window from 844 px high, with the line about the last proof and that list open. The new rules end at 843 px.
+- "Command Center" at 360 by 560 and 375 by 553, while the page is updating.
+- Letters of 18 and 20 px, depending on the design and the window.
+- The page at the machine at 360 by 640 in "Catch-up".
+
+Found, and not changed here: after an approval, "Dismiss" in the line "Confirmed by the service." breaks inside the word in Approvals at 360 and 390 wide.
+
+Not run: a real phone, and Safari.
+
+Next permitted step: a review of this fix, then the merge into `epic/ar11`.
+
 ## 2026-12-27 · AR11.8: the compact view "Needs you", the first two of six steps
 
 Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), the parts that the view for a phone stands on. The view itself is not there yet,

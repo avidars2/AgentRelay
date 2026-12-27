@@ -84,4 +84,19 @@
     .ap-table:has(.ap-tiers) tbody :is(th, td) { padding: 0; border: 0; }
     .ap-table:has(.ap-tiers) tbody :is(td:has(.ap-tiers), td:not(:has(button, .chip)) ~ td:not(:has(button, .chip))) { flex-basis: 100%; }
   }
+
+  /* A remote browser on a phone, in what its browser leaves of the window. Were the section kept as high as above,
+     the frame would scroll and take "Freeze all" with it. So the section gives way: it keeps 6rem with letters of
+     the usual size, and all of the height above with letters twice as large, where the bar alone fills the window. */
+  @media (max-width: 768px) and (max-height: 843px) {
+    .frame[data-remote] .section { contain-intrinsic-block-size: min(20.5rem, 90dvh, max(6rem, 35rem - 464px)); }
+  }
+  /* The state of the connection goes beside the designs, so that the buttons need one row and not two. It leaves
+     less than a button of that first row, so "Freeze all" stands at the same place in every design. A wider phone
+     has the buttons in one row already. */
+  @media (max-width: 429px) and (max-height: 843px) {
+    .frame[data-remote] .bar-end { display: contents; }
+    .frame[data-remote] .connection { flex: 1 0 calc(100% - 17.5rem); text-align: right; }
+    .frame[data-remote] .connection:has(.connection-reason) { flex-basis: 100%; }
+  }
 }

@@ -3,8 +3,10 @@ import { scenarios, sections, variations, type Scenario, type Section, type Vari
 
 export { scenarios, sections, variations, type Scenario, type Section, type Variation };
 export const sizes = [{ width: 1280, height: 800 }, { width: 1600, height: 1000 }] as const;
+// What the browser of a phone leaves of its window: 390 by 664 is about what is left of 844.
+export const shortSizes = [{ width: 360, height: 640 }, { width: 390, height: 664 }] as const;
 export type Size = typeof sizes[number];
-export const sizeName = (size: Size) => `${size.width}x${size.height}`;
+export const sizeName = (size: { width: number; height: number }) => `${size.width}x${size.height}`;
 export const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
 export const address = (design: Variation, section: Section, scenario: Scenario) =>
   `/#/${design}/${slug(section)}/${slug(scenario)}`;
