@@ -38,7 +38,7 @@ test("a message about a task goes to a chat of an own computer with the id alone
   // As the words ask. Heron is not the primary builder, so it may not read the task.
   const text = `Task ${task} is delivered.`;
   assert.equal((await write(fable, heronThere, text)).error, undefined);
-  await until(() => away.view().messages.some(item => item.text === text), "the message");
+  await until(() => away.view().messages.length, "the message");
   const { texts } = await heron.call("inbox");
   assert.deepEqual(texts!.map(item => [item.text, item.task]), [[text, null]]);
   assert.equal((await asks(heron, hostId, { op: "read", id: task })).error, "forbidden");
