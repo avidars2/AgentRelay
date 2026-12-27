@@ -162,6 +162,41 @@ test("an end that fills the limit stops the next wish in the same look", long, a
   assert.deepEqual([count(f), lineOf(f, clear).reason], [1, "own_limit"]);
 });
 
+test("a wish that waits before an end does not keep the limit as it was read for the next one", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  f.limit.set(1);
+  // One look finds, in this order: a wish that waits, a yes that has run out and another wish that waits.
+  f.control.ready = false;
+  const first = idOf(await f.ask(f.sable, rock(f, 1)));
+  f.pass(1);
+  const question = idOf(await f.ask(f.sable, art(f)));
+  f.pass(1);
+  await f.allow(question);
+  f.pass(1);
+  const last = idOf(await f.ask(f.moss, rock(f, 2)));
+  const stands = () => [first, question, last].map(id => [lineOf(f, id).state, lineOf(f, id).reason]);
+  assert.deepEqual(stands(), [["allowed", null], ["allowed", null], ["allowed", null]]);
+  // Only the yes runs out, after ten minutes.
+  f.pass(11 * minute);
+  assert.deepEqual(stands(), [["allowed", null], ["cancelled", "late"], ["cancelled", "own_limit"]]);
+  f.pass(1);
+  assert.deepEqual([lineOf(f, first).reason, count(f)], ["own_limit", 1]);
+});
+
+test("when the database gives up the whole step, the end is not stored either, and the next end counts", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  const id = idOf(await f.ask(f.sable, rock(f)));
+  f.db.exec("CREATE TRIGGER gone BEFORE UPDATE ON dash_transfer_limit BEGIN SELECT RAISE(ROLLBACK, 'x'); END");
+  let after = false;
+  assert.throws(() => f.tasks.batch(() => { f.desk.ways.move({ machine: "studio", id }, "failed", f.now, { reason: "route" }); after = true; }));
+  assert.deepEqual([after, f.db.isTransaction, lineOf(f, id).state, count(f)], [false, false, "allowed", 0]);
+  f.db.exec("DROP TRIGGER gone");
+  assert.equal(moves(f, id, "failed", "route"), true);
+  assert.equal(count(f), 1);
+});
+
 // Between two computers ------------------------------------------------------------------------------------
 
 test("each computer counts an end before the first byte for itself, and the cancel of its own operator not", long, async t => {
@@ -200,6 +235,22 @@ test("one that waits for the link until its seven days are over counts, and one 
   const again = await sites(t), next = await (await folderOf(again.a, 1)).ask();
   await done(again.a, next.id);
   assert.deepEqual([again.a, again.b].map(one => [one.line(next.id).state, one.limit.view().count]), [["arrived", 1], ["arrived", 1]]);
+});
+
+test("when the database gives up the whole step of a running one, its end, its line and its news wait for the next look", long, async t => {
+  const { a, b } = await sites(t, { news: true }), { ask } = await folderOf(a, 1);
+  b.control.may = "held";
+  const { id } = await ask();
+  await waits(a, id, () => a.stored(id)!.reason === "held", "the word of the other computer");
+  a.db.exec("CREATE TRIGGER gone BEFORE UPDATE ON dash_transfer_limit BEGIN SELECT RAISE(ROLLBACK, 'x'); END");
+  const news = () => Number(a.db.prepare("SELECT count(*) AS n FROM dash_transfer_news").get()!.n), was = news();
+  a.control.tier = null;
+  try { a.review(); } catch { /* It comes again. */ }
+  await settle(50);
+  assert.deepEqual([a.db.isTransaction, a.stored(id)!.over !== null, a.line(id).state === "cancelled", news() > was], [false, false, false, false]);
+  a.db.exec("DROP TRIGGER gone");
+  a.review();
+  assert.deepEqual([a.stored(id)!.over !== null, a.line(id).state, news() > was, a.limit.view().count], [true, "cancelled", true, 1]);
 });
 
 // A chat that is woken by each failure --------------------------------------------------------------------
