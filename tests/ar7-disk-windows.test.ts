@@ -119,6 +119,22 @@ for (const reading of readings) test(`another folder in the place of the one tha
   assert.equal(code(disk(hooks).list(game, false)), "changed");
 });
 
+for (const reading of readings) test(`a folder on the way that is made a link between the look and the step into it is not followed, ${reading}`, { skip }, t => {
+  const { root, home, at, put, disk, game } = computer(t, ownFolder(t)), sub = join(game, "sub");
+  put("outside/x.txt");
+  likeWindows(t, reading, root);
+  // Whatever is behind the link: an open file, a closed one, or nothing.
+  for (const [other, name] of [[at("outside"), "x.txt"], [join(home, ".ssh"), "id_made_up"], [at("outside"), "nothing"]] as const) {
+    raw.mkdirSync(sub);
+    const { turn, stat } = turning(at("aside"), other);
+    let done = false;
+    const hooks: Hooks = { likeWindows: true, stat(stats, path) { const said = stat(stats, path); if (path === sub && !done) { done = true; turn(sub, "in place"); } return said; } };
+    assert.equal(code(disk(hooks).see(join(sub, name))), "changed", name);
+    raw.unlinkSync(sub);
+    raw.rmdirSync(at("aside"));
+  }
+});
+
 test("a closed place gives the same answer by its short name as a name that is not there", { skip }, t => {
   for (const reading of readings) {
     const { root, at, home, put, disk, game } = computer(t, ownFolder(t));
