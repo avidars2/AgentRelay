@@ -387,7 +387,7 @@ test("beside “Nothing needs you now.” the pages say quietly what their numbe
   const changed = structuredClone(view);
   changed.machines.find(({ host }) => !host)!.trust = "changed";
   await page.show(changed);
-  expect(pages().getByRole("button", { name: /^Machines/ })).toHaveAccessibleName("Machines 1 with a changed identity");
+  expect(pages().getByRole("button", { name: /^Machines/ })).toHaveAccessibleName("Machines 1 where another key was shown");
 });
 
 test("a row that stays for its dialog follows the agent as it is now, and leaves no empty list", async () => {

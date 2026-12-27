@@ -121,7 +121,7 @@ function Paused({ agent }: { agent: Agent }) {
 // between two agents, for one, is only counted.
 const counted: Partial<Record<Section, (n: number) => string>> = {
   Approvals: n => `${n} waiting`, Tasks: n => `${n} on hold or to settle`,
-  Messages: n => `${n} failed or not known`, Machines: n => `${n} with a changed identity`
+  Messages: n => `${n} failed or not known`, Machines: n => `${n} where another key was shown`
 };
 // The way out, with the same names and counts as the navigation of the full pages.
 function Pages() {
