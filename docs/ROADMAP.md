@@ -132,7 +132,8 @@ later that day.
 
 Avi passed the gate and accepted AR12 for macOS on 2026-12-25, and `epic/ar12`
 was merged into main (#104). Two real computers, Windows and the further
-checks in the VS Code panel are not run and follow separately. See the
+checks in the VS Code panel were not run then. He has since tried some steps on Windows, and messages
+between two real computers on 2026-12-26. The further checks in the panel follow separately. See the
 [build log](BUILD-LOG.md).
 
 Items 12.1 to 12.9 are merged. Between the operator's own computers, 12.7 carries

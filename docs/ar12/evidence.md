@@ -17,8 +17,9 @@ has what he tried there. This page does not cover that run.
   [second run](#the-built-wake-second-run) the plugin loaded as it is installed, all three clients were
   woken, and none started a turn without a message. In a third run a Claude Code chat and a Codex chat
   [woke each other](#claude-code-and-codex-each-woken-by-the-other).
-- **Two real computers were never used.** Everything about them is from two services on
-  one Mac.
+- **Two real computers were used once, by hand.** On 2026-12-26 the owner tried
+  [five checks](#the-owners-try-with-two-real-computers) between a Mac and a Windows laptop. Everything else about two
+  computers is from two services on one Mac.
 
 ## What was run
 
@@ -867,6 +868,31 @@ the terminal tests of the kit. After Esc no route woke a chat there until its us
 
 What is left to try is in [wake.md](wake.md#to-be-tried) and [connector.md](connector.md#to-be-tried).
 
+### The owner's try with two real computers
+
+On 2026-12-26 the owner tried messages between a Mac and a laptop with Windows 11, both in his home and on one network. Both ran main
+at `2976367`, built on each computer. This is written from what he reported while he did it. No log and no picture of a screen was kept, and nobody else watched.
+
+Before the checks, as he reported it: both services were started for the local network, each dashboard showed the other computer
+without an address being typed, he compared the fingerprints and trusted each, and he marked each as his own computer.
+
+| Check | What he reported |
+| --- | --- |
+| One chat joined on each computer, with a working session | Each dashboard listed the chat of the other computer |
+| A message from the chat on the Mac to the idle chat on the laptop, and one back | Both arrived. The chat on the laptop answered without a word from him |
+| The laptop asleep for a short time, then a message to its chat | The Mac showed the laptop as disconnected, and as connected again after it woke. The message arrived |
+| A restart of each service | Both computers were connected again, and messages went both ways |
+| "Freeze all" on the laptop | A message from the chat on the Mac was held, and the Mac said that the other computer is frozen. The chat on the laptop was refused when it tried to write. After "Resume" the held message arrived, and new messages worked |
+
+The list he worked from said that a message from either chat is refused during a freeze. That was wrong for a message into the frozen
+computer, which waits, as [the guide](guide.md#chats-on-two-computers) says.
+
+**Not written down:** which client and which version each chat ran in and how it was signed in, the names of the roles and the tiers, how long the laptop
+slept, and the time each step took.
+
+**Not tried there:** tasks between the two computers, removing trust, a change of a computer's key, Antigravity,
+two networks, and anything on Linux.
+
 ## The way back
 
 Tried by hand, again after #64 was merged, with a store in a temporary directory, simulated clients, this branch and
@@ -922,10 +948,10 @@ channel, the data protection, `--codex` with the `.exe` and the end of its child
 are open. The rehearsal and the other tests that start the stand-in for Codex skip
 themselves there, because it is a script. Linux has no supported credential store, so no key is kept there.
 
-**A second computer: never used.** Messages between two machines were tested with two services on one Mac
-over loopback, with simulated chats. Not tried: a real network, a computer that sleeps, clocks that differ,
-Mac with Windows, an older AgentRelay on the other side, a real crash or power loss, and the page
-with a real chat of another computer.
+**A second computer: used once, by hand.** Messages between two machines were tested with two services on one Mac
+over loopback, with simulated chats. The owner's [try on 2026-12-26](#the-owners-try-with-two-real-computers) had a real network in one home, a laptop that slept for a short time,
+a Mac with Windows, and the page with a real chat of another computer. Not tried: clocks that differ, an older AgentRelay on the other side, a real crash or
+power loss, a network that drops messages, two networks, and tasks between two computers of one operator.
 
 **Versions:** only those above. Codex was an alpha. The plugin uses `$.prompt.submit` and
 `$.mcp`, and the wake-up uses `codex queue`. An update of a client can change them.
@@ -946,7 +972,7 @@ hours unless the operator sets more, 48 at most. At the start value one that is 
 2. In the panel: a window reload, Stop and then a message, and `/clear`.
 3. A join with a name, and whether the Keychain asks a question.
 4. The wake-up after hours of idle time, with the built parts. Only the test kit was tried for that long.
-5. Messages between two real computers, with a person at each of them.
+5. Messages between two real computers, with a person at each of them. The owner [tried this](#the-owners-try-with-two-real-computers) on 2026-12-26.
 6. AR12 on Windows. That follows after the gate and does not hold AR12 back. What Linux needs is open.
 7. Whether one closed agent goes on holding back all Codex wake-ups for ten minutes after a restart.
 
