@@ -3867,6 +3867,31 @@ challenge is described from the code.
 
 Next permitted step: a review of this step, then the guide for the deployment. A deployment needs the word of the owner.
 
+## 2026-12-26 · AR11: the attack run before the relay gets a real host
+
+Scope: step S3d of the way to stage 2, for [#52](https://github.com/avidars2/AgentRelay/issues/52). Somebody who built none of it tried
+to get past the rules. No product code changed. Everything ran on one computer over loopback.
+
+- **`tests/ar11-attack-moves.test.ts`** has the relay as its own process behind the stand-in for the host's router, the assembled
+  service, and a phone written by hand that sends what the page never would. It sends each of the 34 actions that belong to the
+  machine in six ways, and each of the 17 that cost a proof without one, with that of another action and for another version. It also sends a
+  heard proof again, comes as a stranger, as a removed browser and with an expired sign-in, and asks the door of the relay in 41 ways.
+- **`dashboard/e2e/attack.live.ts`** has the real page in Chromium and a relay between it and the service that changes, repeats, swaps, loses
+  and delays messages, also while the page sleeps. That relay is a stand-in: Playwright's route of a WebSocket, which has whole messages.
+- **No attack got through.** Nothing gave a stranger or a removed browser anything, and no stop was told as done when it was not.
+- **Known and confirmed:** a file under `/assets/` stays in the browser for a year. In Chromium a script that a taken-over relay had served under
+  such a name still ran after the repair, also after a reload. The way back after a takeover has to say so.
+- **Accepted before, and shown by the run:** with the unlocked phone and no proof somebody can write to an agent of tier C, and can create a task to deploy
+  that is called an edit. See [ADR 0004](adr/0004-remote-browser-moves.md).
+
+Three of the new tests were too weak at first, and planted faults showed it. Two spoke before they had heard the service, and the channel ended
+the line for that reason. One moved the clock of the page by a minute at once, and then another rule ended the line. All three are corrected.
+
+Not run: a real host, a real router, a phone, Safari, a real passkey, the real credential store. The flood was small on purpose: 2,000 connections
+in some seconds. It says nothing about a large one.
+
+Next permitted step: a review of this step. A deployment needs the word of the owner.
+
 ## 2026-12-26 · AR11.7: the guides for the relay on a host, and the folder that is pushed there
 
 Scope: step S4 of the way to stage 2, for [#52](https://github.com/avidars2/AgentRelay/issues/52). Nothing was deployed.
