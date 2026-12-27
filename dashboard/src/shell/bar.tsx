@@ -2,8 +2,10 @@ import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useId, useReducer, useRef, useState } from "react";
 import { scenarios, variations, type Agent, type Connection, type Scenario } from "../contracts";
+import { CompactButton } from "../compact/button";
 import { useCover } from "../components/use-cover";
 import { useOverlay } from "../components/overlay";
+import { FreezeControl } from "../features/approvals";
 import { clock } from "../shared/format";
 import { isUpdating } from "../shared/from-afar";
 import { isLive, type LiveSource } from "../shared/live";
@@ -38,15 +40,17 @@ const failures: Record<Failure, { item: string; armed: string }> = {
 
 export function ShellBar() {
   const workspace = useWorkspace();
-  const { view, source, preview, variation, setVariation, scenario, connection } = workspace;
+  const { view, source, preview, variation, setVariation, scenario } = workspace;
   const live = isLive(source) ? source : null;
-  // A stopped service may come back, and reloading would drop unanswered actions.
-  const again = live && connection.state !== "error" ? live : null;
   return <header className="shell-bar">
-    {preview
-      ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
-          <span>Preview with synthetic data{view.remote ? ", as in a remote browser" : ""}.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
-      : <p className="synthetic" data-live>{view.name} · {live?.remote ? "live through your relay" : "live on this computer"}</p>}
+    {/* The way back to "Needs you" stands at the right, and the name flows around it. So it takes no row of its own from the page. */}
+    <div className="bar-first">
+      <Boundary fallback={controlFailed}><CompactButton /></Boundary>
+      {preview
+        ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
+            <span>Preview with synthetic data{view.remote ? ", as in a remote browser" : ""}.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
+        : <Where />}
+    </div>
     <fieldset className="designs">
       <legend className="sr-only">Design</legend>
       {variations.map(item => <label key={item} title={findDesign(item)?.summary}>
@@ -66,18 +70,9 @@ export function ShellBar() {
       <Simulate />
     </>}
     <div className="bar-end">
-      {/* The reason is text, because a tooltip needs a pointer. */}
-      <span role="status" className="connection" data-state={connection.state}
-        title={"reason" in connection ? connection.reason : undefined}>
-        {label(connection)}
-        {"reason" in connection && <span className="connection-reason">: {connection.reason}</span>}</span>
-      {(stuck.includes(connection.state) || ("cause" in connection && connection.cause && !("connected" in connection))) &&
-        <button type="button" className="bar-button" onClick={again ? () => again.reconnect() : reloadPage}>
-          {again ? "Try now" : "Reload"}</button>}
+      <ConnectionState />
       {/* One boundary each, so a broken control never hides Freeze all. */}
-      {globalControls.map((Control, index) => <Boundary key={index} fallback={retry =>
-        <span role="alert" className="control-failed">A control here failed to draw.
-          <button type="button" className="bar-button" onClick={retry}>Draw it again</button></span>}>
+      {globalControls.map((Control, index) => <Boundary key={index} fallback={controlFailed}>
         <Control /></Boundary>)}
       {live && <Session source={live} />}
     </div>
@@ -87,15 +82,56 @@ export function ShellBar() {
   </header>;
 }
 
+// Which workspace this is and how the page reaches it.
+export function Where() {
+  const { view, source } = useWorkspace();
+  return <p className="synthetic" data-live data-long={/\S{15}/.test(view.name) || undefined}>{view.name} · {isLive(source) && source.remote ? "live through your relay" : "live on this computer"}</p>;
+}
+
+const controlFailed = (retry: () => void) => <span role="alert" className="control-failed">A control here failed to draw.
+  <button type="button" className="bar-button" onClick={retry}>Draw it again</button></span>;
+
+function ConnectionState() {
+  const { source, connection } = useWorkspace();
+  // A stopped service may come back, and reloading would drop unanswered actions.
+  const again = isLive(source) && connection.state !== "error" ? source : null;
+  return <>
+    {/* The reason is text, because a tooltip needs a pointer. */}
+    <span role="status" className="connection" data-state={connection.state}
+      title={"reason" in connection ? connection.reason : undefined}>
+      {label(connection)}
+      {"reason" in connection && <span className="connection-reason">: {connection.reason}</span>}</span>
+    {(stuck.includes(connection.state) || ("cause" in connection && connection.cause && !("connected" in connection))) &&
+      <button type="button" className="bar-button" onClick={again ? () => again.reconnect() : reloadPage}>
+        {again ? "Try now" : "Reload"}</button>}
+  </>;
+}
+
+// The bar above the view "Needs you". It never scrolls away, so it holds only the state of the connection and the
+// two stops. The lines about old data and the time of a proof stand in the view.
+export function CompactBar() {
+  const { source, preview } = useWorkspace();
+  return <header className="shell-bar compact-bar">
+    <ConnectionState />
+    <Boundary fallback={controlFailed}><FreezeControl /></Boundary>
+    {isLive(source) && <Session source={source} />}
+    {/* Last, so that with large letters it does not push the buttons down. */}
+    {preview && <p className="synthetic"><FlaskConical aria-hidden="true" size={14} /><span>Preview with synthetic data, as in a remote browser.</span></p>}
+    {preview && <Simulate />}
+  </header>;
+}
+
 // Says that everything below is from before, for as long as that is so.
-function Stale() {
-  const { view, connection, currentAt, signedIn } = useWorkspace();
+export function Stale() {
+  const { view, connection, currentAt, signedIn, compact } = useWorkspace();
   if (connection.state === "online") return null;
   if (isUpdating(view, connection) && !signedIn) return <p className="stale"><strong>Updating.</strong> What you see is
     from {currentAt === null ? "before" : clock(currentAt)}. Actions wait until the machine has confirmed that you are signed in.</p>;
   if (isUpdating(view, connection)) return <p className="stale"><strong>Updating.</strong> What you see is
-    from {currentAt === null ? "before" : clock(currentAt)}. You can already freeze all work, pause an agent, reject a request and revoke a working
-    session. Everything else waits for the view of now.</p>;
+    from {currentAt === null ? "before" : clock(currentAt)}. You can already {compact
+      // This view has no button for each of them.
+      ? "freeze all work and reject a request here, pause an agent in Agents and revoke a working session in Machines."
+      : "freeze all work, pause an agent, reject a request and revoke a working session."} Everything else waits for the view of now.</p>;
   return <p className="stale"><strong>Old data.</strong> The workspace below is as it was
     {currentAt === null ? " before the connection was lost" : ` at ${clock(currentAt)}`}. It may have
     changed. Actions wait until the connection is back.</p>;

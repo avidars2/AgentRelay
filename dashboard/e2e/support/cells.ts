@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { scenarios, sections, variations, type Scenario, type Section, type Variation } from "../../src/contracts";
+import { scenarios, sections, variations, type Connection, type Scenario, type Section, type Variation } from "../../src/contracts";
 
 export { scenarios, sections, variations, type Scenario, type Section, type Variation };
 export const sizes = [{ width: 1280, height: 800 }, { width: 1600, height: 1000 }] as const;
@@ -54,4 +54,63 @@ export async function goTo(page: Page, section: Section) {
   await nav.getByRole("button", { name: new RegExp(`^${section}\\b`) }).click();
   await expect(page.getByRole("main", { name: section, exact: true })).toBeVisible();
   await expect(nav.locator("[aria-current=page]")).toHaveText(new RegExp(`^${section}`));
+}
+
+// Only the page of the service names the workspace in the bar, or at the top of "Needs you". Here the preview is told to
+// draw that line too, with this name. Called before the page opens. What comes back is asked at the end: the source was found.
+export async function named(page: Page, name = "Example Game Studio") {
+  let words = 0, first = 0, names = 0;
+  await page.route(/\/src\/(compact\/frame|shell\/bar)\.tsx/, async route => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text())
+      .replace("!preview && ", () => { first++; return ""; })
+      .replace(/isLive\(source\) && source\.remote \?/, () => { words++; return "true ?"; })
+      .replace(".test(view.name)", `.test(${JSON.stringify(name)})`)
+      .replace(/view\.name,\s*" · "/, () => { names++; return `${JSON.stringify(name)}, " · "`; })
+      // The full pages have it in the place of the line of the preview.
+      .replace(/preview\s*\?\s*(\/\* @__PURE__ \*\/ )?_jsxDEV\("p"/, () => { first++; return "false ? _jsxDEV(\"p\""; }) });
+  });
+  return () => expect([words > 0, names === words, first === 2 * words], "the line of the workspace was put in").toEqual([true, true, true]);
+}
+// Of 40 letters, as the longest name of an agent.
+export const longName = "Practice workspace of the terrain team12", longWord = "Practice-workspace-of-the-terrain-team12".replaceAll("-", "_");
+// What the connection says while the view is old. These are the words of live/remote/source.ts.
+export const unconnected = {
+  Updating: { state: "reconnecting", cause: "view", connected: true, reason: "Updating. What you see can be two minutes old." },
+  lost: { state: "reconnecting", reason: "The connection to the computer was lost. Connecting again." }
+} as const satisfies Record<string, Connection>;
+// The preview says this instead of its own words when its service goes away. Called before the page opens.
+export async function offlineAs(page: Page, connection: Connection) {
+  let replaced = 0;
+  await page.route(/\/src\/preview\/source\.ts/, async route => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replace(/const offline = \{[^}]*\}/, () => { replaced++; return `const offline = ${JSON.stringify(connection)}`; }) });
+  });
+  return async () => {
+    expect(replaced, "the connection of the preview was replaced").toBe(1);
+    await page.getByRole("button", { name: "Simulate" }).click();
+    await page.getByRole("menuitem", { name: "Take the workspace service offline" }).click();
+    await expect(page.locator(".stale")).toBeVisible();
+  };
+}
+export const larger = (page: Page) => page.addStyleTag({ content: "html { font-size: 200%; }" });
+// The longest names that the product takes, without a space, and folders of 200 characters.
+const fill = (text: string, length: number) => (text.replaceAll(" ", "") + "x".repeat(length)).slice(0, length);
+export async function longest(page: Page) {
+  let names = 0, folders = 0;
+  await page.route(/\/src\/(preview\/seeds|fixtures)\.ts/, async route => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text())
+      .replace(/((?:agent|machine)\("\w+", )"([^"]+)"/g, (_, start, name) => { names++; return `${start}"${fill(name, 40)}"`; })
+      .replace(/"(\/work\/[^"]+)"/g, (_, folder) => { folders++; return `"${fill(folder, 200)}"`; }) });
+  });
+  return () => expect([names > 9, folders > 9], "the names and folders were replaced").toEqual([true, true]);
+}
+// The view "Needs you" of a remote browser, which is none of the sections. Always drawn anew.
+export const needsYou = (page: Page) => page.getByRole("main", { name: "Needs you", exact: true });
+export async function openNeedsYou(page: Page, design: Variation, scenario: Scenario, role: "remote" | "stricter" = "remote") {
+  await page.goto("about:blank");
+  await page.goto(`${asRole(role)}#/${design}/needs-you/${slug(scenario)}`);
+  await expect(page.locator(".frame")).toHaveAttribute("data-design", design, { timeout: 20_000 });
+  await expect(needsYou(page)).toBeVisible();
 }

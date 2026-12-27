@@ -4101,3 +4101,69 @@ approves straight from its list, with the same dialog and the same passkey as on
 Not run: a phone, Safari, a real passkey and real chats.
 
 Next permitted step: a review of these two steps, then the address and the frame of the view.
+
+## 2026-12-27 · AR11.8: the compact view "Needs you", steps three to five of six
+
+Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), the view itself: its address and frame, what stands on it, and the ways in and
+out. Only the page of a remote browser has it. At the machine its address opens the Overview, and nothing leads to it.
+
+- **Start.** A remote browser whose window is at most 768 px wide starts in the view, unless the address names a page. Only the start asks for the
+  width, so turning the phone switches nothing. After a sign-out and a sign-in the operator is where he was.
+- **The way back.** In a narrow window the bar of the full pages has the button "Needs you". Its number comes from the model of the view. When nothing
+  waits, or when a count is not known, there is no number.
+- **"Freeze all" stays in the window**, also at 360 by 560 and with letters twice as large. The bar holds the state of the connection, the freeze and
+  "This browser". The name of the workspace and the lines about old data and about the time of a proof come first in what scrolls.
+- **The buttons open the dialogs of the full pages.** A test compares the gate of each button that opens a dialog with the one on the full page: with a
+  view of now, while updating, without a connection, frozen, and with a hidden part. A dialog stays open when its row goes away.
+- **The rule that the view does not act by itself** is a test of its source text. The files of the folder, their imports and the names that each import
+  takes are exactly those of a list. The word "import" and text that begins like a path (`./` or `../`) stand nowhere else in the files. The words of
+  an action, `submit` first, stand nowhere. The test does not see a name or a path that is put together from parts, nor what a function on the list
+  does inside.
+- **What is not known.** The service always tells a remote browser which chains a limit has stopped. When that is missing, the view says that it does not
+  know. When the connection goes, a failure that had folded can stand in full again, because its age counts up to when the page last heard.
+
+The review found four things to change, and they are changed:
+
+- **The button "Needs you" pushed the bar down when letters are twice as large.** The name of the workspace now flows around the button. At 360 by 560,
+  with a name of 40 letters, "Freeze all" and "This browser" are in the window at the top of the page: connected, updating and after the connection was
+  lost. Further down the page the bar scrolls away with letters that large, as before.
+- **What a freeze says of its tasks** is a true sentence for none, one and many.
+- **The numbers at the links to the pages** are quiet and say what they count, such as "2 on hold or to settle". They can stand beside "Nothing needs you
+  now.", because they count other things than the view.
+- **The rule above** did not see an import with a comment inside. Now it does.
+
+While the page updates, the view names only what can be done there, and says on which page the rest is. "Older failures" is called "Failures older than
+a day". The button says when older rows are left out of its count.
+
+A phone in the test of the whole path now starts in the view. One test there goes to the Overview first, and its expectation is the same as before.
+
+9 planted faults, one at a time in a copy, were each caught by a failed assertion.
+
+Not run: a phone, Safari, a real passkey and real chats.
+
+Next permitted step: the sixth, which puts the view in the tests of all widths and of the whole path.
+
+## 2026-12-27 · AR11.8: the compact view "Needs you", the last of six steps
+
+Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), the view in the browser tests of all widths, of the relay's page and of the whole
+path. One fault of the dialogs came up and is fixed.
+
+- **All widths.** 45 cells more, all of a remote browser: the 11 scenarios at 360, 390 and 430 with the longest names, the four designs with two scenarios
+  each and the stricter view, and four cells at 360 by 560 with letters twice as large. At the machine one test holds that the view and its button are
+  not there.
+- **A small window.** At 360 by 560 the dialog of an approval shows what it asks for, the field for the password and both buttons without scrolling.
+- **The dialogs with large letters.** With letters twice as large, "Keep as is" and "Approve" below a password lay outside a window of 360 by 560, and
+  nothing could bring them in. In a narrow window a dialog that is too high now scrolls as a whole, and some lines of the request stay readable. This
+  holds for the dialogs of every page.
+- **The relay's page.** A phone starts in the view under the policy that the relay sends. The view stays while the connection goes and comes back.
+- **The whole path**, with the service, the real relay and a virtual passkey: a phone that was just added approves two requests from the list, one with
+  the passkey and one in the minutes after it, freezes and resumes. A second test restarts the service. The view says old data in the past meanwhile
+  and comes back without a press.
+
+"End now" and the lines about old data come first in what scrolls. Further down the page they are out of sight, and "Freeze all" and "This browser" are not.
+
+12 planted faults, for the points of the review and for three of the new checks, one at a time in a copy, were each caught by a failed assertion.
+
+Not run: a phone, Safari, a real passkey and real chats.
+
+Next permitted step: a review of this step, then the merge into `epic/ar11`.

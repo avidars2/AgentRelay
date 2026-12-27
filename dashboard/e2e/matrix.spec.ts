@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { broken, contrast, covered, cut, dots, inside, low, walk, wide } from "./support/audit";
-import { goTo, open, ready, scenarios, sections, sizeName, sizes, slug, variations, watch, type Scenario, type Section, type Variation } from "./support/cells";
+import { goTo, larger, longest, needsYou, open, openNeedsYou, ready, scenarios, sections, sizeName, sizes, slug, variations, watch, type Scenario, type Section, type Variation } from "./support/cells";
 import { record, shot } from "./support/evidence";
 
 // A selection, so that the files stay small. README.md of the evidence names it.
@@ -91,6 +91,38 @@ for (const { width, shown } of narrow) for (const design of variations) for (con
     await page.setViewportSize({ width, height: 844 });
     await open(page, design, "Overview", scenario, role);
     await everySection(page, design, scenario);
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+}
+
+// The view "Needs you" on a phone. Only a remote browser has it, so there is no cell at the machine. compact.spec.ts has one that
+// says so, and what the view does. The names are the longest that the product takes, so words are broken here.
+const phone: { design: Variation; scenario: Scenario; width: number; height: number; role: "remote" | "stricter"; large?: true }[] = [
+  ...[360, 390, 430].flatMap(width => scenarios.map(scenario => ({ design: "B", scenario, width, height: 844, role: "remote" }) as const)),
+  ...variations.flatMap(design => (["Overnight", "Approvals pending"] as const).map(scenario => ({ design, scenario, width: 390, height: 664, role: "stricter" }) as const)),
+  ...(["A", "D"] as const).flatMap(design => (["Conflicting instructions", "Approvals pending"] as const).map(scenario => ({ design, scenario, width: 360, height: 560, role: "remote", large: true }) as const))
+];
+for (const { design, scenario, width, height, role, large } of phone) {
+  test(`${design} · ${scenario} · Needs you · ${width}x${height} · ${role}${large ? " · letters twice as large" : ""}`, { tag: width === 390 && role === "remote" && scenario === "Normal day" ? "@smoke" : [] }, async ({ page }) => {
+    const seen = watch(page), replaced = await longest(page);
+    await page.setViewportSize({ width, height });
+    await openNeedsYou(page, design, scenario, role);
+    if (large) await larger(page);
+    await expect(page.getByText("failed to draw")).toHaveCount(0);
+    for (const end of [false, true]) {
+      await needsYou(page).evaluate((item, end) => { item.scrollTop = end ? item.scrollHeight : 0; }, end);
+      await inside(page, "Freeze all");
+    }
+    expect.soft(await wide(page), "something scrolls sideways").toBeLessThanOrEqual(0);
+    expect.soft(await covered(page), "the bar lies over the page").toBeLessThanOrEqual(0.5);
+    expect.soft(await cut(page), "text is cut without a sign").toEqual([]);
+    expect.soft(await low(page), "too low for a finger").toEqual([]);
+    expect.soft(await dots(page), "a button or a state ends in dots").toEqual([]);
+    expect.soft((await contrast(page)).failing, "text below WCAG AA").toEqual([]);
+    const keyboard = await walk(page);
+    expect.soft(keyboard.stops, "Tab stops").toBeGreaterThan(sections.length);
+    expect.soft({ missed: keyboard.missed, hidden: keyboard.hidden, unmarked: keyboard.unmarked }, "the keyboard").toEqual({ missed: [], hidden: [], unmarked: [] });
+    replaced();
     expect(seen).toEqual({ problems: [], outside: [] });
   });
 }

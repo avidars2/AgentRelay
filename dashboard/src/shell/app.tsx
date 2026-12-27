@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Connection, WorkspaceSource, WorkspaceView } from "../contracts";
+import { CompactMain, compactTitle } from "../compact/frame";
 import { OverlayRoot } from "../components/overlay";
 import { createActions, type Actions } from "../shared/actions";
 import { isLive } from "../shared/live";
 import { findDesign } from "../shared/registry";
 import { pageOf } from "../shared/remote-page";
 import { readHash, useWorkspace, WorkspaceProvider } from "../shared/workspace";
-import { ShellBar } from "./bar";
+import { CompactBar, ShellBar } from "./bar";
 import { Boundary } from "./boundary";
 import { LiveGate, type Gone } from "./gate";
 import { Notices, Unresolved } from "./notices";
@@ -109,20 +110,19 @@ export function App({ source }: { source: WorkspaceSource }) {
 }
 
 function Frame() {
-  const { variation, section, view } = useWorkspace();
+  const { variation, section, compact, view } = useWorkspace(), title = compact ? compactTitle : section;
   const design = findDesign(variation);
   const Layout = design?.Layout ?? PlainLayout;
   useEffect(() => {
-    document.title = `${section} · ${view.name}${view.mode === "preview" ? " · Preview" : ""}`;
-  }, [section, view.name, view.mode]);
-  return <div className={`frame ${design?.theme ?? "theme-plain"}`} data-design={variation} data-remote={view.remote ? "" : undefined}>
+    document.title = `${title} · ${view.name}${view.mode === "preview" ? " · Preview" : ""}`;
+  }, [title, view.name, view.mode]);
+  return <div className={`frame ${design?.theme ?? "theme-plain"}`} data-design={variation} data-remote={view.remote ? "" : undefined} data-compact={compact ? "" : undefined}>
     <a className="skip" href="#content" onClick={event => {
       event.preventDefault();
       document.getElementById("content")?.focus();
-    }}>Skip to {section}</a>
+    }}>Skip to {title}</a>
     <OverlayRoot>
-      <ShellBar />
-      <Boundary key={variation}><Layout /></Boundary>
+      {compact ? <><CompactBar /><CompactMain /></> : <><ShellBar /><Boundary key={variation}><Layout /></Boundary></>}
       <Notices />
     </OverlayRoot>
   </div>;
