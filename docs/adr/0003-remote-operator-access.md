@@ -470,6 +470,10 @@ issue it has to be answered before.
    AR12 gate*, because one option builds it there, and before #52, which needs #51.
    On 27 December 2026 the owner opened item 11.6. He has not said which parts of this rest
    it is to hold.
+   *Decided by the owner, 27 December 2026.* The task client takes a name for its key now, and the
+   managed guest does so only once the service counts its turns and time across restarts. After a
+   restart with a kept key an agent is at tier B until the operator confirms tier C again, and an
+   approval for a task that was not used yet ends.
 9. **What returns after a revoke** (new). Decision 6 says that access returns at the
    machine. The threat list spoke of restoring one browser. Three things are not
    said. *Before #49.*

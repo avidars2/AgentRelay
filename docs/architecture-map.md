@@ -81,7 +81,7 @@ flowchart LR
 | Connector | `connector` | `src/connector/` | Gives one chat its tools, holds its key and one connection to the service, and connects again by itself |
 | Claude Code plugin | `plugin` | `plugins/agentrelay/`, `plugins/install.mjs` | Starts the connector and holds its tool `listen` open without a model. Submits the fixed notice |
 | MCP adapter | `mcp` | `src/mcp.ts`, `src/adapter.ts`, `src/client.ts` | Gives one chat the exchange tools. Talks only to the exchange service |
-| Task client | `taskclient` | `src/tasks.ts` (`client`), `src/dashboard/sessions/ipc.ts` | Sends task commands and usage reports. Holds a key in memory |
+| Task client | `taskclient` | `src/tasks.ts` (`client`), `src/dashboard/sessions/ipc.ts` | Sends task commands and usage reports. Its key is in memory, or in the credential store when it was started with a name |
 | Managed guest | `guest` | `src/coordinate.ts`, `src/dashboard/text/guest.ts`, `src/neon.ts` | `join` connects to the local service. The AR6 mode `guest` dials another computer |
 | Browser | `browser` | `dashboard/src/live/`, `dashboard/src/shell/`, `dashboard/src/variants/` | The operator's page in four designs |
 | Terminal | `terminal` | `src/dashboard.ts` and the stdin loops of the other programs | Starts each program and shows the sign-in link |
@@ -96,7 +96,7 @@ flowchart LR
 | Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | Separate from the dashboard, which does not read it |
 | LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts` | The AR5 and AR6 programs, still separate |
 | SQLite files | `stores` | `src/database.ts`, `src/store.ts`, `src/task-socket.ts` | `ar1/relay.sqlite` for the exchange, `ar3/tasks.sqlite` for the dashboard. Each has a `-journal` file beside it, which is kept and emptied at each commit. After a crash it holds what the next start undoes |
-| Credential store | `creds` | `src/dashboard/devices/credentials.ts` | This computer's identity secret and one secret per paired machine. For a chat that joined with a name, one secret per name |
+| Credential store | `creds` | `src/dashboard/devices/credentials.ts` | This computer's identity secret and one secret per paired machine. For a chat that joined with a name and a task client that was started with one, one secret per name. The same for managed guests is built and switched off |
 | Another computer | `peer` | the same programs | A paired machine with its own dashboard service, or an AR5 or AR6 program |
 
 - Between the dashboards of two machines only the names of guests and chats,
@@ -106,7 +106,7 @@ flowchart LR
   dashboard is not running. The two exclude each other.
 - The service uses the machine link only with `--lan`. The same holds for the credential store, with one
   exception: when the operator removes trust in a machine or forgets it, its secret is deleted there.
-  The connector uses the store by itself, and only for a join with a name.
+  The connector and the task client use the store by themselves, and only with a name.
 - Antigravity has no part of its own here. Its chat holds `listen` open, and the
   end of that call starts a turn.
 - A message for a chat of another machine waits in the service there. That one hands it

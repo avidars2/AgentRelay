@@ -4216,7 +4216,7 @@ Scope: for [#51](https://github.com/avidars2/AgentRelay/issues/51), the first tw
 - **The service did not change.** It already refuses a second connection with a key in use, treats a key after a revoke as a stranger's, and leaves an
   ended working session ended. Tests now show this with kept keys.
 - **After a crash of a guest** the next start is the same agent and takes no messages, because the service ends the text session when another process
-  comes with the same key. One more start in order gives a new one. The [handoff](ar4/handoff.md#a-client-that-keeps-its-key) says so.
+  comes with the same key. One more start in order gives a new one.
 - **Unknown words** on the command line of the task client are refused now. Before, they were ignored.
 
 The tests use a stand-in for the credential store that several processes share. No real store was touched.
@@ -4227,3 +4227,26 @@ revoke, and a second connection that is let in with a key in use.
 Not run: a real credential store, Windows, Linux, a real provider and an older version with a kept key.
 
 Next permitted step: a security review of these two slices, then the merge into `epic/ar11`.
+
+## 2026-12-27 · AR11.6: guests wait for their lasting key, and what the review asked for
+
+Scope: the second round for [#51](https://github.com/avidars2/AgentRelay/issues/51). The security review of the entry above found nothing that had to change
+before the merge. It asked for the points below, and the owner decided two questions.
+
+- **Guests wait.** Each start of a guest has a fresh two hours and 20 turns, so with a kept key a restart would renew both without the operator. A constant in
+  `src/dashboard/text/guest.ts` keeps `--name` of `coordinate.js join` off until the service counts both across restarts. The command then ends with one
+  sentence and exit code 1 before it asks for a store, a service or a provider. The code stays, and its tests turn the option on.
+- **Tier C after a restart is decided and not built.** The owner wants a restarted agent with a kept key at tier B until he confirms C again, and unused
+  approvals for its tasks ended. The service cannot tell a chat from a task client in the way that the plan asked for, so the
+  shape of this change is open.
+- **A stop while the store is slow** starts no provider of a guest any more and keeps no name. The same holds when its time is over by then.
+- **Command lines.** A second `--name` is refused. The usage of `join` says that a machine name beginning with `-` has to follow `--`.
+- **A secret of another form** gives no key and counts as damaged. The real store refused one already.
+- **Documents.** The handoff says what to do about a copied key, in order. Four documents still said that the task client has no lasting key.
+
+Left as they are: a frame that arrives while the task client keeps its key, the raw message of an error of `join` without a name, and the word "waiting" for
+an agent whose guest is carried to another machine.
+
+Not run: a real credential store, Windows, Linux and a real provider.
+
+Next permitted step: the shape of the change for tier C, then its build and one review of this round.
