@@ -534,7 +534,16 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
           if (go.op === "no") return go;
           const changed = barredNow();
           if (changed) return changed;
-          await within(most.listTime, wire, async () => { for (const part of list) await channel.send(part); });
+          // The list has the names of all files, so the rules are asked before each part of it. For the first one they just were.
+          const stopped = await within(most.listTime, wire, async () => {
+            for (const [at, part] of list.entries()) {
+              const barred = at > 0 ? barredNow() : null;
+              if (barred) return barred;
+              await channel.send(part);
+            }
+            return null;
+          });
+          if (stopped) return stopped;
         }
         return answer(channel, "take", queue);
       });

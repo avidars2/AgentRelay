@@ -70,8 +70,9 @@ export function CurrentTransfers() {
       impact={(_, acted) => ending && <>
         <Facts rows={[["Transfer", <>{transferTitle(view, ending, nameOf)}<GivenName name={ending.name} /></>], ...now && !over ? [["So far", soFar(now)] as [string, string]] : []]} />
         {over && !acted ? <p className="callout" data-tone="warn">This transfer is over already. Nothing is left to cancel.</p> : <>
-          <p>The transfer ends on both computers, and the unfinished part is deleted. The original stays.</p>
-          {now?.state === "checking" && <p>All of it is there already and is being checked. It can arrive before you cancel it.</p>}
+          {now?.direction === "out" && (now.state === "checking" || now.state === "outcome_unknown") ? <p>Everything was sent already. This computer stops waiting for the answer of {machineName(view, ending, nameOf)}, and the outcome stays unknown. The files may or may not have arrived there under their name.</p>
+            : <p>The transfer ends on both computers, and the unfinished part is deleted. The original stays.</p>}
+          {now?.state === "checking" && now.direction === "in" && <p>All of it is there already and is being checked. It can arrive before you cancel it.</p>}
           {view.machines.find(machine => machine.id === elsewhereOf(ending))?.connected === false && <p>{machineName(view, ending, nameOf)} is not connected now, so it hears of this when it is back.</p>}</>}
       </>}
       body={() => ending && !over ? { kind: "transfer_cancel", machine: ending.machine, transferId: ending.id } : null} />

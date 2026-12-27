@@ -84,8 +84,11 @@ export function cancelTransfer(state: State, { machine, transferId }: Extract<In
   need(state.view.transfers, "unavailable", "Sending files is not connected to this workspace service.");
   const found = find(state.view, machine, transferId);
   need(found && !isOver(found), "unknown_target", "This transfer is over already, or it is not known here.");
-  settle(state, found, { state: "cancelled", reason: "stopped", saidBy: "this_computer" });
-  return recordAuthority(state, "transfer_cancel", "Cancelled a transfer. The unfinished part is deleted, and the original stays.", null);
+  // Everything was sent, so only the other computer knows how it ended.
+  const sent = found.state === "checking" && found.direction === "out";
+  settle(state, found, { state: sent ? "outcome_unknown" : "cancelled", reason: "stopped", saidBy: "this_computer" });
+  return recordAuthority(state, "transfer_cancel", sent ? "Stopped waiting for the answer to a transfer that was sent in full. Its files may or may not have arrived under their name on the other computer."
+    : "Cancelled a transfer. The unfinished part is deleted, and the original stays.", null);
 }
 // What nobody here asked for: it arrives, or it breaks off.
 export function endTransfer(state: State, machine: string, id: string, arrives: boolean) {

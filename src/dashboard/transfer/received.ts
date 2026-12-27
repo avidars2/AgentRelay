@@ -41,6 +41,9 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
   const store = openReceivedStore(db), most = { ...receivedSteps, ...limits }, { system } = places;
   const program = child.program ?? new URL("./received-child-main.js", import.meta.url);
   const looks = createReader({ ...child, places, program });
+  // Of every place that was chosen, because the work in an old one can still go on.
+  const readers = [looks];
+  let closed = false;
   let writer: { path: string; reader: ReturnType<typeof createReader> } | null = null;
   // The words of this folder, and never those for a file that is sent.
   const no = ({ code, ...more }: { code: string; needed?: number; reserve?: number; missing?: number }): ReceivedRefusal => {
@@ -49,7 +52,11 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
   };
   type Work<T> = (step: Step) => Promise<T | TransferRefusal | ReceivedRefusal>;
   async function run<T extends { ok: true }>(path: string | null, work: Work<T>, signal?: AbortSignal, long: boolean | "folders" = false): Answer<T> {
-    if (path !== null && writer?.path !== path) writer = { path, reader: createReader({ ...child, places, program, writes: path }) };
+    if (closed) return receivedRefusal("stopped");
+    if (path !== null && writer?.path !== path) {
+      writer = { path, reader: createReader({ ...child, places, program, writes: path }) };
+      readers.push(writer.reader);
+    }
     const said = await (path === null ? looks : writer!.reader).job<T>(signal, work as (step: Step) => Promise<T | TransferRefusal>, long);
     return said.ok ? said : no(said);
   }
@@ -319,7 +326,8 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     // Gives a transfer that came whole its final name, in one step. rows has to be the accepted list. What
     // lies there is compared with it just before. The signal ends each step at once. Before the last one the transfer
     // then has no name and is whole as before. In the last one only the disk knows, so it stays "placing" until a cleaning looks.
-    finish: answered(async (id: string, rows: TransferRow[], signal?: AbortSignal): Answer<{ ok: true; path: string; folder: string }> => {
+    // still: asked right before each try of the last step. After a no it has no name and is whole as before.
+    finish: answered(async (id: string, rows: TransferRow[], signal?: AbortSignal, still: () => boolean = () => true): Answer<{ ok: true; path: string; folder: string }> => {
       const part = store.part(id), place = chosen();
       if (part?.state !== "full" || !part.mark || active.has(id) || dropping.has(id) || part.place !== place) return receivedRefusal("unknown");
       if (moving) return receivedRefusal("busy");
@@ -336,6 +344,7 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
         const until = Date.now() + most.held;
         let folder = "";
         const named = () => inTurnUntil(both, async (): Answer<{ ok: true; path: string; folder: string }> => {
+          if (!still()) return receivedRefusal("stopped");
           folder ||= finalName(store.nextNumber(), part.kind, part.first, part.files);
           store.setState(id, "placing", folder, clock());
           // A drop waits for this step. Only the caller can end it.
@@ -393,6 +402,12 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       if (chosen() === null) return receivedRefusal("off");
       const said = await untilGone(() => tidied(chosen()!));
       return said.ok ? { ok: true, strange: said.strange, unnamed: store.parts().flatMap(({ id, state }) => state === "full" ? [id] : []) } : said;
+    },
+    // At the stop of the service. What works on a transfer or on the folder ends, and no step begins any more. It is done when all children are gone.
+    async close(): Promise<void> {
+      closed = true;
+      for (const { stop } of active.values()) stop.abort();
+      await Promise.all(readers.map(reader => reader.close()));
     },
     // For the page and for going on after a break.
     parts: (): Part[] => store.parts(),
