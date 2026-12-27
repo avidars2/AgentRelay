@@ -7,17 +7,19 @@ import { once } from "node:events";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { WorkspaceView } from "../../src/contracts";
+import type { IntentBody, WorkspaceView } from "../../src/contracts";
 import { linkText } from "../../src/features/settings/remote-words";
 import type { RemoteAccess, RemoteAnswer, RemoteAsk, RemoteDo, RemoteLink } from "../../src/live/contracts/remote";
 import { paths, proofHeader } from "../../src/live/contracts/wire";
+import { contrast } from "./audit";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const child = join(root, "dist", "tests", "ar11-try-child.js"), assets = join(root, "dashboard", "dist");
 
 // The root build has no types here. This is what the tests use of it.
 type Answers = { start: { origin: string; page: string; relayAddress: string }; stop: null; launch: string; link: RemoteLink; view: WorkspaceView;
-  relayOff: null; relayOn: null; told: { said: string[]; log: string[] }; breakLink: null };
+  relayOff: null; relayOn: null; told: { said: string[]; log: string[] }; breakLink: null;
+  visit: { fingerprint: string; folder: string }; leave: null; sessionsEnd: null };
 
 async function startPrograms() {
   if (!existsSync(child)) throw Error("Run npm run build in the root folder first");
@@ -54,8 +56,13 @@ async function startPrograms() {
     return {
       tell, end,
       get at() { return at; }, origins,
-      // As when the computer starts again. The store keeps what it has, and so does the folder.
-      async restart() { await tell("stop"); at = await tell("start"); origins.push(at.origin); }
+      // As when the computer starts again. The store keeps what it has, and so does the folder. between: while it is off.
+      async restart(between?: () => Promise<unknown>) {
+        await tell("stop");
+        await between?.();
+        at = await tell("start");
+        origins.push(at.origin);
+      }
     };
   } catch (error) {
     await end();
@@ -74,13 +81,19 @@ export async function passkeyOf(page: Page) {
   } });
   return {
     async list() { return (await session.send("WebAuthn.getCredentials", { authenticatorId })).credentials; },
+    // How often it was used. A touch with the wrong finger is none.
+    async touches() { return (await session.send("WebAuthn.getCredentials", { authenticatorId })).credentials[0]!.signCount; },
     // The next touch is somebody else's finger, or the right one again.
     async finger(right: boolean) { await session.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: right }); }
   };
 }
 
+// An action as the page at the machine sends it, made from the view of now.
+type Act = (view: WorkspaceView) => IntentBody;
 export type Machine = {
   page: Page;
+  // Actions of the operator that only prepare a test, one after the other. Each has to be confirmed.
+  act(...bodies: Act[]): Promise<void>;
   // What the service says of remote access, asked from the signed-in page itself.
   read(): Promise<RemoteAccess>;
   // For what no page offers, so there is nothing to click. The checks of the route are the real ones.
@@ -118,7 +131,53 @@ export async function through(page: Page, opener: string, confirm: string, meanw
   await expect(dialog).toHaveCount(0);
 }
 
-const stopped = "policy style-src-elem inline", layer = { machine: "opened at the machine", phone: "opened on the phone" };
+// From the link in the dialog to the browser that is in. Every step is a click or typed.
+export async function add<Made>({ programs, machine, phone }: Pick<Kit, "programs" | "machine"> & { phone: Pick<Phone, "open"> }, name: string, prove: (page: Page) => Promise<Made>) {
+  const link = await machine.newLink(), dialog = machine.page.getByRole("dialog");
+  const page = await phone.open(new URL(link).hash);
+  const made = await prove(page);
+  const shown = page.getByRole("group", { name: "Five groups to compare" });
+  await expect(shown).toBeVisible();
+  const groups = (await shown.innerText()).trim().split(/\s+/);
+  expect(groups).toHaveLength(5);
+  // The machine shows three of them. The other two are only on the phone.
+  await expect(dialog.locator(".add-browser-groups")).toHaveText(groups.slice(0, 3).join(" "));
+  for (const group of groups.slice(3)) await expect(dialog).not.toContainText(group);
+  await dialog.getByLabel("The last 2 groups that the browser shows").fill(groups.slice(3).join(" "));
+  await dialog.getByLabel("Name").fill(name);
+  await button(dialog, "Add").click();
+  await expect(dialog.getByRole("alert")).toHaveText(`${name} is added.`);
+  await button(dialog, "Close").click();
+  expect(new URL(link).origin).toBe(programs.at.page);
+  return { page, link, made };
+}
+export async function addPhone(kit: Parameters<typeof add>[0], name = "The phone") {
+  const { made: passkey, ...more } = await add(kit, name, async page => {
+    const passkey = await passkeyOf(page);
+    await button(page, "Add this browser").click();
+    await button(page, "Make a passkey for this browser").click();
+    await button(page, "Use it once to check").click();
+    return passkey;
+  });
+  // The passkey that was just used counts as the sign-in. A password is typed for the first time after this.
+  await expect(connection(more.page)).toHaveText("Connected");
+  return { ...more, passkey };
+}
+export const signIn = (page: Page) => button(page, "Sign in with your passkey").click();
+// pressing: right before the click that asks for it.
+export async function signOut(page: Page, pressing = () => {}) {
+  await button(page, "This browser").click();
+  await expect(page.getByRole("menuitem", { name: /^Sign out/ })).toBeVisible();
+  pressing();
+  await page.getByRole("menuitem", { name: /^Sign out/ }).click();
+}
+
+const stopped = "policy style-src-elem inline", layer = { machine: "opened at the machine", phone: "opened on the phone", measured: "contrast measured on the phone" };
+// The check of the contrast adds a style of its own to the page, and the policy stops that one too.
+export function contrastOf(page: Page, problems: string[]) {
+  problems.push(layer.measured);
+  return contrast(page);
+}
 export const test = base.extend<Kit>({
   programs: async ({}, use) => {
     const programs = await startPrograms();
@@ -131,8 +190,8 @@ export const test = base.extend<Kit>({
     const problems: string[] = [];
     await use(problems);
     const count = (what: string) => problems.filter(item => item === what).length;
-    expect(count(stopped), "styles that the policy stopped").toBe(count(layer.machine) + 2 * count(layer.phone));
-    expect(problems.filter(item => ![stopped, layer.machine, layer.phone].includes(item))).toEqual([]);
+    expect(count(stopped), "styles that the policy stopped").toBe(count(layer.machine) + 2 * (count(layer.phone) + count(layer.measured)));
+    expect(problems.filter(item => ![stopped, ...Object.values(layer)].includes(item))).toEqual([]);
   },
   machine: async ({ browser, programs, problems }, use) => {
     const context = await watched(browser.newContext(), problems, layer.machine, () => programs.origins);
@@ -151,18 +210,26 @@ export const test = base.extend<Kit>({
       await expect.poll(() => proof).not.toBe("");
     }
     await signIn();
-    const call = async (body: object | null) => {
+    const call = async (path: string, body: object | null) => {
       const answer = await page.evaluate(async ({ path, header, proof, body }) => {
         const reply = await fetch(path, { method: body ? "POST" : "GET", headers: { [header]: proof, ...body && { "content-type": "application/json" } }, ...body && { body: JSON.stringify(body) } });
         return { status: reply.status, body: await reply.json() as unknown };
-      }, { path: paths.remote, header: proofHeader, proof, body });
+      }, { path, header: proofHeader, proof, body });
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
       return answer.body;
     };
+    let acts = 0;
     const machine: Machine = {
       page, signIn,
-      ask: async body => (await call(body) as { answer: never }).answer,
-      read: async () => await call(null) as RemoteAccess,
+      async act(...bodies) {
+        for (const body of bodies) {
+          const view = await programs.tell("view");
+          const said = await call(paths.intents, { operationId: `path-test-${++acts}`, expectedVersion: view.version, ...body(view) });
+          expect(said).toMatchObject({ status: "confirmed" });
+        }
+      },
+      ask: async body => (await call(paths.remote, body) as { answer: never }).answer,
+      read: async () => await call(paths.remote, null) as RemoteAccess,
       async settings() {
         await goTo(page, "Settings");
         return page.getByRole("region", { name: "Remote access" });
