@@ -26,6 +26,7 @@ const long = { timeout: 240_000 };
 const state = (asked: Asked) => asked.ok ? asked.state : asked.code;
 const idOf = (asked: Asked) => { assert.ok(asked.ok, JSON.stringify(asked)); return asked.id; };
 const fresh = () => crypto.randomUUID();
+const pause = (ms: number) => new Promise(done => setTimeout(done, ms));
 
 // The door at the desk ------------------------------------------------------------------------------------
 
@@ -653,4 +654,41 @@ test("the connector lists transfers, and says that names are data", long, async 
   assert.equal(await own.refused("transfer_list", { id: "nonsense" }), "invalid");
   const { tools } = await own.client.listTools();
   assert.deepEqual(["transfer_send", "transfer_list"].map(name => tools.find(tool => tool.name === name)!.annotations!.readOnlyHint), [false, true]);
+});
+
+// A wish that waited after a restart -----------------------------------------------------------------------
+
+test("two calls to go on in one turn, and only the second one finds the other computer there: the wish starts", long, async t => {
+  const f = await between(t), { host } = f, { control } = f.sides.host;
+  await f.receive(true);
+  control.ready = false;
+  const id = await f.send(await f.folder(2));
+  await pause(100);
+  // As for two frames that came together. Nothing calls after them.
+  host.app.files.goOn();
+  control.ready = true;
+  host.app.files.goOn();
+  await until(() => f.line(host, id)!.state === "arrived", "the end without another call");
+  await f.ends(id);
+  assert.deepEqual([f.said(id), f.arrived().length], [["arrived null", "arrived null"], 1]);
+});
+
+test("two wishes that cannot start and two calls to go on: it comes to rest, and each one arrives once when it can", long, async t => {
+  const f = await between(t), { host } = f, { control } = f.sides.host;
+  await f.receive(true);
+  control.ready = false;
+  const path = await f.folder(2), ids = [idOf(await f.wish(join(path, "f0"), "file")), idOf(await f.wish(join(path, "f1"), "file"))];
+  await pause(100);
+  const { port } = f.sides.host.running, { ready } = port;
+  let asked = 0;
+  // Two that call for each other would never let anything else run, not even the time limit of this test.
+  port.ready = (...what) => { if (++asked > 5_000) { console.error("The tries have no end"); process.exit(7); } return ready(...what); };
+  host.app.files.goOn();
+  host.app.files.goOn();
+  await pause(500);
+  assert.equal(asked, 4);
+  control.ready = true;
+  host.app.files.goOn();
+  for (const id of ids) await f.ends(id);
+  assert.deepEqual([ids.map(id => f.said(id)), f.arrived().length, f.counts()], [ids.map(() => ["arrived null", "arrived null"]), 2, [2, 2]]);
 });
