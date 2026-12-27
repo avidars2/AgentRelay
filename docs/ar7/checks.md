@@ -203,12 +203,17 @@ one that `--work` names and in one inside the cloud folder, and removes both unl
 stays. Without `--cloud` it skips the file whose content is only in the cloud.
 
 The sync of the cloud program has to be running for the run with `--cloud`. If it is paused, the check waits three minutes and then says "skipped" and
-"the cloud program did not free its space". The end code does not show this, so look for that line.
+"the cloud program did not free its space". With `--cloud` this line has to pass, so the check then ends with 3.
 
 `--work` has to name a folder that is there, on a local drive, not below `\Users` and not in a folder of Windows. The temporary
 folder lies below `C:\Users`, and there everything outside the home is closed. A file outside would then be
 refused without any link, and the lines about links would prove nothing. Without a fitting folder the check does nothing, says so and
 ends with 4. It does the same when the cloud folder is not named by a full path with a drive letter.
+
+One line makes an empty folder a junction in place, with `New-Item` of PowerShell. This was seen to work once on a real Windows computer, on 27 December 2026 with
+Windows PowerShell 5.1: the folder kept its number and was a junction. `-Force` must not be used there. With it the command failed, and the folder was gone afterwards.
+
+Keep the whole output of the check. The skipped lines and the line that begins with `info` matter as well as the end code.
 
 Let it finish, and do not close its window. If it was stopped, this can stay behind:
 
@@ -231,10 +236,12 @@ The first three failures also ended their groups, so some lines have never run. 
 capitals. The two skipped lines were a short name, where the check may have asked Windows in a wrong way, and the file in the cloud, because the sync was paused.
 
 These lines may not be skipped: a mapped network drive, a link to a network path, a drive
-letter for the home and for the folder of all homes, which `subst` makes, and an empty folder that PowerShell makes a junction in place. Looking at one of the
-first two can send the sign-in of the user to another computer. Not every normal
-terminal can make them. In the first run the normal one made the mapped drive. When the check ends with 3, start it a second time as an administrator. It ends with 3 while one
-of these lines is skipped, with 1 when a line failed, with 4 when it did nothing because of `--work`, and with 0 otherwise. Each line about a
+letter for the home and for the folder of all homes, which `subst` makes, an empty folder that PowerShell makes a junction in
+place, and with `--cloud` the file whose content is only in the cloud. Looking at one of the first two can send the sign-in of the user to another computer. Not every normal
+terminal can make them. In the first run the normal one made the mapped drive. When the check ends with 3, the last line names what is not proven. A second run
+as an administrator can help with the mapped drive, the link to a network path and the letters. It does not help with the junction in place or the file in the
+cloud. For those, do not run again and look at the output first. The check ends with 3 while one
+of these lines is skipped, with 1 when a line failed, with 4 when it did nothing because of `--work` or `--cloud`, and with 0 otherwise. Each line about a
 swap also says whether Windows allowed it. Where Windows did not, the line shows only that the right file came through. The line that begins with
 `info` is no result. It says how this computer reads a name from the folder that a process stands in. The check does not try the real closed places of that
 computer, because it uses a made-up home folder, and it does not try the end of a hanging child.

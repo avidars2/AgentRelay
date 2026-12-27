@@ -805,12 +805,19 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
 
   const late = new Error("The time to remove is over");
   // Removes one name with all that is in it. A link is removed and not followed.
+  // On Windows "./" can lead elsewhere from one moment to the next. So it asks where it stands once the names are read, because they
+  // can be those of another folder, and again before each file goes.
   function erase(name: string, at: string, above: BigIntStats, until: number) {
     if (Date.now() > until) throw late;
     const stats = lookHere(name, at);
-    if (!stats.isDirectory()) return unlinkSync("./" + name);
+    if (!stats.isDirectory()) {
+      if (asWindows) stay(dirname(at));
+      return unlinkSync("./" + name);
+    }
     into(name, at, above.dev, String(stats.ino));
-    for (const inner of readdirSync(".")) erase(inner, join(at, inner), stats, until);
+    const names = readdirSync(".");
+    if (asWindows) stay(at);
+    for (const inner of names) erase(inner, join(at, inner), stats, until);
     out(dirname(at), number(above));
     rmdirSync("./" + name);
   }

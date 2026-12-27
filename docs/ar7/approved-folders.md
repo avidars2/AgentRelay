@@ -30,8 +30,8 @@ An entry holds the real path. When that path leads to another place later, the e
 and the page says so. AgentRelay does not follow it.
 
 A link in an approved folder is followed only while it stays in the approved folders of this chat. When it leads out,
-the answer is `leads_out`, and the chat has to name the real path. AgentRelay decides this from the text of the link and does not
-look at what it leads to. A file, a folder, a locked folder, a closed place and nothing at all get the same answer. A link to
+the answer is `leads_out`, and the chat has to name the real path. A path gets the same answer when a folder on it was moved out during the
+look. For a link, AgentRelay decides this from its text and does not look at what it leads to. A file, a folder, a locked folder, a closed place and nothing at all get the same answer. A link to
 something in an approved folder that is not there is answered with `missing`. That tells about the approved folder only.
 
 Only a chat that joined on this computer can send. Guests and chats of other computers cannot, also
@@ -107,7 +107,7 @@ When several refusals apply, the first of this list is the answer:
 2. `refused_before`: he refused this place.
 3. `too_large`: more than 50 named files, or paths that are too long together for a question, alone or beside the open ones, when one of the named paths is in no approved folder or tier A applies.
 4. `too_many_open` or `too_many_asked`: the chat has no question left.
-5. `leads_out`: a path goes through a link out of its approved folder.
+5. `leads_out`: a path leads out of its approved folder, through a link or because a folder on it was moved.
 
 The first four are looked at before the disk when a named path is in no approved folder or tier A applies. For a path in an approved
 folder, 1, 2 and 4 are looked at once a link turns out to lead out. So a chat that may not ask gets its usual answer

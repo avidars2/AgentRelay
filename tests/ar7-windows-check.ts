@@ -3,7 +3,7 @@
 //   mkdir C:\agentrelay-check
 //   node dist/tests/ar7-windows-check.js --work C:\agentrelay-check
 //   node dist/tests/ar7-windows-check.js --work C:\agentrelay-check --cloud "C:\Users\...\OneDrive"
-// The sync of the cloud program has to be running for --cloud, or that line is skipped after three minutes. The end code does not show that.
+// The sync of the cloud program has to be running for --cloud, or that line is skipped after three minutes.
 // It needs no administrator. It works only in a new folder of its own inside the one that --work names, and
 // with --cloud in a second one inside the cloud folder that you name. It removes both of its own
 // at the end, and the drive letters that it made, unless it is stopped in the middle. docs/ar7/checks.md says how to remove what stays then.
@@ -12,8 +12,8 @@
 // a file outside would be closed without any link, and a line about a link would prove nothing.
 // It ends with 1 when a line says fail, and with 3 when none does but a line was skipped that
 // has to pass: a mapped network drive, a link to a network path, a drive letter for the folder
-// of all homes, and an empty folder that becomes a junction in place. Looking at one of the first two can send the sign-in of the user to another computer. Start it
-// once more as an administrator when a normal terminal cannot make them. It ends with 4 when it did nothing because --work is missing, or it or --cloud
+// of all homes, an empty folder that becomes a junction in place, and with --cloud the file whose content is only in the cloud. Looking at one of the first two can send the sign-in of the user to another computer. Start it
+// once more as an administrator when a normal terminal cannot make the first three. It does not help with the last two. It ends with 4 when it did nothing because --work is missing, or it or --cloud
 // names no fitting folder, and with 2 on another system. Sending from Windows stays off until the
 // lines are looked at and passedOnWindows in reader.ts is changed.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -109,6 +109,7 @@ function shortOf(path: string): string | null {
   return /~\d/.test(said) ? said : null;
 }
 // Makes an existing empty folder a junction, as New-Item does with one that is there. Whether it is the same folder still, by its number.
+// Never with -Force: on a real Windows computer that failed, and the folder was gone afterwards.
 function turnInPlace(folder: string, target: string): boolean {
   const quoted = (path: string) => `'${path.replaceAll("'", "''")}'`, before = lstatSync(folder, { bigint: true }).ino;
   run("WindowsPowerShell\\v1.0\\powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `New-Item -ItemType Junction -Path ${quoted(folder)} -Value ${quoted(target)} | Out-Null`]);
@@ -447,7 +448,7 @@ async function all() {
       run("attrib.exe", ["-P", "+U", file]);
       away = isAway();
     }
-    if (!away) return say("skipped", "a file whose content is only in the cloud", "the cloud program did not free its space, is its sync running?");
+    if (!away) return needed("a file whose content is only in the cloud", "the cloud program did not free its space, is its sync running?");
     const here = createReader({ places: inCloud, onWindows: true, limits: { read: 5_000, open: 5_000 } }), look = await here.look({ kind: "file", path: file });
     const still = () => isAway() ? "still away" : "fetched";
     is("a look at it does not fetch it", `${code(look)}, ${still()}`, "ok, still away");

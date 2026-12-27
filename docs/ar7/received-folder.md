@@ -133,7 +133,8 @@ transfer is removed only when it is empty. **A finished file is never removed.**
 - A program of this user can change the received folder at any time. The checks stop mistakes and
   the other computer, and no program that already runs here with the rights of the user.
 - Such a program can still win a race in the moment between a look and the step after it. A file or
-  folder can then be made elsewhere, but it stays empty and is removed at once. If the file that is being
+  folder can then be made elsewhere, but it stays empty and is removed at once. On Windows the cleaning can also lose a file: a moment is
+  left before each single removal, and if a folder of the part leads elsewhere in that moment, a file of the same name there is deleted. If the file that is being
   written is moved in that moment, one more piece goes into it. A folder that takes the
   place of the part can get the final name, and the transfer then does not count as arrived. An empty
   folder made at the final name in that moment is replaced.

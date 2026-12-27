@@ -21,7 +21,8 @@ const skip = process.platform === "win32";
 
 const raw = { ...fs }, rawReal = fs.realpathSync.native;
 // short: short names in full paths, each with the full path that it stands for. The list of a folder shows only the long one.
-function likeWindows(t: Pick<TestContext, "after">, reading: Reading, root: string, short: Record<string, string> = {}) {
+// listing: called with the full path right before the names of a folder are read, where the disk code has no hook of its own.
+function likeWindows(t: Pick<TestContext, "after">, reading: Reading, root: string, short: Record<string, string> = {}, listing: (path: string) => void = () => {}) {
   const chdir = process.chdir.bind(process), cwd = process.cwd.bind(process);
   let text = cwd();
   const long = (path: string) => { for (const [one, other] of Object.entries(short)) if (path === one || path.startsWith(one + "/")) return other + path.slice(one.length); return path; };
@@ -32,6 +33,7 @@ function likeWindows(t: Pick<TestContext, "after">, reading: Reading, root: stri
     const go = raw[name] as (...given: unknown[]) => unknown;
     if (typeof path !== "string" || !text.startsWith(root) && !path.startsWith(root)) return go(path, ...more);
     const full = resolve(text, path);
+    if (name === "readdirSync") listing(full);
     // The flags that refuse a link are not there on Windows.
     if (name === "openSync" && typeof more[0] === "number") more[0] &= ~(0x20000000 | raw.constants.O_NOFOLLOW);
     return go(reading === "text" || long(full) !== full ? long(full) : path, ...more);
@@ -118,6 +120,49 @@ for (const reading of readings) test(`another folder in the place of the one tha
   const hooks: Hooks = { likeWindows: true, folder(path) { if (path === sub) looks = 1; }, stat(stats, path) { if (path === sub && looks && looks++ === 1) { raw.renameSync(sub, at("aside")); raw.renameSync(at("outside"), sub); } return stats; } };
   assert.equal(code(disk(hooks).list(game, false)), "changed");
 });
+
+for (const reading of readings) {
+  test(`cleaning removes nothing of a folder that a part became a link to before its names were read, ${reading}`, { skip }, t => {
+    const { root, at, place, places } = receiver(t), { turn, stat } = turning(at("aside"), at("outside")), part = join(place, `.incoming-${randomUUID()}`);
+    raw.mkdirSync(at("outside"));
+    for (const name of ["one.txt", "two.txt"]) raw.writeFileSync(join(at("outside"), name), "kept");
+    let done = false;
+    likeWindows(t, reading, root, {}, path => { if (path === part && !done) { done = true; turn(part, "in place"); } });
+    const disk = openReceived({ places, mounts: ["/"] }, { top, likeWindows: true, stat });
+    need(disk.make(place));
+    raw.mkdirSync(part);
+    assert.deepEqual(need(disk.tidy(place, [], [])).strange, [basename(part)]);
+    assert.equal(done, true);
+    assert.deepEqual(raw.readdirSync(at("outside")), ["one.txt", "two.txt"]);
+  });
+
+  test(`cleaning asks again before each file, so one of the same name elsewhere stays, ${reading}`, { skip }, t => {
+    const { root, at, place, places } = receiver(t), part = join(place, `.incoming-${randomUUID()}`), file = join(part, "same.txt");
+    raw.mkdirSync(at("outside"));
+    raw.writeFileSync(join(at("outside"), "same.txt"), "kept");
+    likeWindows(t, reading, root);
+    let done = false;
+    // Right after the look at the file the part is carried away, and a link to another folder is in its place.
+    const disk = openReceived({ places, mounts: ["/"] }, { top, likeWindows: true, stat(stats, path) { if (path === file && !done) { done = true; raw.renameSync(part, at("aside")); raw.symlinkSync(at("outside"), part); } return stats; } });
+    need(disk.make(place));
+    raw.mkdirSync(part);
+    raw.writeFileSync(file, "a part");
+    assert.deepEqual(need(disk.tidy(place, [], [])).strange, [basename(part)]);
+    assert.equal(done, true);
+    assert.equal(raw.readFileSync(join(at("outside"), "same.txt"), "utf8"), "kept");
+    assert.equal(raw.readFileSync(join(at("aside"), "same.txt"), "utf8"), "a part");
+  });
+
+  // The way is followed first and walked once more. The folder is carried away in the second walk, right before the step into it.
+  test(`a folder that is carried away while the real path is walked again is not told at its old place, ${reading}`, { skip }, t => {
+    const { root, at, put, disk, game } = computer(t, ownFolder(t)), sub = join(game, "sub"), path = put("users/me/work/game/sub/x.txt"), { turn } = turning(at("aside"), at("outside"));
+    likeWindows(t, reading, root);
+    let ready = false;
+    const hooks: Hooks = { likeWindows: true, resolved() { ready = true; }, stat(stats, seenPath) { if (ready && seenPath === sub && !stats.isSymbolicLink()) { ready = false; turn(sub, "moved"); } return stats; } };
+    assert.equal(code(disk(hooks).see(path)), "changed");
+    assert.equal(raw.lstatSync(sub).isSymbolicLink(), true);
+  });
+}
 
 for (const reading of readings) test(`a folder on the way that is made a link between the look and the step into it is not followed, ${reading}`, { skip }, t => {
   const { root, home, at, put, disk, game } = computer(t, ownFolder(t)), sub = join(game, "sub");

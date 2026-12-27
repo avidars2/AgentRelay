@@ -1650,6 +1650,8 @@ The causes are in [checks.md](ar7/checks.md#windows). Sending from Windows stays
   capitals was refused as changed. Now the disk is asked for the folder too, and the folder there has to have the number of the one that was entered. The comparison stays exact. Nothing changes on macOS and Linux.
 - **The security review found an older weakness on Windows.** The other comparisons with the own folder compared a text with itself there. A program that can change an approved or the received folder could
   carry a folder away or make it a link. AgentRelay could then list names of another folder, or make or delete a file there. No content went out. Now the disk is asked where the process stands at each of them.
+- **The check of that repair found one more.** While the received folder is cleaned on Windows, a program could make an empty part a link at the right moment, and files of the other folder were deleted. The
+  disk is asked again now once the names are read and before each file goes. A moment before each single removal is left, and [received-folder.md](ar7/received-folder.md#what-remains) says so.
 - **Short names of Windows** told whether something is in some closed places. A closed place asked for by its short name is answered like a name that is not there.
 - **Stricter on macOS and Linux too:** a path named in an approved folder that ends outside, because a folder on it was moved during the look, is answered with `leads_out`. Before, that was so only when a link was on the way.
 - **A drive on Windows without file numbers** is refused.
