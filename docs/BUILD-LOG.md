@@ -3837,3 +3837,30 @@ Not run: a real host, Linux, a container, a phone, and the shipped service as a 
 challenge is described from the code.
 
 Next permitted step: a review of this step, then the guide for the deployment. A deployment needs the word of the owner.
+
+## 2026-12-26 · AR11.7: the guides for the relay on a host, and the folder that is pushed there
+
+Scope: step S4 of the way to stage 2, for [#52](https://github.com/avidars2/AgentRelay/issues/52). Nothing was deployed. No command of the host was run,
+and no account or app was made.
+
+- **[deploy.md](ar11/deploy.md)** goes from nothing to a relay that answers under its own name on a Heroku Eco dyno, as the owner chose: the workspace id, the app and
+  the kind of its dyno, the settings, the push, the name with its certificate, twelve checks, the practice workspace, the dyno hours, how to stop it and how to
+  remove everything.
+- **[recovery.md](ar11/recovery.md)** says what to do at the machine and at the host after a lost phone, a page in other hands, a relay that does not answer, a wrong name or certificate, a workspace
+  id that got out, and "Revoke all". Access comes back only at the machine, because one-time keys are not built.
+- **What the host does** comes from its own pages, read on 26 December 2026. Every such statement is marked "not tried", and each guide lists them with what would settle
+  each. Among what the pages do not say: whether an open WebSocket keeps the dyno awake.
+- **`relay/assemble.mjs`** makes a folder with the built relay, the built page, a `package.json` with Node 24 and one library, its lock file and a `Procfile`. That
+  folder is pushed as a repository of its own, so the host builds nothing. The other way, a `Procfile` and a build hook in the root, was turned down. The host would
+  install the development packages of the root and the dashboard, and the root `package.json` would change.
+- **Tests.** `tests/ar11-relay-deploy.test.ts` makes the folder from a stand-in page, starts the relay from it on loopback with made-up settings, and checks `/health`, the page and the end of the process.
+  A second test checks that the script writes over nothing and leaves nothing after a page that the relay would refuse.
+
+The relay's code and everything that ships are unchanged.
+
+Two things for whoever plans the next steps. A page that was taken over can leave a service worker in a browser, which goes on under the same name after the page is repaired. The guide therefore asks for a new name or cleared website data.
+The host's rules forbid security tests without its written consent, so an attack run belongs on one computer and not on the host.
+
+Not run: every step on the host, the script on Linux, and the recovery with a real phone.
+
+Next permitted step: a text review of both guides and a security review of the recovery. A deployment needs the word of the owner.

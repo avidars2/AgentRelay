@@ -9,6 +9,8 @@ relay has run behind a stand-in for a host's proxy on one computer, with TLS in 
 real host, and nobody has built the container file. You do not need a container: a plain `node` command
 starts the relay from a checkout, see [Build and start](#build-and-start).
 
+The [deploy guide](../docs/ar11/deploy.md) has the steps for one host, and [recovery](../docs/ar11/recovery.md) says what to do when something is wrong.
+
 ## Before you put it on a host
 
 - **It speaks plain HTTP.** The host or a proxy in front must end TLS and pass on `Host` unchanged.
