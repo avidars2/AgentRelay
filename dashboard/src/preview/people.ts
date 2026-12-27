@@ -247,6 +247,9 @@ export function changeTier(state: State, body: Body<"tier">) {
   checkTierC(body.tier, expires === null, agent.name, body);
   const raised = body.tier > agent.tier;
   keepQuestions(state, () => { agent.tier = body.tier; });
+  // His own choice for a chat of another computer, also when it has tier A already.
+  if (agent.home && body.tier === "A") agent.home.lowered = true;
+  else delete agent.home?.lowered;
   return authority(state, "tier", `${agent.name} now works at tier ${body.tier}.${raised ? stillAsks : ""} Earlier approvals must be given again.`);
 }
 
