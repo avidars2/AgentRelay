@@ -146,6 +146,7 @@ transfer is removed only when it is empty. **A finished file is never removed.**
 - The mark is set by a fixed script that goes to the part and looks at it first. `find` then goes
   through the part and gives the paths to `xattr`. A folder in it that is swapped for a link at that moment could
   lead the mark outside, and so could a file that gets a second name.
+- On Windows a received file is not forced to the disk with each write. If the power fails just after "arrived", content can be lost.
 - Whether other users can write to a folder is read from its plain rights. An access list of macOS
   or Windows that lets others in is not noticed.
 - With the mark, macOS or Windows can hold back a program or an engine plug-in until the operator

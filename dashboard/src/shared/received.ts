@@ -36,7 +36,7 @@ export const receivedRefusals = {
   above: "AgentRelay cannot get to this folder. A folder above it is locked, or it changed while AgentRelay looked.",
   denied: "AgentRelay may not write to this folder.",
   unreadable: "AgentRelay cannot read this folder, or one above it.",
-  slow: "The folder did not answer in time. macOS may be asking whether AgentRelay may use it.",
+  slow: "The folder did not answer in time. On a Mac the system may be asking whether AgentRelay may use it.",
   space: "There is too little space.",
   reserve: "At least 5 GB have to stay free.",
   off: "No received folder was chosen.",

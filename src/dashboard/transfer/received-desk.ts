@@ -47,7 +47,7 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
   let holds: ReceivedView["holds"] = null, strange: string[] = [], look: ReceivedLook | null = null;
 
   const chosen = () => received.setting().path;
-  // Only a text. Windows says where Downloads is, and is asked once receiving works there.
+  // Only a text. Windows says where Downloads is. Nothing asks it yet, so there the operator types a folder.
   // The page can show it only when nothing in it has to be written in another way.
   const isShown = (path: string) => shownPath(path) === path && path.length <= 1_024;
   function proposed(path = chosen()) {

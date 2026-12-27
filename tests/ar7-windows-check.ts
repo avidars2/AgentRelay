@@ -470,5 +470,5 @@ try { await all(); } finally {
   for (const folder of [root, ...cloudFolders]) say(existsSync(folder) ? "fail" : "pass", "what this check made is gone");
 }
 console.log(`\n${failed ? `${failed} failed` : "None failed"}, ${skipped} skipped. Node ${process.version}, Windows ${execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), ["/d", "/c", "ver"], { encoding: "utf8" }).trim()}.`);
-if (missing.length) console.log(`Not proven, so sending has to stay off: ${missing.join(", ")}.`);
+if (missing.length) console.log(`Not proven on this computer: ${missing.join(", ")}.`);
 process.exitCode = failed ? 1 : missing.length ? 3 : 0;

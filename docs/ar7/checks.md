@@ -236,7 +236,7 @@ Let it finish, and do not close its window. If it was stopped, this can stay beh
 4. The line about a junction that comes in before the opening expected "changed". Windows most likely did not let the check rename a folder that
    the child stands in, so there was no swap. The line now says when that is so, and then the right file has to be read whole.
 
-The first three failures also ended their groups, so some lines have never run. The check has new lines for folders in other
+The first three failures also ended their groups, so some lines did not run then. They ran and passed in the second run. The check has new lines for folders in other
 capitals. The two skipped lines were a short name, where the check may have asked Windows in a wrong way, and the file in the cloud, because the sync was paused.
 
 These lines may not be skipped: a mapped network drive, a link to a network path, a drive
@@ -255,7 +255,9 @@ The second run was on the same day, in a normal terminal, on Windows 10.0.26300.
 was `info`. The first run ended with 1. No run as an administrator was needed, because the mapped drive, the link to a
 network path, the drive letters and the junction in place passed. In 41 lines Windows did not allow the swap, among
 them both lines about a junction that comes in before the opening. Those lines show only that the right file came
-through.
+through. Of the 47 lines that begin with "a swap", 8 had a real one, all at the first or the last look. So the comparisons after
+the opening and after the reading have not met a real swap on Windows, and "and it is noticed" passed without one. The `info`
+line said that "./name" goes by the text of the folder on this computer, as "What remains" expects.
 
 **The skipped line is "a file whose content is only in the cloud".** The second run was started without `--cloud`,
 because the sync of the cloud program is kept off on that computer. So this is not proven on Windows, and three things

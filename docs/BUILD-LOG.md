@@ -1694,5 +1694,8 @@ On the branch `feat/ar7-windows-on`, from `4706c32`.
 - **Not tried.** A transfer between two real computers. On Windows the page proposes no received folder; the operator types one. The proposal is a later piece.
 - **Tests.** The refusal `unchecked` is tested with `onWindows: false` for sending and for receiving. The received desk has no such option, so its test holds the opposite: on Windows it says that receiving is off.
 - **Words.** The page Files and the guide to outside programs no longer say that Windows is left out.
-- **Next.** One review, the join into `epic/ar7`, and the owner's first real transfer.
+- **The review found no fault that has to be repaired first.** After it, a sentence for a slow folder no longer names macOS on Windows, the page Files says that nobody has tried a transfer between two real
+  computers, and [checks.md](ar7/checks.md#windows) says which comparisons have not met a real swap on Windows.
+- **Known.** A path typed in other capitals, also with a small drive letter, counts as a place outside the approved folders until it was looked at. After ten in an hour the chat has to wait.
+- **Next.** The join into `epic/ar7`, and the owner's first real transfer.
 - **One sentence, decided by the owner.** The refusal `leads_out` begins "This path leads out of its approved folder." now, because a folder that was moved gives it too, without a link.

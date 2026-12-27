@@ -5,7 +5,7 @@ import { open, variations } from "./support/cells";
 for (const design of variations) test(`${design}: the pointer to the guide takes no room from the approved folders on a phone`, { tag: "@smoke" }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, design, "Files", "Your own computers");
-  const pointer = page.getByRole("region", { name: "Moving files today" }), list = page.getByRole("region", { name: "Approved folders", exact: true });
+  const pointer = page.getByRole("region", { name: "Moving files without a chat" }), list = page.getByRole("region", { name: "Approved folders", exact: true });
   // By its class, because a hidden region has no role.
   const hide = () => page.evaluate(() => { document.querySelector<HTMLElement>(".fi-tools")!.style.display = "none"; });
   await pointer.scrollIntoViewIfNeeded();
