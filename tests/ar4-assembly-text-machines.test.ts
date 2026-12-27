@@ -661,15 +661,16 @@ test("a revoked guest is listed again although an earlier one was never confirme
 
 test("texts around crossing machine links give one turn each", { timeout: 120_000 }, async t => {
   // Counts connections that found another one for the same machine.
-  type Adopt = (machine: string, socket: { destroy(): void }, dialed: boolean) => unknown;
+  // It passes on whatever adopt was given: without all of it no crossing is settled.
+  type Adopt = (machine: string, socket: { destroy(): void }, ...rest: unknown[]) => unknown;
   const links = Links.prototype as unknown as { adopt: Adopt };
   const { adopt } = links;
   let crossed = 0;
   const open = new Set<{ destroy(): void }>();
-  links.adopt = function (this: { links: Map<string, unknown> }, machine, socket, dialed) {
+  links.adopt = function (this: { links: Map<string, unknown> }, machine, socket, ...rest) {
     if (this.links.has(machine)) crossed++;
     open.add(socket);
-    return adopt.call(this, machine, socket, dialed);
+    return adopt.call(this, machine, socket, ...rest);
   } as Adopt;
   t.after(() => { links.adopt = adopt; });
   const { host, away, awayId, provider, id } = await ready(t);
