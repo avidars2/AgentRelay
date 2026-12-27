@@ -397,16 +397,16 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   orchestrator. The prompt of the orchestrator alone is not enough: a supporting one that does not follow it would still be answered with work.
 - **An orchestrator that you replaced is a supporting one and still directs.** To stop it, pause it, revoke its access or give it another role. It also stops when its working session ends.
 - Only the primary orchestrator creates tasks on the board.
-- **A task step wakes nobody.** So the default prompts ask for a message beside it. An orchestrator writes to the builder after it delivers or corrects a task, or hears of an
-  approval. A builder writes to the orchestrator after it reports or blocks a task. The message names the task by its id. *Not tried with real clients.* A role prompt that you
+- **A task step wakes nobody.** So the default prompts ask for a message beside it. An orchestrator writes to the builder after it delivers or corrects a task, or learns that
+  you answered an approval. A builder makes sure that the orchestrator that gave it the work has a message after it reports or blocks a task. The message names the task by its id. *Not tried with real clients.* A role prompt that you
   edited stays as it is. Add these lines to it yourself, the first for the orchestrator and the second for the builder:
 
   ```text
-  A task step wakes nobody. After you deliver or correct a task, or hear of an approval for it, send the builder a message that names the task by its id in the text.
+  A task step wakes nobody. After you deliver or correct a task, send the builder a message that names the task by its id in the text. Do the same when you learn that the operator answered an approval for it.
   ```
 
   ```text
-  A task step wakes nobody. After you report or block a task, send its orchestrator a message that names the task by its id in the text.
+  A task step wakes nobody. After you report or block a task, make sure that whichever orchestrator gave you the work has a message from you that names the task by its id in the text. One message is enough: if you tell it with reply, name the task there.
   ```
 - A chat gets its role prompt in full when its working session starts, when you change the prompt, its role, its
   tier or which chat is the primary one, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
@@ -537,10 +537,14 @@ Keep these in mind:
   tasks, so two tasks can change the same files at the same time. Check that before you hand over a task.
 - **Research and documentation stay on this computer.** Only the owner may check such work, and a chat on the other
   computer cannot do that. The same holds for a task with text that looks like a password. Give these to a builder here.
-- **A message to the other computer names the task in its text.** The field `task` of `send` does not go there, and a message that
-  uses it is refused with those words. The id alone tells a chat nothing about a task that it may not read.
-- **Freeze or pause on either computer stops reports too.** The chat reports after you resume. A paused chat can still report
-  on tasks of the computer where it joined.
+- **A message to the other computer names the task in its text.** The field `task` of `send` does not go there. A message that uses it is
+  refused, and the reason asks the chat to send it again without the field, with the id of the task in the text. The id goes as the chat
+  wrote it. The title and the instruction of the task do not go along.
+- **A message to a role can lose its task.** It is accepted with the field `task` while nobody holds the role, or a chat of this
+  computer does. When a chat on another computer takes the role before the message is read, the message arrives there without the
+  task, and its sender is not told.
+- **Freeze or pause on either computer stops reports too.** The chat reports after you resume. A paused builder can still report
+  on a task of its own computer, but it cannot send the message beside it before you resume it: `send` is refused with `paused`.
 - **While the computers are not connected** the chat gets a refusal and tries again later. The task stays with it.
 - **An outcome can be unknown,** for example when the connection ends while the chat starts the task. You settle it on
   the page of the task, as on one computer.

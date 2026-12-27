@@ -9,7 +9,7 @@ import { until } from "./ar4-devices-kit.js";
 import { across, joins, write } from "./ar12-machines-kit.js";
 import { appears } from "./ar12-own-kit.js";
 import { asks, boards, computers, does, makePrimary, ready, wire } from "./ar12-own-tasks-kit.js";
-import { route, settle, type Reply } from "./ar12-text-kit.js";
+import { opId, route, settle, type Reply } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
 const refusal = ({ error, reason }: Reply) => ({ error, reason });
@@ -124,12 +124,39 @@ test("status tells an orchestrator where its tasks are and how a builder on the 
   assert.equal((await computers(iris))[0]!.why, "Only a builder has tasks on another computer. This agent is none, here or there.");
 });
 
+test("the place of the reader counts for a role as well, and a chat without a role communication limit does not learn it", slow, async t => {
+  const { host, away, fable, sable, heron, heronThere } = await boards(t);
+  await route(host, "orchestrator", "builder", "B");
+  const task = await host.create({ title, instruction });
+  const toRole = (id: string) => fable.call("send", { opId: opId(), to: { role: "builder" }, text: "To the role", task: id });
+  // Sable has the place, and then Heron on the other computer.
+  assert.equal((await toRole(task)).error, undefined);
+  assert.deepEqual(refusal(await toRole("no-such")), notHere);
+  await makePrimary(host, heronThere);
+  // One that nobody has read yet goes along with the role, without its task.
+  await until(() => away.view().messages.length, "the message for the role");
+  assert.deepEqual((await heron.call("inbox")).texts!.map(item => [item.text, item.task]), [["To the role", null]]);
+  for (const id of [task, "no-such"]) assert.deepEqual(refusal(await toRole(id)), elsewhere);
+  await settle();
+  assert.equal(away.view().messages.length, 1);
+  // No limit lets a builder write to a builder. That comes first, with a task or without one.
+  const plain = refusal(await write(sable, heronThere, "Refused"));
+  assert.equal(plain.error, "no_route");
+  for (const id of [task, "no-such"]) assert.deepEqual(refusal(await write(sable, heronThere, "Refused", { task: id })), plain);
+});
+
+test("an orchestrator reads of builders elsewhere only for an own computer", slow, async t => {
+  const { host, awayId } = await across(t);
+  const fable = await joins(host, "Fable", "orchestrator");
+  // One that is only paired, and an id that no machine has.
+  for (const machine of [awayId, "f".repeat(32)]) assert.deepEqual(await asks(fable, machine, { op: "list" }),
+    { error: "not_builder", reason: "Only a builder has tasks on another computer. This agent is none, here or there." });
+});
+
 test("the default role prompts ask for a message beside a task step", () => {
   const paragraphs = (text: string) => text.split("\n\n");
-  assert.ok(paragraphs(defaultPrompts.orchestrator).includes("A task step wakes nobody. After you deliver or correct a task, or hear of an approval for it, " +
-    "send the builder a message that names the task by its id in the text."));
-  assert.ok(paragraphs(defaultPrompts.builder).includes("A task step wakes nobody. After you report or block a task, " +
-    "send its orchestrator a message that names the task by its id in the text."));
+  assert.ok(paragraphs(defaultPrompts.orchestrator).includes("A task step wakes nobody. After you deliver or correct a task, send the builder a message that names the task by its id in the text. Do the same when you learn that the operator answered an approval for it."));
+  assert.ok(paragraphs(defaultPrompts.builder).includes("A task step wakes nobody. After you report or block a task, make sure that whichever orchestrator gave you the work has a message from you that names the task by its id in the text. One message is enough: if you tell it with reply, name the task there."));
   // A reviewer takes no task step that another chat acts on.
   assert.doesNotMatch(defaultPrompts.reviewer, /task step/);
 });
