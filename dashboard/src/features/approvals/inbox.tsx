@@ -6,7 +6,7 @@ import { Button, Chip, Empty, Facts, TaskChip } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
-  count, kindText, otherDecisions, sameRequest, shownApproval, waitingApprovals, type Followed
+  count, kindText, otherDecisions, rejectedForNow, sameRequest, shownApproval, waitingApprovals, type Followed
 } from "./model";
 import { Outdated } from "./parts";
 
@@ -87,7 +87,7 @@ export function ApprovalDetail() {
   const next = waitingApprovals(view)[0];
   const able = can("decide");
   const check = approval?.kind === "human_check";
-  const decision = (seen: WorkspaceView, approval: Approval, approved: boolean, note: string) => ({ kind: "decide", approvalId: approval.id, approved, note,
+  const decision = (seen: WorkspaceView, approval: Approval, approved: boolean, note: string) => ({ kind: "decide", approvalId: approval.id, approved, ...note && { note },
     taskId: approval.taskId, taskVersion: approval.taskVersion, policyVersion: seen.policyVersion }) as const;
   // Approving an assignment or a start is new dispatch. Confirming a result is a report.
   const approveGate = able.available && view.frozen && !check
@@ -138,8 +138,10 @@ export function ApprovalDetail() {
       title={!deciding?.approved ? "Reject this request"
         : deciding.kind === "human_check" ? "Confirm this result" : "Approve this request"}
       confirm={label} tone={deciding?.approved ? "primary" : "danger"}
-      note={{ label: deciding?.approved ? "What you checked" : "Reason for the rejection", required: true,
-        hint: "Recorded with your decision." }}
+      note={!deciding?.approved
+        ? { label: "Reason for the rejection", required: true, initial: rejectedForNow, hint: "Recorded with your decision. The chat reads it on the task." }
+        : deciding.kind === "human_check" ? { label: "What you checked", required: true, hint: "Recorded with your decision." }
+        : { label: "What you checked", required: false, hint: "Optional. Recorded with your decision." }}
       impact={seen => {
         const current = pinned(seen);
         if (!current) return <p className="callout" data-tone="warn">

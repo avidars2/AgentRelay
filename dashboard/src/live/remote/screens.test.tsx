@@ -1133,7 +1133,8 @@ const yes = /^(Approve|Confirm result)$/;
 async function ask(which: RegExp) {
   await user.click(await screen.findByRole("button", { name: which }));
   await user.click(button(yes));
-  fireEvent.change(within(await screen.findByRole("dialog")).getByRole("textbox"), { target: { value: "Seen" } });
+  // An approval needs no note, so its proof is asked for at once.
+  await screen.findByRole("dialog");
 }
 const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: yes });
 // A proof with its minutes, in the order of the service.

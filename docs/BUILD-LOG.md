@@ -3867,6 +3867,120 @@ challenge is described from the code.
 
 Next permitted step: a review of this step, then the guide for the deployment. A deployment needs the word of the owner.
 
+## 2026-12-26 · AR11.7: the guides for the relay on a host, and the folder that is pushed there
+
+Scope: step S4 of the way to stage 2, for [#52](https://github.com/avidars2/AgentRelay/issues/52). Nothing was deployed.
+No command of the host was run, and no account or app was made.
+
+- **[deploy.md](ar11/deploy.md)** goes from nothing to a relay that answers under its own name on a Heroku Eco dyno, as
+  the owner chose: the workspace id, the app and the kind of its dyno, the settings, the push, the name with its
+  certificate, twelve checks, the practice workspace, the dyno hours, how to stop it and how to remove everything.
+- **[recovery.md](ar11/recovery.md)** says what to do at the machine and at the host after a lost phone, a page in other
+  hands, a relay that does not answer, a wrong name or certificate, a workspace id that got out, and "Revoke all".
+  Access comes back only at the machine, because one-time keys are not built.
+- **What the host does** comes from its own pages, read on 26 December 2026. Every such statement is marked "not tried",
+  and each guide lists them with what would settle each. Among what the pages do not say: whether an open WebSocket
+  keeps the dyno awake.
+- **`relay/assemble.mjs`** makes a folder with the built relay, the built page, a `package.json` with Node 24 and one
+  library, its lock file and a `Procfile`. That folder is pushed as a repository of its own, so the host builds nothing.
+  The other way, a `Procfile` and a build hook in the root, was turned down. The host would install the development
+  packages of the root and the dashboard, and the root `package.json` would change.
+- **Tests.** `tests/ar11-relay-deploy.test.ts` makes the folder from a stand-in page, starts the relay from it on
+  loopback with made-up settings, and checks `/health`, the page and the end of the process. A second test checks that
+  the script writes over nothing and leaves nothing after a page that the relay would refuse.
+
+The relay's code and everything that ships are unchanged.
+
+After the review of this step:
+
+- **After a takeover the guide asks for a new name.** The review showed in the pinned Chromium that a hostile script
+  stays in the browser's cache, because the relay serves `/assets/*` as immutable for a year and the same revision gives
+  the same file names. It still ran after the relay was repaired and after the website data was cleared, and it went
+  only with the cached files. A hostile service worker stays too. If the old name must stay, the guide asks to clear
+  website data and cached files in every browser. A build with other file names is only a second safeguard. Another
+  browser engine was not tried.
+- **The script refuses** a clone with changes or new files in `relay/` or `dashboard/`, also with a source file that a
+  Git rule ignores, a page without its script, and a page that names a missing file or names one in an unknown way. It
+  copies only what the page names, and says the revision and the number of files. The `.gitignore` of the folder keeps
+  the relay in when a rule of the computer leaves out `dist`, and the guide compares the number before the commit.
+- **The test** compares the whole folder, both package files with the version of `ws`, and a second run. A third test
+  covers a clone with changes.
+- **The guides** ask for a second factor on both accounts, for a sign-out of the host's command line program, and for a
+  wait until the DNS record has expired before the app is deleted. The step with the practice workspace quotes what the
+  starter prints.
+- **Node** stays at `24.x`, so a push brings the fixes of Node 24. Tested was 24.19.0.
+
+The host's rules forbid security tests without its written consent, so an attack run belongs on one computer and not on
+the host.
+
+Not run: every step on the host, the script on Linux, and the recovery with a real phone.
+
+Next permitted step: a text review of both guides and a security review of the recovery. A deployment needs the word of
+the owner.
+
+## 2026-12-26 · AR11.7: the guide for the relay is split by host
+
+Scope: [#52](https://github.com/avidars2/AgentRelay/issues/52). The owner keeps Heroku as the named host and wants room
+for guides for other hosts. Text was moved, and no statement changed its meaning. Nothing was deployed.
+
+- **[deploy.md](ar11/deploy.md)** has what holds for every host. New is a list of what a host has to offer, for a reader
+  whose host has no guide, and the steps of "Add a browser" as Settings shows them.
+- **[The Heroku guide](ar11/hosts/heroku.md)** has every `heroku` command, the costs, the certificate and the numbered
+  list of what nobody has tried, in the same order of steps. The numbers are the old ones. "In an emergency" comes first
+  and has the commands that recovery needs.
+- **[recovery.md](ar11/recovery.md)** keeps the steps at the machine and links to those commands. Its table of untried
+  statements is now in the Heroku guide too.
+- **[hosts/README.md](ar11/hosts/README.md)** says what the next guide has to contain.
+
+Not run: every step on the host.
+
+Next permitted step: a text review of the split. A deployment needs the word of the owner.
+
+## 2026-12-26 · Approve without a note
+
+Scope: what the operator has to type for a decision about a request. The owner asked for this after a first try of the pages, because
+every approval wanted a reason.
+
+- **Approving** an assignment or the start of work needs no note any more. "What you checked" is optional. Without one nothing is
+  stored, and the task and History show the decision alone.
+- **Rejecting** still needs a reason, because the chat reads it on the task. The field starts with "Rejected for now.", which can
+  be sent, changed or replaced. An empty reason is refused.
+- **Confirming a result** still needs what was checked, and nothing stands in the field. The note is the evidence for the result.
+- **The service decides this**, whatever a page sends. A note of spaces counts as none. The task service takes the command
+  `approve` without evidence now, so the operator's own console can leave it out too. No chat can approve.
+- **What a chat reads.** A task whose last change was such an approval has no evidence, as after an offer or an acceptance.
+
+"Latest evidence" on a task is the last note that somebody wrote there. After an approval without a note it can still show an
+older one. Agents calls the same text "Last note" now, where it said "Last decision or hold". What a chat reads has no older note.
+
+Unchanged: the checks for an old version, old rules and a freeze, the receipts, and the fields of the record. No migration.
+
+Not run: a try with real chats. No person looked at the page in a browser.
+
+Next permitted step: the word of the owner about the merge.
+
+## 2026-12-26 · AR11: main with the approval without a note is merged in
+
+Scope: `main` at `0989b1e` is merged into `epic/ar11`. An approval needs no note any more, and the remote role stays as it was.
+
+- **No move changed.** An approval from a remote browser costs a proof with a note, with an empty one and without one, and a request
+  with a hidden part is approved only at the machine. An earlier proof covers the same kinds of work as before. A rejection is free.
+  [Decision record 4](adr/0004-remote-browser-moves.md) says nothing about notes, so no sentence of it changed.
+- **What the proof is for.** A proof for an approval with a note does not count for the same approval without it, or the other way
+  round. The page asks for the proof when the dialog opens now, because nothing has to be written first. A note that is written
+  after that needs a new request, as another text did before.
+- **The service still refuses** a rejection without a reason and a confirmed result without a note, from a remote browser too. The
+  second refusal comes after the proof. The page does not send such an action.
+- **One list for both.** `dashboard/src/shared/decision-cases.test-support.ts` names every decision with every kind of note, what it
+  costs from a remote browser and the answer. The tests of the service and of the preview both go through it, for both views.
+- **On the phone** the three dialogs fit at 360 and 390 wide in the four designs, with nothing written and with the longest note.
+
+Some page tests used the note to make the dialog ready. They confirm a result now, or leave the note out. Their expectations are unchanged.
+
+Not run: a phone, Safari, a real passkey, and real chats.
+
+Next permitted step: a review of this join, then the merge into `epic/ar11`.
+
 ## 2026-12-26 · AR11: more browser tests through the real relay
 
 Scope: step S3a, for [#52](https://github.com/avidars2/AgentRelay/issues/52). Tests only, no product code. Everything ran on one computer over

@@ -9,6 +9,9 @@ relay has run behind a stand-in for a host's proxy on one computer, with TLS in 
 real host, and nobody has built the container file. You do not need a container: a plain `node` command
 starts the relay from a checkout, see [Build and start](#build-and-start).
 
+The [deploy guide](../docs/ar11/deploy.md) has the steps for every host and links a guide for each one, so far the
+[Heroku guide](../docs/ar11/hosts/heroku.md). [Recovery](../docs/ar11/recovery.md) says what to do when something is wrong.
+
 ## Before you put it on a host
 
 - **It speaks plain HTTP.** The host or a proxy in front must end TLS and pass on `Host` unchanged.
@@ -82,7 +85,8 @@ It needs BuildKit, the builder that Docker uses by default. The older builder do
 
 ## Behind a host's router
 
-These four properties of the host were taken as given and not looked up or tried: it names the port in `PORT`, its
+The host has four properties that matter here. What its pages say about them is in the Heroku guide, in the
+[list of what nobody has tried](../docs/ar11/hosts/heroku.md#what-nobody-has-tried). The host names the port in `PORT`, its
 router ends TLS and sets `X-Forwarded-Proto`, the router closes a connection after about a minute without traffic,
 and the host stops the process after 30 minutes without a web request. The tests in
 `tests/ar11-relay-host.test.ts` run the relay behind a stand-in with these properties, made with Node alone.

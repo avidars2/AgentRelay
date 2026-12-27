@@ -27,11 +27,12 @@ const strip = () => screen.queryByRole("group", { name: "Time of your last proof
 const settle = () => act(async () => { await new Promise(done => setTimeout(done, 400)); });
 // The approvals of this scenario: a push, a merge, a build and research are covered, the result of a deploy is not.
 const merge = /Start merge work/, build = /Start build work/, deploy = /Confirm the deploy result/;
-async function ask(which: RegExp, note = "Seen") {
+// Without a note, as an approval may go. The confirmation of a result needs one.
+async function ask(which: RegExp, note = which === deploy ? "Seen" : "") {
   await user.click(button(which));
   await user.click(button(yes));
   await screen.findByRole("dialog");
-  fireEvent.change(within(dialog()).getByRole("textbox"), { target: { value: note } });
+  if (note) fireEvent.change(within(dialog()).getByRole("textbox"), { target: { value: note } });
 }
 const send = () => user.click(button(yes, dialog()));
 const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
