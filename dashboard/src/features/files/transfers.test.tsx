@@ -124,6 +124,21 @@ test("the dialog says when a cancel can come too late or is heard later", async 
   expect(dialog()).toHaveTextContent("Build laptop is not connected now, so it hears of this when it is back.");
 });
 
+test("of one that was sent in full the dialog says that its outcome stays unknown", async () => {
+  const { user, push } = await open();
+  await user.click(button(row(now(), "sizes.csv"), /^Cancel/));
+  // One that comes in is deleted here, so nothing stays unknown.
+  expect(dialog()).toHaveTextContent("The transfer ends on both computers, and the unfinished part is deleted.");
+  expect(dialog()).not.toHaveTextContent("stays unknown");
+  await user.click(button(dialog(), /^Let it go on/));
+  await user.click(button(row(now(), "maps"), /^Cancel/));
+  expect(dialog()).not.toHaveTextContent("stays unknown");
+  await push(state => { live(state, "way-maps").state = "checking"; });
+  expect(dialog()).toHaveTextContent("Everything was sent already. This computer stops waiting for the answer of Build laptop, and the outcome stays unknown. The files may or may not have arrived there under their name.");
+  expect(dialog()).not.toHaveTextContent("unfinished part");
+  expect(dialog()).not.toHaveTextContent("It can arrive before you cancel it.");
+});
+
 test("a lost answer to a cancel is kept in the notice", async () => {
   const { user, sent, control } = await open();
   control.reply = async () => ({ status: "unknown", message: "The answer was lost." });
