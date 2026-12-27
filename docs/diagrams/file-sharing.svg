@@ -1,0 +1,126 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1398" width="720" height="1398" role="img" aria-labelledby="file-sharing-t file-sharing-d">
+  <title id="file-sharing-t">How a file goes to your other computer</title>
+  <desc id="file-sharing-d">You approve a folder on one computer and switch receiving on at the other. A chat asks to send a file or folder. It is checked, and sometimes you are asked. Then it goes in pieces into a small folder of its own on the other computer, and gets its final name only when everything has arrived and was compared. Below: what holds a transfer, what ends it, and the limit.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="file-sharing-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="file-sharing-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="file-sharing-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1396" rx="8"/>
+  <text class="dg-title" x="20" y="42">How a file goes to your other computer</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="158" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">First</tspan><tspan class="dg-s" dx="12">both computers are marked as your own</tspan></text>
+  <rect class="dg-you" x="36" y="106" width="316" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="134">You approve a folder</text>
+  <text class="dg-s" x="48" y="160">on the computer that sends,</text>
+  <text class="dg-s" x="48" y="186">and say who may send</text>
+  <rect class="dg-you" x="368" y="106" width="316" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="380" y="134">You switch receiving on</text>
+  <text class="dg-s" x="380" y="160">at the other computer.</text>
+  <text class="dg-s" x="380" y="186">Until then it is off.</text>
+  <rect class="dg-zone" x="20" y="236" width="680" height="278" rx="8"/>
+  <text x="36" y="266"><tspan class="dg-h">The computer that sends</tspan></text>
+  <rect class="dg-box" x="36" y="280" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="308">A chat asks</text>
+  <text class="dg-s" x="48" y="334">to send a file or a folder</text>
+  <text class="dg-s" x="48" y="360">to a chat on the other</text>
+  <polyline class="dg-line" points="336,328 376,328" marker-end="url(#file-sharing-arrow)"/>
+  <rect class="dg-box" x="376" y="280" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="308">It is checked</text>
+  <text class="dg-s" x="388" y="334">some places stay closed,</text>
+  <text class="dg-s" x="388" y="360">and a secret check runs</text>
+  <polyline class="dg-line" points="530,376 530,402" marker-end="url(#file-sharing-arrow)"/>
+  <rect class="dg-you" x="36" y="402" width="648" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="430">You are asked</text>
+  <text class="dg-s" x="48" y="456">at tier A, or when a file is in no approved folder. Without</text>
+  <text class="dg-s" x="48" y="482">such a reason the transfer goes on by itself.</text>
+  <polyline class="dg-line-accent" points="186,498 186,558" marker-end="url(#file-sharing-arrow-accent)"/>
+  <text class="dg-s dg-t-accent" x="200" y="543">pieces, on a connection of their own</text>
+  <rect class="dg-zone" x="20" y="558" width="680" height="282" rx="8"/>
+  <text x="36" y="588"><tspan class="dg-h">The computer that receives</tspan></text>
+  <rect class="dg-box" x="36" y="602" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="630">A small folder</text>
+  <text class="dg-s" x="48" y="656">of its own, inside the</text>
+  <text class="dg-s" x="48" y="682">received folder</text>
+  <polyline class="dg-line" points="336,650 376,650" marker-end="url(#file-sharing-arrow)"/>
+  <rect class="dg-box" x="376" y="602" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="630">All is compared</text>
+  <text class="dg-s" x="388" y="656">names, sizes and contents,</text>
+  <text class="dg-s" x="388" y="682">once everything is there</text>
+  <polyline class="dg-line" points="530,698 530,728" marker-end="url(#file-sharing-arrow)"/>
+  <rect class="dg-box" x="36" y="728" width="648" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="756">The final name</text>
+  <text class="dg-s" x="48" y="782">is given in one step, for example 0012 Rock. Before that,</text>
+  <text class="dg-s" x="48" y="808">the transfer has not arrived. AgentRelay opens no file.</text>
+  <rect class="dg-zone" x="20" y="856" width="680" height="376" rx="8"/>
+  <text x="36" y="886"><tspan class="dg-h">What holds or ends a transfer</tspan></text>
+  <rect class="dg-you" x="36" y="900" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="928">You freeze or pause</text>
+  <text class="dg-s" x="48" y="954">everything, or one of the</text>
+  <text class="dg-s" x="48" y="980">two chats</text>
+  <rect class="dg-box" x="376" y="900" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="928">It waits</text>
+  <text class="dg-s" x="388" y="954">and goes on by itself</text>
+  <text class="dg-s" x="388" y="980">after you resume</text>
+  <polyline class="dg-line" points="336,948 376,948" marker-end="url(#file-sharing-arrow)"/>
+  <rect class="dg-you" x="36" y="1010" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="1038">You end it</text>
+  <text class="dg-s" x="48" y="1064">cancel it, revoke a chat,</text>
+  <text class="dg-s" x="48" y="1090">or switch receiving off</text>
+  <rect class="dg-box" x="376" y="1010" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="1038">It is over</text>
+  <text class="dg-s" x="388" y="1064">and its unfinished part</text>
+  <text class="dg-s" x="388" y="1090">is deleted</text>
+  <polyline class="dg-line" points="336,1058 376,1058" marker-end="url(#file-sharing-arrow)"/>
+  <rect class="dg-box" x="36" y="1120" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="1148">Limit reached</text>
+  <text class="dg-s" x="48" y="1174">100 in a row without you,</text>
+  <text class="dg-s" x="48" y="1200">at first</text>
+  <rect class="dg-box" x="376" y="1120" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="1148">No new one starts</text>
+  <text class="dg-s" x="388" y="1174">until you let them go on.</text>
+  <text class="dg-s" x="388" y="1200">One that ran goes on.</text>
+  <polyline class="dg-line" points="336,1168 376,1168" marker-end="url(#file-sharing-arrow)"/>
+  <rect class="dg-box" stroke-dasharray="7 5" x="20" y="1252" width="680" height="70" rx="7"/>
+  <text class="dg-h" x="32" y="1280">Not switched on yet</text>
+  <text class="dg-s" x="32" y="1306">the program does not connect these parts, so no chat can send</text>
+  <rect class="dg-box" x="20" y="1350" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1366">What happens</text>
+  <rect class="dg-you" x="240" y="1350" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="280" y="1366">What you do</text>
+  <polyline class="dg-line-accent" points="440,1359 470,1359" marker-end="url(#file-sharing-arrow-accent)"/>
+  <text class="dg-s" x="480" y="1366">The files</text>
+</svg>

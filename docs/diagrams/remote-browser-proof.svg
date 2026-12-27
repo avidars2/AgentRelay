@@ -1,0 +1,98 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1196" width="720" height="1196" role="img" aria-labelledby="remote-browser-proof-t remote-browser-proof-d">
+  <title id="remote-browser-proof-t">What a remote browser may do</title>
+  <desc id="remote-browser-proof-d">Three boxes: what is free, what needs a proof, and what is possible only at the machine. Then what a proof is, which actions the minutes after a proof cover and which need a proof of their own each time. A browser that is signed out can stop nothing.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="remote-browser-proof-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="remote-browser-proof-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="remote-browser-proof-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1194" rx="8"/>
+  <text class="dg-title" x="20" y="42">What a remote browser may do</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="454" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">Three kinds of actions</tspan><tspan class="dg-s" dx="12">the service decides each one</tspan></text>
+  <rect class="dg-box" x="36" y="106" width="648" height="122" rx="7"/>
+  <text class="dg-h" x="48" y="134">Free</text>
+  <text class="dg-s" x="48" y="160">see the workspace, write messages, create and cancel tasks,</text>
+  <text class="dg-s" x="48" y="186">send a task to a builder of tier A or B, reject a request,</text>
+  <text class="dg-s" x="48" y="212">freeze all, pause, revoke, lower a tier or a limit</text>
+  <rect class="dg-box" x="36" y="242" width="648" height="122" rx="7"/>
+  <text class="dg-h" x="48" y="270">With a proof</text>
+  <text class="dg-s" x="48" y="296">approve, confirm a result, resume, set a later end or no</text>
+  <text class="dg-s" x="48" y="322">end, raise tier A to B, send a task to a builder of tier C,</text>
+  <text class="dg-s" x="48" y="348">let stopped agents go on, remove an old chat from the list</text>
+  <rect class="dg-you" x="36" y="378" width="648" height="122" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="406">Only at the machine</text>
+  <text class="dg-s" x="48" y="432">start a working session for a new client, raise to tier C,</text>
+  <text class="dg-s" x="48" y="458">raise a limit, change roles, trust a computer,</text>
+  <text class="dg-s" x="48" y="484">add or let back in a remote browser</text>
+  <rect class="dg-zone" x="20" y="532" width="680" height="182" rx="8"/>
+  <text x="36" y="562"><tspan class="dg-h">What a proof is</tspan></text>
+  <rect class="dg-you" x="36" y="576" width="300" height="122" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="604">You give a proof</text>
+  <text class="dg-s" x="48" y="630">a touch of the passkey, or</text>
+  <text class="dg-s" x="48" y="656">the password in a browser</text>
+  <text class="dg-s" x="48" y="682">without a passkey</text>
+  <rect class="dg-box" x="376" y="576" width="308" height="122" rx="7"/>
+  <text class="dg-h" x="388" y="604">One action goes on</text>
+  <text class="dg-s" x="388" y="630">A passkey proof names</text>
+  <text class="dg-s" x="388" y="656">the action it is for.</text>
+  <polyline class="dg-line" points="336,637 376,637" marker-end="url(#remote-browser-proof-arrow)"/>
+  <rect class="dg-zone" x="20" y="730" width="680" height="284" rx="8"/>
+  <text x="36" y="760"><tspan class="dg-h">The minutes after a proof</tspan><tspan class="dg-s" dx="12">five at first, in that browser</tspan></text>
+  <rect class="dg-box" x="36" y="774" width="300" height="174" rx="7"/>
+  <text class="dg-h" x="48" y="802">They cover</text>
+  <text class="dg-s" x="48" y="828">resume</text>
+  <text class="dg-s" x="48" y="854">approve a merge</text>
+  <text class="dg-s" x="48" y="880">a task for tier C</text>
+  <text class="dg-s" x="48" y="906">remove an old chat</text>
+  <rect class="dg-box" x="352" y="774" width="332" height="174" rx="7"/>
+  <text class="dg-h" x="364" y="802">A new proof each time</text>
+  <text class="dg-s" x="364" y="828">a later end, or no end</text>
+  <text class="dg-s" x="364" y="854">raise tier A to B</text>
+  <text class="dg-s" x="364" y="880">let stopped agents go on</text>
+  <text class="dg-s" x="364" y="906">approve a deploy or</text>
+  <text class="dg-s" x="364" y="932">destructive work</text>
+  <text class="dg-s" x="36" y="974">You can set 0 to 120 minutes. A reload of the page ends</text>
+  <text class="dg-s" x="36" y="1000">them, and a sign-in does not start them.</text>
+  <rect class="dg-box" x="20" y="1030" width="680" height="96" rx="7"/>
+  <text class="dg-h" x="32" y="1058">A browser that is signed out can stop nothing</text>
+  <text class="dg-s" x="32" y="1084">It can neither freeze all work nor revoke all access. A sign-in</text>
+  <text class="dg-s" x="32" y="1110">ends 30 days after the last proof.</text>
+  <rect class="dg-box" x="20" y="1148" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1164">What a remote browser may do</text>
+  <rect class="dg-you" x="400" y="1148" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="440" y="1164">What you do yourself</text>
+</svg>

@@ -1,0 +1,130 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1476" width="720" height="1476" role="img" aria-labelledby="remote-browser-path-t remote-browser-path-d">
+  <title id="remote-browser-path-t">How a remote browser connects</title>
+  <desc id="remote-browser-path-d">A remote browser and the service at the machine both connect to a relay. The relay serves the page and passes sealed bytes on that it cannot read. Below: how a browser is added at the machine with a one-time link and a passkey, and what ends its access.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="remote-browser-path-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="remote-browser-path-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="remote-browser-path-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1474" rx="8"/>
+  <text class="dg-title" x="20" y="42">How a remote browser connects</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="490" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">The way</tspan><tspan class="dg-s" dx="12">both sides connect to the relay</tspan></text>
+  <rect class="dg-box" x="36" y="106" width="648" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="134">Remote browser</text>
+  <text class="dg-s" x="48" y="160">for example on your phone. It keeps a key of its own.</text>
+  <polyline class="dg-line" points="80,242 80,176" marker-end="url(#remote-browser-path-arrow)"/>
+  <text class="dg-s" x="94" y="216">the page</text>
+  <polyline class="dg-line-accent" points="420,176 420,242" marker-start="url(#remote-browser-path-arrow-accent)" marker-end="url(#remote-browser-path-arrow-accent)"/>
+  <text class="dg-s dg-t-accent" x="434" y="216">sealed bytes</text>
+  <rect class="dg-box" x="36" y="242" width="648" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="270">Relay</text>
+  <text class="dg-s" x="48" y="296">on a server that you run. It serves the page, and it</text>
+  <text class="dg-s" x="48" y="322">passes the sealed bytes on. It cannot read them.</text>
+  <polyline class="dg-line" points="80,404 80,338" marker-end="url(#remote-browser-path-arrow)"/>
+  <text class="dg-s" x="94" y="378">connects outward</text>
+  <polyline class="dg-line-accent" points="420,338 420,404" marker-start="url(#remote-browser-path-arrow-accent)" marker-end="url(#remote-browser-path-arrow-accent)"/>
+  <text class="dg-s dg-t-accent" x="434" y="378">sealed bytes</text>
+  <rect class="dg-box" x="36" y="404" width="648" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="432">The service at the machine</text>
+  <text class="dg-s" x="48" y="458">decides what the browser may do. It opens no port.</text>
+  <text class="dg-s" x="36" y="504">Whoever can change the page on that server can read</text>
+  <text class="dg-s" x="36" y="530">what you see and act as you. You have to trust that server.</text>
+  <rect class="dg-zone" x="20" y="568" width="680" height="376" rx="8"/>
+  <text x="36" y="598"><tspan class="dg-h">How a browser is added</tspan><tspan class="dg-s" dx="12">once</tspan></text>
+  <rect class="dg-you" x="36" y="612" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="640">You add a browser</text>
+  <text class="dg-s" x="48" y="666">at the machine,</text>
+  <text class="dg-s" x="48" y="692">in Settings</text>
+  <rect class="dg-box" x="376" y="612" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="640">A one-time link</text>
+  <text class="dg-s" x="388" y="666">as a QR code or as text,</text>
+  <text class="dg-s" x="388" y="692">good for five minutes</text>
+  <polyline class="dg-line" points="336,660 376,660" marker-end="url(#remote-browser-path-arrow)"/>
+  <rect class="dg-you" x="36" y="722" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="750">You open the link</text>
+  <text class="dg-s" x="48" y="776">on the phone, and create</text>
+  <text class="dg-s" x="48" y="802">a passkey there</text>
+  <rect class="dg-box" x="376" y="722" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="750">One fingerprint</text>
+  <text class="dg-s" x="388" y="776">stands on the phone</text>
+  <text class="dg-s" x="388" y="802">and at the machine</text>
+  <polyline class="dg-line" points="336,770 376,770" marker-end="url(#remote-browser-path-arrow)"/>
+  <rect class="dg-you" x="36" y="832" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="860">You confirm it</text>
+  <text class="dg-s" x="48" y="886">at the machine, when</text>
+  <text class="dg-s" x="48" y="912">both are the same</text>
+  <rect class="dg-box" x="376" y="832" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="860">The browser is in</text>
+  <text class="dg-s" x="388" y="886">and proves its own key</text>
+  <text class="dg-s" x="388" y="912">at every visit</text>
+  <polyline class="dg-line" points="336,880 376,880" marker-end="url(#remote-browser-path-arrow)"/>
+  <rect class="dg-zone" x="20" y="960" width="680" height="350" rx="8"/>
+  <text x="36" y="990"><tspan class="dg-h">What ends its access</tspan></text>
+  <rect class="dg-you" x="36" y="1004" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="1032">You revoke all</text>
+  <text class="dg-s" x="48" y="1058">at the machine, or in a</text>
+  <text class="dg-s" x="48" y="1084">browser that is signed in</text>
+  <rect class="dg-box" x="376" y="1004" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="1032">No browser gets in</text>
+  <text class="dg-s" x="388" y="1058">until you let it back in</text>
+  <text class="dg-s" x="388" y="1084">at the machine</text>
+  <polyline class="dg-line" points="336,1052 376,1052" marker-end="url(#remote-browser-path-arrow)"/>
+  <rect class="dg-you" x="36" y="1114" width="300" height="70" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="1142">You remove one</text>
+  <text class="dg-s" x="48" y="1168">at the machine</text>
+  <rect class="dg-box" x="376" y="1114" width="308" height="70" rx="7"/>
+  <text class="dg-h" x="388" y="1142">Its connection ends</text>
+  <text class="dg-s" x="388" y="1168">at once</text>
+  <polyline class="dg-line" points="336,1149 376,1149" marker-end="url(#remote-browser-path-arrow)"/>
+  <rect class="dg-box" x="36" y="1198" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="1226">Five wrong passwords</text>
+  <text class="dg-s" x="48" y="1252">in one browser</text>
+  <rect class="dg-box" x="376" y="1198" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="1226">Only that one is out</text>
+  <text class="dg-s" x="388" y="1252">until you let it back in</text>
+  <text class="dg-s" x="388" y="1278">at the machine</text>
+  <polyline class="dg-line" points="336,1246 376,1246" marker-end="url(#remote-browser-path-arrow)"/>
+  <rect class="dg-box" stroke-dasharray="7 5" x="20" y="1330" width="680" height="70" rx="7"/>
+  <text class="dg-h" x="32" y="1358">Planned: one-time keys</text>
+  <text class="dg-s" x="32" y="1384">made at the machine, to let a browser back in from afar</text>
+  <rect class="dg-box" x="20" y="1428" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1444">What is there</text>
+  <rect class="dg-you" x="240" y="1428" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="280" y="1444">What you do</text>
+  <polyline class="dg-line-accent" points="440,1437 470,1437" marker-end="url(#remote-browser-path-arrow-accent)"/>
+  <text class="dg-s" x="480" y="1444">What is sealed</text>
+</svg>

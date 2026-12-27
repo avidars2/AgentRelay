@@ -1,6 +1,6 @@
 # Diagrams
 
-Four drawings of how AgentRelay works. Each one stands alone and follows the light or dark setting of your system. They show what is in `main`.
+Seven drawings of how AgentRelay works. Each one stands alone and follows the light or dark setting of your system. The first four show what is in `main`. The last three show work that is on its own branch and not in `main` yet.
 
 ## Why AgentRelay keeps a task list
 
@@ -25,3 +25,21 @@ A tier says which work a chat may do without asking you. AgentRelay checks it fo
 <img src="the-life-of-a-working-session.svg" width="600" alt="You start a working session with a role, a tier, and an end between 30 minutes and 7 days or no end. While it runs you can pause and resume it, or set a new end. It expires when its end is reached, and you can extend it. If you revoke it, its access is gone for good. The chat leaves the list by itself when nothing holds it, or you remove it. Tasks, stored messages and History stay.">
 
 A working session is the time in which a chat may take part, and only you start one. Pausing does not stop the clock. If you revoke a session while a task is running, the outcome of that task is unknown until you settle it.
+
+## How a remote browser connects
+
+<img src="remote-browser-path.svg" width="600" alt="A remote browser, for example on a phone, and the service at the machine both connect to a relay on a server that you run. The relay serves the page and passes sealed bytes on that it cannot read. You add a browser at the machine: it shows a one-time link, you open it on the phone and create a passkey, and you confirm that both show the same fingerprint. Revoke all ends access for every browser, a removal for one, and five wrong passwords for the browser they came from. One-time keys to come back from afar are planned.">
+
+Remote access is off until you turn it on. It is built on its branch and was tried on one computer, not yet with a real host or a phone. A browser without a passkey uses a password that you set at the machine. The computer at home has to be on, awake and running the service.
+
+## What a remote browser may do
+
+<img src="remote-browser-proof.svg" width="600" alt="Free from a remote browser are seeing the workspace, writing messages, everyday tasks, rejecting, freezing, pausing, revoking and lowering a tier or a limit. A proof is needed to approve, confirm a result, resume, set a later end or no end, raise an agent from tier A to B, send a task to a builder of tier C, let stopped agents go on and remove an old chat. Only at the machine you start a session for a new client, raise to tier C, raise a limit, change roles and trust a computer. A proof is a touch of the passkey, or the password in a browser without one. For five minutes at first it covers some other actions too. A browser that is signed out can stop nothing.">
+
+The service checks every action again, so a changed page cannot allow itself more. A free message wakes a chat within its wake limit and lifts no limit. This is built on its branch and was tried on one computer, not yet with a real host or a phone.
+
+## How a file goes to your other computer
+
+<img src="file-sharing.svg" width="600" alt="You approve a folder on the computer that sends and switch receiving on at the other. A chat asks to send a file or a folder, and it is checked. You are asked at tier A or when a file is outside an approved folder. The files go in pieces into a small folder of their own inside the received folder. When everything is there and was compared, the transfer gets its final name in one step. A freeze or a pause holds a transfer. Cancelling it, revoking a chat or switching receiving off ends it. After 100 transfers in a row no new one starts until you let the chats go on.">
+
+This is how file sharing is being built, on its own branch. The parts and their rules are there, but the program does not connect them yet, so no chat can send a file. Two real computers were not tried, and Windows was not either.
