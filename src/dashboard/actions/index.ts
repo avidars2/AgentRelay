@@ -19,7 +19,7 @@ import { checkPolicy, command, explain, need, nothingChanged, refusalOf, refuse 
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done, type Step } from "./tasks.js";
-import { aboutFiles, isAboutFiles, noFolders, prepare, type FolderControls } from "./transfers.js";
+import { aboutFiles, cancelTransfer, isAboutFiles, noFolders, prepare, type FolderControls, type TransferControls } from "./transfers.js";
 import { forgetFolder, inboxHold, noWaking, setWake, wake, wakeAll, wakeTotal, type WakeControls } from "./waking.js";
 
 export { Refusal } from "./refusal.js";
@@ -52,6 +52,8 @@ export type ActionOptions = {
   prompts?: RolePromptControls;
   // Approved folders and transfer questions. See transfer/desk.ts.
   folders?: FolderControls;
+  // Transfers that go on. Absent until the program sends files.
+  transfers?: TransferControls;
   // The received folder, the switch for receiving and the limit of transfers.
   receiving?: ReceivingControls;
   // Whether this agent is a chat on another machine. Such a one is never the primary
@@ -99,7 +101,7 @@ function sent(deliveries: Delivery[]) {
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, own, prompts, folders, receiving, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, folders, transfers, receiving, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -144,8 +146,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       transfer_allow: files, transfer_refuse: files, record_clear: files,
       receive_from: receives, received_look: receives, received_choose: receives, received_check: receives, received_reserve: receives,
       received_name: receives, received_delete: receives, folder_check: files, transfer_limit: receives,
-      // Not connected in any case, until something sends files.
-      transfer_cancel: { available: false, reason: noFolders }, device
+      transfer_cancel: transfers ? yes : { available: false, reason: noFolders }, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -181,7 +182,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // capabilities() refused these already when nothing is injected.
     if (isAboutFiles(intent)) return aboutFiles(step, intent, folders!, () => { prepared(step); });
     if (isAboutReceiving(intent)) return prepared(step) as Committed;
-    if (intent.kind === "transfer_cancel") return refuse("unavailable", noFolders);
+    if (intent.kind === "transfer_cancel") return transfers ? cancelTransfer(step, intent, transfers) : refuse("unavailable", noFolders);
     switch (intent.kind) {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.
@@ -249,6 +250,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "text_wait": return { run: () => messages!.followTextWait!() };
       // Looks at the files once more, and starts if it can. It never throws. Until then the yes is stored.
       case "transfer_allow": return { run: () => { void folders!.begin(intent.questionId); } };
+      // Its work ends, and the other computer hears of it now or at the next link.
+      case "transfer_cancel": return { run: () => transfers!.after(intent.machine, intent.transferId) };
       // It tests the folder again, now that more or less has to stay free. The action does not wait for it.
       case "received_reserve": return { run: () => { void receiving!.folder.refresh(); } };
       default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;

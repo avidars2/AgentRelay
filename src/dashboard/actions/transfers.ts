@@ -3,11 +3,14 @@
 // name of a file (M20).
 import type { FolderUsers } from "../../../dashboard/src/contracts.js";
 import type { Denied, FolderControls } from "../transfer/desk.js";
+import type { RunningTransfers } from "../transfer/running.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, refuse } from "./refusal.js";
 import type { Body, Step } from "./tasks.js";
 
 export type { FolderControls } from "../transfer/desk.js";
+// Ends one that goes on. See transfer/running.ts.
+export type TransferControls = Pick<RunningTransfers["cancel"], "run" | "after">;
 export const noFolders = "Sending files is not connected to this workspace service.";
 type Ours = Body<"folder_look" | "folder_add" | "folder_users" | "folder_secrets" | "folder_remove" | "folder_check" | "transfer_allow" | "transfer_refuse" | "record_clear">;
 const kinds: Record<Ours["kind"], true> = { folder_look: true, folder_add: true, folder_users: true, folder_secrets: true,
@@ -20,6 +23,12 @@ function sure<T>(answer: T | Denied): T {
 }
 const who = (users: FolderUsers) => users.kind === "every" ? "every chat of this computer with a working session" : [
   ...users.roles.map(role => `the role ${role}`), ...users.agents.length ? [`${users.agents.length} named ${users.agents.length === 1 ? "chat" : "chats"}`] : []].join(", ");
+
+// The number and the computer that sends name it. What was sent stays, and the unfinished part goes at the other end.
+export function cancelTransfer({ tx }: Step, { machine, transferId }: Body<"transfer_cancel">, transfers: TransferControls): Committed {
+  sure(transfers.run(machine, transferId, tx.now));
+  return { target: null, result: {}, summary: "Cancelled a transfer. The unfinished part is deleted, and the original stays." };
+}
 
 // What looks at the disk, before the commit. Gives what the commit then does with it.
 export async function prepare(intent: Ours, folders: FolderControls): Promise<() => void> {

@@ -395,8 +395,8 @@ test("missing space is told in whole GB with the size of this transfer alone, an
   const said = await a.talk.size(b.id, chats.from, { files: 1, bytes: 1_500_000_000 });
   assert.deepEqual({ ...said }, { ok: false, code: "space", space: { needed: 1_500_000_000, reserve: 20_000_000_000, missing: 4_000_000_000 } });
   assert.equal(receivedTold("space", said.ok ? undefined : said.space!), "1.5 GB and a reserve of 20 GB are needed. 4 GB are missing.");
-  for (const code of [...noCodes, "rules", "protocol", "stalled"] as const) { const end = endOf(code); assert.ok(code === "unknown" || code === "held" ? end === null : end && isTransferEnd(end) && endWords(end), code); }
-  assert.deepEqual((["away", "silent", "stopped", "held"] as const).map(code => [endOf(code), endOf(code, true)]), Array(4).fill([null, null]));
+  for (const code of [...noCodes, "rules", "protocol", "stalled"] as const) { const end = endOf(code); assert.ok(code === "unknown" || code === "held" || code === "stalled" ? end === null : end && isTransferEnd(end) && endWords(end), code); }
+  assert.deepEqual((["away", "silent", "stopped", "stalled", "held"] as const).map(code => [endOf(code), endOf(code, true)]), Array(5).fill([null, null]));
   // What only means "not now" for one that goes on. For a new one they are ends, with their own reason.
   assert.deepEqual([endOf("limit"), endOf("crowded"), endOf("limit", true), endOf("crowded", true), endOf("route", true)], ["limit", "crowded", null, null, "route"]);
 });
@@ -935,8 +935,13 @@ test("whether a transfer may leave is asked before anything goes, when it goes o
   const what = a.allow(out(b.id)), before = { sent: 0, there: 0 };
   bad = 1;
   assert.deepEqual([await a.talk.open(what), b.asked.length, calls.splice(0)], [fails("rules"), 0, [[what.id, false]]]);
+  // After the word that the list may come, and before a name leaves.
   bad = 2;
   assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), [[what.id, false], [what.id, false]]]);
+  await until(() => !b.talk.channels().length, "the end there");
+  assert.deepEqual([b.begun.length, b.came.size, b.received.parts()], [0, 0, []]);
+  bad = 3;
+  assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), [[what.id, false], [what.id, false], [what.id, false]]]);
   // The other end reads that it was stopped, and lets go.
   assert.deepEqual(await b.begun[0]!.channel.next(["stop"]), { op: "stop", code: "stopped" });
   b.begun[0]!.channel.close();
@@ -962,7 +967,17 @@ test("first words are counted, a last word gives the place back, and a wish ends
   const more = await peer.files();
   more.say({ op: "fetch", id: crypto.randomUUID() });
   assert.equal(await more.hear(), null);
-  const b = await computer(t, "Second"), other = await stranger(b), what = b.allow(out(other.machine)), going = b.talk.open(what);
+  const b = await computer(t, "Second"), other = await stranger(b), what = b.allow(out(other.machine));
+  // A question that waits for its answer ends with the mark as well.
+  const asking = b.talk.size(other.machine, chats.from, size);
+  assert.equal((await other.told()).op, "files_size");
+  b.state.counts = false;
+  let asked = performance.now();
+  b.talk.review();
+  assert.deepEqual(await asking, fails("away"));
+  assert.ok((asked = performance.now() - asked) < 1_000, `${asked}`);
+  b.state.counts = true;
+  const going = b.talk.open(what);
   for (;;) { const said = await other.told(); if (said.op === "files_call") break; other.tell({ op: "files_told", n: said.n, state: "ready" }); }
   b.state.counts = false;
   const began = performance.now();

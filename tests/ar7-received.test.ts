@@ -244,6 +244,12 @@ test("what another computer can ask about space has no border finer than a GB", 
     const answers = [1, 2, 499_999_999, GB - 1, GB].map(more => said(size * GB + more, free));
     for (const answer of answers) assert.deepEqual(answer, size < 10 ? null : [(size - 9) * GB, 20 * GB], `${free} ${size}`);
   }
+  // What is still to come of another transfer is rounded up by itself, so nobody finds its size: 0.4 GB and 0.4 GB count as two.
+  need(received.setReserve(5 * GB));
+  const coming = need(await received.accept(offer([file(400_000_000, "a")])));
+  need(received.setReserve(20 * GB));
+  assert.deepEqual([21, 22].map(free => said(400_000_000, free * GB)), [[GB, 20 * GB], null]);
+  need(await received.drop(coming.id));
   // An offer has the same border. It would fit by 400 MB, but not in whole GB.
   const free = Number(need(disk().space(place)).free);
   need(received.setReserve(free - 1_500_000_000));
@@ -251,6 +257,25 @@ test("what another computer can ask about space has no border finer than a GB", 
   assert.deepEqual([code(none), (none as { missing?: number }).missing! % GB], ["space", 0]);
 });
 
+test("cleaning after an offer that was broken off leaves a transfer alone that was accepted in another folder meanwhile", slow, async t => {
+  // One turn of the cleaning removes only little, so many others come between.
+  const { received, place, home, db } = await ready(t, { limits: { erase: 1, look: 60_000, test: 60_000, write: 60_000 } }), rows = Array.from({ length: 1_500 }, (_, at) => folder("n" + String(at).padStart(5, "0")));
+  need(received.setReserve(5_000_000_000));
+  const stop = new AbortController(), going = received.accept(offer(rows, { kind: "folder", first: "Rock" }), stop.signal), other = join(home, "Downloads", "Other");
+  let most = 0, early: unknown = null;
+  void going.then(said => { early = said; });
+  while (most < 750) { assert.equal(early, null, JSON.stringify(early)); for (const id of parts(place)) if (id.length === 36) most = Math.max(most, readdirSync(inPart(place, id)).length); await new Promise(done => setTimeout(done, 1)); }
+  stop.abort();
+  // The operator chooses as soon as nothing is being made any more.
+  let choosing = received.choose(other), chosen = "";
+  const now = () => String(db.prepare("SELECT path FROM dash_received").get()!.path);
+  while (now() !== other) { const said = await Promise.race([choosing, new Promise<null>(done => setTimeout(() => done(null), 5))]); if (said && !said.ok) choosing = received.choose(other); }
+  const rows2 = [file(4, "a")], kept = need(await received.accept(offer(rows2)));
+  assert.equal(code(await going), "stopped");
+  chosen = need(await choosing).path;
+  assert.deepEqual([chosen, received.parts().map(({ id }) => id), parts(place)], [other, [kept.id], []]);
+  need(await received.write(kept.id, rows2, honest));
+});
 test("folders of an offer that is broken off while they are made are removed before the answer", slow, async t => {
   const { received, place } = await ready(t), rows = Array.from({ length: 6_000 }, (_, at) => folder("n" + String(at).padStart(5, "0")));
   need(received.setReserve(5_000_000_000));

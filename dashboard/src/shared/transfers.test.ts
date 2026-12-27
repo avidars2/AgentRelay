@@ -4,13 +4,14 @@ import { fixture } from "../fixtures";
 import { endWords, isTransferEnd, toldStates, wireEnds, type TransferEnd, type TransferProgress } from "./progress";
 import { receivedRefusals } from "./received";
 import { endedTransfer, transferNotices, transferRefusals, transferStates } from "./transfer";
-import { isOver, keyOf, onlyEnds, partGoes, percent, sizeLine, soFar, stateLabel, stateNotes, stateWords, transferTitle, type AnyTransfer } from "./transfers";
+import { clockOn } from "./format";
+import { isOver, keyOf, nextLink, onlyEnds, partGoes, percent, sizeLine, soFar, stateLabel, stateNotes, stateWords, transferTitle, type AnyTransfer } from "./transfers";
 
 const view = fixture("Files on the way");
 const nameOf = (id: string) => [...view.agents, ...view.machines].find(item => item.id === id)?.name ?? id;
 const get = (id: string, from: WorkspaceView = view) => structuredClone(from.transfers!.find(item => item.id === id)!);
 const out = get("way-maps"), into = get("way-build");
-const notes = (transfer: AnyTransfer & { space?: TransferProgress["space"] }, stopped = true, at = view) => stateNotes(at, transfer, nameOf, stopped).join(" ");
+const notes = (transfer: Parameters<typeof stateNotes>[1], stopped = true, at = view) => stateNotes(at, transfer, nameOf, stopped).join(" ");
 const ends = [...Object.keys(transferNotices), ...Object.keys(transferRefusals), ...Object.keys(wireEnds), ...Object.keys(receivedRefusals).map(code => `here_${code}`), ...toldStates.map(state => `there_${state}`)]
   .filter(isTransferEnd);
 
@@ -35,6 +36,30 @@ test("each reason has a sentence in every state that can have one", () => {
     expect(paused, reason).toContain(onlyEnds(reason) ? "The workspace service did not say why." : endWords(reason));
   }
   for (const state of ["failed", "refused", "cancelled"] as const) expect(notes({ ...out, state, reason: null, saidBy: null })).toBe("The workspace service gave no reason.");
+});
+
+test("one that the limit of this computer keeps back says why, and when it ends if the service knows that", () => {
+  const { limit_here } = wireEnds, endsAt = view.now + 7 * 60_000, waits = { ...out, state: "offered" as const, reason: "limit_here" as const };
+  expect(notes({ ...waits, endsAt })).toBe(`${limit_here} If it has not started by ${clockOn(view, endsAt)}, it ends.`);
+  // It was offered already, or it comes in: it waits longer than a yes.
+  expect(notes(waits)).toBe(limit_here);
+  expect(notes({ ...into, state: "offered", reason: "limit_here" })).toBe(limit_here);
+  // Only the limit needs that sentence. The others are tried again by themselves.
+  expect(notes({ ...waits, reason: "crowded", endsAt })).toBe(wireEnds.crowded);
+});
+
+test("one that is held says that it goes on, and that it needs a new link when no try is planned", () => {
+  const held = { ...out, state: "paused" as const, reason: "held" as const };
+  expect(notes({ ...held, nextTry: view.now + 60_000 } as typeof held)).toBe(`${wireEnds.held} ${partGoes}`);
+  expect(notes({ ...held, needsLink: true })).toBe(`${wireEnds.held} ${nextLink} ${partGoes}`);
+  expect(wireEnds.held).not.toMatch(/tried again/);
+  // While it only has to get its name, the word is about the computer that receives.
+  expect(notes({ ...into, state: "checking", reason: "held" })).toBe("This computer or one of the two chats is stopped for now.");
+  expect(notes({ ...into, state: "checking", reason: "here_unmarked" })).toBe(endWords("here_unmarked"));
+});
+
+test("one that failed by a word of the other computer says so", () => {
+  expect(notes({ ...out, state: "failed", reason: null, saidBy: "other_computer" })).toBe("It ended on Build laptop, and no reason came with that.");
 });
 
 test("without a reason a pause is told from what the page knows now, the widest first", () => {

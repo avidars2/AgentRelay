@@ -1,8 +1,9 @@
 # AR7 · The record of transfers
 
-This piece of AR7 keeps what chats asked to send and what came of it. No transfer exists yet, so
-only questions and their answers fill it. The service gives it to the page at the machine, and the page Files shows
-it there. No chat has a tool that reads it. The code is in `src/dashboard/transfer/record.ts`.
+This piece of AR7 keeps what chats asked to send and what came of it. The program sends no files yet, so
+there only questions and their answers fill it. [The part that sends](transfer.md) writes the rest. The service
+gives the record to the page at the machine, and the page Files shows it there. No chat has a tool that reads it.
+The code is in `src/dashboard/transfer/record.ts`.
 
 ## What a line holds
 
@@ -21,6 +22,9 @@ it there. No chat has a tool that reads it. The code is in `src/dashboard/transf
 
 "Outcome unknown" is a state of its own. It is for a crash while the last check ran, when nobody can
 tell whether the files are complete at the other end.
+
+A transfer that stands still can become a question again when a tier is lowered to A. That is the only way back. Its first times stay.
+The path of what arrived is stored once, with the arrival.
 
 ## Who can read and change it
 

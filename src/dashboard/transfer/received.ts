@@ -252,12 +252,14 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       const offerPlace = chosen()!, begun = await inTurn(() => begin(offer, signal))();
       const said = begun.ok ? await begun.going : begun;
       // Before the answer, so whoever breaks off again and again waits for it each time.
-      if (!said.ok && litter) { litter = false; await untilGone(async () => tidied(offerPlace)); }
+      // Another folder can be chosen between two turns. choose() cleans this one then, and a transfer that was accepted there is none of its own.
+      if (!said.ok && litter) { litter = false; await untilGone(async () => chosen() === offerPlace ? tidied(offerPlace) : { ok: true, strange: [], held: [], here: [], more: false }); }
       return said.ok && holdsGit(offer.rows) ? { ...said, git: true } : said;
     }),
     // Writes the files that are missing, one after another. After a stop it goes on with the first
-    // file that is not complete, from its beginning. rows has to be the accepted list.
-    write: answered(async (id: string, rows: TransferRow[], source: Source, signal?: AbortSignal): Answer<{ ok: true; files: { parts: NameParts; bytes: number; sha256: string }[] }> => {
+    // file that is not complete, from its beginning. rows has to be the accepted list. whole: asked for each file when all its
+    // bytes are on the disk, before it counts. After a no it does not count, and nothing more is written.
+    write: answered(async (id: string, rows: TransferRow[], source: Source, signal?: AbortSignal, whole: (at: number, end: SentFile) => boolean = () => true): Answer<{ ok: true; files: { parts: NameParts; bytes: number; sha256: string }[] }> => {
       const part = store.part(id), place = chosen();
       if (part?.state !== "open" || !part.mark || active.has(id) || dropping.has(id) || part.place !== place) return receivedRefusal("unknown");
       if (moving) return receivedRefusal("busy");
@@ -289,6 +291,7 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
           }
           const end = await step<{ ok: true; end: SentFile }>({ do: "end" }, most.write, "slow");
           if (!end.ok) return end;
+          if (!whole(at, end.end)) return receivedRefusal("stopped");
           store.came(id, row.bytes, clock());
           came.push({ parts: row.parts, ...end.end });
         }

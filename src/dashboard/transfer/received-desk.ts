@@ -11,6 +11,7 @@ import { downloadsBelow, partFolder, standardPlace } from "./place.js";
 import type { Places } from "./places.js";
 import { passedOnWindows } from "./reader.js";
 import type { Received } from "./received.js";
+import type { Part } from "./received-store.js";
 
 // answer: how long an action waits for the folder. An action has 10 seconds, and macOS can hold the
 // folder with a question on the screen for much longer. weigh: how long all finished transfers are
@@ -19,17 +20,27 @@ export const receivedDeskLimits = { answer: 8_000, weigh: 10_000, weighed: 200, 
 export const asksOnScreen = "macOS may be asking on this screen. Answer it, then switch it on again.";
 const deny = (code: DenialCode, words: string): Denied => ({ code, words });
 
+// The transfers that these files belong to, see running.ts. A name and an end go through there, because the record tells of both.
+export type UnnamedTransfers = {
+  // Whether it can get a name or be deleted now.
+  isFree(part: Pick<Part, "machine" | "transfer">): boolean;
+  // Null: no transfer is known for these files, so they are compared with the list of the record.
+  name(part: Part): Promise<{ ok: true } | ReceivedRefusal | Denied> | null;
+  remove(part: Part): Promise<{ ok: true; strange: string[] } | ReceivedRefusal | Denied>;
+};
 export type ReceivedDeskOptions = {
   received: Received; places: Pick<Places, "system" | "home">; clock: () => number; limits?: Partial<typeof receivedDeskLimits>;
   // The list of a transfer as it was accepted. Null: it is not kept any more.
   accepted(key: TransferKey): TransferRow[] | null;
+  // Absent until the program receives files.
+  transfers?: UnnamedTransfers;
   // Something that the page shows is another one now.
   changed(): void;
 };
 type State = Omit<ReceivedState, "path" | "reserve">;
 const nothing: State = { state: "off", problem: receivedRefusal("off"), near: [], cloud: false, free: null };
 
-export function createReceivedDesk({ received, places: { system, home }, clock, limits, accepted, changed }: ReceivedDeskOptions) {
+export function createReceivedDesk({ received, places: { system, home }, clock, limits, accepted, transfers, changed }: ReceivedDeskOptions) {
   const most = { ...receivedDeskLimits, ...limits };
   const cannot = system === "win32" && !passedOnWindows;
   let last: { path: string; state: State } | null = null, testedAt: number | null = null, testing = 0, closed = false;
@@ -102,6 +113,13 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
     return null;
   }
 
+  // Came whole and waits for nothing but a name.
+  function waiting(partId: string): Part | Denied {
+    const part = received.unnamed().find(({ id }) => id === partId);
+    if (!part) return deny("unknown_target", "This transfer does not wait for a name any more.");
+    return transfers?.isFree(part) === false ? deny("held", "This transfer is still being completed. Look at it again in a moment.") : part;
+  }
+
   const actions = {
     refresh,
     // The folder that the page shows: the chosen one, or the one that would be made.
@@ -151,18 +169,19 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
     },
     // Tries the final name again. true: it has it. false: it still works on that, which can take minutes.
     async name(partId: string): Promise<Denied | boolean> {
-      const part = received.unnamed().find(({ id }) => id === partId);
-      if (!part) return deny("unknown_target", "This transfer does not wait for a name any more.");
-      const rows = accepted({ machine: part.machine, id: part.transfer });
-      if (!rows) return deny("unavailable", "The list of its files is not kept any more, so nothing can be compared with it. It can only be deleted.");
-      const work = received.finish(partId, rows).finally(() => { void refresh(); }), said = await inTime(work);
-      return said === late ? false : said.ok || words(said);
+      const part = waiting(partId);
+      if ("words" in part) return part;
+      const its = transfers?.name(part) ?? null, rows = its ? null : accepted({ machine: part.machine, id: part.transfer });
+      if (!its && !rows) return deny("unavailable", "The list of its files is not kept any more, so nothing can be compared with it. It can only be deleted.");
+      const work: Promise<{ ok: true } | ReceivedRefusal | Denied> = (its ?? received.finish(partId, rows!)).finally(() => { void refresh(); }), said = await inTime(work);
+      return said === late ? false : !("ok" in said) ? said : said.ok || words(said);
     },
     // Deletes it. true: all is gone. false: it still deletes. left: something with the name of its folder is still there.
     async remove(partId: string): Promise<Denied | boolean | "left"> {
-      if (!received.unnamed().some(({ id }) => id === partId)) return deny("unknown_target", "This transfer does not wait for a name any more.");
-      const work = received.drop(partId).finally(() => { void refresh(); }), said = await inTime(work);
-      return said === late ? false : !said.ok ? words(said) : said.strange.includes(partFolder(partId)) ? "left" : true;
+      const part = waiting(partId);
+      if ("words" in part) return part;
+      const work = (transfers?.remove(part) ?? received.drop(partId)).finally(() => { void refresh(); }), said = await inTime(work);
+      return said === late ? false : !("ok" in said) ? said : !said.ok ? words(said) : said.strange.includes(partFolder(partId)) ? "left" : true;
     }
   };
   return {
@@ -174,7 +193,7 @@ export function createReceivedDesk({ received, places: { system, home }, clock, 
       const state: State = cannot ? { ...nothing, state: "blocked", problem: receivedRefusal("unchecked") } : path === null ? nothing
         : last?.path === path ? last.state : { ...nothing, state: "waiting", problem: null };
       return { ...state, path: path && shownPath(path), reserve, proposed: proposed(path), testedAt: last?.path === path ? testedAt : null, testing: testing > 0, holds, strange, look,
-        unnamed: unnamed.slice(0, most.unnamed).map(({ id, machine, first, files, bytes, at }) => ({ id, machine, name: shownPath(first), files, bytes, at })) };
+        unnamed: unnamed.filter(part => transfers?.isFree(part) !== false).slice(0, most.unnamed).map(({ id, machine, first, files, bytes, at }) => ({ id, machine, name: shownPath(first), files, bytes, at })) };
     },
     close() { closed = true; }
   };

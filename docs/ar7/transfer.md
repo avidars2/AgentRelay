@@ -1,9 +1,10 @@
-# AR7 · How two computers agree on a transfer
+# AR7 · How a transfer goes between two computers
 
-This is the first part of the fourth piece of AR7. It goes from the question "is there room?" to the
-moment before the first byte of a file. No file goes over the connection yet, and nothing in the running
-program uses it. The code is in `src/dashboard/transfer/`: `wire.ts` reads and writes frames, `talk.ts`
-holds the talk. The words for each end are in `dashboard/src/shared/progress.ts`.
+This is the fourth piece of AR7. The first half of this page goes from the question "is there room?" to the
+moment before the first byte of a file, and the second half from there to the end. Nothing in the running program
+uses it yet, because the rules of the receiving side have to be in first. The code is in `src/dashboard/transfer/`:
+`wire.ts` reads and writes frames, `talk.ts` holds the talk, `pieces.ts` moves the files, `running.ts` decides when,
+and `running-store.ts` keeps what is needed to go on. The words for each end are in `dashboard/src/shared/progress.ts`.
 
 ## The connection
 
@@ -31,7 +32,7 @@ stored as running. All others get the same answer. No frame asks for a file or n
 | --- | --- | --- |
 | 1 | Over the link: number of files and bytes | Ready, one of five states of the received folder, `limit`, `held` or `crowded`. Missing space in whole GB |
 | 2 | `open`: number, both chats, kind, first name, files, bytes, digest of the list | `no`, or `working` until its turn comes, then `go` |
-| 3 | `list`: the names and sizes in parts | `working` while it makes the folders |
+| 3 | `list`: the names and sizes in parts. Then `left`: the names of what stays out, with why | `working` while it makes the folders |
 | 4 | | `take`, or `no` with a fixed code |
 
 Each frame has one byte for its kind and four for its length. The length is compared with what the kind may
@@ -42,11 +43,25 @@ anything goes and again when the transfer was taken. All of that holds for going
 **Space.** Whether something fits is decided in whole GB: the needs and the reserve rounded up, the free space
 rounded down. So many questions find no finer border than the number in one answer. That holds for the question
 and for the offer. A transfer can be refused although it would fit by less than about 3 GB. While files come in, each one
-is still compared to the byte.
+is still compared to the byte. So a computer that is sending learns the free space more finely than whole GB, from the moment at
+which the writing stops or an answer changes. A test found it to about 30 MB. That is accepted: whoever may write to a drive can measure it.
 
 **Two answers that are no state of the folder.** `limit`: that computer takes no new transfer until its operator acts. It ends a
 new transfer, and never one that goes on. `held`: that computer is stopped for now. It ends nothing, and the
-sender tries again later. This part has only the places for both. The rules behind them come later.
+sender tries again later. The rule behind `held` comes later. For `limit` see [the limit](#the-limit-of-transfers-in-a-row).
+
+**What the sender claims.** The offer says whether the operator there was asked about exactly this transfer. The receiver can
+refuse on it, which stops an honest mistake. Nothing proves it. The names of what was left out are checked like
+those of files, at most 1,000, and nothing is ever made from them.
+
+**Names of chats.** A working session has a number only on its own computer. The two computers use the names for chats that
+they use for messages, and each record has the sessions of its own computer. The writer has to be a chat of the computer that
+offers, and the reader a chat of this one. A name on the wrong side or one that nobody knows gets the same answer as two chats that
+may not write to each other, and it gets it before the list is asked for.
+
+**An offer that nobody wants any more.** The sender asks its rules once more after `go`, so no name leaves when the yes ended while
+the other computer took its time. A cancel closes the connection at once, also while the other computer is still asked to come. If the
+word that it is over arrives before the other computer has stored the transfer, it is not stored any more, and its folder goes.
 
 After a break the sender says `again` with all that it had offered. Every field has to be the same, and so has
 the key. The connection before it is closed first, and the receiver waits up to 20 seconds until its own work on it has
@@ -56,10 +71,104 @@ the answer is the same. A number from before a new key is `known` to `open` and 
 digest, and it always has one.
 
 If nobody has asked about the size on this link yet, going on and asking do it themselves, with no bytes and no chat.
+A computer that does not answer is asked again at the next try. A chat gets "unavailable" for a minute after such a silence.
 
 The sender accepts no more complete files from `take` than it has ever sent, and no fewer than the other
 computer has named before. A place inside a file and a packed
 piece have their fields, but both are refused until they are built.
+
+When the answer to an offer is lost, nobody knows whether the other computer took it. So the sender first goes on with
+it, and offers it again only when the other one does not know it. That holds until the other computer has named the first complete file. If
+it knows nothing of the transfer after that, the transfer has failed. If everything had gone, the end is "outcome unknown". So nobody gets
+the same files again and again.
+
+## The files
+
+| Frame | From | Meaning |
+| --- | --- | --- |
+| a piece | sender | At most 4 MiB, with the number of its file, its own number and its digest |
+| `file` | sender | The file is over: its size and digest. It goes only after the file was compared once more after its last byte |
+| `all` | sender | Everything went, with the digest of all contents |
+| `got` | receiver | So many pieces and ends of files are on its disk |
+| `arrived` | receiver | The transfer has its final name, with the same digest |
+| `stop` | both | It ends here, for now (`stopped`, `stalled`) or for good (`failed`, `protocol`) |
+
+**When a file counts.** The receiver keeps a file only after `file` came and its size and digest fit what lies on the disk.
+A file can change while it is read, also through a second name, and the reader notices that only after the last
+piece. Then `file` never comes, and the transfer fails on both computers. A sender that falls silent after
+the last piece leaves a file that does not count. For the sender a file counts when `got` names its end.
+
+**When a transfer has arrived.** The receiver compares the digest of all contents before it gives the final name. The sender
+believes `arrived` only with the digest that it counted itself, and only after it sent `all`. A folder is listed once more before `all`,
+so a file that was added or changed meanwhile ends the transfer. From the moment at which the receiver has compared everything, the
+transfer is being completed there. Then it gets its name whatever the sender says, and the record names the place where it lies.
+
+**How much is on the way.** Two pieces without an answer, and at most 64 pieces and ends of files together. So many small files
+do not each wait for an answer.
+
+## Rules at each piece
+
+Before each piece and each end of a file both computers look at their rules again. The sender asks for the chat, the approved folder, its secret check, the role
+communication limit, the tier, a freeze and a pause. The receiver asks for its switch, a freeze and the two chats, and once more
+before it gives the final name. When everything went, only a freeze still counts for the sender, because no content leaves any more.
+
+- **A folder is taken off the list, or its chat is.** What has not started ends. What runs stops at the next piece and ends. Neither
+  happens when another approved folder of that chat holds the files.
+- **The secret check is switched on.** A transfer that went without it ends. The same happens when another folder with the check on
+  covers its files now. The chat can ask again, and then every file is checked. One that began with the check goes on.
+- **A freeze or a pause.** It stands still and goes on afterwards.
+- **The tier falls to A.** A transfer that went without a question stops between two pieces and becomes one. A yes goes on with the
+  same files, and it stays one transfer with one count. If the files changed, the yes comes to nothing. A no ends it. So does a chat
+  that may not ask any more. When the operator had said yes before, nothing is asked again.
+- **He refuses a file while a folder that holds it already runs.** The refusal does not stop that folder, because it was allowed before. He can cancel the transfer
+  of the folder on the page Files.
+
+## The limit of transfers in a row
+
+Each computer counts a transfer once, when it runs there for the first time. [How the limit works](receiving.md#the-limit) is on its own page.
+
+- **It ran before.** Then the limit never stops it, not after a break and not after a tier fell to A. His yes to such a question works also while
+  the limit is reached, because this transfer was counted already. A yes to one that never ran is refused then.
+- **It never ran.** Another transfer can take the last place between the yes and the start. Then nothing goes out. The page says that the limit is reached,
+  whom it stopped and when the transfer ends by itself. It starts once the chats may go on. If that takes ten minutes, it ends like every yes that nothing started on.
+- **The other computer reached its limit.** A new offer ends. If it had taken the transfer and could not begin, the transfer waits. The
+  sender asks again at least every five minutes and hears `limit` before a piece goes. The page of the sender names that computer.
+
+## Breaks
+
+Every break leaves the complete files on the other computer, and the next try begins with the first file that was not
+complete. A file of 50 GB begins again from its start. Going on inside a file comes after the first real transfer.
+
+- The first new try comes after about ten seconds, and the time between two grows to five minutes. After three in a row without
+  one new complete file, only a new link begins another. A large file that breaks off again and again is such a case. Tries that end
+  because the other computer is away, or says that it is stopped before anything goes, do not count. If it takes the transfer first and
+  then says that it is stopped, that is a try. So it cannot have the same file read every five minutes without an end. After the
+  third such try the page says that the transfer goes on with the next link. Asking how a transfer ended goes on every five minutes.
+- Less than 64 MB in five minutes pauses a transfer and puts it behind the others that wait.
+- After seven days without a byte it ends on each computer by itself. A yes on which nothing went out ends after ten minutes.
+- The store never says that something runs without work. After a crash every transfer without work is paused. When all files had gone,
+  the sender asks how it ended. If the other computer does not know, the end is "outcome unknown".
+- If the received folder cannot give the final name, the files stay, the page shows why, and it is tried again
+  by itself, at least every five minutes and also while the sender is away.
+- What a crash left between making a folder and storing its transfer is removed at the next start.
+- Until the start of this part is done, no other computer counts for it. So the order in which the service starts its parts cannot do harm.
+
+## Ending one, and the word that it is over
+
+The operator can end a transfer on either computer. It ends in the same database step as its line in the record. After that the work stops and
+the unfinished part is deleted. One that waits for his answer is refused under Approvals instead. When the receiving computer ends that one,
+the question goes too. When everything went, it cannot be cancelled any more, on neither computer.
+
+If the received folder cannot give such a transfer its name, the operator of that computer can ask for the name again or delete the transfer. Both are offered
+only after the sender said that everything went, and not while the name is being given. The name asks the rules once more. Deleting ends the
+transfer on both computers. If the disk shows that it has its name already, nothing is deleted.
+
+The other computer hears of each end that it cannot know. The word goes over the link that is there anyway and holds the number and whether the transfer failed. If that computer is away, the word waits
+for at most seven days, with at most 50 for each computer. It goes at each new link. A word can be lost while a link comes up, so one that is not answered goes
+again every five minutes, twelve times on one link. The receiver of the word ends only a transfer
+of its own with exactly that computer. It gives the same answer for a number that it does not know. So the word opens no new
+way in, and the answer tells nothing. The other computer shows the transfer as "failed" or "cancelled", without a reason. One that
+waits for an answer there can only become "cancelled".
 
 ## Limits for each other computer
 
@@ -77,6 +186,10 @@ piece have their fields, but both are refused until they are built.
 | One frame | 32 KB and 30 seconds |
 | The sender waits | 15 minutes for its turns, before and after the list together, then five and a half for the work. 22 minutes in all, the list included |
 | Going on | One minute from the word to the answer |
+| Transfers that run, both directions together | 2 |
+| Nothing heard while something is on the way | 30 seconds at the receiver, 90 while it waits for `all`. 90 at the sender |
+| Listing the folder again, or giving the final name | 7 minutes |
+| Words that a transfer is over, and answers to them, in a minute | 200 |
 
 Another computer waits for a list at most 60 seconds for each two before it. With folders it waits up to 5 minutes for
 each one before it, and that keeps nobody from a list. A list stays in memory while it waits for its folders, so
@@ -90,9 +203,9 @@ begin at the last try that brought a byte.
 
 ## What is not built or tried
 
-- Sending the files, stopping, and going on with the next whole file. That is the next part.
-- The names of what was left out of a folder, such as links. The offer does not carry them yet, so the other computer does not
-  hear of them.
-- The rules for the two chats, the limit and the freeze. This part has a place for them, and the tests fill it.
-- After `take` the receiver waits, and nothing here ends a sender that stays silent.
+- The program does not connect this yet. No chat can send a file with it, and the action to cancel is refused there.
+- The rules for the two chats and the freeze on the receiving side. This part has a place for them, and the tests fill it.
+- Packing, and going on inside a file.
+- The number that the system gives a drive can change at a restart of the computer. A transfer that is paused over one can then end as "changed".
+- The least speed counts all of one transfer, so it also pauses one that waits long for its own disk.
 - Two real computers, a firewall, wireless, sleep, and Windows. The tests use two services on one Mac.

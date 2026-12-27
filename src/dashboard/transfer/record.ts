@@ -58,7 +58,8 @@ const next: Record<TransferState, readonly TransferState[]> = {
   allowed: ["asked", "offered", "refused", "cancelled", "failed"],
   offered: ["running", "refused", "cancelled", "failed"],
   running: ["paused", "checking", "cancelled", "failed"],
-  paused: ["running", "cancelled", "failed"],
+  // To asked when a tier is lowered while it stands still. The new yes covers the same transfer.
+  paused: ["running", "asked", "cancelled", "failed"],
   // Only here nobody can tell after a crash whether it is complete there.
   checking: ["running", "arrived", "cancelled", "failed", "outcome_unknown"],
   arrived: [], refused: [], cancelled: [], failed: [], outcome_unknown: []
@@ -178,16 +179,18 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     },
     // False when there is no such line, or this state does not follow on the one it has. Only the
     // first time that it runs is counted, in this same write (B8).
-    move(key: TransferKey, state: TransferState, at: number, more: { by?: AllowedBy; reason?: TransferEnd; done?: NonNullable<Line["done"]>; saidBy?: Line["saidBy"] } = {}): boolean {
+    move(key: TransferKey, state: TransferState, at: number, more: { by?: AllowedBy; reason?: TransferEnd; done?: NonNullable<Line["done"]>; path?: string; saidBy?: Line["saidBy"] } = {}): boolean {
       inStep();
       const row = find(key), was = row?.state as TransferState | undefined;
       if (!row || !next[was!].includes(state)) return false;
-      if ((state === "allowed") !== (more.by !== undefined) || more.reason !== undefined && !isTransferEnd(more.reason)) throw Error("No step for a line of the record");
+      if ((state === "allowed") !== (more.by !== undefined) || more.reason !== undefined && !isTransferEnd(more.reason) ||
+        // Where something arrived is known only now, and only here.
+        more.path !== undefined && (state !== "arrived" || key.machine === here())) throw Error("No step for a line of the record");
       const times = { [state]: at, ...JSON.parse(String(row.times)) as object }, { done } = more;
       db.prepare(`UPDATE dash_transfer_record SET state=?, times=?, since=?, allowed_by=CASE ? WHEN 'asked' THEN NULL ELSE coalesce(?,allowed_by) END,
-        counted=CASE WHEN ?='running' THEN coalesce(counted,?) ELSE counted END, reason=?,
+        counted=CASE WHEN ?='running' THEN coalesce(counted,?) ELSE counted END, reason=?, path=coalesce(?,path),
         done_files=coalesce(?,done_files), done_bytes=coalesce(?,done_bytes), done_digest=coalesce(?,done_digest) WHERE seq=?`)
-        .run(state, JSON.stringify(times), at, state, more.by ?? null, state, at, more.reason ?? null,
+        .run(state, JSON.stringify(times), at, state, more.by ?? null, state, at, more.reason ?? null, more.path ?? null,
           done?.files ?? null, done?.bytes ?? null, done?.digest == null ? null : hex.parse(done.digest), row.seq!);
       db.prepare(more.saidBy === "other_computer" ? "INSERT OR IGNORE INTO dash_transfer_record_said VALUES (?)" : "DELETE FROM dash_transfer_record_said WHERE line=?").run(row.seq!);
       version++;

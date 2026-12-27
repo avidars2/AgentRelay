@@ -136,9 +136,10 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
       .map(row => ({ id: String(row.id), session: String(row.session), notice: row.notice as TransferNotice })),
     told(id: string) { db.prepare("UPDATE dash_transfer_requests SET told=1 WHERE id=?").run(id); },
     // A row that is over is kept while its session is, because a refusal and the hourly limit read it.
-    sweep(now: number) {
-      db.prepare(`DELETE FROM dash_transfer_requests WHERE over IS NOT NULL AND over<? AND (state IN ('used','ended')
-        OR session NOT IN (SELECT session FROM task_grants))`).run(now - day);
+    // going: transfers that are not over yet. The rules at each piece need their rows.
+    sweep(now: number, going: readonly string[] = []) {
+      db.prepare(`DELETE FROM dash_transfer_requests WHERE id NOT IN (SELECT value FROM json_each(?)) AND over IS NOT NULL AND over<? AND (state IN ('used','ended')
+        OR session NOT IN (SELECT session FROM task_grants))`).run(JSON.stringify(going), now - day);
       db.prepare("DELETE FROM dash_transfer_lifted WHERE request NOT IN (SELECT id FROM dash_transfer_requests)").run();
       db.prepare("DELETE FROM dash_transfer_silence WHERE session NOT IN (SELECT session FROM task_grants)").run();
     }

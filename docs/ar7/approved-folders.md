@@ -100,7 +100,7 @@ there too, and 51 files in approved folders with such a link among them are answ
 A question names the message that the chat acts on, when the chat gave its number and really got that message. Otherwise the
 page says nothing about it. At [the limit of transfers](receiving.md) a wish is refused before anything looks at the disk.
 
-When a tier is lowered to A, a transfer that has not started asks. Raising a tier answers no
+When a tier is lowered to A, a transfer that has not started asks. [One that runs](transfer.md#rules-at-each-piece) stops and asks too. Raising a tier answers no
 question. A freeze holds a transfer back and blocks a yes, and he can still refuse.
 
 The history and the audit list say what was done, without a path or a name of a file. Characters

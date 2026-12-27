@@ -14,8 +14,10 @@ export const wireEnds = {
   crowded: "Too many transfers between the two computers are open, or were asked for in the last hour.",
   // Only for a new transfer. One that goes on after a break is never stopped by it.
   limit: "The other computer reached its limit of transfers in a row. Its operator has to act before more can come.",
-  // No end: the transfer is tried again later.
-  held: "The other computer is stopped for now. The transfer is tried again when it goes on.",
+  // No end: the transfer is tried again later, or with the next link, see needsLink.
+  held: "The other computer is stopped for now. The transfer can go on after that.",
+  // No end either: the limit of this computer keeps it from its first start. When that ends it is in endsAt.
+  limit_here: "This computer reached its limit of transfers in a row. The transfer starts when the operator lets the agents go on.",
   known: "The other computer had a transfer with this number before.",
   list: "The other computer did not take the list of files.",
   lost: "The two computers were not connected for seven days."
@@ -73,6 +75,10 @@ export type TransferProgress = {
   // When it was offered, when something last moved, and when it is tried again while it is paused.
   offeredAt: number; movedAt: number; nextTry: number | null;
   reason: TransferEnd | null; space: SpaceTold | null;
+  // Only for one of which nothing was offered yet: when it ends by itself, if it has not started by then.
+  endsAt?: number;
+  // It is paused, and no try is planned before the two computers have a new link.
+  needsLink?: true;
   // Who says how it ended. The sending computer knows of an arrival only what the other one reports.
   saidBy: "this_computer" | "other_computer" | null;
 };

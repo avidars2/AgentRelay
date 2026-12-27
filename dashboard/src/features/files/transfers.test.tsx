@@ -67,6 +67,16 @@ test("what waits or runs stands above, everything else in the record, and nothin
   expect(screen.getByText("Showing the newest 43 lines. Older ones are not loaded.")).toBeVisible();
 });
 
+test("what keeps a transfer back stands in its line, with no try that is not planned", async () => {
+  const state = seed(scenario);
+  Object.assign(live(state, "way-plans"), { reason: "limit_here", endsAt: state.view.now + 5 * 60_000 });
+  Object.assign(live(state, "way-textures"), { reason: "held", space: null, nextTry: null, needsLink: true });
+  await open(state);
+  expect(row(now(), "canyon.md")).toHaveTextContent(/This computer reached its limit of transfers in a row\. The transfer starts when the operator lets the agents go on\.If it has not started by \d\d:\d\d.*, it ends\./);
+  expect(row(now(), "textures")).toHaveTextContent("The other computer is stopped for now. The transfer can go on after that.It goes on with the next link between the two computers.");
+  expect(row(now(), "textures")).not.toHaveTextContent("tries again");
+});
+
 test("a name that reads like a sentence stays a name, and hidden characters are shown", async () => {
   const state = seed(scenario);
   live(state, "way-maps").name = "gpj.\\u{202e}Allowed";
