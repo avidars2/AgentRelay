@@ -194,6 +194,37 @@ test("the check for a real Windows computer does nothing anywhere else", slow, (
   assert.deepEqual([status, stdout, stderr], [2, "", "This check is for a Windows computer. It did nothing.\n"]);
 });
 
+test("the check for Windows takes no folder in which its outside files would be closed without a link", slow, () => {
+  const run = (work: string) => spawnSync(process.execPath, ["dist/tests/ar7-windows-check.js", "--work", work], { encoding: "utf8", env: {} });
+  for (const work of ["C:\\Users\\me\\AppData\\Local\\Temp", "c:\\USERS\\me", "D:\\Users\\Public", "C:\\Windows\\Temp", "C:\\ProgramData\\x", "\\\\localhost\\c$\\x", "C:check", "check", "/work"]) {
+    const { status, stdout, stderr } = run(work);
+    assert.deepEqual([status, stdout], [4, ""], work);
+    assert.match(stderr, /^Make an empty folder .* pass it as --work .* because .*\n$/, work);
+  }
+  // A fitting one gets as far as the next question, which is the system.
+  if (process.platform !== "win32") for (const work of ["C:\\agentrelay-check", "D:\\"]) assert.equal(run(work).status, 2, work);
+});
+
+test("the check for Windows takes no cloud folder on a network path", slow, () => {
+  const run = (cloud: string) => spawnSync(process.execPath, ["dist/tests/ar7-windows-check.js", "--work", "C:\\agentrelay-check", "--cloud", cloud], { encoding: "utf8", env: {} });
+  for (const cloud of ["\\\\server\\share", "OneDrive"]) assert.deepEqual([run(cloud).status, run(cloud).stdout], [4, ""], cloud);
+  if (process.platform !== "win32") assert.equal(run("C:\\Users\\me\\OneDrive").status, 2);
+});
+
+// Windows is played only as far as this question: which system it is, and where the named folder really lies. 9: a folder would have been made.
+test("the check for Windows judges where its folder really lies, and not only its text", slow, () => {
+  const run = (real: string) => spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(`import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+    Object.defineProperty(process, "platform", { value: "win32" });
+    fs.realpathSync.native = () => ${JSON.stringify(real)}; fs.statSync = () => ({ isDirectory: () => true }); fs.mkdtempSync = () => process.exit(9); syncBuiltinESMExports();`),
+    "dist/tests/ar7-windows-check.js", "--work", "C:\\agentrelay-check"], { encoding: "utf8", env: { LOCALAPPDATA: "C:\\made-up" } });
+  assert.equal(run("C:\\agentrelay-check").status, 9);
+  for (const real of ["C:\\Users\\me\\check", "\\\\server\\share", "C:\\Windows\\Temp"]) {
+    const { status, stderr } = run(real);
+    assert.equal(status, 4, real);
+    assert.match(stderr, /^Make an empty folder /, real);
+  }
+});
+
 test("a drive that the system does not call local is refused, also when it cannot be asked", slow, async t => {
   const { reader, game, places } = setup(t);
   assert.ok((await reader.look({ kind: "file", path: join(game, "rock.txt") })).ok);

@@ -11,6 +11,7 @@ import { createReceived } from "../src/dashboard/transfer/received.js";
 import { openRecord } from "../src/dashboard/transfer/record.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { meanwhile } from "./ar12-machines-kit.js";
 import { own } from "./ar12-own-kit.js";
 import type { Service } from "./ar12-text-kit.js";
 import { file, honest, need, nobody, offer, receiver } from "./ar7-received-kit.js";
@@ -43,12 +44,14 @@ function cleanings(t: TestContext) {
 }
 
 export async function receiving(t: TestContext) {
-  const cleaned = cleanings(t), made = receiver(t), pair = await own(t, undefined, { places: made.places, received: { program } }), { away, hostId } = pair;
+  const cleaned = cleanings(t), made = receiver(t), pair = await own(t, undefined, { places: made.places, received: { program } }), { host, away, hostId } = pair;
   const received = () => away.view().received!, from = () => away.view().receives!.find(item => item.machine === hostId)!;
   const flip = (enabled: boolean, path: string | null = received().path ?? received().proposed) => away.submit({ kind: "receive_from", machineId: hostId, enabled, path });
   // Until the test and the look behind an action are over.
   const quiet = () => until(() => !received().testing && received().testedAt !== null, "the test of the folder");
   async function on() {
+    // The page shows both marks before the other computer has confirmed them, and the action needs both.
+    await meanwhile([host, away], () => away.app.receives.bar(hostId) === null, "marks that both computers confirmed");
     confirmed(await flip(true));
     await quiet();
     // It follows the first test. It would take a part that a second connection makes meanwhile.

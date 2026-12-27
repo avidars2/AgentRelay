@@ -314,7 +314,8 @@ chats, sent and received together. At its limit it starts no new one until you t
 transfers ran only in tests between two services on one computer, not between two real computers.*
 
 A new workspace stops after 100 transfers in a row, and you can set 1 to 1,000. The number stands under Agents, "Waking and chains",
-"Transfers". A transfer counts when it first runs. Going on after a break does not count again.
+"Transfers". A transfer counts when it first runs, or when it ends without having run. One that you
+refuse or cancel on that computer before it runs does not count. Going on after a break does not count again.
 
 1. The bell rings once for each computer whose limit stopped something. Agents then shows who was stopped, for whom and
    with what kind of transfer. No name and no size is known, because the files were not looked at.

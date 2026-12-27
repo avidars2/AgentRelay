@@ -61,7 +61,7 @@ computer, for sent and received transfers together. The other computer counts fo
 
 - A transfer counts once, when it runs for the first time or when it ends without having run. This is one database step with its line in
   the record, so two at once cannot both take the last place.
-- A wish that is refused at once does not count, nor does a transfer that the operator himself refused or cancelled here before it ran. [The table](transfer.md#the-limit-of-transfers-in-a-row) has every end. Going on after a break or after a new yes counts nothing.
+- A wish that is refused at once does not count, nor does a transfer that the operator himself refused or cancelled here before it ran. A wish that gets `changed` because a file changed between the look and the start was stored first, so it counts. [The table](transfer.md#the-limit-of-transfers-in-a-row) has every end. Going on after a break or after a new yes counts nothing.
 - When the limit is reached, a wish of a chat is refused before anything looks at the disk. A question that waits
   stays, and a yes is refused, because it would run out unused. Only a transfer that ran before and asks again gets its yes. A wish that needed no question and has not started ends.
 - The page says who was stopped, for whom, and with what kind of transfer. It knows no name or size, because nobody looked.

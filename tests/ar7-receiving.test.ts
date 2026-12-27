@@ -53,7 +53,9 @@ test("receiving is off for each computer, and nothing looks at the disk before h
 
 test("each way off works, and only he switches it on again", slow, async t => {
   const f = await receiving(t), { away, host, hostId, awayId } = f, isOn = () => away.app.receives.isOn(hostId);
-  const both = () => meanwhile([host, away], () => ownOf(away, hostId).counts && ownOf(host, awayId).counts, "both marks");
+  // The marks count on the page as soon as the other computer is heard. To switch it on, that one also has to have confirmed what this one
+  // said, and only the clock of the test sends that again when it got lost. So this waits for what the action itself looks at.
+  const both = () => meanwhile([host, away], () => ownOf(away, hostId).counts && ownOf(host, awayId).counts && away.app.receives.bar(hostId) === null, "both marks");
   const db = new DatabaseSync(join(away.stateDirectory, "tasks.sqlite")), rows = () => db.prepare("SELECT * FROM dash_receives").all().length;
   t.after(() => db.close());
   // Soon after a start one connection can take the place of another. Meanwhile an on is refused, and he tries again.

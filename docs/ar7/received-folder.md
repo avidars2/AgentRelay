@@ -133,7 +133,9 @@ transfer is removed only when it is empty. **A finished file is never removed.**
 - A program of this user can change the received folder at any time. The checks stop mistakes and
   the other computer, and no program that already runs here with the rights of the user.
 - Such a program can still win a race in the moment between a look and the step after it. A file or
-  folder can then be made elsewhere, but it stays empty and is removed at once. If the file that is being
+  folder can then be made elsewhere, but it stays empty and is removed at once. On Windows the cleaning, or a try that
+  begins a half file again, can also lose a file: a moment is left before each single removal. If a folder of the part leads elsewhere in that
+  moment, a file or an empty folder of the same name there is deleted. If the file that is being
   written is moved in that moment, one more piece goes into it. A folder that takes the
   place of the part can get the final name, and the transfer then does not count as arrived. An empty
   folder made at the final name in that moment is replaced.
@@ -152,5 +154,5 @@ transfer is removed only when it is empty. **A finished file is never removed.**
   removing 20,000 folders took about half a minute on a busy Mac.
 - A look for a project reads the names in each folder from the place up to the top of the drive.
 - A test file, `.incoming-test-<id>`, can stay in the received folder if the service is killed at that moment. The next cleaning removes it. Something else with such a name, or a larger file, is reported and stays.
-- Receiving is off on Windows, like sending. The code for Windows is there and has not been run.
-  `tests/ar7-windows-check.ts` has lines for it.
+- Receiving is off on Windows, like sending. The lines for it in `tests/ar7-windows-check.ts` passed once on a real Windows computer, on
+  27 December 2026, in a run that failed in other lines. They have to pass again with the whole check.
