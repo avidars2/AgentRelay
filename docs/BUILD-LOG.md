@@ -3811,3 +3811,29 @@ The records of AR11 say so now.
 Not run: a phone, Safari, a real passkey, the real credential store, Windows, the starter, and real chats without an end.
 
 Next permitted step: a short check of the second guard, then the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11: the relay is measured and tried behind a router that ends TLS
+
+Scope: step S2 of the way to stage 2, for [#52](https://github.com/avidars2/AgentRelay/issues/52). The relay's product code is unchanged.
+Everything ran on one computer over loopback.
+
+- **A stand-in for the host's router**, in `tests/ar11-relay-host-kit.ts`. It is made with Node alone, with a certificate that the test makes. It
+  ends TLS, sets `X-Forwarded-Proto`, can cut a quiet connection and can start the relay for a request that finds none. Eight tests in
+  `tests/ar11-relay-host.test.ts` run the relay behind it, two of them with the relay as its own process.
+- **Four properties of the host are assumptions:** `PORT`, TLS and `X-Forwarded-Proto` at the router, a cut after about a minute without
+  traffic, and a stop after 30 minutes without a web request. Nobody looked them up or tried them.
+- **The cut of a quiet connection is no problem.** Relay, service and page each send something every 20 seconds, in both
+  directions of both connections. The test runs the real times ten times as fast.
+- **The stop after 30 minutes is not prevented by the service.** Its WebSocket makes no further web request. When the process ends, the service asks
+  for a challenge after 1 to 1.5 seconds and wakes the relay with that. So the relay hardly sleeps while the service runs, and
+  every 30 minutes without a request all connections break for some seconds.
+- **Figures** are in [relay/README.md](../relay/README.md#measured), with the command that measures them again: 66 MB with the service alone, 99 MB with
+  32 pages, and 23 ms of processor time in a quiet minute with 32 pages.
+
+A first run of the measurement showed no processor time at all. Two questions to the process at once had shifted its answers by one. Each
+question has a number now, and the figures are those of the second run.
+
+Not run: a real host, Linux, a container, a phone, and the shipped service as a process. A start of the process that takes longer than the 5 seconds for a
+challenge is described from the code.
+
+Next permitted step: a review of this step, then the guide for the deployment. A deployment needs the word of the owner.
