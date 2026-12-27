@@ -308,6 +308,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (working.get(nameOf(row)) === mine) working.delete(nameOf(row));
       // While there was work, no time was set for its next try.
       plan();
+      // The page offers a name and a delete only for one that nothing works on, so it looks once more.
+      if (isOpen() && !row.out && store.get(row)?.checking) changed();
     });
     mine.over = going.catch(() => {});
     return going;

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join, relative } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { WorkspaceView } from "../dashboard/src/contracts.js";
 import type { TransferAsk } from "../dashboard/src/shared/transfer.js";
@@ -401,8 +402,13 @@ for (const side of ["host", "away"] as const) test(`${side === "host" ? "the sen
     f.sides.host.control.before = async (piece, at) => { read.push(String(piece)); if (at === 3 && !stopped) { stopped = true; void restarted.then(() => f.restart(f[side])).then(done, done); go(); await new Promise(() => {}); } };
     let go = () => {}, done = (_?: unknown) => {};
     const restarted = new Promise<void>(next => { go = next; }), over = new Promise<unknown>(next => { done = next; });
+    // What is stored when the store closes. The work of the receiver ends at once, so its end has to be there by then.
+    const { db } = f.away.app.tasks as unknown as { db: DatabaseSync }, { close } = db;
+    let last: unknown;
+    db.close = () => { last = f.row(f.away, id)?.state; close.call(db); };
     const id = await f.send(path);
     assert.equal(await over, undefined);
+    if (side === "away") assert.equal(last, "paused");
     await f.ends(id);
     assert.deepEqual([f.said(id), f.counts(), f.arrived().length], [["arrived null", "arrived null"], [1, 1], 1]);
     // It went on at the first file that was not complete, so the first two were read once.
@@ -434,14 +440,18 @@ test("a start while the received folder does not answer: the service is there at
   const from = performance.now();
   await f.restart(away);
   assert.ok(performance.now() - from < 8_000, "nobody waited for the folder");
+  // Whatever this computer says about files over the link.
+  const told: string[] = [], { devices } = away.app, { send } = devices;
+  devices.send = (machine, body) => { const { op } = body as { op: string }; if (op.startsWith("files_")) told.push(op); return send.call(devices, machine, body); };
   await until(() => host.app.transferParts.own.counts(f.awayId) && away.app.transferParts.own.counts(f.hostId), "both marks").catch(() => f.linked());
   // The link is there, and the switch is on. A connection for files is closed without a word.
   assert.equal(away.view().receives!.find(item => item.machine === f.hostId)!.on, true);
-  const { talk } = f.sides.away.running, said = f.wish(path);
   await until(() => host.app.devices.filesRoute(f.awayId) !== null, "the link");
-  const answer = await Promise.race([said, pause(1_000).then(() => "no answer" as const)]);
+  // The disk does not hold up the answer to this word, so only the start does.
+  assert.ok(host.app.devices.send(f.awayId, { op: "files_over", id: crypto.randomUUID(), failed: false }));
+  const { talk } = f.sides.away.running, said = f.wish(path), answer = await Promise.race([said, pause(1_500).then(() => "no answer" as const)]);
   assert.ok(answer === "no answer" || !answer.ok, JSON.stringify(answer));
-  assert.deepEqual([talk.channels(), away.view().transfers, parts(away)], [[], [], []]);
+  assert.deepEqual([talk.channels(), away.view().transfers, parts(away), told], [[], [], [], []]);
   const opened = f.host.app.devices.filesRoute(f.awayId) === "dial" ? await host.app.devices.openFiles(f.awayId) : null;
   if (opened) await until(() => opened.socket.destroyed, "the end of the connection");
   rmSync(made.at("wait"));
@@ -543,7 +553,9 @@ test("one that came whole and gets no name: he deletes it on the page, and both 
   await f.receive(true);
   received.finish = async () => receivedRefusal("busy");
   const id = await f.send(await f.folder(2));
-  await f.until(() => away.view().received!.unnamed.length === 1, "the one without a name", id);
+  // The page shows it as soon as nothing works on it any more, and waits for no other change.
+  await until(() => f.row(away, id)?.next_try && away.app.transferParts.running.unnamed.isFree(received.parts()[0]!), "the end of the work on its name");
+  assert.equal(away.view().received!.unnamed.length, 1);
   received.finish = finish;
   const [part] = away.view().received!.unnamed;
   confirmed(await away.submit({ kind: "received_delete", partId: part!.id }));
