@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { mkdirSync, renameSync, rmdirSync, statfsSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
-import { basename, dirname, join, parse } from "node:path";
+import { basename, dirname, join, parse, posix, win32 } from "node:path";
 import { transferLimits, type LeftOut, type NameParts, type TransferRefusal, type TransferRefusalCode } from "../../../dashboard/src/shared/transfer.js";
 import { byParts, refusal, samePrint, type DecidedFile, type Fingerprint, type Listed, type Seen, type SeenRow, type SentFile, type Survey } from "./contract.js";
 import { badName, leftOut, sameName } from "./names.js";
@@ -56,6 +56,19 @@ const printOf = (stats: BigIntStats): Fingerprint =>
 // As the disk writes it. The form without native keeps what was given.
 const real = (path: string) => realpathSync.native(path);
 const attempt = <T>(what: () => T): T | undefined => { try { return what(); } catch { return undefined; } };
+
+// Where a way ended, as the disk writes it, or null when it is not where this process stands. at: what cwd() says.
+// mark: the number of the folder that was entered. name: what was looked at in it, or null for the folder itself.
+// On Windows cwd() only repeats the text of chdir(), in the capitals that were typed. So there the disk is asked for the folder too,
+// and what lies at its answer has to be the folder that was entered. Two texts are never compared more loosely than exactly.
+// The system and the disk are arguments, so the rule for Windows is tested on a Mac.
+export function endOf(system: System, at: string, mark: string, name: string | null, disk: { real: (path: string) => string; number: (path: string) => string }): string | null {
+  const { basename, join } = system === "win32" ? win32 : posix, folder = system === "win32" ? disk.real(at) : at;
+  if (system === "win32" && disk.number(folder) !== mark) return null;
+  if (name === null) return folder;
+  const path = disk.real("./" + name);
+  return path === join(folder, basename(path)) ? path : null;
+}
 
 export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const { system } = places, windows = system === "win32";
@@ -188,12 +201,9 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       if (no) return no;
     }
     hooks.resolved?.();
-    const folder = standing();
-    if (!last) return leadsOut(folder) ? "leads_out" : { real: folder, mark: here };
-    // As the disk writes it. Its folder has to be the one that this process stands in.
-    const { name, mark } = last, path = attempt(() => real("./" + name));
-    if (path === undefined || path !== join(folder, basename(path))) throw changed();
-    return leadsOut(path) ? "leads_out" : { real: path, mark };
+    const folder = standing(), path = attempt(() => endOf(system, folder, here, last && last.name, { real, number: path => number(look(path)) }));
+    if (!path) throw changed();
+    return leadsOut(path) ? "leads_out" : { real: path, mark: last ? last.mark : here };
   }
   // Each folder of a real path and the path itself. Each has to be where the path says, so a
   // link on the way shows. It ends in the folder that holds the last one.
