@@ -70,6 +70,9 @@ const schema = z.discriminatedUnion("kind", [
   intent("replace", { agentId: key, replacementId: key, evidence: note, ...policy,
     tasks: z.array(z.strictObject(task)).max(50)
       .refine(items => distinct(items.map(item => item.taskId))) }),
+  intent("remove", { agentId: key, failing: z.int().min(0).max(1_000_000), ...policy,
+    tasks: z.array(z.strictObject(task)).max(50)
+      .refine(items => distinct(items.map(item => item.taskId))) }),
   intent("tier", { agentId: key, tier, confirmed: z.boolean(), noEndConfirmed, ...policy }),
   intent("route", { from: role, to: role, tier: tier.nullable(), ...policy }),
   intent("pause", { agentId: key, paused: z.boolean(), ...policy }),

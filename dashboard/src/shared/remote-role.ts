@@ -48,8 +48,11 @@ export const remoteNeeds = {
   pause_on: "nothing", pause_off: "proof",
   deny: "nothing", approve: "proof", approve_hidden: "machine",
   later_end: "proof", earlier_end: "nothing", session_unknown: "machine",
-  // Whatever gives a working session no end, or says the word that confirms tier C for one.
-  no_end: "machine",
+  // Takes the end of a working session away, or starts one again without an end. The other one is a
+  // length beside the word that confirms no end. The page sends no such thing.
+  no_end: "proof", no_end_mixed: "machine",
+  // Closes tasks, fails messages, and cannot be taken back.
+  remove: "proof",
   revoke: "nothing", create: "nothing", cancel: "nothing",
   // looser: the agent that has the task, or gets it, does nearly all without asking, or is not known.
   // A new instruction is as good as a new task, so it costs the same.
@@ -103,7 +106,9 @@ export const coveredMoves = {
   correct_looser: true, deliver_looser: true,
   // It only takes away.
   device_revoke: true,
-  later_end: false,
+  // It ends work that nobody goes on with, and gives no agent more.
+  remove: true,
+  later_end: false, no_end: false,
   // The owner decided this one. With it covered, whoever has the open phone could write and lift the limits in turn.
   chain_resume: false,
   // What was sent cannot be taken back.
@@ -139,9 +144,10 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     case "verify": return isShown(body.taskId) ? "verify" : "verify_hidden";
     case "resolve": return isShown(body.taskId) ? "resolve" : "resolve_hidden";
     case "session": {
-      // Also for one that has no end already.
-      if (body.durationMs === null || body.noEndConfirmed !== undefined) return "no_end";
       const end = facts.agentOf(body.agentId) ? facts.endOf(body.agentId) : null;
+      if (body.durationMs !== null && body.noEndConfirmed !== undefined) return "no_end_mixed";
+      // Also for one that has none already, so a retry is judged like the first attempt.
+      if (body.durationMs === null) return end === null ? "session_unknown" : "no_end";
       return end === null ? "session_unknown" : facts.now + body.durationMs > end ? "later_end" : "earlier_end";
     }
     case "handoff": {
@@ -194,7 +200,7 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     }
     case "unattended": return body.hours === null ? "unattended_off" : "unattended_on";
     case "device": return `device_${body.action}`;
-    case "revoke": case "create": case "cancel": case "grant": case "replace": case "interrupt":
+    case "revoke": case "remove": case "create": case "cancel": case "grant": case "replace": case "interrupt":
     case "retire": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
     case "forget_folder": case "role_prompt": case "role_reminder": case "remote_view": return body.kind;
   }
@@ -266,7 +272,7 @@ export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   tier_higher: tier, route_looser: tier,
   role_primary: chat, role_other: chat, replace: chat,
   session_unknown: "This agent has no working session here. A new one starts only there.",
-  no_end: "A working session without an end is given and confirmed there. Here you can choose a length.",
+  no_end_mixed: "It gives a working session a length and confirms at once that it has no end.",
   approve_hidden: "Part of this request is hidden from a remote browser. Read it there. You can still reject it here.",
   verify_hidden: "Part of this task is hidden from a remote browser. Read it there.",
   resolve_hidden: "Part of this task is hidden from a remote browser. Read both versions there.",

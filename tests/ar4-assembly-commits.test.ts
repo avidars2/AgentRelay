@@ -106,6 +106,8 @@ test("every action and every agent command reaches the view without being asked"
   f.time.advance(121 * minute);
   f.settled("a text that waited too long");
   assert.equal(f.view().messages.at(-1)!.deliveries[0]!.state, "failed");
+  // The builder that was revoked is on the list for the task that it still owns.
+  await agree({ kind: "remove", agentId: builderId, failing: 0, tasks: [{ taskId: risky, taskVersion: f.row(risky).version }] });
 
   // Nothing joins these two for remote browsers yet. The step that does commits them here too.
   const later = ["remote_view", "remote_minutes"] as const;

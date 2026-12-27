@@ -4,7 +4,7 @@ import {
 import {
   capability, readsAsOperator, scenarios, sections, variations,
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
-  type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
+  type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView, type PastName
 } from "../contracts";
 import { createActions, type Actions, type Notice, type Settled } from "./actions";
 import { coverOf } from "./cover";
@@ -88,6 +88,8 @@ export type Workspace = {
   // while it is waiting or unknown. The newest ones are kept.
   outcomeOf(operationId: string): Settled | undefined;
   nameOf(id: string | null): string;
+  // The names that came with a page of history, for chats that the view does not name.
+  learnNames(names: PastName[]): void;
   // The same for the owner of a task, with its computer when that is another one.
   ownerOf(id: string | null): string;
 };
@@ -129,7 +131,15 @@ export function writeHash(variation: Variation, section: Section, scenario: Scen
 }
 
 // A session from before the rule for names can still have one that reads like him.
-const agentName = (name: string | undefined) => name !== undefined && readsAsOperator(name) ? `Agent “${name}”` : name;
+// And a name can hold the words that mark one that left.
+const agentName = (name: string | undefined) => name !== undefined && (readsAsOperator(name) || /no longer listed/i.test(name)) ? `Agent “${name}”` : name;
+
+// One that left the list. It says so, because another chat can have the same name now.
+function pastName(view: WorkspaceView, learned: PastName[], id: string | null, withPlace = false) {
+  const of = (item: PastName) => item.id === id, past = view.past?.find(of) ?? learned.find(of);
+  const place = withPlace && past?.machine && view.machines.find(item => item.id === past.machine)?.name;
+  return past && `${agentName(past.name)}${place ? ` on ${place}` : ""} (no longer listed)`;
+}
 
 export function WorkspaceProvider({ source, view, connection, actions: given, children }: {
   source: WorkspaceSource; view: WorkspaceView; connection: Connection; children: ReactNode;
@@ -145,6 +155,7 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   const actions = given ?? own;
   const { notices, settled, busy } = useSyncExternalStore(actions.subscribe, actions.state);
   const page = pageOf(source), signedIn = useSyncExternalStore(page?.watch ?? unwatched, () => page?.stops().freeze ?? true);
+  const [learned, setLearned] = useState<PastName[]>([]);
   const scenario = preview?.scenario ?? null;
   // What every section, dialog and notice shows. nameOf reads the names as they were given.
   const shown = useMemo(() => readable(view), [view]);
@@ -178,6 +189,7 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
     updateDrafts({});
     updateFilters(noFilters);
     actions.clear();
+    setLearned([]);
     run(preview);
   }, [preview, actions]);
 
@@ -221,8 +233,12 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   const can = useCallback((kind: IntentKind, always?: boolean, body?: IntentBody | null): Capability => connection.state === "online" || (isUpdating(shown, connection) && signedIn && body && onlyTakes(body))
     ? always ? { available: true } : capability(shown, kind)
     : { available: false, reason: isUpdating(shown, connection) ? signedIn ? waitForView : waitForAccount : "Not connected to the workspace service. Nothing can be confirmed." }, [connection, shown, signedIn]);
+  const learnNames = useCallback((names: PastName[]) => setLearned(old => {
+    const news = names.filter(({ id, name }) => !old.some(item => item.id === id && item.name === name));
+    return news.length ? [...news, ...old.filter(item => !news.some(({ id }) => id === item.id))] : old;
+  }), []);
   const value = useMemo<Workspace>(() => ({
-    view: shown, connection, signedIn, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss: actions.dismiss, tell: actions.tell,
+    view: shown, connection, signedIn, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss: actions.dismiss, tell: actions.tell, learnNames,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -251,14 +267,14 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
     ownerOf: id => {
       const agent = view.agents.find(item => item.id === id);
       const place = agent ? elsewhere(view, agent) : null;
-      return plainText((agentName(agent?.name) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`));
+      return plainText((agentName(agent?.name) ?? pastName(view, learned, id, true) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`));
     },
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
       // Himself, at another computer of his.
       : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
       : agentName(view.agents.find(item => item.id === id)?.name)
-        ?? view.machines.find(item => item.id === id)?.name ?? id)
-  }), [view, shown, connection, signedIn, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, prepare, sendCovered, restart, actions, can]);
+        ?? view.machines.find(item => item.id === id)?.name ?? pastName(view, learned, id) ?? id)
+  }), [view, shown, connection, signedIn, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, learned, learnNames, place, send, prepare, sendCovered, restart, actions, can]);
   return <Context value={value}>{children}</Context>;
 }

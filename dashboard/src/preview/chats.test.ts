@@ -404,8 +404,9 @@ test("a chat of another computer is shown as the service shows it", () => {
   expect(agent(done(start, { kind: "role", agentId: "heron", role: "reviewer", primary: true, ...rules(start) }), "heron").primary).toBe(true);
   // One that is not listed is no waiting client after its access ended.
   const cleared = done(start, { kind: "revoke", agentId: "moss", ...rules(start) });
-  expect(agent(cleared, "moss")).toMatchObject({ kind: "remote", session: null });
-  expect(agent(cleared, "moss")).not.toHaveProperty("unlisted");
+  // It owns and directs no open task, so it is not on the list either.
+  expect(cleared.view.agents.map(item => item.id)).not.toContain("moss");
+  expect(cleared.unlisted).not.toContain("moss");
   expect(cleared.view.clients).toHaveLength(1);
 
   // Its words are forgotten while its computer is away. The reason stays.
@@ -415,8 +416,16 @@ test("a chat of another computer is shown as the service shows it", () => {
   setConnected(state, "mobile", true);
   derive(state);
   expect(agent(state, "heron").claims).toMatchObject({ client: "claude-code" });
+  // While a task keeps it on the list it still reads as one of another computer.
+  const busy = structuredClone(state);
+  busy.view.tasks.find(item => item.id === "load-stall")!.owner = "heron";
+  const kept = agent(done(busy, { kind: "revoke", agentId: "heron", ...rules(busy) }), "heron");
+  expect(kept).toMatchObject({ session: null, kind: "remote" });
+  // What stops a message now is that its session is over.
+  expect(kept.messaging).not.toMatchObject(own);
+  expect(kept).not.toHaveProperty("unlisted");
   const gone = done(state, { kind: "revoke", agentId: "heron", ...rules(state) });
-  expect(agent(gone, "heron").messaging).not.toMatchObject(own);
+  expect(gone.view.agents.map(item => item.id)).not.toContain("heron");
   expect(gone.view.clients.at(-1)).toMatchObject({ machine: "mobile", claims: { wake: "none" } });
 });
 

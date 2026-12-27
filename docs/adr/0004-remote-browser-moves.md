@@ -29,10 +29,10 @@ decision:
   ([decision 8](#8-a-remote-browser-shows-what-the-page-at-the-machine-shows)).
 
 **Status.** The owner made decisions 1 to 12 on 25 December 2026 and decisions 13
-to 21 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
+to 23 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
 rule for each action is there. So are the two views of decisions 8 and 14, the switch
 between them, the parts of decisions 17 and 18, the search of decision 20, decisions 15
-and 21, and the number of decision 19. The service's side of decision 16 is there too:
+and 21 to 23, and the number of decision 19. The service's side of decision 16 is there too:
 one proof covers the listed actions in the same browser for up to the set minutes. It is
 not joined to the stored minutes yet, and no page uses it. The page at the machine has
 controls for the switch and for the two numbers. Decision 10 is not built, and neither is
@@ -47,7 +47,7 @@ From a remote browser the operator sees what the page at the machine shows. He w
 messages, makes tasks and sends them to builders of tier A or B, stops things and turns
 limits down without a proof. He gives a proof to send a task to a builder of tier C or
 to change the instruction of one that such an agent has, to send a message that looks
-like a secret, to approve, to confirm a result, to resume or extend, and to let agents
+like a secret, to approve, to confirm a result, to resume or extend, to take an old chat off the list, and to let agents
 go on that a limit has stopped. Two kinds of handoff and taking away the trust in a
 paired machine cost one too. One proof covers most of these for a set time, which starts
 at five minutes. Raising a permission tier or a limit, starting a new working session,
@@ -374,6 +374,27 @@ orchestrator, under which it was possible only at the machine.
   [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
 - **Turned down.** Only at the machine. Free, as at the machine.
 
+### 22. A working session without an end costs one proof
+
+*Answered by the owner, 26 December 2026.* From a remote browser he can take the end of a
+working session away, and start one that has ended again without an end. That holds at
+tier C as well. This replaces a ruling of the orchestrator, under which it was possible
+only at the machine.
+
+- **As built.** Which chats may have such a working session is decided as at the machine:
+  chats of this computer, and of computers marked as the owner's own on both sides. At
+  tier C the page asks for the same extra confirmation.
+- **Still at the machine.** A new client is let in only there, with any length. A chat that
+  has no end is raised to tier C only there, like every other chat.
+
+### 23. An old chat is removed from the list with one proof
+
+*Answered by the owner, 26 December 2026.* This replaces a ruling of the orchestrator, under
+which it was possible only at the machine.
+
+- **As built.** The dialog names every task that closes, and the service checks the same
+  rules as for a removal at the machine.
+
 ## Rulings of the orchestrator, for the owner to confirm
 
 These are no decisions of the owner. He can change each of them.
@@ -389,7 +410,8 @@ These are no decisions of the owner. He can change each of them.
 - **A confirmed secret stays at the machine** when it would go to another computer or to a
   role that nobody holds, and when the browser did not get the name of a reader whole.
 - **What one proof covers**, see [below](#what-one-proof-covers), but for the entries that
-  decision 16 names.
+  decision 16 names. A working session without an end always needs a proof of its own, like
+  a later end. An earlier proof is enough to remove an old chat from the list.
 - **A kind of work that is not known counts as a deploy**, so no other proof covers it.
 - **"Something changed in the meantime".** A refused action normally says only that
   it needs a proof, that it is possible only at the machine, or that it was refused.
@@ -399,7 +421,7 @@ These are no decisions of the owner. He can change each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 26 December 2026. It has 72 kinds of action, of which 24 are free, 14
+`epic/ar11` on 26 December 2026. It has 74 kinds of action, of which 24 are free, 16
 need one proof and 34 are only at the machine. The code is the authority where it and
 this table differ, except in the cells marked "not built". Those say what the owner
 decided on 26 December 2026, and the code does not follow them yet. An action that no
@@ -410,7 +432,7 @@ most of the third column for up to the set minutes. The table after this one say
 | --- | --- | --- | --- |
 | Stopping and resuming | "Freeze all", pause an agent | Resume after a freeze or a pause, let stopped agents go on | |
 | Requests | Deny | Approve | Approve one with a hidden part |
-| Working sessions and access | Set an earlier end, also for one that has no end. Revoke access | Set a later end, for one that is running or has ended | Start a new one, change one that is not known, take the end away, confirm tier C without an end |
+| Working sessions and access | Set an earlier end, also for one that has no end. Revoke access | Set a later end, for one that is running or has ended. Take the end away, or start one again without an end. Remove an old chat from the list | Start one for a new client, change one that is not known, confirm tier C without an end in a change of tier |
 | Tasks | Create, cancel, interrupt, close, send to a builder of tier A or B, correct one that such an agent or nobody has | Send to a builder of tier C or while nobody is the primary builder. Correct one whose owner has tier C or is not known. Confirm a result, take back a hold, settle the outcome of stopped work | Confirm a result or take back a hold when a part is hidden |
 | Handoffs | To a builder that may do no more, from one that is not stopped | To a builder that may do more, or from one that is stopped | When the task or the new owner is not known |
 | Messages | To chats on this machine | One that looks like a secret | To a chat on another computer or whose place is not known. One that looks like a secret, when the name of a reader is hidden |
@@ -439,6 +461,8 @@ set minutes, is enough. The service goes by this list.
 | Send or correct a task of an agent of tier C | Yes |
 | Take away the trust in a paired machine | Yes |
 | Set a later end of a working session | No |
+| Take the end of a working session away, or start one again without an end | No |
+| Remove an old chat from the list | Yes |
 | Let stopped agents go on | No |
 | Send a message that looks like a secret | No |
 | Bring a remote browser back with a one-time key (not built) | No |

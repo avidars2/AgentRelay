@@ -53,7 +53,8 @@ const inside = (db: DatabaseSync, work: () => void) => { db.exec("BEGIN IMMEDIAT
 const [yes, no] = [true, false];
 const cells: Record<ProofMove, boolean | "work"> = {
   freeze_off: yes, pause_off: yes, approve: "work", verify: "work", later_end: no, handoff_stopped: yes, handoff_looser: yes,
-  correct_looser: yes, deliver_looser: yes, message_secret: no, resolve: yes, reconcile: yes, chain_resume: no, device_revoke: yes
+  correct_looser: yes, deliver_looser: yes, message_secret: no, resolve: yes, reconcile: yes, chain_resume: no, device_revoke: yes,
+  no_end: no, remove: yes
 };
 const byWork: Record<Work, boolean> = {
   research: yes, documentation: yes, edit: yes, build: yes, commit: yes, assign: yes, push: yes, merge: yes, security: yes,
@@ -67,7 +68,8 @@ const costly: Record<ProofMove, object> = {
   verify: { kind: "verify", taskId: "t" }, later_end: { kind: "session", agentId: "a", durationMs: 9 }, handoff_stopped: { kind: "handoff", taskId: "t", target: "new" },
   handoff_looser: { kind: "handoff", taskId: "t", target: "looser" }, correct_looser: { kind: "correct", taskId: "loose" }, deliver_looser: { kind: "deliver", taskId: "t" },
   message_secret: { kind: "message", to: toAgent("a"), taskId: "t", secretConfirmedFor: ["a"] }, resolve: { kind: "resolve", taskId: "t" }, reconcile: { kind: "reconcile", taskId: "t" },
-  chain_resume: { kind: "chain_resume" }, device_revoke: { kind: "device", action: "revoke" }
+  chain_resume: { kind: "chain_resume" }, device_revoke: { kind: "device", action: "revoke" },
+  no_end: { kind: "session", agentId: "a", durationMs: null, noEndConfirmed: true }, remove: { kind: "remove", agentId: "a", tasks: [] }
 };
 
 test("each move that costs a proof has its entry, for every kind of work", () => {

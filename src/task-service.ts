@@ -57,7 +57,11 @@ export type OperatorConsole = {
   session(id: string): Principal | null;
   // Whether this service lets that session take new work now.
   mayTakeWork(session: string): boolean;
+  // Every open task that the session owns or directs. This is what keeps a chat
+  // without a working session on the list, see overview().
+  openFor(session: string): OpenTask[];
 };
+export type OpenTask = Pick<Task, "version" | "activeRevision"> & { id: string; origin: string; owner: string | null };
 
 function requireRule(ok: unknown, code = "forbidden"): asserts ok {
   if (!ok) throw new Denied(code);
@@ -260,7 +264,11 @@ export class TaskService {
           policy: () => inside(() => this.auth.policy()),
           holder: role => inside(() => this.auth.holder(role)),
           session: id => inside(() => this.auth.stored(id)),
-          mayTakeWork: session => inside(() => this.mayTakeWork(session))
+          mayTakeWork: session => inside(() => this.mayTakeWork(session)),
+          openFor: session => inside(() => this.journal.openFor(session).map(([id, snapshot]) => {
+            const { version, activeRevision, origin, owner } = snapshot as Job;
+            return { id, version, activeRevision, origin, owner };
+          }))
         });
       });
     } finally {

@@ -55,22 +55,66 @@ for (const design of variations) test(`${design} asks twice for tier C without a
   expect(seen).toEqual({ problems: [], outside: [] });
 });
 
-for (const design of variations) test(`${design} shows no end on the page of a remote browser at 390 pixels, and the choice greyed out with the reason`, { tag: "@smoke" }, async ({ page }) => {
+for (const design of variations) test(`${design} takes the end of a working session away and gives it back on the page of a remote browser at 390 pixels`, { tag: "@smoke" }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const seen = watch(page);
   await open(page, design, "Machines", "Your own computers", "remote");
   const wren = page.locator("li").filter({ has: page.locator(".session-who strong", { hasText: "Wren" }) }).first();
+  const extend = page.getByRole("dialog", { name: "Extend the working session of Wren" }), opener = page.getByRole("button", { name: "Extend the working session of Wren" }).first();
   await expect(wren).toContainText("No end");
-  await page.getByRole("button", { name: "Extend the working session of Wren" }).first().click();
-  const extend = page.getByRole("dialog", { name: "Extend the working session of Wren" }), none = extend.getByRole("radio", { name: "No end" });
-  await expect(none).toBeDisabled();
-  const reason = extend.getByText("Only at the machine. A working session without an end is given and confirmed there. Here you can choose a length.");
-  await reason.scrollIntoViewIfNeeded();
-  await expect(reason).toBeInViewport({ ratio: 1 });
-  await sound(page);
-  if (folder) await page.screenshot({ path: `${folder}/${design}-remote.png`, animations: "disabled" });
+  await opener.click();
+  await expect(extend).not.toContainText("This needs your passkey.");
   await extend.getByRole("button", { name: "Set to 8 hours" }).click();
   await expect(extend).toHaveCount(0);
   await expect(wren).not.toContainText("No end");
+  await opener.click();
+  await extend.getByRole("radio", { name: "No end" }).check();
+  const proof = extend.getByText("This needs your passkey. The working session would go on until you end it.");
+  await proof.scrollIntoViewIfNeeded();
+  await expect(proof).toBeInViewport({ ratio: 1 });
+  await sound(page);
+  if (folder) await page.screenshot({ path: `${folder}/${design}-remote.png`, animations: "disabled" });
+  await extend.getByRole("button", { name: "Set to no end" }).click();
+  await expect(extend).toHaveCount(0);
+  await expect(wren).toContainText("No end");
+  expect(seen).toEqual({ problems: [], outside: [] });
+});
+
+for (const design of variations) test(`${design} removes an old chat from the list on the page of a remote browser at 390 pixels, and names every task that closes`, { tag: "@smoke" }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const seen = watch(page);
+  await open(page, design, "Machines", "Overnight", "remote");
+  const dialog = page.getByRole("dialog");
+  const revoke = async (name: string) => {
+    await page.getByRole("button", { name: `Revoke the working session of ${name}` }).first().click();
+    await dialog.getByRole("button", { name: "Revoke working session" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await page.getByRole("button", { name: "Studio Mac" }).first().click();
+  await revoke("Sable");
+  await page.getByRole("button", { name: "Design PC" }).first().click();
+  // It directs the task of Sable.
+  await revoke("Rowan");
+  await page.getByRole("button", { name: "Studio Mac" }).first().click();
+  await page.getByRole("button", { name: "Remove Sable from the list" }).first().click();
+  const closing = dialog.getByRole("list", { name: "Tasks that close" }).getByRole("listitem");
+  await expect(closing).toHaveCount(1);
+  await expect(closing).toContainText("“Write the canyon launch page”, which it owns and Rowan");
+  await expect(dialog).toContainText("1 open task closes as replaced:");
+  await closing.scrollIntoViewIfNeeded();
+  await expect(closing).toBeInViewport({ ratio: 1 });
+  const box = await closing.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  await sound(page);
+  if (folder) await page.screenshot({ path: `${folder}/${design}-remove.png`, animations: "disabled" });
+  const proof = dialog.getByText("This needs your passkey. Its open tasks close, and that cannot be undone.");
+  await proof.scrollIntoViewIfNeeded();
+  await expect(proof).toBeInViewport({ ratio: 1 });
+  await sound(page);
+  await dialog.getByRole("button", { name: "Remove from the list" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Sable from the list" })).toHaveCount(0);
+  // Its client is still connected, so it is listed again as a new one.
+  await expect(page.locator(".session-who strong").getByText("Sable", { exact: true })).toHaveCount(0);
   expect(seen).toEqual({ problems: [], outside: [] });
 });

@@ -158,6 +158,12 @@ const waitingSince = (view: WorkspaceView) => view.messages
 export function reportReach(state: State) {
   const { view } = state;
   reportOwn(state);
+  for (const agent of view.agents) {
+    const ending = view.messages.reduce((sum, { sender, to, deliveries }) => sum + deliveries.filter(item => item.state === "queued" &&
+      (sender === agent.id || (to.kind !== "role" && item.agent === agent.id))).length, 0);
+    if (ending) agent.textsEnding = ending;
+    else delete agent.textsEnding;
+  }
   if (view.textWait) view.textWait.waitingSince = waitingSince(view);
   // Chats of another computer: nothing here wakes them, and only their own
   // operator writes to them.

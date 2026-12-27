@@ -10,6 +10,7 @@ import type { CoveringSource } from "../shared/cover";
 import type { Prepared, Prover, ProvingSource, Touched } from "../shared/proof";
 import { changedMeanwhile, remoteProofNeeded } from "../shared/remote-role";
 import { plainSent, stricterSent } from "../shared/remote-view";
+import { leaveList } from "./messages";
 import { comeBack, presentOtherKey, setConnected } from "./people";
 import { remoteDouble } from "./remote";
 import type { PreviewSource, RemoteShow, State } from "./types";
@@ -68,6 +69,7 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
   function happen(change: (draft: State) => void) {
     const next = structuredClone(state);
     change(next);
+    leaveList(next);
     if (next.view.version !== state.view.version) commit(next);
   }
   function connection(next: Connection) {

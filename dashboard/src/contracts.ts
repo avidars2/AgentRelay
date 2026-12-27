@@ -215,6 +215,9 @@ export type Agent = {
   textsWaiting?: number;
   // Those of them that the operator wrote on another computer of his. Only when there are any.
   textsFromOwn?: number;
+  // How many waiting texts fail when the access of this agent is revoked: those for it
+  // alone and those that it wrote. Only when there are any.
+  textsEnding?: number;
   // How many texts of other agents this session did not take in time.
   // They failed. Counted since the session began.
   textsLapsed?: number;
@@ -422,6 +425,7 @@ export type RolePrompt = {
   every: number | null;
 };
 
+export type PastName = { id: string; name: string; machine?: string };
 export type WorkspaceView = {
   id: string;
   name: string;
@@ -445,6 +449,10 @@ export type WorkspaceView = {
   tasks: TaskView[];
   approvals: Approval[];
   messages: Message[];
+  // Names of agents that are not in agents any more, only of those that the tasks and
+  // messages here name. A label and nothing else. Sent on once it was sent, like chains.
+  // machine only when it was another one than that of the workspace.
+  past?: PastName[];
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
@@ -577,6 +585,13 @@ export type IntentBody =
   | ({ kind: "session"; agentId: string; confirmed: boolean;
       durationMs: SessionLength; noEndConfirmed?: true } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
+  // Takes an old chat off the list by ending what holds it there. tasks: every open task
+  // that it owns or directs, as the operator saw it. They close as superseded. failing:
+  // how many waiting texts this will fail, as the page said it (textsEnding). Refused as
+  // stale when a task is missing or changed, or when more texts would fail by now.
+  // Refused as well while its session runs, while it is connected, while it holds a
+  // primary place, and while the outcome of a task is open. Nothing is deleted.
+  | ({ kind: "remove"; agentId: string; tasks: TaskTarget[]; failing: number } & PolicyTarget)
   // Waking of one agent, and of the whole workspace.
   | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
   | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
@@ -680,7 +695,9 @@ export type HistoryQuery = {
 // A filtered page can hold few entries or none and still have a next cursor,
 // because one page reads a bounded part of the history. Only a null next means
 // that nothing older is left.
-export type HistoryPage = { entries: HistoryEntry[]; next: string | null };
+// names: what the agents in these entries are called, because older ones are named nowhere
+// in the view. Never with a machine, and not there when none of them has a name.
+export type HistoryPage = { entries: HistoryEntry[]; next: string | null; names?: PastName[] };
 
 export type Connection =
   // signingIn while a link from the terminal is being exchanged.

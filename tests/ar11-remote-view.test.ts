@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { noEndCapability } from "../src/dashboard/sessions/no-end.js";
 import { sessionPresets, type Agent, type HistoryPage, type IntentBody, type Machine, type Outcome, type TaskView, type WorkspaceView } from "../dashboard/src/contracts.js";
 import type { StateProvider } from "../dashboard/src/live/contracts/service.js";
 import type { Delta } from "../dashboard/src/live/contracts/wire.js";
-import { changedMeanwhile, factsOfView, isRefusal, machineOnly, moveOf, remoteRefusalOf, remoteNeeds, remoteProofNeeded, type Facts, type Move } from "../dashboard/src/shared/remote-role.js";
+import { changedMeanwhile, factsOfView, isRefusal, moveOf, remoteRefusalOf, remoteNeeds, remoteProofNeeded, type Facts, type Move } from "../dashboard/src/shared/remote-role.js";
 import { movesOf, plainSent, sentEntry, sentOutcome, sentView, stricterSent, type AnyRule, type Sent } from "../dashboard/src/shared/remote-view.js";
 import { endBeforeSecret, maskMark } from "../dashboard/src/shared/secret.js";
 import { createAccess } from "../src/dashboard/host/access.js";
@@ -71,12 +72,12 @@ function filled(rule: AnyRule): unknown {
 }
 
 test("what leaves is listed: these texts masked, these ids as they are, and these fields not at all", () => {
-  assert.deepEqual(at("leave out"), ["agents[].reach.yours", "agents[].tierFromAfar", "agents[].wakeProgram", "capabilities", "noEnd", "remote", "runsFrom", "waking.codex"]);
+  assert.deepEqual(at("leave out"), ["agents[].reach.yours", "agents[].tierFromAfar", "agents[].wakeProgram", "capabilities", "remote", "runsFrom", "waking.codex"]);
   assert.deepEqual(at("last name"), ["agents[].claims.folder", "clients[].claims.folder"]);
   assert.deepEqual(at("masked"), [
     "agents[].claims.name", "agents[].claims.version", "agents[].messaging.reason", "agents[].model", "agents[].name", "agents[].provider", "agents[].reach.reason", "agents[].usage.unit",
     "approvals[].action", "approvals[].impact", "approvals[].scope[]", "approvals[].target", "clients[].claims.name", "clients[].claims.version",
-    "machines[].name", "machines[].own.differing.chats[].name", "machines[].route", "messages[].deliveries[].reason", "messages[].text", "name",
+    "machines[].name", "machines[].own.differing.chats[].name", "machines[].route", "messages[].deliveries[].reason", "messages[].text", "name", "noEnd.reason", "past[].name",
     "rolePrompts.prompts[].prompt", "rolePrompts.prompts[].reminder",
     "tasks[].alternative", "tasks[].evidence", "tasks[].instruction", "tasks[].milestone", "tasks[].report", "tasks[].repository", "tasks[].resources[]", "tasks[].title"
   ].sort());
@@ -88,7 +89,7 @@ test("what leaves is listed: these texts masked, these ids as they are, and thes
     "clients[].fingerprint", "clients[].id", "clients[].machine", "id",
     "machines[].fingerprint", "machines[].id", "machines[].identityWarning.fingerprint", "machines[].own.differing.version", "machines[].presentedFingerprint",
     ...["deliveries[].agent", "id", "replyTo", "sender", "taskId", "to.id", "to.ids[]", "writtenOn"].map(name => `messages[].${name}`),
-    "own.routes[].machine", ...["id", "origin", "owner", "requires[]"].map(name => `tasks[].${name}`)
+    "own.routes[].machine", "past[].id", "past[].machine", ...["id", "origin", "owner", "requires[]"].map(name => `tasks[].${name}`)
   ].sort());
   const words = (rule: AnyRule, word: string) => placesOf(rule).filter(([, of]) => of === word).map(([place]) => place).sort();
   assert.deepEqual([words({ fields: sentEntry }, "masked"), words({ fields: sentEntry }, "as it is"), words({ fields: sentEntry }, "leave out")],
@@ -131,13 +132,35 @@ test("every listed text is masked, and a field that nobody listed stays here", (
   }
 });
 
-test("both views say of a working session without an end that it is only at the machine, whatever the service says", () => {
-  const view = stateDouble(() => 1).provider.snapshot(), only = { available: false, reason: machineOnly("no_end") };
+test("a phone is told whether this service has working sessions without an end, and why not in the words of the service", () => {
+  const view = stateDouble(() => 1).provider.snapshot();
+  // All that the service can answer. The reason is one fixed sentence.
+  const [can, cannot] = [noEndCapability(true), noEndCapability(false)];
+  assert.deepEqual([can, cannot], [{ available: true }, { available: false,
+    reason: "The store of this workspace could not be changed for working sessions without an end, so none can be started. Everything else works. AgentRelay tries again at its next start." }]);
   for (const sent of [plainSent, stricterSent]) {
-    for (const noEnd of [{ available: true }, { available: false, reason: `No ${secret}` }] as const) assert.deepEqual(sent.view({ ...view, noEnd }).noEnd, only);
+    for (const noEnd of [can, cannot]) assert.deepEqual(sent.view({ ...view, noEnd }).noEnd, noEnd);
+    // No path, no name of a computer and no account.
+    assert.doesNotMatch(JSON.stringify(sent.view({ ...view, noEnd: cannot }).noEnd), /[\\/@]|Users|home/);
     // A service that knows of none says nothing here either.
     const { noEnd: _, ...older } = view;
     assert.ok(!("noEnd" in sent.view(older)));
+  }
+  // Should it ever hold more, the stricter view masks it like every reason.
+  assert.deepEqual(stricterSent.view({ ...view, noEnd: { available: false, reason: `No ${secret}`, folder: home } as never }).noEnd, { available: false, reason: `No ${maskMark}` });
+});
+
+test("the names of agents that are gone leave like every other name, in the view and in a page of the history", () => {
+  const names = [{ id: "gone-1", name: `Reed ${secret}`, machine: "machine-1" }, { id: "gone-2", name: "Moss" }];
+  const view = { ...stateDouble(() => 1).provider.snapshot(), past: names }, page: HistoryPage = { entries: [], next: null, names };
+  const shown = [{ ...names[0]!, name: `Reed ${maskMark}` }, names[1]!];
+  assert.deepEqual([plainSent.view(view).past, plainSent.page(page).names], [names, names]);
+  assert.deepEqual([stricterSent.view(view).past, stricterSent.page(page).names], [shown, shown]);
+  for (const sent of [plainSent, stricterSent]) {
+    const odd = sent.page({ ...page, names: [{ ...names[1]!, more: home }] } as never);
+    assert.deepEqual(odd, { entries: [], next: null, names: [names[1]] });
+    // Without names there is no list, not an empty one.
+    assert.deepEqual(sent.page({ entries: [], next: "cursor" }), { entries: [], next: "cursor" });
   }
 });
 
@@ -146,14 +169,14 @@ test("a remote browser is told what each move needs, and a kind that is only at 
   const local = Object.fromEntries(kinds.map(kind => [kind, { available: true }]));
   const seen = forRemote({ ...provider.snapshot(), capabilities: local });
   assert.deepEqual(seen.remote, remoteNeeds);
-  assert.deepEqual([kinds.length, Object.values(movesOf).flat().sort()], [38, Object.keys(remoteNeeds).sort()]);
+  assert.deepEqual([kinds.length, Object.values(movesOf).flat().sort()], [39, Object.keys(remoteNeeds).sort()]);
   for (const kind of kinds) {
     const moves: readonly Move[] = movesOf[kind], can = seen.capabilities[kind]!;
     assert.equal(can.available, moves.some(move => (remoteNeeds as Record<Move, string>)[move] !== "machine"), kind);
     if (!can.available) assert.match(can.reason, /^Only at the machine\./);
   }
   assert.deepEqual(kinds.filter(kind => seen.capabilities[kind]!.available).sort(), ["cancel", "chain", "chain_resume", "correct", "create", "decide", "deliver", "device", "freeze", "handoff", "interrupt",
-    "message", "own_restarts", "pause", "reconcile", "remote_minutes", "remote_places", "resolve", "retire", "revoke", "route", "session", "tier", "unattended", "verify", "wake", "wake_all", "wake_total", "write_limit"]);
+    "message", "own_restarts", "pause", "reconcile", "remote_minutes", "remote_places", "remove", "resolve", "retire", "revoke", "route", "session", "tier", "unattended", "verify", "wake", "wake_all", "wake_total", "write_limit"]);
   // What the service cannot do itself stays so, with its own reason, and what is missing stays missing.
   const some = forRemote({ ...provider.snapshot(), capabilities: { freeze: { available: false, reason: `No ${secret}` }, grant: { available: false, reason: "Not here" } } });
   assert.deepEqual(some.capabilities, { freeze: { available: false, reason: `No ${maskMark}` }, grant: { available: false, reason: "Only at the machine. A new working session gives a chat access. Start it there." } });
@@ -163,14 +186,14 @@ test("a remote browser is told what each move needs, and a kind that is only at 
   const nothing: Facts = { ...known, agentOf: () => null, taskOf: () => null, primaryOf: () => null, readersShown: () => false, stoppedOf: () => null, limitOf: () => null, elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
   const found = new Set<Move>();
   for (const kind of kinds) for (const facts of [known, nothing, { ...known, readersShown: () => false }, { ...known, endOf: () => 0, stoppedOf: () => true }, { ...known, agentOf: (agent: string) => ({ role: "builder" as const, tier: agent === "new" ? "C" as const : "A" as const }) }]) {
-    for (const enabled of [true, false]) for (const tier of ["A", "C"]) for (const action of ["revoke", "trust", "forget", "accept_change", "own", "disown"]) for (const extra of [{}, { secretConfirmedFor: [] }]) {
+    for (const enabled of [true, false]) for (const tier of ["A", "C"]) for (const action of ["revoke", "trust", "forget", "accept_change", "own", "disown"]) for (const extra of [{}, { secretConfirmedFor: [] }, { durationMs: null }, { noEndConfirmed: true }]) {
       const move = moveOf({ kind, enabled, paused: enabled, approved: enabled, primary: enabled, tier, action, target: "new", agentId: "x", taskId: "t", durationMs: 1,
         perHour: enabled ? 9 : 1, limit: enabled ? 9 : 1, minutes: enabled ? 9 : 1, hours: enabled ? 1 : null, from: "builder", to: { kind: "agent", id: "x" }, ...extra } as unknown as IntentBody, facts);
       assert.ok((movesOf[kind] as readonly Move[]).includes(move), `${kind} ${move}`);
       found.add(move);
     }
   }
-  assert.equal(found.size, 71);
+  assert.equal(found.size, 74);
 });
 
 test("every text that the rule reads of a task is one that is masked, and the other way round", slow, async t => {

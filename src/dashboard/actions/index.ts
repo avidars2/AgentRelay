@@ -13,6 +13,7 @@ import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
+import { noRemoval, remove } from "./remove.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
 import { noRemoteView, remoteMinutes, remotePlaces, remoteView, remoteViewNotFollowed, type MinuteControls, type PlaceControls, type RemoteViewControls } from "./remote-view.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
@@ -32,7 +33,7 @@ export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
   // the queued deliveries that were addressed to that role. from is null when
   // nobody held the role, for example after its primary was made supporting.
   primaryChanged?(role: Role, from: string | null, to: string): void;
-} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "letWaitingPass" | "tooOldAfter" | "followTextWait" | "letWork" | "remotePlaces" | "setRemotePlaces">>;
+} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "letWaitingPass" | "tooOldAfter" | "followTextWait" | "letWork" | "waitingTexts" | "remotePlaces" | "setRemotePlaces">>;
 
 export type ActionOptions = {
   // The one shared handle. The task service must use the same one.
@@ -57,6 +58,8 @@ export type ActionOptions = {
   // orchestrator. It gets tasks, and can be the primary builder, only while own says
   // so. Without it no agent is one.
   isRemoteChat?(agentId: string): boolean;
+  // Whether the chat of this agent is connected now. Without it no chat can be removed.
+  isConnected?(agentId: string): boolean;
   // How long a message or device action may take to answer.
   timeoutMs?: number;
 };
@@ -112,7 +115,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   // For the view. Null when it cannot be read.
   lastTiers(agentIds: readonly string[]): ReturnType<Ledger["lastTiers"]> | null;
 } {
-  const { db, tasks, messages, devices, sessions, waking, own, prompts, remoteView: shown, remoteMinutes: proofTime, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, remoteView: shown, remoteMinutes: proofTime, isRemoteChat = () => false, isConnected, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -152,7 +155,8 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     return {
       freeze: yes, decide: yes, create: yes, deliver: yes, correct: yes, cancel: yes, interrupt: yes,
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
-      tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
+      tier: yes, route: yes, revoke: yes, remove: isConnected && messages?.waitingTexts ? yes : { available: false, reason: noRemoval },
+      grant: session, pause: session, session,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
       own_restarts: own ? yes : { available: false, reason: noOwn },
@@ -207,6 +211,8 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
       case "route": return route(step, intent, limitOf);
       // In the same transaction, so a revoke never happened without being remembered.
       case "revoke": own?.refuse(intent.agentId); return revoke(step, intent);
+      case "remove": return remove(step, intent, { isConnected: isConnected!, refuseReturn: agent => own?.refuse(agent),
+        failing: messages!.waitingTexts!().ending.get(intent.agentId) ?? 0 });
       // capabilities() refused these three already when nothing is injected.
       case "grant": {
         need(!intent.wake || waking, "unavailable", noWaking);
@@ -308,7 +314,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
     // Stopped again, or started again by this action. A resume of everything and work
     // without the operator start all chains.
     if (intent.kind === "freeze" || (intent.kind === "unattended" && intent.hours !== null)) forgive();
-    if (intent.kind === "revoke" || (intent.kind === "pause" && intent.paused)) forgive(intent.agentId);
+    if (intent.kind === "revoke" || intent.kind === "remove" || (intent.kind === "pause" && intent.paused)) forgive(intent.agentId);
     if (again) {
       // Without a receipt a repeat does all of this once more, so nothing is owed.
       const effect = effectOf(intent, undefined), note = !effect || tell(effect.run) ? "" : notFollowed;

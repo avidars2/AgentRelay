@@ -9,7 +9,7 @@ import { test, type TestContext } from "node:test";
 import type { HistoryPage, IntentBody, Outcome, TaskView, WorkspaceView } from "../dashboard/src/contracts.js";
 import { limits } from "../dashboard/src/live/contracts/wire.js";
 import { isCut, remoteViewSummary } from "../dashboard/src/shared/remote-parts.js";
-import { factsOfView, machineOnly, moveOf, remoteNeeds, remoteRefusalOf, type Move } from "../dashboard/src/shared/remote-role.js";
+import { factsOfView, moveOf, remoteNeeds, remoteRefusalOf, type Move } from "../dashboard/src/shared/remote-role.js";
 import { plainSent, sentPlainView, sentView, stricterSent, type AnyRule } from "../dashboard/src/shared/remote-view.js";
 import { maskMark, secretAtTheMachine } from "../dashboard/src/shared/secret.js";
 import { noRemoteView, remoteViewNotFollowed } from "../src/dashboard/actions/remote-view.js";
@@ -341,7 +341,7 @@ test("the plain view is what the page at the machine shows, and the lists of the
   const places = (rule: AnyRule, at = ""): [string, string][] => typeof rule === "string" ? [[at, rule]]
     : "each" in rule ? places(rule.each, `${at}[]`) : Object.entries(rule.fields).flatMap(([name, of]) => places(of, at ? `${at}.${name}` : name));
   const [plain, stricter] = [new Map(places({ fields: sentPlainView })), new Map(places({ fields: sentView }))];
-  assert.deepEqual([...plain].filter(([, rule]) => rule === "leave out").map(([place]) => place).sort(), ["agents[].reach.yours", "agents[].tierFromAfar", "capabilities", "noEnd", "remote"]);
+  assert.deepEqual([...plain].filter(([, rule]) => rule === "leave out").map(([place]) => place).sort(), ["agents[].reach.yours", "agents[].tierFromAfar", "capabilities", "remote"]);
   const differ = [...new Set([...plain.keys(), ...stricter.keys()])].filter(place => plain.get(place) !== stricter.get(place));
   assert.deepEqual([...new Set(differ.map(place => /^(?:agents\[\]\.wakeProgram|waking\.codex|runsFrom)/.exec(place)?.[0] ?? place))].sort(),
     ["agents[].claims.folder", "agents[].wakeProgram", "clients[].claims.folder", "runsFrom", "waking.codex"]);
@@ -372,12 +372,11 @@ test("the assembled service in both positions: a claim, a role prompt, an answer
     // By deltas and as a new page gets it.
     assert.equal(phone.gaps, 0);
     for (const seen of [phone.view, follow(far.door, far.session).view]) {
-      const machine = f.view(), { capabilities, remote, noEnd, ...rest } = seen;
+      const machine = f.view(), { capabilities, remote, ...rest } = seen;
       assert.deepEqual(seen, json(form.view(machine)));
       assert.ok(capabilities && remote);
-      assert.deepEqual(noEnd, { available: false, reason: machineOnly("no_end") });
       if (!stricter) {
-        const { capabilities: _, noEnd: __, ...whole } = json(machine);
+        const { capabilities: _, ...whole } = json(machine);
         for (const agent of whole.agents) if (agent.reach) delete (agent.reach as { yours?: unknown }).yours;
         for (const agent of whole.agents) delete agent.tierFromAfar;
         assert.deepEqual(rest, whole);

@@ -91,7 +91,7 @@ export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSess
 // free: nobody gave a proof, because the rule for a remote browser took the new end for an
 // earlier one. It read the clock before this.
 export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingSessions, free = false): Committed {
-  checkOrigin(intent);
+  checkOrigin(intent, true);
   checkPolicy(tx, intent.policyVersion);
   const held = tx.session(intent.agentId);
   need(held, "unknown_target", "That agent has no working session in this workspace.");

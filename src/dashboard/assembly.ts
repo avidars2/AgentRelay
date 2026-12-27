@@ -275,6 +275,7 @@ export async function assemble(options: AssemblyOptions, seams: { remote?: JoinS
         }
         return kinds.of(agent) === "remote";
       },
+      isConnected: agent => sessions.facts([agent]).get(agent)!.connected,
       viewVersion: () => state.snapshot().version, ...joined && { remoteView: joined.shown, remoteMinutes: joined.minutes },
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }

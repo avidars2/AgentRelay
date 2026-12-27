@@ -32,11 +32,13 @@ export function checkPlace(place: Place) {
     "A working session without an end is only for chats on this computer and on computers marked as your own. Choose a length.");
 }
 
-// Whatever the rule at the door says. A remote browser neither gives a working session without
-// an end nor confirms tier C for one. It can still give one that has none an end, or revoke it.
-export function checkOrigin(intent: { operationId: string; durationMs?: number | null; noEndConfirmed?: true }) {
-  need(!intent.operationId.startsWith("relay:") || (intent.durationMs !== null && intent.noEndConfirmed === undefined), "forbidden",
-    "A working session without an end is given and confirmed only at the machine.");
+// Whatever the rule at the door says. From a remote browser a new client gets no working session
+// without an end, and a change of tier confirms none. known: the chat is an agent here already, and
+// for it the door asks for a proof.
+export function checkOrigin(intent: { operationId: string; durationMs?: number | null; noEndConfirmed?: true }, known = false) {
+  const none = intent.durationMs === null;
+  need(!intent.operationId.startsWith("relay:") || (known && none) || (!none && intent.noEndConfirmed === undefined), "forbidden",
+    "This gives or confirms a working session without an end, and that works only at the machine.");
 }
 
 // Each time that tier C and no end come together, whichever of the two came first. The

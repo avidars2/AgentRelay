@@ -3732,21 +3732,67 @@ end as a number. In JavaScript `null` compares as 0, so a working session withou
 
 - **What the rule reads.** The service and the page now ask the helpers of `session-end.ts`. A chat without an end runs, holds its role
   and gets the messages for it. Any length is an earlier end for it, so to choose one from a remote browser is free, as every earlier end is.
-- **Only at the machine.** A remote browser cannot start a working session without an end, take the end of one away, or confirm tier C for one.
-  The rule at the door refuses it, no proof is given for it, and the action layer refuses it again. This is a ruling of the orchestrator.
-- **A new move.** `no_end` is the 72nd move of the rule. A session change that takes the end away has it, and so has one that carries
-  `noEndConfirmed`, also with a length. A change of tier that carries that word counts as a raise, also when the tier goes down.
-- **What the phone shows.** "No end" stands in place of a time. In "Extend" the choice is greyed out, with the reason below it. To end the working
-  session, to pause it and to give it a length work as before, and a later end still costs a proof.
-- **The view.** What the service says about offering "No end" never leaves. Both views get "only at the machine" in its place.
+- **With a proof.** The owner decided that a remote browser can take the end of a working session away and start one again without an end, also at
+  tier C. The move is `no_end`. It always needs a proof of its own, like a later end. The service decides as before which chats may have none.
+- **Only at the machine.** A new client gets no working session from a remote browser, with any length. A change of tier that carries
+  `noEndConfirmed` counts as a raise, also when the tier goes down. That word beside a length is the move `no_end_mixed`, which no page
+  sends. The door refuses these, and the action layer refuses them again.
 - **Copies.** A copy from the operator's other computer arrives with no end and with what its home says. Its home alone gives it a length.
   The 7 days without a word from home are unchanged.
 - **The practice.** The made-up agents of the starter in `try/` have eight hours, and nothing there reads an end.
 
-Five existing expectations changed, each asked before: the number of moves twice, the list of what does not leave in each of the two views,
-and the comparison of the full view with the one at the machine. The scan for comparisons without the helpers knows eight more lines by file
-and exact text. All of them are about a sign-in, a proof request or a one-time link.
+The scan for comparisons without the helpers knows eight more lines by file and exact text. All of them are about a sign-in, a proof
+request or a one-time link.
+
+## 2026-12-26 · Remove an old chat from the list
+
+Scope: an action for the operator that takes a chat off the list of agents, and a page that says what keeps a chat there. The owner
+asked for it, because his old chats stay with "Working session expired".
+
+- **What keeps a chat on the list.** The rule is the old one: a running working session, a connection, the place of a primary, or an open
+  task that the chat owns or directs. The page counted only tasks that a chat owns. Machines and Agents now name every reason.
+- **What the action does.** In one transaction it closes every open task of the chat as replaced, ends the leftover working session and
+  so lets the rule drop the chat. There is no new table and no migration. The history, the messages and the closed tasks stay, and what
+  the chat left behind keeps its name, marked "no longer listed". A page of History brings the names of its agents, so
+  an entry keeps its name also after the view has no task or message of the chat any more.
+- **What refuses.** A running or paused working session, also one without an end, the place of a primary, a connected chat, a task that runs or has an unknown
+  outcome, a task shared with a chat whose working session runs, more than 50 open tasks, and anything that changed since the dialog
+  opened. The service checks each of them again. The page shows the reason as text beside the grey button.
+- **A chat that connects again** is a new client. It gets no role, task or approval back.
+- **A chat of another computer** is removed from this list only. The other computer is not told of the removal. It learns that
+  the chat has no work here any more. A chat of a
+  computer marked as his own comes back here with a new working session there. With the same one it stays out while the pairing
+  lasts, as after "Revoke".
+- **The preview** follows the listing rule of the service from now on. Eight expectations that an agent without work stays listed were
+  changed for that, with the agreement of the orchestrator.
+
+Not built: a block on the return of a chat, and removal from another computer or by an agent.
+
+Known limits: an old builder whose orchestrator still works cannot be removed before its shared task is closed, handed over or the
+builder is replaced. A task that starts to require a closing one after the dialog opened is not named, and the service does not check it.
+
+Not run: a try with real chats or with two real computers. No person looked at the page in a browser.
+
+The security review found nothing that had to be fixed and one point that should be: a removed chat of an own computer came back by
+itself when a second session of it, which was over and not listed, was extended at home. It stays out now, and "Revoke" follows the
+same rule. The dialog also names the other chat of each task, and the page names a replacement of the agent as a way out.
+
+Next permitted step: a short check of the fixes, then the word of the owner about the merge.
+
+## 2026-12-26 · AR11: main with the removal of an old chat is merged in
+
+Scope: `main` at `a84902c` is merged into the join of AR11, as a second merge commit, so one review covers both.
+
+- **With a proof.** The owner decided that a remote browser can remove an old chat from the list. The move is `remove`. A proof for something
+  else, given within the set minutes, is enough. The action checks every rule itself, as for a removal at the machine, and the dialog on the
+  phone names every task that closes.
+- **Names of chats that are gone.** The view and a page of History send them like the name of any other agent: as they are in the full
+  view, masked in the stricter one. Their ids and the id of their computer are sent as they are.
+- **A page of History** has a list of its fields now, like the view. A new field in the contract stops the build until somebody decides about it.
+
+After both joins the rule has 74 moves: 24 are free, 16 cost a proof and 34 are only at the machine. Before them it had 71, 24, 14 and 33. The
+orchestrator agreed to each existing expectation that changed.
 
 Not run: a phone, Safari, a real passkey, the real credential store, Windows, the starter, and real chats without an end.
 
-Next permitted step: the security review of this join, then the merge into `epic/ar11`.
+Next permitted step: the security review of both joins, then the merge into `epic/ar11`.

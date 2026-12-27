@@ -95,10 +95,17 @@ test("an action that names how many messages wait is compared by its own number,
   expect(isOvertaken(body(), view(3), view(2))).toBe(false);
 });
 
-test("a working session without an end is no end that has passed: a length is free, and to give none is at the machine", () => {
+test("a length for a working session without an end is free, and to give none costs a proof of its own", () => {
   const view = viewOf("Your own computers"), wren = view.agents.find(agent => agent.id === "wren")!, { now } = view;
   expect(wren.session!.expires).toBeNull();
-  const session = { kind: "session", agentId: "wren", durationMs: 604_800_000, confirmed: false, policyVersion } as const;
+  view.remoteMinutes = { minutes: 5, most: 120 };
+  const session = { kind: "session", agentId: "wren", durationMs: 604_800_000, confirmed: false, policyVersion } as const, none = { ...session, durationMs: null };
   expect(mayFromAfar(yes, session, view, now)).toEqual({ available: true });
-  for (const body of [{ ...session, durationMs: null }, { ...session, noEndConfirmed: true as const }]) expect(mayFromAfar(yes, body, view, now)).toMatchObject({ available: false, reason: expect.stringMatching(/^Only at the machine\. A working session without an end/) });
+  // Without an end, running, and over.
+  for (const expires of [null, now + 1, now - 1]) {
+    wren.session!.expires = expires;
+    expect(mayFromAfar(yes, none, view, now)).toEqual({ available: true, proof: "no_end", covered: false, alone: expect.any(String) });
+  }
+  expect(mayFromAfar(yes, { ...session, noEndConfirmed: true }, view, now)).toMatchObject({ available: false, reason: expect.stringMatching(/^Only at the machine\./) });
+  expect(mayFromAfar(yes, { kind: "remove", agentId: "wren", tasks: [], failing: 0, policyVersion }, view, now)).toMatchObject({ available: true, proof: "remove", covered: true });
 });

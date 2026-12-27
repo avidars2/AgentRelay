@@ -306,6 +306,25 @@ test("changes that arrive together cost one more request, not one each", async (
   expect(texts(await list())).toEqual(["Third."]);
 });
 
+test("a chat that the view does not name any more keeps its name in every part of an entry", async () => {
+  const user = userEvent.setup();
+  const { source, calls } = slow();
+  render(<Host source={source}><HistoryView /><ActivityFeed /></Host>);
+  await waitFor(() => expect(calls).toHaveLength(2));
+  const sent: Partial<HistoryEntry> = { actor: "gone-1", category: "message", action: "message", deliveries: [{ agent: "gone-2", state: "delivered", reason: null }] };
+  const names = [{ id: "gone-1", name: "Reed" }, { id: "gone-2", name: "Operator" }];
+  await act(async () => calls[0]!.answer({ entries: [entry("h-3", "Hello.", sent)], next: "h-3", names }));
+  await act(async () => calls[1]!.answer({ entries: [entry("h-3", "Hello.", sent)], next: null, names }));
+  const [first] = rows(await list());
+  expect(within(first!).getByText("Reed (no longer listed)")).toBeVisible();
+  expect(within(first!).getByRole("list", { name: "Delivery to each recipient" })).toHaveTextContent("Agent “Operator” (no longer listed)");
+  expect(screen.getByRole("list", { name: "Recent activity, newest first" })).toHaveTextContent("Reed (no longer listed) Hello.");
+  // An older page brings its own names, and the ones before stay.
+  await user.click(screen.getByRole("button", { name: "Load older activity" }));
+  await act(async () => calls[2]!.answer({ entries: [entry("h-2", "Earlier.", { actor: "gone-3" }), entry("h-1", "First.", { actor: "iris" })], next: null, names: [{ id: "gone-3", name: "Wren" }, { id: "iris", name: "Old name" }] }));
+  expect(rows(await list()).map(row => row.querySelector("strong")!.textContent)).toEqual(["Reed (no longer listed)", "Wren (no longer listed)", "Iris"]);
+});
+
 test("an older page is never dropped because the workspace changed", async () => {
   const user = userEvent.setup();
   const { source, calls } = slow();

@@ -26,6 +26,7 @@ const kept = {
   pause: ["paused", "policyVersion"],
   session: ["confirmed", "durationMs", "noEndConfirmed", "policyVersion"],
   revoke: ["policyVersion"],
+  remove: ["tasks", "failing", "policyVersion"],
   wake: ["enabled", "perHour", "policyVersion"],
   wake_all: ["enabled", "policyVersion"],
   wake_total: ["perHour", "policyVersion"],

@@ -307,7 +307,7 @@ test("removing trust previews the sessions it ends, and only then can the machin
   expect(session("Flint")).toHaveTextContent("It has no access.");
   expect(pick("Extend the working session of Flint")).toHaveAccessibleDescription(/has no working session. Start a new one for it in Agents/);
   await user.click(pick("Forget Build laptop"));
-  expect(screen.getByRole("dialog")).toHaveTextContent("Flint, Heron stay listed without a machine.");
+  expect(screen.getByRole("dialog")).toHaveTextContent("Flint stays listed without a machine.");
   await user.click(dialog().getByRole("button", { name: "Forget machine" }));
   expect(sent[1]).toMatchObject({ kind: "device", machineId: "mobile", action: "forget" });
   expect(screen.queryByRole("row", { name: /^Build laptop/ })).toBeNull();
@@ -817,7 +817,8 @@ test("accepting the other key ends the sessions here, and without a session it c
   await user.click(dialog().getByRole("checkbox"));
   await user.click(dialog().getByRole("button", { name: "Accept new identity" }));
   expect(await screen.findByText(/2 working sessions ended\./)).toBeVisible();
-  expect(workspace().view.agents.filter(item => item.machine === "mobile").map(item => item.session)).toEqual([null, null]);
+  // Heron had no work, so it is not on the list any more.
+  expect(workspace().view.agents.filter(item => item.machine === "mobile").map(item => [item.id, item.session])).toEqual([["flint", null]]);
   cleanup();
   await open("Conflicting instructions", <Machines />);
   await user.click(pick("Review the new identity of Render box"));

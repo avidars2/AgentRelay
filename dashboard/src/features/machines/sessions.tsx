@@ -10,7 +10,8 @@ import { extendThere, onOwn } from "../../shared/own";
 import { timerEnd } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
-import { openTasksOf, presetLabel, sessionClock, sessionState } from "./status";
+import { RemoveChat } from "./remove";
+import { directedTasksOf, openTasksOf, presetLabel, sessionClock, sessionState, whyListed } from "./status";
 
 const count = (items: unknown[], one: string, many = one + "s") =>
   `${items.length} ${items.length === 1 ? one : many}`;
@@ -51,13 +52,16 @@ function sessionNote(view: WorkspaceView, agent: Agent) {
 export function EndedWork({ seen, agents }: { seen: WorkspaceView; agents: Agent[] }) {
   const open = agents.flatMap(agent => openTasksOf(seen, agent));
   const running = open.filter(task => task.phase === "running");
+  const directed = agents.flatMap(agent => directedTasksOf(seen, agent)).filter(task => !open.includes(task));
   return <>
     {agents.filter(agent => agent.primary).map(agent =>
       <li key={agent.id}>{agent.name} stops being the primary {agent.role}.</li>)}
     {running.length > 0 && <li>{count(running, "running task")} {running.length === 1 ? "loses" : "lose"} contact.
       The outcome is unknown until you check it: {running.map(task => `“${task.title}”`).join(", ")}.</li>}
     <li>{open.length ? `${count(open, "open task")} ${open.length === 1 ? "stays" : "stay"} assigned until you move ${
-      open.length === 1 ? "it" : "them"}.` : "No open task is affected."}</li>
+      open.length === 1 ? "it" : "them"}.` : directed.length ? "It owns no open task." : "No open task is affected."}</li>
+    {directed.length > 0 && <li>{count(directed, "open task")} {directed.length === 1 ? "stays" : "stay"} directed by {agents.length === 1
+      ? "it" : "these agents"} until you move {directed.length === 1 ? "it" : "them"}. New work there waits, and the chat stays on the list as long.</li>}
   </>;
 }
 
@@ -102,8 +106,8 @@ function ExtendSession({ agent }: { agent: Agent }) {
           {sessionPresets.map(ms => <label key={ms} className="check">
             <input type="radio" name={group} checked={ms === duration} onChange={() => setDuration(ms)} />
             {presetLabel(ms)}{ms === defaultSession && " (default)"}</label>)}
-          {(bar === null || duration === null || (seen.remote && seen.noEnd)) && <label className={seen.remote ? "check text-muted" : "check"}>
-            <input type="radio" name={group} checked={duration === null} disabled={!!seen.remote} onChange={() => setDuration(null)} />No end</label>}
+          {(bar === null || duration === null) && <label className="check">
+            <input type="radio" name={group} checked={duration === null} onChange={() => setDuration(null)} />No end</label>}
           {seen.noEnd && bar && <p className="text-muted">{bar}</p>}
         </fieldset>
       </>;
@@ -142,6 +146,8 @@ function SessionRow({ agent }: { agent: Agent }) {
   const { view, selection } = useWorkspace();
   const state = sessionState(view, agent.session);
   const open = openTasksOf(view, agent);
+  const directed = directedTasksOf(view, agent);
+  const why = state === "active" || state === "paused" ? null : whyListed(view, agent);
   const place = elsewhere(view, agent);
   return <li className="session-row" data-agent={agent.id} tabIndex={-1}
     aria-current={selection.agent === agent.id ? "true" : undefined}>
@@ -156,15 +162,16 @@ function SessionRow({ agent }: { agent: Agent }) {
     </div>
     <p className="session-note">{agent.keptHere && "You keep this chat on this computer only. "}{place !== null && `This chat joined on ${onOwn(view, agent) ? "your other" : "another"} computer. ${agent.unlisted
       ? `${unlistedText(place)} You can revoke its working session here.` : aboutTasks(view, agent)} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length
-      ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>
-    <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
+      ? `It keeps ${count(open, "open task")}.` : directed.length ? "It owns no open task." : "It has no open task."}{why ? ` ${why}` : directed.length > 0 && ` It directs ${count(directed, "open task")}.`}</p>
+    <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} />
+      {(state === "expired" || state === "none") && <RemoveChat agent={agent} />}</div>
   </li>;
 }
 
 export function SessionList({ agents }: { agents: Agent[] }) {
   if (!agents.length) return <Empty>No agent has a working session here.</Empty>;
   return <>
-    <Reasons kinds={["session", "revoke"]} />
+    <Reasons kinds={["session", "revoke", "remove"]} />
     <ul className="session-list">{agents.map(agent => <SessionRow key={agent.id} agent={agent} />)}</ul>
   </>;
 }

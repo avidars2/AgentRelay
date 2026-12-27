@@ -1,4 +1,4 @@
-import type { Address, Agent, Capability, Delivery, HistoryEntry, HistoryPage, IntentKind, Outcome, WorkspaceView } from "../contracts.js";
+import type { Address, Agent, Capability, Delivery, HistoryEntry, HistoryPage, IntentKind, Outcome, PastName, WorkspaceView } from "../contracts.js";
 import { isCut } from "./remote-parts.js";
 import { machineOnly, remoteNeeds, type Move } from "./remote-role.js";
 import { masked } from "./secret.js";
@@ -48,6 +48,8 @@ const fullPaths = {
 } as const;
 
 const address = { fields: { kind: "send", id: "as it is", role: "send", ids: { each: "as it is" } } } as const satisfies Rule<Address>;
+// The name of an agent that is gone is a name like any other.
+const past = { each: { fields: { id: "as it is", name: "masked", machine: "as it is" } } } as const satisfies Rule<PastName[]>;
 const deliveries = { each: { fields: { agent: "as it is", state: "send", reason: "masked" } } } as const satisfies Rule<Delivery[]>;
 
 // One list for both sets, so that a new field is decided about for both.
@@ -73,7 +75,7 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
       name: "masked", named: "send", fingerprint: "as it is", awaySince: "send", machine: "as it is", role: "send", primary: "send", tier: "send", state: "send",
       provider: "masked", model: "masked", usage: { fields: { used: "send", limit: "send", unit: "masked", resetsAt: "send" } }, reportsTo: "as it is",
       session: { fields: { expires: "send", paused: "send" } }, messaging: { fields: { available: "send", reason: "masked" } },
-      textsWaiting: "send", textsFromOwn: "send", textsLapsed: "send", claims,
+      textsWaiting: "send", textsFromOwn: "send", textsEnding: "send", textsLapsed: "send", claims,
       // For whoever raises a tier, and that is only at the machine.
       tierFromAfar: "leave out",
       // yours: that a message of the operator passes a limit on wakes. One from afar does not.
@@ -99,6 +101,7 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
       id: "as it is", sender: "as it is", kind: "send", to: address, text: "masked", at: "send", taskId: "as it is", replyTo: "as it is",
       ackRequested: "send", deliveries, writtenOn: "as it is", hadWake: "send", secretConfirmed: "send"
     } } },
+    past,
     omitted: { fields: { tasks: "send", messages: "send" } },
     routes: { each: { fields: { from: "send", to: "send", tier: "send" } } },
     waking: { fields: {
@@ -123,8 +126,9 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
     runsFrom: paths.runsFrom,
     remoteView: { fields: { stricter: "send", damaged: "send" } },
     remotePlaces: { fields: { places: "send", most: "send", damaged: "send" } }, remoteMinutes: { fields: { minutes: "send", most: "send", damaged: "send" } },
-    // Made anew in setOf(). noEnd: only the machine gives a working session without an end.
-    noEnd: "leave out", capabilities: "leave out", remote: "leave out"
+    noEnd: { fields: { available: "send", reason: "masked" } },
+    // Made anew in setOf().
+    capabilities: "leave out", remote: "leave out"
   } as const satisfies Sent<WorkspaceView>;
 };
 export const sentView = listWith(shortPaths), sentPlainView = listWith(fullPaths);
@@ -133,6 +137,8 @@ export const sentEntry = {
   id: "as it is", at: "send", actor: "as it is", category: "send", action: "masked", summary: "masked", taskId: "as it is", revision: "send",
   taskVersion: "send", evidence: "masked", deliveries, writtenOn: "as it is", important: "send"
 } as const satisfies Sent<HistoryEntry>;
+
+export const sentPage = { entries: { each: { fields: sentEntry } }, next: "as it is", names: past } as const satisfies Sent<HistoryPage>;
 
 export const sentOutcome = {
   status: "send", duplicate: "send", version: "send", summary: "masked", code: "send", message: "masked"
@@ -176,8 +182,8 @@ export const movesOf = {
   create: ["create"], deliver: ["deliver", "deliver_looser"], correct: ["correct", "correct_looser"], cancel: ["cancel"], interrupt: ["interrupt"], verify: ["verify", "verify_hidden"],
   resolve: ["resolve", "resolve_hidden"], reconcile: ["reconcile"], handoff: ["handoff_same", "handoff_stopped", "handoff_looser", "handoff_unknown"], retire: ["retire"],
   grant: ["grant"], role: ["role_primary", "role_other"], replace: ["replace"], tier: ["tier_higher", "tier_lower"],
-  route: ["route_looser", "route_stricter"], pause: ["pause_on", "pause_off"], session: ["later_end", "earlier_end", "session_unknown", "no_end"],
-  revoke: ["revoke"], wake: ["wake_less", "wake_more"], wake_all: ["wake_all_off", "wake_all_on"], wake_total: ["wake_total_less", "wake_total_more"],
+  route: ["route_looser", "route_stricter"], pause: ["pause_on", "pause_off"], session: ["later_end", "earlier_end", "session_unknown", "no_end", "no_end_mixed"],
+  revoke: ["revoke"], remove: ["remove"], wake: ["wake_less", "wake_more"], wake_all: ["wake_all_off", "wake_all_on"], wake_total: ["wake_total_less", "wake_total_more"],
   inbox_hold: ["inbox_hold"], forget_folder: ["forget_folder"], chain: ["chain_shorter", "chain_longer"], chain_resume: ["chain_resume"],
   own_restarts: ["own_restarts_less", "own_restarts_more"], unattended: ["unattended_off", "unattended_on"],
   write_limit: ["write_limit_less", "write_limit_more"], text_wait: ["text_wait"], role_prompt: ["role_prompt"], role_reminder: ["role_reminder"], remote_view: ["remote_view"],
@@ -203,10 +209,9 @@ function capabilitiesOf(view: WorkspaceView, hide: Hide): WorkspaceView["capabil
 // set and the texts of the other.
 const setOf = (fields: typeof sentView | typeof sentPlainView, hide: Hide, search: boolean) => Object.freeze({
   view: (view: WorkspaceView): WorkspaceView =>
-    ({ ...copy(view, { fields }, hide) as WorkspaceView, ...view.noEnd && { noEnd: { available: false, reason: machineOnly("no_end") } },
+    ({ ...copy(view, { fields }, hide) as WorkspaceView,
       capabilities: capabilitiesOf(view, hide), remote: remoteNeeds }),
-  page: (page: HistoryPage): HistoryPage =>
-    ({ entries: page.entries.map(entry => copy(entry, { fields: sentEntry }, hide) as HistoryEntry), next: page.next }),
+  page: (page: HistoryPage): HistoryPage => copy(page, { fields: sentPage }, hide) as HistoryPage,
   answer: (outcome: Outcome): Outcome => copy(outcome, { fields: sentOutcome }, hide) as Outcome,
   search
 });

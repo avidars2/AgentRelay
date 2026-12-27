@@ -279,17 +279,13 @@ test.each(variations)("design %s shows No end where a time would stand, and no o
 });
 
 const rowOf = (name: string) => within(screen.getAllByText(name).map(item => item.closest("li")).find(Boolean)!);
-test("the page of a remote browser shows no end, offers it greyed out with the reason, and still takes a length or a revoke", async () => {
+test("the page of a remote browser shows no end, and takes a length or a revoke for it without a proof", async () => {
   for (const remote of ["full", "stricter"] as const) {
     const user = userEvent.setup();
     const { sent, asked, workspace } = await open("Your own computers", main(<Machines />), remote);
     expect(rowOf("Wren").getByText("No end")).toBeInTheDocument();
     await user.click(rowOf("Wren").getByRole("button", { name: "Extend the working session of Wren" }));
-    const none = dialog().getByRole("radio", { name: "No end" });
-    expect(none).toBeDisabled();
-    await user.click(none);
-    expect(none).not.toBeChecked();
-    expect(dialog().getByText(/^Only at the machine\./)).toHaveTextContent("A working session without an end is given and confirmed there. Here you can choose a length.");
+    expect(dialog().getByRole("radio", { name: "No end" })).toBeEnabled();
     // A length takes something away, so it asks for no proof.
     expect(dialog().getByText("It has no end now. After this it ends in 8 hours.")).toBeInTheDocument();
     expect(dialog().queryByText(/This needs your/)).toBeNull();
@@ -297,7 +293,7 @@ test("the page of a remote browser shows no end, offers it greyed out with the r
     expect(sent).toMatchObject([{ kind: "session", agentId: "wren", durationMs: defaultSession }]);
     expect(asked).toEqual([]);
     expect(sent[0]).not.toHaveProperty("noEndConfirmed");
-    const end = () => workspace().view.agents.find(agent => agent.id === "wren")!.session;
+    const end = () => workspace().view.agents.find(agent => agent.id === "wren")?.session;
     expect(end()!.expires).toBe(workspace().view.now + defaultSession);
     await user.click(rowOf("Wren").getByRole("button", { name: "Revoke the working session of Wren" }));
     await user.click(dialog().getByRole("button", { name: "Revoke working session" }));
@@ -306,28 +302,81 @@ test("the page of a remote browser shows no end, offers it greyed out with the r
   }
 });
 
-test("on the page of a remote browser a later end still costs a proof beside the greyed out choice, and a start is off", async () => {
+test("from a remote browser the end is taken away with a proof of its own, also right after another one", async () => {
   const user = userEvent.setup();
-  const { asked } = await open("Joined chats", main(<><Machines /><Agents /></>), "full");
+  const { sent, covered, workspace } = await open("Your own computers", main(<Machines />), "full");
+  const end = () => workspace().view.agents.find(agent => agent.id === "wren")!.session!.expires;
+  const set = async (choice: string, button: string) => {
+    await user.click(rowOf("Wren").getByRole("button", { name: "Extend the working session of Wren" }));
+    await user.click(dialog().getByRole("radio", { name: choice }));
+    if (choice === "No end") {
+      expect(dialog().getByText(/This needs your passkey/)).toHaveTextContent("This needs your passkey. The working session would go on until you end it.");
+      await vi.waitFor(() => expect(dialog().getByRole("button", { name: button })).not.toHaveAttribute("aria-disabled"));
+    }
+    await user.click(dialog().getByRole("button", { name: button }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+  for (let i = 0; i < 2; i++) {
+    await set("8 hours (default)", "Set to 8 hours");
+    expect(end()).not.toBeNull();
+    await set("No end", "Set to no end");
+    expect(end()).toBeNull();
+    expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "wren", durationMs: null, confirmed: false });
+  }
+  expect(covered).toEqual([]);
+});
+
+test("at tier C a remote browser asks for the second tick as well, before the proof", async () => {
+  const user = userEvent.setup();
+  const { source, sent, workspace } = await open("Your own computers", main(<Machines />));
+  const set = async (body: object) => { await act(async () => { await workspace().submit({ policyVersion: workspace().view.policyVersion, agentId: "wren", ...body } as never); }); };
+  await set({ kind: "tier", tier: "C", confirmed: true, noEndConfirmed: true });
+  await set({ kind: "session", durationMs: defaultSession, confirmed: false });
+  await act(async () => { source.setRemote!("full"); });
+  await user.click(rowOf("Wren").getByRole("button", { name: "Extend the working session of Wren" }));
+  await user.click(dialog().getByRole("radio", { name: "No end" }));
+  barred("Set to no end");
+  await user.click(endless()!);
+  await vi.waitFor(() => expect(dialog().getByRole("button", { name: "Set to no end" })).not.toHaveAttribute("aria-disabled"));
+  await user.click(dialog().getByRole("button", { name: "Set to no end" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "wren", durationMs: null, noEndConfirmed: true });
+  expect(workspace().view.agents.find(agent => agent.id === "wren")).toMatchObject({ tier: "C", session: { expires: null } });
+});
+
+test("where the machine offers no end, a remote browser does, and a new client is let in only at the machine", async () => {
+  const user = userEvent.setup();
+  await open("Joined chats", main(<><Machines /><Agents /></>), "full");
   for (const start of screen.getAllByRole("button", { name: /^Start a working session for client/ })) expect(start).toHaveAttribute("aria-disabled", "true");
-  await user.click(screen.getByRole("button", { name: "Extend the working session of Flint" }));
-  expect(dialog().getByRole("radio", { name: "No end" })).toBeDisabled();
-  await user.click(dialog().getByRole("radio", { name: "24 hours" }));
-  expect(dialog().getByText(/This needs your passkey/)).toBeInTheDocument();
-  await vi.waitFor(() => expect(asked.at(-1)).toMatchObject({ kind: "session", agentId: "flint", durationMs: 86_400_000 }));
+  cleanup();
+  const offered = async (remote: "full" | null) => {
+    await open("Your own computers", main(<Machines />), remote);
+    const names = screen.getAllByRole("button", { name: /^Extend the working session of/ }).filter(button => button.getAttribute("aria-disabled") !== "true").map(button => button.getAttribute("aria-label")!);
+    const seen: [string, boolean][] = [];
+    for (const name of names) {
+      await user.click(screen.getByRole("button", { name }));
+      seen.push([name, dialog().queryByRole("radio", { name: "No end" }) !== null]);
+      await user.keyboard("{Escape}");
+    }
+    cleanup();
+    return seen;
+  };
+  const here = await offered(null);
+  expect(here.some(([, offers]) => offers)).toBe(true);
+  expect(await offered("full")).toEqual(here);
 });
 
 test("the preview refuses from a remote browser what the service refuses, whatever the page sends", async () => {
   const { source, workspace } = await open("Your own computers", main(<Machines />), "full");
   const { version: expectedVersion, policyVersion } = workspace().view, all = { expectedVersion, policyVersion };
-  for (const body of [{ kind: "session", agentId: "flint", durationMs: null, confirmed: false }, { kind: "session", agentId: "flint", durationMs: 1_800_000, confirmed: false, noEndConfirmed: true },
-    { kind: "tier", agentId: "wren", tier: "A", confirmed: false, noEndConfirmed: true }, { kind: "tier", agentId: "wren", tier: "C", confirmed: true, noEndConfirmed: true }] as const) {
-    expect(await source.submit({ ...all, operationId: `op-${JSON.stringify(body)}`, ...body })).toMatchObject({ status: "denied", message: expect.stringMatching(/^Only at the machine\./) });
+  for (const [body, words] of [[{ kind: "session", agentId: "flint", durationMs: null, confirmed: false }, /^This needs your passkey/], [{ kind: "session", agentId: "flint", durationMs: 1_800_000, confirmed: false, noEndConfirmed: true }, /^Only at the machine\./],
+    [{ kind: "tier", agentId: "wren", tier: "A", confirmed: false, noEndConfirmed: true }, /^Only at the machine\./], [{ kind: "tier", agentId: "wren", tier: "C", confirmed: true, noEndConfirmed: true }, /^Only at the machine\./]] as const) {
+    expect(await source.submit({ ...all, operationId: `op-${JSON.stringify(body)}`, ...body })).toMatchObject({ status: "denied", message: expect.stringMatching(words) });
   }
   expect(workspace().view.agents.find(agent => agent.id === "wren")!.session!.expires).toBeNull();
 });
 
-test("the retry of an unanswered change says in words that there is no end, and one that chooses none sends nothing from afar", async () => {
+test("the retry of an unanswered change says in words that there is no end, and costs a proof from afar", async () => {
   const user = userEvent.setup();
   const { source, answers, sent, workspace } = await open("Your own computers", main(<Machines />));
   answers.push({ status: "unknown", message: "The answer was lost." });
@@ -337,7 +386,6 @@ test("the retry of an unanswered change says in words that there is no end, and 
   await user.click(screen.getByRole("button", { name: "Retry same request" }));
   expect(screen.getByRole("dialog")).toHaveTextContent(/Ends now\s*No end/);
   expect(screen.getByRole("dialog")).toHaveTextContent(/From now on\s*No end/);
-  expect(screen.getByRole("dialog")).toHaveTextContent("Only at the machine. A working session without an end");
-  barred("Retry same request");
+  expect(screen.getByRole("dialog")).toHaveTextContent("This needs your passkey.");
   expect(sent).toHaveLength(1);
 });
