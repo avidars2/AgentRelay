@@ -742,7 +742,8 @@ test("a chat that has tier A from its own computer can be kept at tier A here, a
   await user.click(keeps()[0]!);
   const dialog = within(screen.getByRole("dialog", { name: "Keep Heron at tier A here" }));
   expect(dialog.getByText(/^Heron stays at tier A here, also when it gets a higher tier on Build laptop\. Build laptop is not told of this\.$/)).toBeVisible();
-  expect(dialog.getByText("If you revoke its working session on Build laptop and start a new one there, the chat comes here without this choice.")).toBeVisible();
+  expect(dialog.getByText("If its working session on Build laptop ends or is revoked and you start a new one there, the chat comes here without this choice. " +
+    "Extending it keeps the choice.")).toBeVisible();
   expect(dialog.getByText(/^Approvals you gave for work that has not started end\./)).toBeVisible();
   expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
   expect(dialog.queryByRole("button", { name: "Keep as is" })).toBeNull();
@@ -760,6 +761,35 @@ test("a chat that has tier A from its own computer can be kept at tier A here, a
   await waitFor(() => expect(screen.queryByText(ownChoice)).toBeNull());
   expect([agent("heron").tier, agent("heron").home]).toStrictEqual(["B", { tier: "B", paused: false }]);
   expect(keeps()).toHaveLength(0);
+});
+
+test("the offer to keep tier A has the gate of the tier buttons, also while its dialog is open", async () => {
+  const { sent, agent, view, show, user } = await openFromHome();
+  const { session } = agent("heron");
+  // The reason that both give, or null while both can be pressed.
+  const closed = () => {
+    const [offer, tierB] = [keeps()[0]!, within(main().getByRole("group", { name: "Tier of Heron" })).getByRole("button", { name: "Tier B" })]
+      .map(button => button.getAttribute("aria-disabled") === "true" ? button.getAttribute("title") : null);
+    expect(offer).toBe(tierB);
+    return offer;
+  };
+  const press = async () => { await user.click(keeps()[0]!); return screen.queryByRole("dialog"); };
+  const updating = { available: false, reason: "Updating now." } as const;
+  expect(closed()).toBeNull();
+  // A freeze and a pause close no change of a tier.
+  await act(async () => show(() => { view().frozen = true; agent("heron").home!.paused = true; agent("heron").state = "paused"; }));
+  expect(closed()).toBeNull();
+  await act(async () => show(() => { agent("heron").session = null; }));
+  expect(closed()).toBe("Heron no longer has access. Start a new working session for it first.");
+  expect(await press()).toBeNull();
+  await act(async () => show(() => { agent("heron").session = session; view().capabilities.tier = updating; }));
+  expect(closed()).toBe("Updating now.");
+  expect(await press()).toBeNull();
+  await act(async () => show(() => { view().capabilities.tier = { available: true }; }));
+  expect(await press()).toBeVisible();
+  await act(async () => show(() => { view().capabilities.tier = updating; }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Keep at tier A here" }));
+  expect(sent).toHaveLength(0);
 });
 
 test("tier A that is his choice already, and tier A of a chat of this computer, are offered nothing", async () => {

@@ -1543,7 +1543,8 @@ On the branch `feat/ar7-tier-a-page`, from `a6e660d`. It closes the open point t
 - **The view** has one more field for that, `home.lowered`, because the page could not tell a stored choice from the word of the other computer. The same function
   answers the rules of transfers and the view. What the service stores, allows and sends did not change.
 - **Who gets it.** Only the page of this computer. A test on two services compares what this computer sends and what both chats hear, before the choice and after it.
-- **How long it lasts.** Over a new start, a lost link and a new mark. When the operator revokes the working session at home and starts a new one there, the chat has another
-  name on the link and comes at tier B, or at A when home says A. That was so before, and the dialog says it.
+- **How long it lasts.** Over a restart of AgentRelay, a lost link and a new mark. If the working session at home ends or is revoked and the operator starts a new one there, the chat
+  comes here without this choice. It has another name on the link then, and comes at tier B, or at A when home says A. Extending the session keeps the choice. All of that was so before, and
+  the dialog says it.
 - **To confirm by the owner.** Both wordings and the new field, which the orchestrator allowed.
 - **Not run.** Two real computers, and Windows.

@@ -136,7 +136,8 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
       ]} />
       <ul>
         <li>{agent.name} stays at tier A here, also when it gets a higher tier on {place}. {place} is not told of this.</li>
-        <li>If you revoke its working session on {place} and start a new one there, the chat comes here without this choice.</li>
+        <li>If its working session on {place} ends or is revoked and you start a new one there, the chat comes here without this
+          choice. Extending it keeps the choice.</li>
         <li>You can choose another tier here later, up to the one that it has on {place}.</li>
         <li>{approvalsEnd}</li>
       </ul>
