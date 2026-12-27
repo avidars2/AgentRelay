@@ -322,12 +322,20 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   const starting = new Map<string, Promise<"started" | "waiting" | "over">>();
   // Those that only the disk kept back, and when each is tried again.
   const later = new Map<string, number>();
+  // Those that goOn() asked for while a try was not over yet. That try can have judged before the change that goOn() was called for,
+  // and nothing else may come after it.
+  const again = new Set<string>();
   // Starts what may start: looks at the disk once more, and uses up the yes in the same step
   // that makes the transfer (M29). Call it again when the other computer comes back.
   function begin(id: string) {
     const known = starting.get(id);
     if (known) return known;
-    const work = start(id).catch(() => "waiting" as const).finally(() => { starting.delete(id); });
+    const work = start(id).catch(() => "waiting" as const).then(end => {
+      starting.delete(id);
+      // Once, however often it was asked for, and only now, so there is never more than one try. It asks every rule again.
+      if (again.delete(id) && end === "waiting" && !closed && (later.get(id) ?? 0) <= clock()) void begin(id);
+      return end;
+    });
     starting.set(id, work);
     return work;
   }
@@ -338,7 +346,11 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     if (db.isTransaction) return queueMicrotask(goOn);
     const rows = requests.live(), now = clock();
     for (const id of later.keys()) if (!rows.some(row => row.id === id)) later.delete(id);
-    for (const row of rows) if (isStarting(row) && (later.get(row.id) ?? 0) <= now) { later.delete(row.id); void begin(row.id); }
+    for (const row of rows) if (isStarting(row) && (later.get(row.id) ?? 0) <= now) {
+      if (starting.has(row.id)) { again.add(row.id); continue; }
+      later.delete(row.id);
+      void begin(row.id);
+    }
   }
   const isStarting = (row: StoredRequest) => row.state === "allowed" || row.state === "clear";
   async function start(id: string, tries = 3): Promise<"started" | "waiting" | "over"> {

@@ -1472,3 +1472,78 @@ test("a yes that only a slow disk kept back is tried again by itself, and each o
     assert.equal(f.sent.length, before + 1);
   }
 });
+
+test("what lets a wish go while an earlier try to start it still ends is not lost, and tries it once more", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  const settle = () => new Promise(done => setTimeout(done, 300));
+  let ready = false, tries = 0;
+  Object.defineProperty(f.control, "ready", { get() { tries++; return ready; } });
+  let names = 0;
+  const wish = async () => {
+    ready = false;
+    const asked = await f.ask(f.sable, f.put(`users/me/work/game/again${names++}.txt`));
+    assert.ok(asked.ok && asked.state === "waiting", JSON.stringify(asked));
+    await settle();
+    tries = 0;
+    return asked.id;
+  };
+  const state = (id: string) => f.db.prepare("SELECT state FROM dash_transfer_requests WHERE id=?").get(id)!.state;
+
+  // The first call finds the other computer not ready, and the second one comes before that try is over. Nothing calls after it.
+  const id = await wish();
+  f.desk.goOn();
+  ready = true;
+  f.desk.goOn();
+  await settle();
+  assert.deepEqual([state(id), f.sent.length], ["used", 1]);
+
+  // However many calls come meanwhile, there is one more try, and it does not call for another.
+  const waits = await wish();
+  for (let at = 0; at < 20; at++) f.desk.goOn();
+  await settle();
+  assert.deepEqual([state(waits), tries], ["clear", 2]);
+
+  // A try that looks at the files goes on alone, and after a start there is no other one.
+  let release = () => {};
+  const hold = () => { const open = new Promise<void>(done => { release = done; }); f.swapped.look = async answer => { await open; return answer; }; };
+  hold();
+  ready = true;
+  let looks = f.looks;
+  f.desk.goOn();
+  await settle();
+  f.desk.goOn();
+  f.desk.goOn();
+  await settle();
+  assert.equal(f.looks, looks + 1);
+  release();
+  await until(() => f.sent.length === 2, "the start");
+  f.swapped.look = null;
+  await settle();
+  // One try looks at the file and at its approved folder.
+  assert.deepEqual([state(waits), f.looks, f.sent.length], ["used", looks + 2, 2]);
+
+  // A disk that did not answer keeps its fifteen seconds, also when something else happened meanwhile.
+  const slow = await wish();
+  f.swapped.look = async () => refusal("slow");
+  ready = true;
+  looks = f.looks;
+  f.desk.goOn();
+  f.desk.goOn();
+  await settle();
+  assert.deepEqual([state(slow), f.looks], ["clear", looks + 1]);
+  f.swapped.look = null;
+  f.ring(15_000);
+  await until(() => f.sent.length === 3, "the start after the disk");
+
+  // A close between the two tries: there is no second one.
+  const last = await wish();
+  f.desk.goOn();
+  ready = true;
+  f.desk.goOn();
+  f.desk.close();
+  tries = 0;
+  looks = f.looks;
+  await settle();
+  assert.deepEqual([state(last), f.looks, f.sent.length, tries], ["clear", looks, 3, 0]);
+});
