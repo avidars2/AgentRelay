@@ -12,6 +12,7 @@ import { openTransferLimit, type TransferLimits } from "../src/dashboard/transfe
 import { createReader } from "../src/dashboard/transfer/reader.js";
 import { createReceivedDesk, type ReceivedDesk } from "../src/dashboard/transfer/received-desk.js";
 import { createReceived, type Received, type ReceivedOptions } from "../src/dashboard/transfer/received.js";
+import { openNews, type News } from "../src/dashboard/transfer/news.js";
 import { createRunning, type RunningOptions, type RunningTransfers } from "../src/dashboard/transfer/running.js";
 import type { Host } from "../src/dashboard/transfer/talk.js";
 import { TaskService } from "../src/task-service.js";
@@ -31,13 +32,13 @@ function alarms(now: () => number) {
   };
 }
 
-export type SiteOptions = Pick<RunningOptions, "limits" | "talk" | "wire" | "pieces"> & { received?: Partial<ReceivedOptions> };
+export type SiteOptions = Pick<RunningOptions, "limits" | "talk" | "wire" | "pieces"> & { received?: Partial<ReceivedOptions>; news?: boolean };
 export async function site(t: TestContext, name: string, more: SiteOptions = {}) {
   // Registered first, so nothing works any more when the folders go.
   let end = async () => {};
   t.after(() => end());
   const self = station(t, name), made = computer(t, ownFolder(t)), inbox = receiver(t), timers = alarms(() => self.clock.now);
-  const { received: folder = {}, ...given } = more;
+  const { received: folder = {}, news: withNews = false, ...given } = more;
   // The other computer and the chat there that gets everything.
   const peer = { machine: "", chat: crypto.randomUUID(), key: "k1", names: {} as Record<string, string> };
   const control = {
@@ -52,7 +53,7 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
   };
   // Which files were read, and what the desk and this told the page.
   const read: string[] = [], seen = { changed: 0, progress: 0, lists: 0 };
-  let sable = "", tasks!: TaskService, received!: Received, desk!: Desk, running!: RunningTransfers, limit!: TransferLimits, folderDesk!: ReceivedDesk;
+  let sable = "", tasks!: TaskService, received!: Received, desk!: Desk, running!: RunningTransfers, limit!: TransferLimits, folderDesk!: ReceivedDesk, news: News | undefined;
   const reader = createReader({ places: made.places });
   self.prepare = (db: DatabaseSync) => {
     tasks = new TaskService(db, () => self.clock.now);
@@ -64,8 +65,9 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
     const { db } = self, finish = received.finish;
     received.finish = (...what) => (control.finish ?? finish)(...what);
     limit = openTransferLimit(db);
+    news = withNews ? openNews(db) : undefined;
     running = createRunning({
-      limit, db, tasks, clock: () => self.clock.now, machine: () => self.id, devices: self.devices, received, timers, ways: () => desk.ways,
+      limit, news, db, tasks, clock: () => self.clock.now, machine: () => self.id, devices: self.devices, received, timers, ways: () => desk.ways,
       disk: {
         list: async (...what) => { seen.lists++; await control.listing(); return reader.list(...what); },
         read: (files, take, signal, ended) => reader.read(files, async (piece, at) => {
@@ -86,7 +88,7 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
     // The page of the received folder, as slice 5c will connect it.
     folderDesk = createReceivedDesk({ received, places: inbox.places, clock: () => self.clock.now, accepted: key => desk.accepted(key), transfers: running.unnamed, changed() {} });
     desk = createDesk({
-      limit, db, tasks, clock: () => self.clock.now, machine: () => self.id, places: made.places, disk: reader, port: running.port, changed() {},
+      limit, news, db, tasks, clock: () => self.clock.now, machine: () => self.id, places: made.places, disk: reader, port: running.port, changed() {},
       people: {
         chat: id => id === sable && control.chat ? { session: sable, role: "builder" } : null, held: () => control.held,
         reader: id => id === peer.chat ? { session: id, role: "reviewer", key: peer.key, machine: peer.machine } : null,
@@ -128,9 +130,9 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
   });
   Object.defineProperties(it, {
     desk: { get: () => desk }, running: { get: () => running }, tasks: { get: () => tasks }, inFolder: { get: () => received }, sable: { get: () => sable }, limit: { get: () => limit },
-    folderDesk: { get: () => folderDesk }
+    folderDesk: { get: () => folderDesk }, news: { get: () => news }
   });
-  return Object.assign(it as typeof it & { readonly desk: Desk; readonly running: RunningTransfers; readonly tasks: TaskService; readonly inFolder: Received; readonly sable: string; readonly limit: TransferLimits; readonly folderDesk: ReceivedDesk }, {
+  return Object.assign(it as typeof it & { readonly desk: Desk; readonly running: RunningTransfers; readonly tasks: TaskService; readonly inFolder: Received; readonly sable: string; readonly limit: TransferLimits; readonly folderDesk: ReceivedDesk; readonly news: News | undefined }, {
     review() { desk.review(); running.review(); },
     pass(ms: number) { self.clock.now += ms; timers.due(); },
     view: () => running.view(),

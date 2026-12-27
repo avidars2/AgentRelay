@@ -20,6 +20,7 @@ import { namedRows, standing, type Standing } from "./decide.js";
 import { lends, openFolders, type Chat, type FolderEntry } from "./folders.js";
 import { createGate, tooFast } from "./gate.js";
 import { openTransferLimit, type TransferLimits } from "./limit.js";
+import type { News } from "./news.js";
 import { broad, isGit, touches, type Places } from "./places.js";
 import { recordPages } from "./pages.js";
 import type { Reader as Disk } from "./reader.js";
@@ -80,6 +81,8 @@ export type DeskOptions = {
   port: TransferPort;
   // Hands a fixed text to the chat. False when it has to be tried again. Slice 7 fills it.
   tell?(session: string, id: string, words: string): boolean;
+  // The same as a stored line for the chat, and that its transfer waits for the operator now. Absent: nothing is stored.
+  news?: Pick<News, "add">;
   // The limit of transfers in a row. The messages of the operator start the same one again.
   limit?: TransferLimits;
   // Who wrote this message, when it was handed to this chat. Null: it never was.
@@ -109,7 +112,7 @@ const diskAgain = 15_000;
 // These say nothing about the place, only that nobody could look now.
 const unseen = (code: string) => ["slow", "busy", "stopped", "failed"].includes(code);
 
-export function createDesk({ db, tasks, clock, machine, places, disk, people, port, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, names, changed: announce, timers }: DeskOptions) {
+export function createDesk({ db, tasks, clock, machine, places, disk, people, port, tell = () => true, news: chatNews, limit = openTransferLimit(db), heard = () => null, received, names, changed: announce, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
   // Which record the page was told of last.
   let toldOf = record.version();
@@ -259,6 +262,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   // "allowed" there until the transfer itself goes on.
   function move(row: StoredRequest, to: Parameters<typeof requests.move>[1] & { by?: AllowedBy }): boolean {
     if (!requests.move(row, to)) return false;
+    // A tier fell to A, before it started or while it ran. No notice says so, and question() of running.ts comes through here too.
+    if (to.state === "open" && row.state !== "open") chatNews?.add({ chat: row.session, machine: machine(), id: row.id, direction: "out", state: "asked", reason: null }, to.at);
     const state = to.state === "open" ? "asked" : to.state === "ended" ? "cancelled" : to.state, over = state === "refused" || state === "cancelled";
     if (to.state !== row.state && state !== "used" && state !== "clear")
       record.move({ machine: machine(), id: row.id }, state, to.at, { ...to.by && { by: to.by }, ...over && to.notice && { reason: to.notice as Exclude<TransferNotice, "allowed"> } });
@@ -302,10 +307,13 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
 
   const tooLarge = (row: StoredRequest): Refused | null => fits(row) ? null : fits(row, []) ? { ...no("too_large"), words: noRoomWords } : no("too_large");
 
+  // The line for a notice. The notice stays stored until this went well, and the same one makes no second line.
+  const heardOf = (chat: string, id: string, notice: TransferNotice) => chatNews?.add({ chat, machine: machine(), id, direction: "out",
+    ...notice === "allowed" ? { state: notice, reason: null } : { state: notice === "refused" || notice === "silenced" ? "refused" : "cancelled", reason: notice } }, clock()) ?? true;
   function follow() {
     if (closed || !db.isOpen) return;
     for (const { id, session, notice } of requests.notices()) {
-      try { if (tell(session, id, transferNotices[notice])) requests.told(id); } catch { /* It is told after the next change. */ }
+      try { if (heardOf(session, id, notice) && tell(session, id, transferNotices[notice])) requests.told(id); } catch { /* It is told after the next change. */ }
     }
     if (timer !== undefined) timers!.clear(timer);
     timer = undefined;

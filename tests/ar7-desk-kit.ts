@@ -10,6 +10,7 @@ import type { FolderUsers, Role, Tier } from "../dashboard/src/contracts.js";
 import type { TransferSize } from "../dashboard/src/shared/transfer.js";
 import { createDesk, type DecidedTransfer, type Denied, type DeskOptions } from "../src/dashboard/transfer/desk.js";
 import { openTransferLimit } from "../src/dashboard/transfer/limit.js";
+import { openNews } from "../src/dashboard/transfer/news.js";
 import { createReader, type Reader } from "../src/dashboard/transfer/reader.js";
 import { TaskService } from "../src/task-service.js";
 import { computer, ownFolder } from "./ar7-kit.js";
@@ -22,7 +23,8 @@ export const denied = (answer: unknown) => {
 };
 export const minute = 60_000;
 
-export function world(t: TestContext) {
+// withNews: the desk also stores the lines for its chats.
+export function world(t: TestContext, withNews = false) {
   const root = ownFolder(t), made = computer(t, root), file = join(root, "tasks.sqlite");
   let db = new DatabaseSync(file), now = 1_000_000;
   let tasks = new TaskService(db, () => now);
@@ -48,7 +50,7 @@ export function world(t: TestContext) {
   const swapped: { look: ((answer: Look, what: Parameters<Reader["look"]>[0]) => Promise<Look>) | null; list: ((answer: List) => List) | null } = { look: null, list: null };
   const counted = <A extends unknown[], R>(work: (...given: A) => R) => (...given: A) => { looks++; return work(...given); };
   const options = (): DeskOptions => ({
-    db, tasks, clock: () => now, machine: () => "studio", places: made.places,
+    db, tasks, news: withNews ? openNews(db) : undefined, clock: () => now, machine: () => "studio", places: made.places,
     // No function that opens a file is handed over, and none is asked for.
     disk: new Proxy({
       look: counted(async (...given: Parameters<Reader["look"]>) => { const answer = await reader.look(...given); return swapped.look?.(answer, given[0]) ?? answer; }),
