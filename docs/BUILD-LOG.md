@@ -1695,3 +1695,4 @@ On the branch `feat/ar7-windows-on`, from `4706c32`.
 - **Tests.** The refusal `unchecked` is tested with `onWindows: false` for sending and for receiving. The received desk has no such option, so its test holds the opposite: on Windows it says that receiving is off.
 - **Words.** The page Files and the guide to outside programs no longer say that Windows is left out.
 - **Next.** One review, the join into `epic/ar7`, and the owner's first real transfer.
+- **One sentence, decided by the owner.** The refusal `leads_out` begins "This path leads out of its approved folder." now, because a folder that was moved gives it too, without a link.
