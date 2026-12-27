@@ -2,6 +2,7 @@
 // authorized. None of them implies another, so each has its own wording.
 import type { Agent, Machine, WorkSession, WorkspaceView } from "../../contracts";
 import { ago, isOpen, sessionLeft, type Tone } from "../../shared/format";
+import { isConnected } from "../../shared/removal";
 import { runs, timerEnd } from "../../shared/session-end";
 
 export type Status = { label: string; tone: Tone; detail: string };
@@ -97,6 +98,27 @@ export const agentsOn = (view: WorkspaceView, machineId: string) =>
   view.agents.filter(agent => agent.machine === machineId);
 export const openTasksOf = (view: WorkspaceView, agent: Agent) =>
   view.tasks.filter(task => task.owner === agent.id && isOpen(task));
+export const directedTasksOf = (view: WorkspaceView, agent: Agent) =>
+  view.tasks.filter(task => task.origin === agent.id && isOpen(task));
+
+const several = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+const joined = (parts: string[]) => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+// Why the service lists this agent: the rule of overview() in src/task-service.ts, as
+// far as the view shows it. A chat with none of these leaves the list by itself. An
+// agent whose session is over reads as expired while it is connected, and as offline
+// while it is not. Null: the view shows no reason.
+export function whyListed(view: WorkspaceView, agent: Agent): string | null {
+  const running = sessionState(view, agent.session) === "active" || sessionState(view, agent.session) === "paused";
+  const owned = openTasksOf(view, agent).length, directed = directedTasksOf(view, agent).length;
+  const parts = [
+    ...running ? [agent.session!.expires === null ? "it has a working session without an end" : "its working session still runs"] : [],
+    ...isConnected(agent) ? ["it is connected now"] : [],
+    ...agent.primary ? [`it holds the place of primary ${agent.role}`] : [],
+    ...owned ? [`it owns ${several(owned, "open task")}`] : [],
+    ...directed ? [`it directs ${several(directed, "open task")}`] : []
+  ];
+  return parts.length ? `It is on the list because ${joined(parts)}.` : null;
+}
 
 // Authorized means a working session exists for an agent on this machine.
 export function authorization(view: WorkspaceView, machine: Machine): Status {

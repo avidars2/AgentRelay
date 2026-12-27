@@ -1,6 +1,6 @@
 import { intentKinds } from "./preview/kinds";
 import { addWake } from "./preview/chats";
-import { refreshWaiting, send } from "./preview/messages";
+import { leaveList, refreshWaiting, send } from "./preview/messages";
 import { changeRole, changeTier, freeze, setConnected } from "./preview/people";
 import { derive, findAgent } from "./preview/rules";
 import { agents, machines, noChats, seedTime, sharedEvents, stories, tasks, type Event } from "./preview/seeds";
@@ -89,6 +89,7 @@ export function seed(scenario: Scenario): State {
   for (const agent of view.agents) Object.assign(agent, structuredClone(story.agents?.[agent.id]));
   for (const machine of view.machines) Object.assign(machine, structuredClone(story.machines?.[machine.id]));
   derive(state);
+  leaveList(state);
   refreshWaiting(state);
   return state;
 }

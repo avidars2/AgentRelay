@@ -791,9 +791,14 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // The operator revokes this session. When it is of a chat on another computer, that
     // chat gets none again from its home, whoever started this one and whether or not
     // the marks count now. Other ends of a session are no such decision.
+    // He also removes one whose session is over, for example because its home ended it. That
+    // chat stays out as well, unless another session of it runs here: that one is on the list,
+    // and he has decided nothing about it. One that is over would come back when its home extends it.
     refuse(session: string) {
-      const of = chatOf(session), grant = keyOf.get(session);
+      const of = chatOf(session), grant = keyOf.get(session) ?? db.prepare("SELECT p.fingerprint, COALESCE(s.tier, 'A') AS tier FROM task_principals AS p LEFT JOIN dash_past_sessions AS s USING (session) WHERE session = ?").get(session);
       if (!of || !grant) return;
+      const now = rules.grantOfKey(String(grant.fingerprint));
+      if (now && now.session !== session && runs(now.expires, clock())) return;
       const tier = grant.tier as Tier;
       save({ key: String(grant.fingerprint), machine: of.machine, chat: of.chat, session: null, tier, choice: null, home: tier, paused: 0, refused: 1 });
       unsettled();

@@ -74,7 +74,8 @@ test("a mark says what a computer that was taken over can do, and sends the appr
   expect(screen.getByRole("dialog")).toHaveTextContent("Linden");
   await user.click(dialog().getByRole("button", { name: "Remove the mark" }));
   expect(sent[1]).toMatchObject({ kind: "device", action: "disown", machineId: "remote", fingerprint: null });
-  expect(agentOf(workspace().view, "linden").session).toBeNull();
+  // It has no work here, so it is not on the list any more.
+  expect(workspace().view.agents.map(item => item.id)).not.toContain("linden");
   expect(machineOf(workspace().view, "remote").own).toEqual({ here: false, there: false, counts: false, agreed: false });
 });
 

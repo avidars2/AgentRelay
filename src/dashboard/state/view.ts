@@ -115,7 +115,7 @@ export function people(
   messaging: (agentId: string) => Capability,
   known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
   // Each part is absent when nobody reports it.
-  { waiting, fromOwn, lapsed, claims, shared, wakes, kindOf, isUnlisted, awaySince, own, ownClient }: { waiting?: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+  { waiting, fromOwn, ending, lapsed, claims, shared, wakes, kindOf, isUnlisted, awaySince, own, ownClient }: { waiting?: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; ending?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
     claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report;
     kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean;
     awaySince?: (fingerprint: string) => number | null; own?: (agent: string) => Pick<Agent, "home" | "keptHere">;
@@ -141,7 +141,7 @@ export function people(
   const facts = known([...granted, ...ended.map(([session]) => session)]);
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
   const texts = (session: string) => ({ ...waiting && { textsWaiting: waiting.get(session) ?? 0 }, ...fromOwn?.has(session) && { textsFromOwn: fromOwn.get(session)! },
-    ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
+    ...ending?.has(session) && { textsEnding: ending.get(session)! }, ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
   const said = (fingerprint: string) => claims ? { claims: claims.get(fingerprint) ?? null } : {};
   // The key of a chat that joined on this computer, and since when it is away.
   const key = (session: string, fingerprint: string) => {
