@@ -211,7 +211,7 @@ export const tools: Record<string, Tool> = {
     "delivered, the reader's chat got it from inbox or wait; acknowledged, that chat also called acknowledge or reply. None of these says that it was understood. For any other state, read its " +
     "reason. A message that nobody reads fails after a time that the operator sets, two hours at the start. An answer comes to the inbox of this chat, so call inbox before you say that there is none.",
   z.strictObject({ toRole: roles.optional(), toAgent: z.string().min(1).max(64).optional().describe("The id of an agent, from status"),
-    text, task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional().describe("The key of a task that the message is about"), ack, opId }),
+    text, task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional().describe("The key of a task that the message is about. It does not go to a chat on another computer: write the id in the text there"), ack, opId }),
   async ({ toRole, toAgent, opId = randomUUID(), ...rest }, { chat, who }) => {
     if ((toRole === undefined) === (toAgent === undefined)) throw new Problem("invalid", "Give exactly one of toRole and toAgent. Nothing was sent.");
     const link = await chat.joined(who);
