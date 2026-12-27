@@ -88,15 +88,24 @@ That is not the bound of [20 transfers to one computer that are not over](transf
 A repeat with [the same `opId`](transfer.md#how-a-chat-asks) counts nowhere and looks at nothing.
 
 A chat that asked too much, or was told to stop, gets that answer before AgentRelay looks at the disk. So the answer does not
-tell whether anything is at a place outside its approved folders. A chat that may still ask learns when nothing is there. After ten such
-looks in an hour that ended in a refusal, it cannot ask about places outside for a while. When the other
-computer takes nothing, a file outside that is there is answered with `unavailable`, and that does not count as such a look.
+tell whether anything is at a place outside its approved folders.
+
+**A chat that may still ask can learn something about places outside, and that has a limit.** In an hour it learns about at most ten of them without a question to the operator:
+
+- Each named place outside counts when the look begins, whatever the answer is. `unavailable` counts too, because the chat gets it only for a file that is there.
+- Only a question to him gives the places back, also one that is open already for the same paths. A call that is refused before the look counts nothing.
+- The answer does not say which of several places it is about.
+- After ten a call with a place outside is refused with `too_many_asked` before the look. So while the other computer takes no files, a chat has to wait after ten places.
+
+A call can name more places outside than are left of the ten, up to 50, because he can be asked about 50 files at once. Then he is asked about all of them, or the chat gets
+`too_many_asked`, which is the same for every cause, and has no place left in this hour. What stays is this: ten places an hour one by one, or once an hour one answer about a group, which says only that not all of it
+could be asked. That answer comes after three seconds at the earliest, and for 90 seconds from the beginning of the look the chat gets `busy` for every other one. When a look or the other computer takes longer than that, the time can still tell something about the cause.
 
 When several refusals apply, the first of this list is the answer:
 
 1. `silenced`: the chat was told to stop.
 2. `refused_before`: he refused this place.
-3. `too_large`: more than 50 named files, when one of the named paths is in no approved folder or tier A applies.
+3. `too_large`: more than 50 named files, or paths that are too long together for a question, when one of the named paths is in no approved folder or tier A applies.
 4. `too_many_open` or `too_many_asked`: the chat has no question left.
 5. `leads_out`: a path goes through a link out of its approved folder.
 
@@ -104,8 +113,8 @@ The first four are looked at before the disk when a named path is in no approved
 folder, 1, 2 and 4 are looked at once a link turns out to lead out. So a chat that may not ask gets its usual answer
 there too, and 51 files in approved folders with such a link among them are answered with `leads_out`.
 
-A question names the message that the chat acts on, when the chat gave its number and really got that message. Otherwise the
-page says nothing about it. At [the limit of transfers](receiving.md) a wish is refused before anything looks at the disk.
+The service keeps with a question the message that the chat acts on, when the chat gave its number and really got that message. The page
+does not show it yet. In an approved folder a chat with ten transfers that wait gets `too_many_open` before the look. At [the limit of transfers](receiving.md) a wish is refused before anything looks at the disk.
 
 When a tier is lowered to A, a transfer that has not started asks. [One that runs](transfer.md#rules-at-each-piece) stops and asks too. Raising a tier answers no
 question. A freeze holds a transfer back and blocks a yes, and he can still refuse.

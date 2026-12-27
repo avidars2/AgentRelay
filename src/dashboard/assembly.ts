@@ -256,7 +256,7 @@ export async function assemble(options: AssemblyOptions) {
         const grant = machine !== null && own.agreed(machine) ? runningGrant(session) : null;
         return grant && { session, role: grant.role, machine: machine!, key: String(keyOf.get(session)!.fingerprint) };
       },
-      holder: primary,
+      holder: primary, isKept: own.isKept,
       limit(from, to) {
         // chat() and reader() ask for running sessions too. This is a second look, for whoever asks only for the limit.
         const [one, other] = [runningGrant(from), runningGrant(to)];
@@ -382,8 +382,9 @@ export async function assemble(options: AssemblyOptions) {
       isOwn: own.agreed, isKept: own.isKept, machineOf: chats.machineOf, ownTasks,
       files: {
         ask: desk.ask, list: desk.ofChat.list, one: desk.ofChat.one, isOut: line => line.machine === self,
-        // The same two facts that the desk asks for. Receiving there is known only to that computer.
-        takes: (from, to) => people.chat(from) !== null && people.reader(to) !== null && people.limit(from, to) !== null
+        // The same facts that the desk asks for before it looks at the disk: who asks, that he does not keep this chat here, who gets it, and the
+        // role communication limit. A freeze or a pause is left out, because it passes. Receiving there is known only to that computer.
+        takes: (from, to) => people.chat(from) !== null && !own.isKept(from) && people.reader(to) !== null && people.limit(from, to) !== null
       },
       machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null

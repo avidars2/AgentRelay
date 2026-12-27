@@ -124,7 +124,7 @@ export type Result =
   | { message: string; state: Delivery["state"]; role?: RolePart }
   // transfer: absent while nothing is decided. at: which of the paths in the call a refusal is about, counted from 0.
   | { transfer?: string; state: AskState; note: string; role?: RolePart }
-  | { transfers: ToldTransfer[]; leftOut: number; role?: RolePart }
+  | { transfers: ToldTransfer[]; leftOut: number; older?: string; role?: RolePart }
   | { error: RefusalCode; reason: string; at?: number; role?: RolePart };
 export type Answer = { op: "text"; id: number } & Result;
 

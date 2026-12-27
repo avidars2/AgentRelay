@@ -37,6 +37,8 @@ export type People = {
   // A chat with a running working session on another computer of the operator, both marks being there.
   reader(session: string): (Reader & Chat) | null;
   holder(role: Role): string | null;
+  // Whether the operator keeps this chat on this computer, so that nothing of it goes to another one.
+  isKept?(session: string): boolean;
   // The strictest of both tiers and the role communication limit. Null without such a limit.
   limit(from: string, to: string): Tier | null;
 };
@@ -66,7 +68,7 @@ export type Asked = { ok: true; id: string; state: Exclude<AskState, "looking"> 
 export type Wish = { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null;
   // The number of the message that the chat acts on.
   message?: string | null;
-  // The name that the chat gave to this wish. A repeat with it never makes a second transfer. The call of a chat always has one.
+  // The name that the chat gave to this wish. For a day a repeat with it makes no second transfer. The call of a chat always has one.
   opId?: string };
 export type Denied = { code: DenialCode; words: string };
 
@@ -96,6 +98,12 @@ const strictest = (one: Tier, other: Tier) => one < other ? one : other;
 // A place as the disk showed it now, with what holds it.
 type Found = { places: Place[]; print: string; size: TransferSize; modified: number | null; leftOut: number; left: LeftOut[]; git: boolean; rows: SeenRow[]; files: DecidedFile[]; used: FolderEntry[] };
 const lookHolds = 600_000;
+// How long a chat waits at least for the answer that not all of a group could be asked. A look that stops at the first missing file takes
+// less than one after which the other computer is asked, and the chat could tell the two apart.
+const groupTime = 3_000;
+// How long after the beginning of such a look the chat gets no other one. How many looks and questions about a size it has left for this
+// minute would tell it how far that one came. Longer than a minute by more than the other computer may take to answer.
+const groupQuiet = 90_000;
 // When the disk did not answer at a start. The yes holds for longer.
 const diskAgain = 15_000;
 
@@ -386,6 +394,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   const wishPrint = ({ what, to, reason, message }: Wish) => createHash("sha256").update(JSON.stringify([what, to, reason, message ?? null])).digest("hex");
   // Wishes that are looked at now, by chat and opId.
   const going = new Map<string, { print: string; answer: Promise<Asked> }>();
+  // Chats that were just told that not all of a group could be asked, and until when they get no other look. In memory, as the looks of a minute are.
+  const quiet = new Map<string, number>();
   // How a request stands that was made before.
   function stateOf(row: StoredRequest): Exclude<AskState, "looking"> {
     if (row.state !== "used") return row.state === "open" ? "asked" : isStarting(row) ? "waiting" : "over";
@@ -426,7 +436,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (!people.chat(session)) return no("session");
       if (people.held(session)) return no("held");
       if (id === null || !people.reader(id)) return no("receiver");
-      if (people.limit(session, id) === null) return no("route");
+      if (people.limit(session, id) === null || people.isKept?.(session)) return no("route");
       if (people.held(id)) return no("held");
       if (!limit.isFull()) return null;
       stopped(session, people.reader(id)!, what.data.kind, clock());
@@ -434,94 +444,138 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     };
     const stop = early();
     if (stop) return stop;
+    // More places outside than this chat may still learn about, from the moment at which the look begins. The operator is asked about
+    // all of them, or the chat hears one fixed answer whatever the cause was, and not before a fixed time. asked: he was, or is already.
+    // giveBack: takes the counted places back. Null: nothing is counted yet.
+    const looked: { group: { began: number; at: number } | null; asked: boolean; giveBack: (() => void) | null } = { group: null, asked: false, giveBack: null };
+    const alone = async (): Promise<Asked> => {
+      const { began, at } = looked.group!, left = groupTime - (performance.now() - began);
+      for (const [chat, until] of quiet) if (until <= at) quiet.delete(chat);
+      quiet.set(session, at + groupQuiet);
+      if (left > 0) await new Promise<void>(done => { setTimeout(done, left).unref(); });
+      return no("too_many_asked");
+    };
+    const work = async (step: () => void): Promise<Asked> => {
+      review();
+      const chat = people.chat(session)!, { key, machine: there } = people.reader(id!)!, to = { session: id!, key, machine: there };
+      const paths = what.data.kind === "files" ? what.data.paths : [what.data.path];
+      // How many of the places are outside by the text of the call.
+      const strays = paths.filter(path => !folders.around(chat, path).length).length;
+      // The question that is there already. It gets this opId too, or a repeat after the operator answered would be a second transfer.
+      const joined = (old: StoredRequest): Asked => op && !requests.addOp(old, op) ? no("busy") : { ok: true, id: old.id, state: old.state === "allowed" ? "waiting" : "asked" };
+      // Whether the paths alone, as the chat wrote them, need more room than a question has. Known here, it tells nothing about them.
+      const tooLong = () => !fits({ id: randomUUID(), session, version: 1, state: "open", under: "B", asked: 0, ends: 0, to, role: chat.role, kind: what.data.kind, print: "", files: 0, bytes: 0, modified: null, leftOut: 0,
+        reason: null, add: null, noAdd: null, places: paths.map(path => ({ given: path, real: path, file: "", outside: null, bytes: 0, modified: 0, secrets: true })) });
+      // Before the disk is asked. What the disk shows of a place outside is told only to a chat that may still
+      // ask about it, so one that may not gets the same answer whatever lies there.
+      // linked: a link in an approved folder leads out. Then it is a place outside too, which the text did not show.
+      const usual = (linked: boolean): Asked | null => {
+        const now = clock(), full = requests.full(session, now);
+        const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : !linked && (paths.length > askLimits.shown || tooLong()) ? no("too_large")
+          : full ? no(full) : !linked && strays > 0 && requests.outsideLeft(session, now) === 0 ? no("too_many_asked")
+          : requests.tooMany(session, now) ? no("too_many_transfers") : null;
+        // The same wish once more is the same question, also when no new one may be asked.
+        const known = bar && questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.kind === what.data.kind &&
+          old.places.length === paths.length && old.places.every((place, at) => place.given === paths[at]));
+        return known ? joined(known) : bar;
+      };
+      const before = strays || people.limit(session, id!) === "A" ? usual(false)
+        : requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : requests.tooMany(session, clock()) ? no("too_many_transfers") : null;
+      if (before) return before;
+      if ((quiet.get(session) ?? 0) > clock()) return no("busy");
+      // Whatever comes of the look tells the chat something about the places outside, so they count from its beginning.
+      // Only a question to the operator gives them back.
+      const counting = () => {
+        // Only the first look of a group counts for the minute, so all groups cost the same.
+        if (looked.group !== null) return;
+        step();
+        if (!strays || looked.giveBack) return;
+        const now = clock(), left = requests.outsideLeft(session, now);
+        try { looked.giveBack = requests.lookOutside(session, now, Math.min(strays, left)); } catch { throw tooFast; }
+        if (strays > left) looked.group = { began: performance.now(), at: now };
+      };
+      const result = await examine(chat, what.data, counting);
+      // One that may not ask gets its usual answer here too.
+      const instead = !result.ok && result.code === "leads_out" ? usual(true) : null;
+      if (instead) return instead;
+      // The code and the fixed words, and which of its own paths it is. No name: the chat may not know what lies there. With a
+      // place outside among them not even which one, because that tells of all places before it too.
+      if (!result.ok) return { ok: false, code: result.code, words: result.words, ...!strays && result.at !== undefined && { at: result.at } };
+      const { found } = result, { places: named, print, size, modified, leftOut, left, git } = found, marks = { ...left.length && { notSent: left.length }, ...git && { git } };
+      const sender = input.message ? heard(session, input.message) : null;
+      const facts = { askedBy: sender === null ? null : { message: input.message!, sender }, to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, ...marks, reason: reason && shortReason(reason) };
+      const row = (more: Pick<StoredRequest, "state" | "under" | "asked" | "ends"> & Pick<RequestFacts, "add" | "noAdd">): StoredRequest =>
+        ({ ...facts, ...more, id: randomUUID(), session, version: 1 });
+      const outside = named.some(place => place.outside);
+      const asks = () => outside || people.limit(session, id!) === "A";
+      const twin = () => questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.print === print &&
+        old.places.length === named.length && old.places.every((place, at) => place.real === named[at]!.real));
+      const bars = (now: number): Refused | null => {
+        if (asks() && requests.silent(session)) return no("silenced");
+        // Also where nobody would be asked: a refusal is not undone by a higher tier, or by a folder that was approved before it.
+        // In a folder also by another name of the file.
+        if (requests.refused(session, named, inFolder(found, what.data.kind))) return no("refused_before");
+        const many = requests.tooMany(session, now) ? no("too_many_transfers") : null;
+        if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : many;
+        if (named.length > askLimits.shown) return no("too_large");
+        const full = requests.full(session, now);
+        return full ? no(full) : many;
+      };
+      const same = twin();
+      if (same) {
+        // By the same paths it learns nothing that the question did not tell. By others it does, and the operator is not asked again.
+        const exact = same.places.every((place, at) => place.given === paths[at]);
+        if (looked.group !== null && !exact) return no("too_many_asked");
+        const answer = joined(same);
+        if (answer.ok && exact) { looked.asked = true; looked.giveBack?.(); }
+        return answer;
+      }
+      // They lead into approved folders, so nobody would be asked.
+      if (looked.group !== null && !asks()) return no("too_many_asked");
+      const bar = bars(clock());
+      if (bar) return bar;
+      const offered = asks() ? await offerFolder(what.data, found, counting) : { add: null, noAdd: "tier" as const };
+      // The look took its time. Nothing goes to the other computer for a chat that may not send now.
+      const gone = early() ?? (people.reader(id!)!.key === key ? null : no("busy"));
+      if (gone) return gone;
+      const room = await port.offer(to, size, session).catch(() => false);
+      if (room === "limit") {
+        news = limit.stop({ at: clock(), where: "there", machine: there, from: session, to: id!, kind: what.data.kind }) || news;
+        return no("transfer_limit_there");
+      }
+      if (!room) return no("unavailable");
+      const made = tasks.batch((tx): Asked => {
+        const late = early() ?? bars(tx.now), now = people.chat(session), reader = people.reader(id!);
+        if (late) return late;
+        if (now!.role !== chat.role || reader!.key !== key) return no("busy");
+        const under = people.limit(session, id!)!, question = asks();
+        const next = { ...row({ ...offered, under, state: question ? "open" : "clear", asked: question ? tx.now : null, ends: tx.now + askLimits.waits }), places: withChecks(now!, named) };
+        if (question && !fits(next)) return no("too_large");
+        requests.add(next, tx.now, op);
+        if (question) looked.giveBack?.();
+        const rows = sentRows(found.rows), line = { machine: machine(), id: next.id };
+        record.add({ ...line, from: session, to: { chat: to.session, machine: to.machine }, kind: next.kind, state: question ? "asked" : "allowed", by: question ? null : "folder",
+          path: next.kind === "files" ? null : named[0]!.real, ...size, digest: listDigest(rows), words: next.reason, ...marks }, tx.now);
+        // Named files have different names, so each name leads to its path.
+        if (next.kind !== "folder") {
+          const real = new Map(found.rows.map((row, at) => [row.parts[0], named[at]!.real]));
+          record.list(line, rows, rows.map(row => real.get(row.parts[0])!));
+        }
+        return { ok: true, id: next.id, state: question ? "asked" : "waiting" };
+      });
+      if (!made.ok) return made;
+      lined();
+      review();
+      if (made.state === "asked") { looked.asked = true; changed(); return made; }
+      const begun = await begin(made.id);
+      return begun === "over" ? refusal("changed") : { ...made, state: begun };
+    };
     try {
       return await gate(session, async step => {
-        review();
-        const chat = people.chat(session)!, { key, machine: there } = people.reader(id!)!, to = { session: id!, key, machine: there };
-        const paths = what.data.kind === "files" ? what.data.paths : [what.data.path];
-        const strays = paths.some(path => !folders.around(chat, path).length);
-        // The question that is there already. It gets this opId too, or a repeat after the operator answered would be a second transfer.
-        const joined = (old: StoredRequest): Asked => op && !requests.addOp(old.id, op) ? no("busy") : { ok: true, id: old.id, state: old.state === "allowed" ? "waiting" : "asked" };
-        // Before the disk is asked. What the disk shows of a place outside is told only to a chat that may still
-        // ask about it, so one that may not gets the same answer whatever lies there.
-        // linked: a link in an approved folder leads out. Then it is a place outside too, which the text did not show.
-        const usual = (linked: boolean): Asked | null => {
-          const now = clock(), full = requests.full(session, now);
-          const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : !linked && paths.length > askLimits.shown ? no("too_large")
-            : full ? no(full) : !linked && strays && requests.failedTooOften(session, now) ? no("too_many_asked")
-            : requests.tooMany(session, now) ? no("too_many_transfers") : null;
-          // The same wish once more is the same question, also when no new one may be asked.
-          const known = bar && questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.kind === what.data.kind &&
-            old.places.length === paths.length && old.places.every((place, at) => place.given === paths[at]));
-          return known ? joined(known) : bar;
-        };
-        const before = strays || people.limit(session, id!) === "A" ? usual(false) : requests.tooMany(session, clock()) ? no("too_many_transfers") : null;
-        if (before) return before;
-        const result = await examine(chat, what.data, step);
-        // Not when the service itself had no time for the look.
-        if (!result.ok && strays && !["busy", "stopped", "failed"].includes(result.code)) {
-          try { requests.failedLook(session, clock()); } catch { return no("busy"); }
-        }
-        // One that may not ask gets its usual answer here too.
-        const instead = !result.ok && result.code === "leads_out" ? usual(true) : null;
-        if (instead) return instead;
-        // The code and the fixed words, and which of its own paths it is. No name: the chat may not know what lies there.
-        if (!result.ok) return { ok: false, code: result.code, words: result.words, ...result.at !== undefined && { at: result.at } };
-        const { found } = result, { places: named, print, size, modified, leftOut, left, git } = found, marks = { ...left.length && { notSent: left.length }, ...git && { git } };
-        const sender = input.message ? heard(session, input.message) : null;
-        const facts = { askedBy: sender === null ? null : { message: input.message!, sender }, to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, ...marks, reason: reason && shortReason(reason), ...op && { ops: [op] } };
-        const row = (more: Pick<StoredRequest, "state" | "under" | "asked" | "ends"> & Pick<RequestFacts, "add" | "noAdd">): StoredRequest =>
-          ({ ...facts, ...more, id: randomUUID(), session, version: 1 });
-        const outside = named.some(place => place.outside);
-        const asks = () => outside || people.limit(session, id!) === "A";
-        const twin = () => questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.print === print &&
-          old.places.length === named.length && old.places.every((place, at) => place.real === named[at]!.real));
-        const bars = (now: number): Refused | null => {
-          if (asks() && requests.silent(session)) return no("silenced");
-          // Also where nobody would be asked: a refusal is not undone by a higher tier, or by a folder that was approved before it.
-          // In a folder also by another name of the file.
-          if (requests.refused(session, named, inFolder(found, what.data.kind))) return no("refused_before");
-          const many = requests.tooMany(session, now) ? no("too_many_transfers") : null;
-          if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : many;
-          if (named.length > askLimits.shown) return no("too_large");
-          const full = requests.full(session, now);
-          return full ? no(full) : many;
-        };
-        const same = twin();
-        if (same) return joined(same);
-        const bar = bars(clock());
-        if (bar) return bar;
-        const offered = asks() ? await offerFolder(what.data, found, step) : { add: null, noAdd: "tier" as const };
-        const room = await port.offer(to, size, session).catch(() => false);
-        if (room === "limit") {
-          news = limit.stop({ at: clock(), where: "there", machine: there, from: session, to: id!, kind: what.data.kind }) || news;
-          return no("transfer_limit_there");
-        }
-        if (!room) return no("unavailable");
-        const made = tasks.batch((tx): Asked => {
-          const late = early() ?? bars(tx.now), now = people.chat(session), reader = people.reader(id!);
-          if (late) return late;
-          if (now!.role !== chat.role || reader!.key !== key) return no("busy");
-          const under = people.limit(session, id!)!, question = asks();
-          const next = { ...row({ ...offered, under, state: question ? "open" : "clear", asked: question ? tx.now : null, ends: tx.now + askLimits.waits }), places: withChecks(now!, named) };
-          if (question && !fits(next)) return no("too_large");
-          requests.add(next, tx.now);
-          const rows = sentRows(found.rows), line = { machine: machine(), id: next.id };
-          record.add({ ...line, from: session, to: { chat: to.session, machine: to.machine }, kind: next.kind, state: question ? "asked" : "allowed", by: question ? null : "folder",
-            path: next.kind === "files" ? null : named[0]!.real, ...size, digest: listDigest(rows), words: next.reason, ...marks }, tx.now);
-          // Named files have different names, so each name leads to its path.
-          if (next.kind !== "folder") {
-            const real = new Map(found.rows.map((row, at) => [row.parts[0], named[at]!.real]));
-            record.list(line, rows, rows.map(row => real.get(row.parts[0])!));
-          }
-          return { ok: true, id: next.id, state: question ? "asked" : "waiting" };
-        });
-        if (!made.ok) return made;
-        lined();
-        review();
-        if (made.state === "asked") { changed(); return made; }
-        const begun = await begin(made.id);
-        return begun === "over" ? refusal("changed") : { ...made, state: begun };
+        let answer: Asked | null = null;
+        try { answer = await work(step); } catch (error) { if (looked.group === null) throw error; }
+        // Within the gate, so another call of this chat cannot tell earlier that the look is over.
+        return answer && (looked.group === null || looked.asked) ? answer : alone();
       });
     } catch (error) {
       if (error === tooFast) return no("busy");

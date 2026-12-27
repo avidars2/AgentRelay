@@ -1578,13 +1578,16 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
 
 - **Two tools,** `transfer_send` and `transfer_list`. There is none to cancel, and the receiver is named by its id only. `status` says in `takesFiles` which chats can be
   sent files at all, and not whether their computer receives now.
-- **Each wish has an `opId` that the chat chooses.** The same one with the same fields makes no second transfer, also after a lost answer, for two calls at once and over a
-  restart. It is kept with the request. Nothing was added to the tables.
+- **Each wish has an `opId` that the chat chooses.** Within a day the same one with the same fields makes no second transfer, also after a lost answer, for two calls at once and over a
+  restart. The names have a small table of their own, so finding one does not get slower with what is stored.
 - **100 new transfers an hour for each chat,** with a question or without one, as the owner decided. Until now only questions were counted. The bound of 20 transfers to one
   computer that are not over stays. The receiving computer still takes only 20 new ones an hour from each other computer, so 100 are not reached with one.
 - **A look at a large folder** can outlast the client. After 20 seconds the chat hears that the work goes on, and the same call joins it.
 - **What a chat may not learn.** One that may not ask gets the same answer for a missing and an existing place outside its folders. The id of another chat's
-  transfer is answered like an unknown one. A chat that may still ask can tell the first two apart, ten times an hour, as before.
+  transfer is answered like an unknown one. A chat that may still ask learns about at most ten places outside in an hour without a question to the operator, whatever the answer is. Or, once an hour,
+  it gets one answer about a group of up to 50, which says only that not all of it could be asked. Before the review an existing place outside did not count while the other computer took nothing.
+- **After the security review:** nothing goes to the other computer for a chat that was frozen, paused or cut off during the look. A chat that the operator keeps on this computer is refused
+  before the look, and `takesFiles` is false for it. A guard names every use of the way in, so the calls of chats cannot ask under another name.
 - **Nothing new crosses the link,** and the role prompts did not change.
 - **One old test** put 80 requests of the same hour into the store, which the new limit counts. They are an hour older now.
 - **Open.** A chat is not told when its transfer ends or the operator answers. It has to look.

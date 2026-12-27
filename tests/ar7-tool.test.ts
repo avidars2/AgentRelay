@@ -2,9 +2,10 @@
 // the private socket of two assembled services, and the connector. No client, no model, no second computer. The files lie in
 // folders of the tests.
 import assert from "node:assert/strict";
+import { symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { askLimits, askNotes, askRefusals, transferNotices } from "../dashboard/src/shared/transfer.js";
+import { askLimits, askNotes, askRefusals, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
 import { lookingMs } from "../src/dashboard/text/clients.js";
 import { answerBytes, textBytes, type ToldTransfer } from "../src/dashboard/text/client-frames.js";
 import type { Asked } from "../src/dashboard/transfer/desk.js";
@@ -113,7 +114,7 @@ test("a repeat after his no says that it is over and asks nobody, and a refusal 
 // More requests of the chat like the first one with this state, made now, without an opId.
 const copies = (f: ReturnType<typeof world>, state: string, many: number, name: string) => {
   const row = f.db.prepare("SELECT id FROM dash_transfer_requests WHERE state=? LIMIT 1").get(state)!.id as string;
-  for (let n = 0; n < many; n++) f.db.prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, ?, asked, ends, over, notice, told, json_remove(facts,'$.ops') FROM dash_transfer_requests WHERE id=?").run(`${name}-${n}`, f.now, row);
+  for (let n = 0; n < many; n++) f.db.prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, ?, asked, ends, over, notice, told, facts FROM dash_transfer_requests WHERE id=?").run(`${name}-${n}`, f.now, row);
 };
 
 test("100 new transfers an hour for each chat, also when none needs a question, and a repeat costs none", long, async t => {
@@ -148,6 +149,189 @@ test("wishes that he refused count for the hour like all others", long, async t 
   const { looks } = f;
   assert.deepEqual([state(await ask(rock, "none is left")), f.looks], ["too_many_transfers", looks]);
   assert.equal(state(await ask(rock, "another chat", {}, f.moss)), "started");
+});
+
+test("two chats with the same opId and the same wish at the same moment are two transfers", long, async t => {
+  const f = world(t), ask = wishes(f), rock = join(f.game, "rock.txt");
+  await f.approve(f.game);
+  const [one, two] = await Promise.all([ask(rock, "a"), ask(rock, "a", {}, f.moss)]);
+  assert.notEqual(idOf(one), idOf(two));
+  assert.deepEqual(f.sent.map(({ from }) => from).sort(), [f.sable, f.moss].sort());
+});
+
+test("finding an opId costs the same whatever is stored, and the name goes with its request", long, async t => {
+  const f = world(t), ask = wishes(f), rock = join(f.game, "rock.txt"), names = () => Number(f.db.prepare("SELECT count(*) AS n FROM dash_transfer_ops").get()!.n);
+  await f.approve(f.game);
+  const first = await ask(rock, "a"), facts = JSON.parse(String(f.db.prepare("SELECT facts FROM dash_transfer_requests").get()!.facts));
+  // What the service asks of the tables of requests and names, how it finds the rows, and how many it gets.
+  const cost = async (opId: string, answer: string) => {
+    const { db } = f, { prepare } = db, seen: string[] = [];
+    let got = 0;
+    db.prepare = sql => {
+      const statement = prepare.call(db, sql);
+      if (!/dash_transfer_(requests|ops)/.test(sql)) return statement;
+      seen.push(`${sql} : ${prepare.call(db, `EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.split("?").length - 1).fill("x")).map(row => String(row.detail)).join("; ")}`);
+      return new Proxy(statement, { get: (target, name) => (...given: never[]) => {
+        const said = (target[name as "all"] as (...given: never[]) => unknown).apply(target, given);
+        got += Array.isArray(said) ? said.length : said ? 1 : 0;
+        return said;
+      } });
+    };
+    try { assert.equal(state(await ask(rock, opId)), answer); } finally { db.prepare = prepare; }
+    assert.ok(seen.length > 0 && seen.every(one => / : SEARCH /.test(one) && !/SCAN /.test(one)), seen.join("\n"));
+    return [seen.length, got];
+  };
+  // Held, so nothing is done but the look for the name.
+  f.held.set(f.sable, "paused");
+  const before = [await cost("a", "started"), await cost("new", "held")];
+  const large = JSON.stringify({ ...facts, places: Array.from({ length: 100 }, (_, at) => ({ ...facts.places[0], given: `/${at}`.padEnd(230, "g") })) });
+  f.tasks.batch(() => { for (let n = 0; n < 2_400; n++) {
+    f.db.prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, made, asked, ends, over, notice, told, ? FROM dash_transfer_requests WHERE id=?").run(`many-${n}`, large, idOf(first));
+    f.db.prepare("INSERT INTO dash_transfer_ops VALUES (?,?,?,?)").run(f.sable, `many-${n}`, "0", `many-${n}`);
+  } });
+  assert.deepEqual([await cost("a", "started"), await cost("new", "held")], before);
+  assert.deepEqual(before, [[2, 2], [1, 0]]);
+  f.held.clear();
+  f.tasks.batch(() => { f.db.exec("DELETE FROM dash_transfer_requests WHERE id LIKE 'many-%'; DELETE FROM dash_transfer_ops WHERE op LIKE 'many-%'"); });
+  // A day after the transfer started its request goes, and the name with it. The same call is a new wish then.
+  assert.equal(names(), 1);
+  f.pass(26 * 60 * minute);
+  assert.deepEqual([names(), rows(f)], [0, 0]);
+  assert.notEqual(idOf(await ask(rock, "a")), idOf(first));
+});
+
+test("the bound for an hour holds in the database step too, and ten that wait are refused before the disk", long, async t => {
+  const f = world(t), ask = wishes(f), rock = join(f.game, "rock.txt"), { push } = f.offers;
+  await f.approve(f.game);
+  assert.equal(state(await ask(rock, "one")), "started");
+  // The others come while the other computer is asked, after the last look at the bound outside that step.
+  f.offers.push = (...sizes) => { copies(f, "used", askLimits.newInAnHour - 1, "meanwhile"); return push.apply(f.offers, sizes); };
+  assert.equal(state(await ask(rock, "two")), "too_many_transfers");
+  assert.deepEqual([f.offers.length, f.sent.length], [2, 1]);
+  f.offers.push = push;
+  f.control.ready = false;
+  for (let at = 0; at < askLimits.cleared; at++) { assert.equal(state(await ask(f.put(`users/me/work/game/w${at}`), `w${at}`, {}, f.moss)), "waiting"); f.pass(20_000); }
+  const { looks } = f;
+  assert.deepEqual([state(await ask(rock, "more", {}, f.moss)), f.looks], ["too_many_open", looks]);
+});
+
+// Places outside the approved folders ---------------------------------------------------------------------
+
+const counted = (f: World) => Number(f.db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks").get()!.n);
+const fixed = { ok: false, code: "too_many_asked", words: askRefusals.too_many_asked };
+
+test("a chat learns about ten places outside in an hour, also when each one is there and the other computer takes nothing", long, async t => {
+  const f = world(t), ask = wishes(f), there = Array.from({ length: 50 }, (_, at) => f.put(`users/me/work/art/h${at}`));
+  f.control.takes = false;
+  for (let at = 0; at < 10; at++) assert.equal(state(await ask(there[at]!, `a${at}`)), "unavailable");
+  f.restart();
+  let { looks } = f;
+  assert.deepEqual([await ask(there[10]!, "b"), await ask(`${there[10]}x`, "c"), await ask({ kind: "files", paths: there }, "d"), f.looks, counted(f)], [fixed, fixed, fixed, looks, 10]);
+  // An hour later, several in one call. Each one counts, and nothing says which one is missing.
+  f.pass(60 * minute);
+  assert.deepEqual(await ask({ kind: "files", paths: [there[0]!, there[1]!, `${there[2]}x`, there[3]!, there[4]!, there[5]!] }, "e"), { ok: false, code: "missing", words: transferRefusals.missing });
+  assert.equal(counted(f), 6);
+  // In an approved folder it is said, and does not count.
+  await f.approve(f.game);
+  f.pass(minute);
+  assert.deepEqual(await ask({ kind: "files", paths: [join(f.game, "rock.txt"), join(f.game, "none")] }, "f"), { ok: false, code: "missing", words: transferRefusals.missing, at: 1 });
+  assert.equal(counted(f), 6);
+  // Padding: too long for a question by its text alone, so nothing is looked at.
+  const deep = Array(3).fill("d".repeat(200)).join("/"), fill = Array.from({ length: 48 }, (_, at) => f.put(`users/me/work/game/${deep}/${at}`));
+  ({ looks } = f);
+  const [one, two] = [await ask({ kind: "files", paths: [there[0]!, ...fill] }, "g"), await ask({ kind: "files", paths: [`${there[0]}x`, ...fill] }, "h")];
+  assert.deepEqual([state(one), one, f.looks, counted(f)], ["too_large", two, looks, 6]);
+  // Too long only by where a link leads. That is seen at the disk, so it counts.
+  f.control.takes = true;
+  symlinkSync(join(f.game, "d".repeat(200), "d".repeat(200), "d".repeat(200)), join(f.game, "s"));
+  assert.equal(state(await ask({ kind: "files", paths: [there[0]!, ...fill.map((_, at) => join(f.game, "s", String(at)))] }, "i")), "too_large");
+  assert.equal(counted(f), 7);
+});
+
+test("more places outside than are left: a question, or one answer that is the same whatever was wrong", long, async t => {
+  const f = world(t), ask = wishes(f), there = Array.from({ length: 50 }, (_, at) => f.put(`users/me/work/art/h${at}`)), files = (paths: string[]) => ({ kind: "files", paths });
+  await f.approve(f.game);
+  symlinkSync(f.game, join(f.home, "work", "way"));
+  const inside = Array.from({ length: 11 }, (_, at) => { f.put(`users/me/work/game/i${at}`); return join(f.home, "work", "way", `i${at}`); });
+  f.put("users/me/work/art/.env");
+  const causes: [string, string[], () => void][] = [
+    ["the first is missing", [`${there[0]}x`, ...there.slice(1)], () => {}],
+    ["the last is missing", [...there.slice(1), `${there[0]}x`], () => {}],
+    ["a secret", [...there.slice(1), join(f.home, "work", "art", ".env")], () => {}],
+    ["receiving is off", there, () => { f.control.takes = false; }],
+    ["frozen meanwhile", there, () => { f.swapped.look = async answer => { f.held.set(f.sable, "frozen"); return answer; }; }],
+    ["the look breaks", there, () => { f.swapped.look = async () => { throw Error("made up"); }; }],
+    ["they lead into an approved folder", inside, () => {}]
+  ];
+  for (const [name, paths, prepare] of causes) {
+    prepare();
+    const { looks } = f, from = performance.now(), asking = ask(files(paths), name);
+    // Nor does another call tell when the look was over, or how many looks it took.
+    await new Promise(done => setTimeout(done, 2_500));
+    assert.equal(state(await ask(join(f.game, "rock.txt"), `${name} meanwhile`)), name === "frozen meanwhile" ? "held" : "busy", name);
+    assert.deepEqual(await asking, fixed, name);
+    const none = f.looks;
+    assert.deepEqual([state(await ask(join(f.game, "rock.txt"), `${name} then`)), f.looks], [name === "frozen meanwhile" ? "held" : "busy", none], name);
+    assert.ok(performance.now() - from >= 2_990 && f.looks > looks, name);
+    f.swapped.look = null; f.control.takes = true; f.held.clear();
+    // The hour is used up by it.
+    const after = f.looks;
+    assert.deepEqual([counted(f), await ask(there[0]!, `${name} again`), f.looks], [10, fixed, after], name);
+    f.pass(89_000);
+    if (name !== "frozen meanwhile") assert.equal(state(await ask(join(f.game, "none"), `${name} later`)), "busy");
+    f.pass(1_000);
+    assert.equal(state(await ask(join(f.game, "none"), `${name} after`)), "missing");
+    f.pass(60 * minute);
+  }
+  assert.deepEqual([f.sent.length, rows(f)], [0, 0]);
+  // With one left, two are more than are left.
+  for (let at = 0; at < 9; at++) assert.equal(state(await ask(`${there[at]}x`, `m${at}`)), "missing");
+  assert.deepEqual([await ask(files([there[0]!, `${there[1]}x`]), "two"), counted(f)], [fixed, 10]);
+  f.pass(60 * minute);
+  // All of them are there: he is asked, and nothing counts.
+  assert.deepEqual([state(await ask(files(there), "all")), f.questions()[0]!.places.length], ["asked", 50]);
+  // A question costs it no pause.
+  assert.equal(state(await ask(join(f.game, "none"), "next")), "missing");
+  assert.equal(Number(f.db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks WHERE at>?").get(f.now - 60 * minute)!.n), 0);
+});
+
+test("a question and its exact repeat give the places back, and the same file by another path does not", long, async t => {
+  const f = world(t), ask = wishes(f), path = f.put("users/me/work/art/river.png"), link = join(f.home, "work", "way");
+  symlinkSync(path, link);
+  const id = idOf(await ask(path, "a"));
+  assert.deepEqual([idOf(await ask(path, "b")), counted(f)], [id, 0]);
+  assert.deepEqual([idOf(await ask(link, "c")), counted(f)], [id, 1]);
+  // One that leads into an approved folder goes without a question, so it counts.
+  await f.approve(f.game);
+  symlinkSync(join(f.game, "rock.txt"), join(f.home, "work", "in"));
+  assert.deepEqual([state(await ask(join(f.home, "work", "in"), "d")), counted(f)], ["started", 2]);
+  // What is refused before a look does not count.
+  const other = f.put("users/me/work/art/hill.png"), { looks } = f;
+  f.held.set(f.sable, "frozen");
+  assert.equal(state(await ask(other, "e")), "held");
+  f.held.clear();
+  f.control.tier = null;
+  assert.equal(state(await ask(other, "f")), "route");
+  f.control.tier = "B";
+  assert.deepEqual([f.looks, counted(f)], [looks, 2]);
+  // The second of two at once finds the first at work.
+  const [one, two] = await Promise.all([ask(other, "g"), ask(`${other}x`, "h")]);
+  assert.deepEqual([state(one), state(two), counted(f)], ["asked", "busy", 2]);
+});
+
+test("a freeze, a pause, or a route, a reader or a session that goes during the look: nothing goes to the other computer", long, async t => {
+  const f = world(t), ask = wishes(f), rock = join(f.game, "rock.txt"), reader = f.readers.get(f.heron)!;
+  await f.approve(f.game);
+  const ends: [string, () => void, string][] = [["frozen", () => { f.held.set(f.sable, "frozen"); }, "held"], ["paused", () => { f.held.set(f.sable, "paused"); }, "held"], ["the reader is paused", () => { f.held.set(f.heron, "paused"); }, "held"],
+    ["route", () => { f.control.tier = null; }, "route"], ["reader", () => { f.readers.delete(f.heron); }, "receiver"], ["another key", () => { f.readers.set(f.heron, { ...reader, key: "k9" }); }, "busy"],
+    ["session", () => { f.roles.delete(f.sable); }, "session"]];
+  for (const [name, change, code] of ends) {
+    f.swapped.look = async answer => { change(); return answer; };
+    assert.deepEqual([state(await ask(rock, name)), f.offers.length, rows(f)], [code, 0, 0], name);
+    f.swapped.look = null; f.held.clear(); f.control.tier = "B"; f.readers.set(f.heron, reader); f.roles.set(f.sable, "builder");
+    f.pass(minute);
+  }
+  assert.deepEqual([state(await ask(rock, "now")), f.offers.length], ["started", 1]);
 });
 
 // By the frames of a joined chat --------------------------------------------------------------------------
@@ -215,6 +399,22 @@ test("transfers of others: a foreign id answers like an unknown one, and the opI
   // Before the offer a chat gets nothing of what the disk showed.
   const [line] = (await list(sable, told.transfer)).transfers!;
   assert.deepEqual(line, { transfer: told.transfer, direction: "out", state: "asked", since: line!.since, to });
+});
+
+test("a chat that he keeps on this computer: no agent takes files from it, and it is refused before the disk", long, async t => {
+  const { f, host, to, looks, made } = mine(await between(t)), path = made.put("users/me/work/art/river.png");
+  await f.receive(true);
+  const moss = await joins(host, "Moss", "builder", { keepHere: true }), before = looks();
+  const iris = (await moss.call("agents")).agents!.find(({ id }) => id === to)!;
+  assert.deepEqual([iris.mayWrite, iris.takesFiles], [false, false]);
+  for (const given of [path, `${path}x`]) assert.deepEqual(await send(moss, to, given), { error: "route", reason: askRefusals.route });
+  assert.equal(looks(), before);
+});
+
+test("an opId that looks like a password is refused, with words about the opId", long, async t => {
+  const { f, sable, to, looks } = mine(await between(t)), path = join(await f.folder(1), "f0"), before = looks();
+  const told = await send(sable, to, path, { opId: `ghp_${"A1b2C3d4E5".repeat(4)}` });
+  assert.deepEqual([told, looks()], [{ error: "credential", reason: "This opId looks like it holds a password or token. Choose another one. Nothing was sent." }, before]);
 });
 
 test("his no, and what the chat hears of it", long, async t => {
@@ -397,6 +597,20 @@ test("a long list is cut by its bytes, newest first, and says how many are left 
   assert.deepEqual([first!.path, first!.pathTooLong, second!.transfer, alone], [undefined, true, ids[1], first]);
 });
 
+test("a list that is full says that there can be older ones", long, async t => {
+  const { f, sable, host, to } = mine(await between(t)), record = openRecord(f.store(host), () => f.hostId), ids: string[] = [];
+  const add = () => host.app.tasks.batch(({ now }) => {
+    ids.push(fresh());
+    record.add({ machine: f.hostId, id: ids.at(-1)!, from: sable.id, to: { chat: to, machine: f.awayId }, kind: "file", state: "allowed", by: "folder", path: null, files: 1, bytes: 1, digest: "a".repeat(64), words: null }, now);
+  });
+  for (let at = 0; at < 49; at++) add();
+  const older = async () => { const told = await list(sable) as Told & { older?: string }; return [told.transfers!.length, told.leftOut, told.older]; };
+  assert.deepEqual(await older(), [49, 0, undefined]);
+  add(); add();
+  assert.deepEqual(await older(), [50, 0, "This list has only the last 50 transfers. There can be older ones. One that this chat asked for is still found by its id, one that came for it is not."]);
+  assert.equal((await list(sable, ids[0])).transfers!.length, 1);
+});
+
 // The connector -------------------------------------------------------------------------------------------
 
 test("the connector sends one shape for each kind, needs an opId, and refuses a list that no frame can hold", long, async t => {
@@ -424,7 +638,7 @@ test("the connector sends one shape for each kind, needs an opId, and refuses a 
   service.order.silent.add("transfer");
   const lost = await own.call("transfer_send", { file: "/a", ...to, opId: "three" });
   assert.deepEqual([lost.value.outcome, lost.value.opId], ["unknown", "three"]);
-  assert.match(String(lost.value.reason), /repeat the same call with this opId\. That never sends twice\.$/);
+  assert.match(String(lost.value.reason), /repeat the same call with this opId\. Within a day that never sends twice\.$/);
 });
 
 test("the connector lists transfers, and says that names are data", long, async t => {

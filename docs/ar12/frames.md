@@ -520,7 +520,7 @@ A service from before these calls refuses them as `invalid`.
 ## `transfer` and `transfers`: files for another computer
 
 Only for a chat on [another computer of the operator](#two-computers-of-one-operator) where both marks hold. In the answer to `agents` such a chat
-has `"takesFiles":true` when a role communication limit leads to it, at any tier. It does not say whether that computer takes files now. What the operator is asked, and
+has `"takesFiles":true` when a role communication limit leads to it, at any tier, and the operator does not keep the asking chat on this computer. It does not say whether that computer takes files now. What the operator is asked, and
 what goes without a question, is in [approved folders](../ar7/approved-folders.md).
 
 | Field of `transfer` | Type |
@@ -541,10 +541,11 @@ The answer has `state` and `note`, fixed words about it, and `transfer`, the id:
 | `over` | Only for a repeat: the transfer that this `opId` made has ended |
 | `looking` | Nothing is decided after 20 seconds, so there is no `transfer`. The work goes on. The same call with the same `opId` joins it |
 
-A refusal can have `at`, which of the paths it is about, counted from 0. It never has a path or a name.
+A refusal can have `at`, which of the paths it is about, counted from 0, when all of them are in approved folders. It never has a path or a name.
+A question to the operator holds at most 50 files, so a longer list goes only from approved folders at tier B or C.
 
 `transfers` has one optional field, `transfer`, an id. The answer has `transfers`, the chat's own ones with the newest first, and `leftOut`, how many of its last 50 had no
-room in 25,000 bytes. With an id it is that one alone. An id of another chat is refused like one that does not exist.
+room in 25,000 bytes. With 50 of them there is also `older`, a sentence that there can be older ones. With an id it is that one alone. An id of another chat is refused like one that does not exist.
 
 | Field of a transfer | Meaning |
 | --- | --- |
@@ -810,7 +811,7 @@ from now (the action `unattended`). Until then no chain is stopped for its depth
 | `write_limit` | `send`, `reply` | This agent has written too many messages to agents, or too many to the operator. The operator has to [take part](#chains) |
 | `reader_full` | `send`, `reply` | Too many messages wait for the reader, of this agent or of all. Try later |
 | `copy_full` | `send`, `reply` | The orchestrator has too many unread copies, of this agent's messages or of all. Try later |
-| `credential` | `send`, `reply` | The message looks like it holds a password or token |
+| `credential` | `send`, `reply`, `transfer` | The message, or the `opId` of a transfer, looks like it holds a password or token |
 | `op_conflict` | `send`, `reply`, `transfer` | This `opId` was used for another message or transfer |
 | `unknown_transfer` | `transfers` | This chat has no such transfer |
 

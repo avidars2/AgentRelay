@@ -320,4 +320,10 @@ test("only the calls of joined chats ask for a transfer, in one place", () => {
     if (file !== "dashboard/assembly.ts") assert.ok(!/\b(?:app|service|assembly)\??\.files\b/.test(text), file);
   }
   assert.deepEqual(asks.sort(), ["dashboard/assembly.ts desk.ask", "dashboard/text/clients.ts files.ask"]);
+  // Every place where the calls of chats name what the assembly gave them, so it cannot get another name and be asked for another chat.
+  // Each use is with the session of the proven connection. The last ones are a type, a field of a line, and the count of files in it.
+  const calls = source(join("src", "dashboard/text/clients.ts")).replace(/\/\/.*/g, "");
+  assert.deepEqual((calls.match(/[\w$.]*\bfiles\b\S*/g) ?? []).sort(), ["files!.isOut(line)", "files)", "files)", "files,", "files.ask(self.session,", "files.list(self.session),", "files.one(self.session,", "files?.takes(self.session,",
+    "files?:", "done.files,", "files:", "files:", "files:"].sort());
+  assert.doesNotMatch(calls, /\barguments\b/);
 });

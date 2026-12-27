@@ -25,9 +25,8 @@ export type RequestFacts = {
   add: { path: string; files: number } | null; noAdd: AddBar | null;
   // The message that made the chat ask, when it was handed to this chat. Null: only the chat says so.
   askedBy?: TransferQuestion["askedBy"];
-  // The opIds with which the chat asked for it, each with the print of that wish. No page and no other computer gets them.
-  ops?: AskedAs[];
 };
+// The opId with which a chat asked for a transfer, and the print of that wish. No page and no other computer gets them.
 export type AskedAs = { id: string; print: string };
 export type RequestState = "open" | "allowed" | "clear" | "used" | "refused" | "ended";
 export type StoredRequest = RequestFacts & {
@@ -49,6 +48,8 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
   );
   CREATE INDEX IF NOT EXISTS dash_transfer_by_state ON dash_transfer_requests (state, session);
   CREATE TABLE IF NOT EXISTS dash_transfer_lifted (request TEXT NOT NULL, place INTEGER NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (request, place, folder)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS dash_transfer_ops (session TEXT NOT NULL, op TEXT NOT NULL, print TEXT NOT NULL, request TEXT NOT NULL, PRIMARY KEY (session, op)) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS dash_transfer_ops_of ON dash_transfer_ops (request);
   CREATE TABLE IF NOT EXISTS dash_transfer_silence (session TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS dash_transfer_failed_looks (session TEXT NOT NULL, at INTEGER NOT NULL)`);
   const request = (row: Record<string, unknown>): StoredRequest => ({
@@ -81,21 +82,24 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
     get empty() { return empty; },
     get: (id: string) => empty ? null : rows("id=?", id)[0] ?? null,
     // The request that this chat made or joined with this opId. It is found as long as the row is kept, which is a day or more.
+    // A table of its own, because a chat may ask this often, also while it is paused, and there can be thousands of requests with long lists.
     byOp(session: string, opId: string): { row: StoredRequest; print: string } | null {
-      const row = empty ? undefined : rows("session=? AND EXISTS (SELECT 1 FROM json_each(facts,'$.ops') WHERE json_extract(value,'$.id')=?)", session, opId)[0];
-      return row ? { row, print: row.ops!.find(op => op.id === opId)!.print } : null;
+      const op = empty ? undefined : db.prepare("SELECT request, print FROM dash_transfer_ops WHERE session=? AND op=?").get(session, opId);
+      const row = op && rows("id=? AND session=?", String(op.request), session)[0];
+      return row ? { row, print: String(op.print) } : null;
     },
     // Another opId for the same request. Its version stays, because the operator sees nothing of it. False: it has too many already.
-    addOp(id: string, op: AskedAs): boolean {
-      const ops = rows("id=?", id)[0]?.ops ?? [];
-      if (ops.length >= askLimits.opIds) return false;
-      return Number(db.prepare("UPDATE dash_transfer_requests SET facts=json_set(facts,'$.ops',json(?)) WHERE id=?").run(JSON.stringify([...ops, op]), id).changes) === 1;
+    addOp({ id, session }: Pick<StoredRequest, "id" | "session">, op: AskedAs): boolean {
+      return Number(db.prepare(`INSERT INTO dash_transfer_ops SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM dash_transfer_ops WHERE request=?4) < ${askLimits.opIds}`)
+        .run(session, op.id, op.print, id).changes) === 1;
     },
     live: () => empty ? [] : rows("state IN ('open','allowed','clear')"),
-    add({ id, session, state, version, under, asked, ends, ...facts }: StoredRequest, at: number) {
+    add({ id, session, state, version, under, asked, ends, ...facts }: StoredRequest, at: number, op: AskedAs | null = null) {
       empty = false;
       db.prepare("INSERT INTO dash_transfer_requests (id,session,state,version,under,made,asked,ends,facts) VALUES (?,?,?,?,?,?,?,?,?)")
         .run(id, session, state, version, under, at, asked, ends, JSON.stringify(facts));
+      // In the database step of the caller, so there is never one without the other.
+      if (op) db.prepare("INSERT INTO dash_transfer_ops VALUES (?,?,?,?)").run(session, op.id, op.print, id);
     },
     // Only from the state that was judged. False when somebody was faster.
     move(from: StoredRequest, to: { state: RequestState; at: number; under?: Tier; ends?: number; notice?: TransferNotice | null; places?: Place[] }): boolean {
@@ -137,14 +141,17 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
     allRefused: () => empty ? [] : refusals(null),
     lift(request: string, place: number, folder: string) { db.prepare("INSERT OR IGNORE INTO dash_transfer_lifted VALUES (?,?,?)").run(request, place, folder); },
     unlift(request: string, place: number, folder: string) { db.prepare("DELETE FROM dash_transfer_lifted WHERE request=? AND place=? AND folder=?").run(request, place, folder); },
-    // Looks outside the approved folders that ended in a refusal. Each one tells a chat something
-    // about a place, so there is a limit for each hour. At most so many rows are kept.
-    failedLook(session: string, at: number) {
+    // Places outside the approved folders that a chat had looked at without a question to the operator. Any answer tells it something
+    // about them, so there is a limit for each hour, one row for each place. They are counted when the look begins, so no end of a call goes free.
+    // The answer takes them back, for the call that did become a question.
+    lookOutside(session: string, at: number, places: number): () => void {
       db.prepare("DELETE FROM dash_transfer_failed_looks WHERE at<=?").run(at - hour);
-      db.prepare("INSERT INTO dash_transfer_failed_looks VALUES (?,?)").run(session, at);
+      const made = db.prepare("INSERT INTO dash_transfer_failed_looks SELECT ?, ? FROM json_each(?) RETURNING rowid AS n").all(session, at, JSON.stringify(Array(places).fill(0))).map(row => Number(row.n));
+      return () => { db.prepare("DELETE FROM dash_transfer_failed_looks WHERE session=? AND at=? AND rowid IN (SELECT value FROM json_each(?))").run(session, at, JSON.stringify(made)); };
     },
-    failedTooOften: (session: string, now: number) =>
-      Number(db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks WHERE session=? AND at>?").get(session, now - hour)!.n) >= askLimits.failedLooks,
+    // How many more of them this chat may have looked at in this hour.
+    outsideLeft: (session: string, now: number) =>
+      Math.max(0, askLimits.failedLooks - Number(db.prepare("SELECT count(*) AS n FROM dash_transfer_failed_looks WHERE session=? AND at>?").get(session, now - hour)!.n)),
     silence(session: string) { db.prepare("INSERT OR IGNORE INTO dash_transfer_silence VALUES (?)").run(session); },
     silent: (session: string) => db.prepare("SELECT 1 FROM dash_transfer_silence WHERE session=?").get(session) !== undefined,
     // What chats have not been told yet. Stored, so a crash after an answer loses none.
@@ -156,6 +163,7 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
     sweep(now: number, going: readonly string[] = []) {
       db.prepare(`DELETE FROM dash_transfer_requests WHERE id NOT IN (SELECT value FROM json_each(?)) AND over IS NOT NULL AND over<? AND (state IN ('used','ended')
         OR session NOT IN (SELECT session FROM task_grants))`).run(JSON.stringify(going), now - day);
+      db.prepare("DELETE FROM dash_transfer_ops WHERE request NOT IN (SELECT id FROM dash_transfer_requests)").run();
       db.prepare("DELETE FROM dash_transfer_lifted WHERE request NOT IN (SELECT id FROM dash_transfer_requests)").run();
       db.prepare("DELETE FROM dash_transfer_silence WHERE session NOT IN (SELECT session FROM task_grants)").run();
     }

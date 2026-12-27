@@ -434,7 +434,7 @@ test("names and paths are shown so that nothing in them is hidden", long, async 
   assert.deepEqual(no, { ok: false, code: "name", words: transferRefusals.name });
   f.put("users/me/work/art/customer/.env");
   const folder = await f.ask(f.sable, { kind: "folder", path: join(f.home, "work", "art") }), files = await f.ask(f.sable, { kind: "files", paths: [outside(f), outside(f, ".env")] });
-  assert.deepEqual([folder, files], [{ ok: false, code: "secret", words: transferRefusals.secret }, { ok: false, code: "secret", words: transferRefusals.secret, at: 1 }]);
+  assert.deepEqual([folder, files], [{ ok: false, code: "secret", words: transferRefusals.secret }, { ok: false, code: "secret", words: transferRefusals.secret }]);
   assert.equal(shownPath("a\u0000b\u200bc\u00a0d e\u0301 界"), "a\\u{0}b\\u{200b}c\\u{a0}d e\u0301 界");
   assert.equal(shortPath("/work/short", 20), "/work/short");
   const cut = shortPath(`/start/${"x".repeat(200)}/end.txt`, 40);

@@ -104,8 +104,8 @@ export const addBars = {
 export type AddBar = keyof typeof addBars;
 
 // Limits for the questions of chats (M30). hourly: new ones of one chat. cleared: transfers of
-// one chat that need no answer and wait for the other computer. failedLooks: of one chat in an
-// hour, at places outside its approved folders. newInAnHour: new transfers of one chat, also those that need no answer
+// one chat that need no answer and wait for the other computer. failedLooks: places outside its approved
+// folders that one chat has looked at in an hour without a question to the operator. newInAnHour: new transfers of one chat, also those that need no answer
 // and those that he refused. It is not the bound of 20 transfers to one computer that are not over, runLimits.outgoing in running.ts.
 // opIds: with how many opIds one chat can ask for the same transfer.
 export const askLimits = {
@@ -131,7 +131,8 @@ export const askRefusals = {
   invalid: "This request is not valid. A reason can have at most 240 characters.",
   busy: "This chat asks too often. Wait a minute, and ask for one transfer after another.",
   too_many_open: "Too many transfers wait already. Wait until the operator answered or one ended.",
-  too_many_asked: "This chat asked too many times in the last hour.",
+  too_many_asked: "This chat asked too many times in the last hour, or not all files that it named outside its approved folders could be asked about. Nothing was sent. " +
+    "Send the folder, or name fewer files, and not before an hour has passed.",
   refused_before: "The operator refused this place, one in it or one around it in this working session. Do not ask again.",
   silenced: "The operator wants no more questions about files from this chat in this working session.",
   too_large: "The list of files is too long to show to the operator. Send the folder, or fewer files.",

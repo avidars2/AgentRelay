@@ -12,9 +12,9 @@ one exists. The code is in `src/dashboard/transfer/`:
 A joined chat has two tools: `transfer_send` and `transfer_list`. The frames behind them are in
 [frames.md](../ar12/frames.md#transfer-and-transfers-files-for-another-computer). Who asks comes only from the key that was proven on the connection.
 
-- **One name, one transfer.** The chat gives each wish an `opId` of its own choice. The same `opId` with the same fields never makes a second transfer: not after a lost answer, not
-  for two calls at the same moment and not after a restart. With other fields it is refused. This is looked at before
-  anything else, so a repeat costs no look at the disk. The names are kept with the request, a day or more. When the wish joins a
+- **One name, one transfer.** The chat gives each wish an `opId` of its own choice. Within a day the same `opId` with the same fields makes no second transfer: not after a lost answer, not
+  for two calls at the same moment and not after a restart. The name goes with the stored request, a day after that one started or ended. After that the same call is a new wish. With other fields it is refused. This is looked at before
+  anything else, so a repeat costs no look at the disk. The names have a table of their own, so finding one costs the same however many there are. When the wish joins a
   question that is open already, that question keeps the new name too, up to 20 of them. A refusal that made no transfer keeps no name.
 - **100 new transfers an hour for each chat,** also those that need no question and those that were refused by the operator. A folder is one. It is counted from the
   stored requests, so a restart changes nothing. Two other bounds hold for a whole computer and not for a chat. The receiving computer takes 20 new transfers an hour from

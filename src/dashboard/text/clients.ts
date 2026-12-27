@@ -3,6 +3,7 @@
 // connection. Text is data: it is stored and handed over, and never run.
 import type { Address, Claims as ShownClaims, Role, Tier } from "../../../dashboard/src/contracts.js";
 import { endWordsForChat } from "../../../dashboard/src/shared/progress.js";
+import { recordPage } from "../../../dashboard/src/shared/transfer-record.js";
 import { askNotes } from "../../../dashboard/src/shared/transfer.js";
 import { runs, timerEnd, waitFor } from "../../../dashboard/src/shared/session-end.js";
 import { MessageRefused, TextRefused, type MessageService, type Outbound, type Timers } from "../messages/index.js";
@@ -31,6 +32,9 @@ const callsPerMinute = 120;
 export const lookingMs = 20_000;
 // A path that is longer than this in JSON is left out of a line, so that one line never keeps the others out.
 const pathBytes = 6_000;
+// How many transfers a list has at most, and what it says when it has so many.
+const listed = recordPage.lines;
+const olderWords = `This list has only the last ${listed} transfers. There can be older ones. One that this chat asked for is still found by its id, one that came for it is not.`;
 const reasons = {
   invalid: "The service does not accept this call as written.",
   hello_first: "Say hello first on this connection.",
@@ -59,7 +63,7 @@ const taskElsewhere = "The reader is a chat on another machine, and the name of 
 class Refused extends Error {
   constructor(readonly code: RefusalCode, message: string) { super(message); }
 }
-const refuse = (code: keyof typeof reasons): never => { throw new Refused(code, reasons[code]); };
+const refuse = (code: keyof typeof reasons, words: string = reasons[code]): never => { throw new Refused(code, words); };
 const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "frozen" ? code : "held";
 
 // What a wait says at its end when a limit on wakes held texts back. The same words
@@ -418,7 +422,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // Answered later: the disk is looked at, and the other computer is asked for room. The desk decides everything.
   function transfer(caller: Caller, connection: Connection, self: Grant, { id, opId, what, to, reason, message }: CallOf<"transfer">) {
     if (!files) return refuse("invalid");
-    if (hasCredential(opId)) refuse("credential");
+    if (hasCredential(opId)) refuse("credential", "This opId looks like it holds a password or token. Choose another one. Nothing was sent.");
     let open = true;
     const say = (result: Result) => {
       if (!open) return;
@@ -455,14 +459,15 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (!files) return refuse("invalid");
     goesOn(self.session);
     if (transfer !== undefined) return { transfers: [toldTransfer(files.one(self.session, transfer) ?? refuse("unknown_transfer"))], leftOut: 0 };
-    const all = files.list(self.session).map(toldTransfer), lines: ToldTransfer[] = [];
+    const own = files.list(self.session), all = own.map(toldTransfer), lines: ToldTransfer[] = [];
     let bytes = 0;
     for (const line of all) {
       bytes += bytesOf(line) + 1;
       if (bytes > textBytes) break;
       lines.push(line);
     }
-    return { transfers: lines, leftOut: all.length - lines.length };
+    // The list ends at a page of the record. Whether there is an older one is not looked at.
+    return { transfers: lines, leftOut: all.length - lines.length, ...own.length >= listed && { older: olderWords } };
   }
 
   // Who gets a text now. Throws the first rule that forbids it.
