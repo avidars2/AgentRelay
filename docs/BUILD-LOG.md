@@ -1641,6 +1641,27 @@ On the branch `feat/ar7-news`, from `aa9c03e`. A chat is now told what became of
 - **Not run.** The whole root suite, two real computers, a try with real chats, and Windows.
 - **Next.** The check of these fixes, before both parts join `epic/ar7`.
 
+## 2026-12-27 · AR7, what the first run of the Windows check found
+
+On the branch `fix/ar7-windows-paths`, from `26eb36f`. The check of the paths ran on a real Windows computer for the first time, at `a6e660d`. Four lines failed and two were skipped.
+The causes are in [checks.md](ar7/checks.md#windows). Sending from Windows stays off.
+
+- **One fault of AgentRelay.** On Windows a process hears its own folder in the capitals that were typed, and that text was compared with the path as the disk writes it. So a file in a folder typed in other
+  capitals was refused as changed. Now the disk is asked for the folder too, and the folder there has to have the number of the one that was entered. The comparison stays exact. Nothing changes on macOS and Linux.
+- **The security review found an older weakness on Windows.** The other comparisons with the own folder compared a text with itself there. A program that can change an approved or the received folder could
+  carry a folder away or make it a link. AgentRelay could then list names of another folder, or make or delete a file there. No content went out. Now the disk is asked where the process stands at each of them.
+- **The check of that repair found one more.** While the received folder is cleaned on Windows, a program could make an empty part a link at the right moment, and files of the other folder were deleted. The
+  disk is asked again now once the names are read and before each file goes. A moment before each single removal is left, and [received-folder.md](ar7/received-folder.md#what-remains) says so.
+- **Short names of Windows** told whether something is in some closed places. A closed place asked for by its short name is answered like a name that is not there.
+- **Stricter on macOS and Linux too:** a path named in an approved folder that ends outside, because a folder on it was moved during the look, is answered with `leads_out`. Before, that was so only when a link was on the way.
+- **A drive on Windows without file numbers** is refused.
+- **The layout of the check.** It worked in the temporary folder, where a file outside the home is closed without any link. It needs `--work` with a folder elsewhere now, and ends with 4 without a fitting one.
+  The rule about `\Users` did not change. The file in the cloud would have been closed for the same reason, so that line has a home of its own.
+- **Lines that could pass for a wrong reason** are stricter: a drive letter for a folder has to lead to its real place, and where Windows does not allow a swap the right file has to be read whole. New lines carry a folder away or make it a
+  junction in place, for sending and receiving. The line for the short name may have asked Windows in a wrong way before.
+- **Not run.** Nothing of this on Windows. The new rules were tested on a Mac that plays what Windows is thought to do, in three readings of how Node takes a name there.
+- **Next.** A second run on the Windows computer.
+
 ## 2026-12-27 · AR7, failed transfers count in the row
 
 On the branch `feat/ar7-news-row`, from `60509b3`. The owner decided both changes after the review of the news.
