@@ -1585,6 +1585,8 @@ On the branch `feat/ar7-connect`, after `52742f8`. The review found nothing that
 - **After the close** of the running part nothing is counted, no look at files starts and no transfer is added.
 - **A store that cannot be written** when the work on a transfer ends no longer ends the process. The pause is stored later.
 - **The page** showed a transfer as running after a start, until something else changed. The start tells it now.
+- **After the check of these fixes.** A wish that found every connection in use starts when one ends, also when the transfer of that one only waits. A store that fails while a file gets its name is looked at again
+  after five seconds. One that was sent in full ends as "outcome unknown" when the tier falls to A and the other computer does not take it.
 - **New transfers in an hour.** The owner raised how many this computer accepts from one other computer from 20 to 100 on 27 December 2026. A computer of his own that somebody else controls can now use up the limit
   of 100 transfers in a row within one hour. Before, it took five. Nothing leaks. The number is still fixed in the program.
 - **Not run.** Two real computers, a slow drive, Windows, and the full root check, which runs once at the push.

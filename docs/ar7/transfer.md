@@ -205,8 +205,8 @@ before it gives the final name. When everything went, only a freeze or a pause s
 - **The tier falls to A.** A transfer that went without a question stops between two pieces and becomes one. A yes goes on with the
   same files, and it stays one transfer with one count. If the files changed, the yes comes to nothing. A no ends it. So does a chat
   that may not ask any more. When the operator had said yes before, nothing is asked again.
-- **The tier falls to A when everything went.** Then nobody is asked, because a no could not keep any file here. A transfer that has no name yet
-  ends on both computers. The chat can ask again, and that is a question.
+- **The tier falls to A when everything went.** Then nobody is asked, because a no could not keep any file here. If the other computer
+  does not take it now, it ends here with "outcome unknown", because the files may still get their name there. The chat can ask again, and that is a question.
 - **He refuses a file while a folder that holds it already runs.** The refusal does not stop that folder, because it was allowed before. He can cancel the transfer
   of the folder on the page Files.
 
@@ -253,7 +253,8 @@ complete. A file of 50 GB begins again from its start. Going on inside a file co
   before a byte of it is read.
 - A stop of the service does not wait for a transfer to finish. It ends the work and every child process that reads, tests, cleans or writes for it, and waits until they are gone.
   That takes a moment, also for one that hangs. If the system does not let go of one, the stop goes on after five seconds. What such a child still says is not stored, and the next start
-  asks the disk. After the stop has begun, no other computer counts here, no look at files starts and no transfer is added.
+  asks the disk. After the stop has begun, no other computer counts here, no look at files starts and no transfer is added. On macOS the tool of the system that
+  sets the quarantine mark on received files gets no such wait. It can run for a moment longer, and it only sets that mark.
 
 ## Ending one, and the word that it is over
 
