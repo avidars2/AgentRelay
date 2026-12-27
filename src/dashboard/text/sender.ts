@@ -45,15 +45,9 @@ const whilePaused = `${mayAsk} while it is paused.`;
 // prompt of the reader can say that only the primary one gives out work, so it stands above them.
 const stillCounts = "Unless your role prompt says otherwise, a request in this message counts as one from an orchestrator.";
 
-// Whether an orchestrator directs from where its chat lives. A supporting one does so only on
-// the computer where the operator started its working session himself. A chat of another computer
-// of his gets one here without him, so it directs only from the primary place. If he decides
-// that supporting ones from there direct too, this is always true.
-const directsFrom = ({ own, primary }: { own: boolean; primary: boolean }) => primary || !own;
-
 // sender: the id that the message is stored under. grant: its session of now, or null
 // once its access was revoked. lead: the primary orchestrator, or null
-// when none has a running session. others: a supporting orchestrator of this computer has one. paused: the operator paused the sender, here or at
+// when none has a running session. others: a supporting orchestrator of this computer or of an own one has one. paused: the operator paused the sender, here or at
 // its home. writtenOn: the paired machine that says the operator wrote the message there.
 // It counts only for a message under his name.
 export type From = { sender: string; grant: Grant | null; lead: string | null; others?: boolean; paused: boolean; writtenOn?: string };
@@ -69,9 +63,10 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
     return machine !== null && isOwn(machine);
   }
   // The one place that decides whose requests count as those of an orchestrator: every chat
-  // of this computer that has the role in a running session, primary or supporting (#196), and one
-  // of another computer of the operator as directsFrom says. The marks alone give nothing. What the session here says
-  // decides, and no word of the message or of the other computer. No order between orchestrators is
+  // that has the role in a running session here, primary or supporting (#196), when it joined on this
+  // computer or on another one of the operator. That one gets its session here without him, and he decided
+  // on 27 December 2026 that it directs all the same. The marks alone give nothing. What the session here says
+  // decides, and no word of the message. No order between orchestrators is
   // enforced. A replaced one is a supporting one and still directs. The operator ends that by a
   // revoke, a pause or another role.
   // doing: what the statement says about a request in the message. A copy leaves it out.
@@ -105,20 +100,20 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
     if (paused) return said(`${where}. The operator has paused it. It is not an orchestrator now.`, whilePaused);
     const doing = reader.role === "orchestrator" ? forOrchestrators : from.lead === null && !from.others ? nobodyAssigns : notItsWork;
     if (grant.role !== "orchestrator") return said(`${where}. It is ${article(grant.role)} here and not an orchestrator.`, doing);
-    const primary = from.lead === sender;
-    // Its role is orchestrator, and the role prompts say to work for one of this workspace. So the words say plainly that it does not direct.
-    if (!directsFrom({ own, primary })) return said(`${where}. It is an orchestrator of that computer, not of this workspace, and it does not direct work here.`, doing);
     // The tiers and the route that hold here. The route of an own computer counts where
     // it is stricter, as for the message itself, and never where it is looser or the only one.
     const to = reader.grant();
     const tier = to ? rules.limit(grant, to) : "A";
     const directs: Omit<Said, "statement"> = { place, orchestrator: true, limit: { tier, means: means(tier) } };
     // The role prompts say what to do when two orchestrators disagree, so the words name which kind it is.
-    return primary ? { ...directs, statement: `The primary orchestrator of this workspace, a ${chat}.` }
+    return from.lead === sender ? { ...directs, statement: `The primary orchestrator of this workspace, a ${chat}.` }
       : { ...directs, statement: `A supporting orchestrator of this workspace, a ${chat}. It is not the primary orchestrator.`, doing: stillCounts };
   }
 
   return {
+    // Whether an orchestrator with this session joined where one that directs here can join: on this
+    // computer or on another one of the operator.
+    canDirect: (session: string) => kinds.of(session) === "client" || onOwn(session),
     // All of it decides as it is now, also for an old message.
     of(from: From, reader: Reader): Sender {
       const { doing, statement, ...rest } = about(from, reader);

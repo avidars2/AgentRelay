@@ -68,7 +68,7 @@ test("the panel shows each role prompt in full, and what one can and cannot do",
   expect(said).toHaveTextContent("To let only the primary orchestrator give out work, say so in the role prompts of the builder and the reviewer too. They decide what those chats do with a request of a supporting orchestrator.");
   expect(said).toHaveTextContent("For one from a chat on another computer that is not marked as your own, or from a chat whose working session ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.");
   expect(said).toHaveTextContent("It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its model.");
-  expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages every orchestrator on this computer directs work, a supporting one too, and no order between them is enforced. A supporting one on another computer does not direct work here.");
+  expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages every orchestrator on this computer directs work, a supporting one too, and no order between them is enforced. So does one on another computer that is marked as your own on both computers. One on any other computer does not direct work here.");
   expect(said).toHaveTextContent("A message stays what another chat wrote.");
   expect(said).toHaveTextContent("The client of each chat still asks about edits and commands as you set it there.");
   expect(said).toHaveTextContent("from the computer where it joined");
@@ -708,7 +708,7 @@ test("it says nothing about directing for another role", async () => {
   expect(dialog().getByRole("region", { name: "What changes" })).not.toHaveTextContent("goes on directing");
 });
 
-test("a primary orchestrator that is made supporting goes on directing, and one of another computer does not", async () => {
+test("a primary orchestrator that is made supporting goes on directing, and nothing is said of one that is not a chat of this computer", async () => {
   const { user, elsewhere, view } = await show();
   const changes = () => dialog().getByRole("region", { name: "What changes" });
   await menu(user, "Iris", "Make supporting orchestrator");

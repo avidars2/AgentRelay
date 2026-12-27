@@ -61,7 +61,8 @@ test("a mark says what a computer that was taken over can do, and sends the appr
   await user.click(screen.getByRole("button", { name: "Mark Design PC as my own computer" }));
   const text = screen.getByRole("dialog").textContent!;
   for (const part of ["Whoever takes over Design PC", "as if they were you", "use up turns of your subscription", "They cannot change settings or approve work here",
-    "Mark only a computer that you alone control", "2fa9-88c0-5b13", "end approvals that you gave here, up to 100 times a minute", "with tier B at most", "Wren stays on this computer", "15 times an hour at most"]) expect(text).toContain(part);
+    "Mark only a computer that you alone control", "2fa9-88c0-5b13", "end approvals that you gave here, up to 100 times a minute", "with tier B at most",
+    "An orchestrator on one computer directs the chats on the other in messages, up to the tiers and the role communication limit there. Without such a limit there, a chat is told to ask you before any work.", "Wren stays on this computer", "15 times an hour at most"]) expect(text).toContain(part);
   const confirm = dialog().getByRole("button", { name: "Mark as my own" });
   await user.click(confirm);
   expect(sent).toHaveLength(0);
