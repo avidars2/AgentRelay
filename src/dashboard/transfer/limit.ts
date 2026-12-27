@@ -1,6 +1,7 @@
 // How many transfers the chats of this computer may take part in without the operator, sent and
-// received together (M30). One stored number for this computer. A transfer counts once, when it
-// runs for the first time, and going on after a break does not. Each computer counts for itself.
+// received together (M30). One stored number for this computer. A transfer counts once: when it
+// runs for the first time, or when it ends without having run and the operator did not end it here.
+// Going on after a break does not count. Each computer counts for itself.
 // The acts of the operator that let chains of messages start again start this count again too:
 // messages/provider.ts calls reset(). Nothing else does, and no time does.
 import type { DatabaseSync } from "node:sqlite";

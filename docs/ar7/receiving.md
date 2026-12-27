@@ -59,9 +59,9 @@ database step after it only writes down what was done.
 Chats can take part in 100 transfers in a row without the operator. He can set 1 to 1,000. It is one number for this
 computer, for sent and received transfers together. The other computer counts for itself.
 
-- A transfer counts once, when it runs for the first time. This is one database step with its line in
+- A transfer counts once, when it runs for the first time or when it ends without having run. This is one database step with its line in
   the record, so two at once cannot both take the last place.
-- Refused and stopped ones do not count, and going on after a break or after a new yes counts nothing.
+- A wish that is refused at once does not count, nor does a transfer that the operator himself refused or cancelled here before it ran. [The table](transfer.md#the-limit-of-transfers-in-a-row) has every end. Going on after a break or after a new yes counts nothing.
 - When the limit is reached, a wish of a chat is refused before anything looks at the disk. A question that waits
   stays, and a yes is refused, because it would run out unused. Only a transfer that ran before and asks again gets its yes. A wish that needed no question and has not started ends.
 - The page says who was stopped, for whom, and with what kind of transfer. It knows no name or size, because nobody looked.

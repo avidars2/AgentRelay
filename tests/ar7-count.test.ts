@@ -169,7 +169,7 @@ test("each computer counts an end before the first byte for itself, and the canc
     // The other computer is stopped, so nothing is stored there and nothing ran here.
     if (by === "sender") {
       const { a, b } = await sites(t), { ask } = await folderOf(a, 1);
-      b.control.takes = "held";
+      b.control.may = "held";
       const { id } = await ask();
       await waits(a, id, () => a.stored(id)!.opened === 1 && a.stored(id)!.reason === "held", "the word of the other computer");
       assert.equal(a.cancel(a.id, id), null);
@@ -189,7 +189,7 @@ test("each computer counts an end before the first byte for itself, and the canc
 
 test("one that waits for the link until its seven days are over counts, and one that arrived counts once", long, async t => {
   const { a, b } = await sites(t), { ask } = await folderOf(a, 1);
-  b.control.takes = "held";
+  b.control.may = "held";
   const { id } = await ask();
   await waits(a, id, () => a.stored(id)!.reason === "held", "the word of the other computer");
   a.control.counts = false;
@@ -249,14 +249,15 @@ test("a chat that sends again after each failure is stopped by the limit in a ro
   await turns(5_000, () => answers.length === 4);
   assert.deepEqual([ends, answers[3], heard.length, f.counts()], [["failed", "failed", "failed"], "transfer_limit", 3, [3, 0]]);
   // The wake-ups of the hour are free again, and nothing uses them.
-  for (let n = 0; n < 2; n++) { for (const one of f.both) one.time.advance(hour); await turns(200); }
+  for (const one of f.both) one.time.advance(hour);
+  await turns(200);
   assert.deepEqual([answers.length, heard.length, wakes(host, f.sable.id), f.counts(), host.view().transferLimit!.stopped.map(({ from }) => from)], [4, 3, 3, [3, 0], [f.sable.id]]);
   // He lets the agents go on, and takes back what made them fail.
   confirmed(await host.submit({ kind: "chain_resume" }));
   await f.tier(away, f.sableThere, "B");
   await send();
   await turns(5_000, () => ends.length === 4);
-  assert.deepEqual([ends[3], answers.length, f.counts()], ["arrived", 5, [1, 1]]);
+  assert.deepEqual([answers[4], ends[3], answers.length, f.counts()], ["started", "arrived", 5, [1, 1]]);
 });
 
 test("failures from before a restart still count", long, async t => {

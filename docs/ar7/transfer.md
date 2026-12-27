@@ -212,7 +212,7 @@ before it gives the final name. When everything went, only a freeze or a pause s
 
 ## The limit of transfers in a row
 
-Each computer counts a transfer once, when it runs there for the first time. [How the limit works](receiving.md#the-limit) is on its own page.
+Each computer counts a transfer once: when it runs there for the first time, or when it ends there without having run. [How the limit works](receiving.md#the-limit) is on its own page.
 
 - **It ran before.** Then the limit never stops it, not after a break and not after a tier fell to A. His yes to such a question works also while
   the limit is reached, because this transfer was counted already. A yes to one that never ran is refused then.
@@ -225,6 +225,24 @@ Each computer counts a transfer once, when it runs there for the first time. [Ho
   stopped transfers off its list and tries the waiting ones again. More than ten such words in a minute are passed over.
 - **Each side counts for itself.** Both check and count in one database step, just before the first byte. If one of them crashes between the two
   counts, it counts when the transfer goes on. So each side has counted once in the end, and never twice.
+
+**One that ends before it ran** counts in the database step of its end. So a chat whose transfers keep failing, and that is woken by each failure, is stopped by the limit until
+the operator lets the agents go on.
+
+| How it ended, without having run | Counts on this computer |
+| --- | --- |
+| The other computer refused the offer, or something failed | yes |
+| The rules, a changed file or the time ended it, also as a question that nobody answered or a yes that nothing started on | yes |
+| The other computer says that it is over there, also when its operator cancelled it | yes |
+| The limit of this computer ended it | no, the limit is reached already |
+| The operator refused it here, took back his yes here or cancelled it here | no |
+
+A wish that is refused at once makes no transfer and counts nothing. Neither does a repeat with the same `opId`. The receiving computer counts by the same table, but only a transfer that it has stored. An offer
+that it refuses before that takes no place there. It counts among the 100 new ones an hour, and the sending computer counts the failed transfer. A computer
+that refuses every offer can so use up the limit of the one that sends. If the count cannot be stored, the transfer ends all the same, and the terminal of the service says so once.
+
+What is left: a chat can wake itself with failures until the limit is reached, within its limit of wake-ups. The operator's no wakes it too and
+takes no place, but each of these needs an answer of his.
 
 ## Breaks
 
@@ -336,7 +354,7 @@ each one before it, and that keeps nobody from a list. A list stays in memory wh
 there can be one of each computer.
 
 **Twenty that are not over.** This is about how many are open at one time, and not about the 100 new ones that a chat may start in an hour. A computer can say that it has room and then answer "held" to each offer. Such transfers are not counted by the limit in a
-row, because they never ran. So once there are 20 of them, the next one is not made before one ends. The chat that asked is told that its transfer waits for its turn or for the other computer, and
+row before they end. So once there are 20 of them, the next one is not made before one ends. The chat that asked is told that its transfer waits for its turn or for the other computer, and
 not which of the two. The page Files shows the 20. When a place is free, every wish that waits looks at its files once, at most four at a time. So ten waiting wishes can start 20 looks, although only two
 transfers run at once. A yes ends after ten minutes if nothing started, and a transfer that needed no question ends after a day. A transfer
 that is there already and gets a new yes goes on, because it takes no new place.
