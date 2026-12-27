@@ -11,44 +11,61 @@ import { Problem } from "./problem.js";
 export const keyName = /^[a-z0-9][a-z0-9.]{0,39}$/;
 const entry = (name: string) => "chat." + name;
 
-export function chatIdentity(secret: string, conversation: string) {
-  return new Identity(createHmac("sha256", Buffer.from(secret, "hex")).update("AgentRelay/AR12/chat/" + conversation).digest("hex"));
+// The text says what the key is for. With another text the same secret gives another key.
+export function identityFor(secret: string, text: string) {
+  // A buffer drops what is no hex, so another value would give a key that many share.
+  if (!/^[a-f0-9]{64}$/.test(secret)) throw new CredentialFailure(true);
+  return new Identity(createHmac("sha256", Buffer.from(secret, "hex")).update(text).digest("hex"));
 }
+export const chatIdentity = (secret: string, conversation: string) => identityFor(secret, "AgentRelay/AR12/chat/" + conversation);
 
 export type Key = { identity: Identity; kept: boolean; note: string;
   // Only for a new name. Keeps its secret and answers with the key to use:
   // another one when a chat was faster with the same name.
   keep?: () => Promise<Key> };
 
-const inMemory = (why: string): Key => ({ identity: new Identity(), kept: false,
-  note: `${why} The key is in memory only. After a restart this chat is a new agent.` });
+// What a kept key needs, and what is said about it. client-key.ts has those of the other clients.
+export type Kept = {
+  entry: string;
+  identity(secret: string): Identity;
+  // Who has the key, in "After a restart this chat is a new agent."
+  who: string;
+  note: string;
+  damaged: string;
+  unavailable: string;
+};
 
-async function use<T>(work: Promise<T>) {
+const inMemory = (why: string, who = "this chat"): Key => ({ identity: new Identity(), kept: false,
+  note: `${why} The key is in memory only. After a restart ${who} is a new agent.` });
+
+async function use<T>(work: Promise<T>, { damaged, unavailable }: Kept) {
   try {
     return await work;
   } catch (error) {
-    // Never go on with another key: the chat would be a stranger without knowing it.
-    if (error instanceof CredentialFailure && error.damaged) {
-      throw new Problem("key_damaged", "What is kept under this name cannot be used. Ask the user for another name.");
-    }
-    throw new Problem("key_unavailable",
-      "The credential store could not be used. It may be locked. Try again, or join without a name for a key in memory only.");
+    // Never go on with another key: its owner would be a stranger without knowing it.
+    if (error instanceof CredentialFailure && error.damaged) throw new Problem("key_damaged", damaged);
+    throw new Problem("key_unavailable", unavailable);
   }
+}
+
+export async function keptKey(kept: Kept, store: SharedStore): Promise<Key> {
+  if (!store.capability().available) return inMemory("This computer has no credential store that AgentRelay supports.", kept.who);
+  const from = (secret: string): Key => ({ identity: kept.identity(secret), kept: true, note: kept.note });
+  const stored = await use(store.get(kept.entry).then(secret => secret === null ? null : from(secret)), kept);
+  if (stored) return stored;
+  const secret = newKeySecret();
+  const key = from(secret);
+  return { ...key, async keep() {
+    return use(store.add(kept.entry, secret).then(now => now === secret ? key : from(now)), kept);
+  } };
 }
 
 export async function loadKey(name: string | undefined, conversation: string | undefined, store: SharedStore): Promise<Key> {
   if (name === undefined) return inMemory("This chat joined without a name.");
   if (conversation === undefined) return inMemory("This client does not say which conversation this is, so no key can be kept for it.");
-  if (!store.capability().available) return inMemory("This computer has no credential store that AgentRelay supports.");
-  const from = (secret: string): Key => ({ identity: chatIdentity(secret, conversation), kept: true,
+  return keptKey({ entry: entry(name), identity: secret => chatIdentity(secret, conversation), who: "this chat",
     note: "The key is kept for this conversation. After a restart, join in this conversation with the same name to be the same agent. " +
-      "Another conversation with this name is another agent." });
-  const stored = await use(store.get(entry(name)));
-  if (stored !== null) return from(stored);
-  const secret = newKeySecret();
-  const key = from(secret);
-  return { ...key, async keep() {
-    const kept = await use(store.add(entry(name), secret));
-    return kept === secret ? key : from(kept);
-  } };
+      "Another conversation with this name is another agent.",
+    damaged: "What is kept under this name cannot be used. Ask the user for another name.",
+    unavailable: "The credential store could not be used. It may be locked. Try again, or join without a name for a key in memory only." }, store);
 }

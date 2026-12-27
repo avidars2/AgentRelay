@@ -13,6 +13,7 @@ import { Denied } from "../../protocol.js";
 import { Authority } from "../../task-authority.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { Refusal } from "../actions/refusal.js";
+import { openLedger } from "../actions/ledger.js";
 import type { WorkingSessions } from "../actions/sessions.js";
 import type { Commit } from "../devices/records.js";
 import type { MirroredSessions } from "../text/own.js";
@@ -28,6 +29,8 @@ export type Link = {
   // builder, because tasks cross only between two computers of one operator, who
   // can give it the place there afterwards. Not set for a guest.
   remoteChat?: true;
+  // Which start of its program this is, as the client says. Null: it did not say.
+  run?: string | null;
   // Closes the connection. Called when its session is revoked.
   end(): void;
 };
@@ -91,9 +94,14 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   );
   CREATE TABLE IF NOT EXISTS dash_clock (singleton INTEGER PRIMARY KEY CHECK(singleton=1), seen INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS dash_past_sessions (session TEXT PRIMARY KEY, role TEXT NOT NULL, tier TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS dash_runs (session TEXT PRIMARY KEY, run TEXT NOT NULL) WITHOUT ROWID;
   CREATE TRIGGER IF NOT EXISTS dash_past_session AFTER DELETE ON task_grants BEGIN
     INSERT OR REPLACE INTO dash_past_sessions VALUES (old.session, old.role, old.tier);
+  END;
+  CREATE TRIGGER IF NOT EXISTS dash_past_run AFTER DELETE ON task_grants BEGIN
+    DELETE FROM dash_runs WHERE session=old.session;
   END`);
+  const ledger = openLedger(db);
   // session is the grant that this connection was last seen with.
   const links = new Map<string, Link & { connectedAt: number; session: string | null }>();
   // When the last connection of a key with a session ended, in memory only.
@@ -256,7 +264,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   // Grants a session to a connected key. An ended session of the same key is
   // revoked first, so that work it left running is recorded as unknown.
   function grant(tx: OperatorConsole, input: { fingerprint: string; [field: string]: unknown }, name: string | null,
-    link: Pick<Link, "fingerprint" | "machine" | "remoteChat"> | undefined = links.get(input.fingerprint)) {
+    link: Pick<Link, "fingerprint" | "machine" | "remoteChat" | "run"> | undefined = links.get(input.fingerprint)) {
     if (!link) throw new Refusal("unknown_target", "That client is not waiting any more.");
     if (!allowed(link.machine)) {
       throw new Refusal("unavailable", "Trust the machine of this client before you start a working session on it.");
@@ -268,7 +276,44 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     const result = tx.run({ ...input, op: "grant", ...supporting ? { supporting } : {} });
     db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")
       .run(String(result.session), name, link.machine);
+    if (link.run) keepRun(String(result.session), link.run);
     return result;
+  }
+
+  // The last run that the client of a session named. Without one the next connection is a new run.
+  function keepRun(session: string, run: string | null) {
+    if (run === null) db.prepare("DELETE FROM dash_runs WHERE session=?").run(session);
+    else db.prepare("INSERT OR REPLACE INTO dash_runs VALUES (?,?)").run(session, run);
+  }
+
+  // Whether the service recorded this agent as a chat, which it does once its client has said hello.
+  // Read from the store and not asked of placeOf: a chat can come back while the service still
+  // starts, and nobody knows its place then. Without a dashboard there may be no such table.
+  function isChat(session: string) {
+    return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='dash_text_kinds'").get() &&
+      db.prepare("SELECT kind FROM dash_text_kinds WHERE session=?").get(session)?.kind === "client";
+  }
+
+  // An agent whose program was started again is the same agent, and the operator has not seen what
+  // runs there now. So tier C needs his word again, and what he approved for its tasks ends. The
+  // key of a chat belongs to one conversation, so a chat is left alone.
+  // This guards against an ordinary restart and no more. The client chooses its run and may say
+  // hello, so a program that wants to keep tier C for this session can.
+  function restarted(tasks: Pick<TaskService, "batch">, { fingerprint, run = null }: Link) {
+    const row = db.prepare("SELECT g.session, r.run FROM task_grants AS g LEFT JOIN dash_runs AS r USING (session) WHERE g.fingerprint=?")
+      .get(fingerprint);
+    if (!row || (run !== null && row.run === run)) return;
+    const session = String(row.session);
+    if (isChat(session)) return;
+    tasks.batch(tx => {
+      keepRun(session, run);
+      // Also when its time is over, or an extension would bring tier C back.
+      if (tx.session(session)!.tier === "C") {
+        const { version } = tx.run({ op: "tier", session, tier: "B" });
+        ledger.lowered(session, tx.now, Number(version));
+      // A new version ends the approvals of everybody, so not without a reason.
+      } else if (tx.hasApproval(session)) authority.changed();
+    });
   }
 
   function checkLength(durationMs: number | null, asked: Asked, machine: string | null) {
@@ -384,6 +429,27 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   const withoutEnd = db.prepare("SELECT g.session, s.machine FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session) WHERE g.expires IS NULL");
   const endless = () => withoutEnd.all().map(row => ({ session: String(row.session), machine: row.machine as string | null }));
 
+  // Reports a connection after its key was proven. Returns what to call when
+  // it closes. It finds the session of the key and changes nothing about it.
+  function connect(link: Link): () => void {
+    if (links.has(link.fingerprint)) throw Error("Already connected");
+    const session = granted([link.fingerprint]).get(link.fingerprint) ?? null;
+    const entry = { ...link, connectedAt: clock(), session };
+    links.set(link.fingerprint, entry);
+    left.delete(link.fingerprint);
+    changed();
+    return () => {
+      if (links.get(link.fingerprint) !== entry) return;
+      links.delete(link.fingerprint);
+      if (entry.session !== null && db.isOpen) {
+        left.set(link.fingerprint, clock());
+        const keys = granted([...left.keys()]);
+        for (const key of left.keys()) if (!keys.has(key)) left.delete(key);
+      }
+      changed();
+    };
+  }
+
   // Ends what passed while the service was down, before anybody is served.
   const startedAt = clock();
 
@@ -497,26 +563,14 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // For the operator input of the task service, which has no names or presets.
     grant: (tx: OperatorConsole, input: { fingerprint: string }) => grant(tx, input, null),
 
-    // Reports a connection after its key was proven. Returns what to call when
-    // it closes. It finds the session of the key and changes nothing about it.
-    connect(link: Link): () => void {
+    // For the private socket: as connect(), after what a restart of the client changes. A second
+    // connection with a key in use is refused first, so its run counts for nothing.
+    arrive(tasks: Pick<TaskService, "batch">, link: Link): () => void {
       if (links.has(link.fingerprint)) throw Error("Already connected");
-      const session = granted([link.fingerprint]).get(link.fingerprint) ?? null;
-      const entry = { ...link, connectedAt: clock(), session };
-      links.set(link.fingerprint, entry);
-      left.delete(link.fingerprint);
-      changed();
-      return () => {
-        if (links.get(link.fingerprint) !== entry) return;
-        links.delete(link.fingerprint);
-        if (entry.session !== null && db.isOpen) {
-          left.set(link.fingerprint, clock());
-          const keys = granted([...left.keys()]);
-          for (const key of left.keys()) if (!keys.has(key)) left.delete(key);
-        }
-        changed();
-      };
+      restarted(tasks, link);
+      return connect(link);
     },
+    connect,
     // Since when this key has had no connection, or null while it has one. For one
     // that has not come since the start of the service that is the start, because
     // nothing is known of the time before.

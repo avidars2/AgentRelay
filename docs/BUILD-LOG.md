@@ -4198,3 +4198,66 @@ A page review of this fix found nothing that has to change before the merge. It 
 less than before, and that after going round with Tab the first control can have the focus while it is out of sight.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-27 · AR11.6: a lasting key for the task client and the managed guest
+
+Scope: for [#51](https://github.com/avidars2/AgentRelay/issues/51), the first two of the three slices that are left. `tasks.js client` and
+`coordinate.js join` take `--name`, the option and the name rule of the connector. The length of life and the turns of a guest (decision 12) are not part of this.
+
+- **One flow for all three.** The connector's way of reading and keeping a secret is now a function that `src/connector/client-key.ts` uses too. The keys
+  of chats are the same as before.
+- **Each kind for itself.** The entries are `task.<name>` and `guest.<name>`, and each key is made with a fixed text for its kind. A
+  secret that was copied from one kind to the other gives another key.
+- **Kept after the service took the client.** For the task client that is the answer to its proof. For a guest it is the registration, or the word that it is
+  carried to another machine. Until then a guest names no fingerprint. If another process was faster with the same name, the client connects again with
+  the key that is kept.
+- **A damaged or locked store** ends the client with a reason and exit code 1, and a guest starts no provider when that shows at the start.
+  If a locked store shows only when a new key is to be kept, the provider runs already and is ended.
+- **The service did not change.** It already refuses a second connection with a key in use, treats a key after a revoke as a stranger's, and leaves an
+  ended working session ended. Tests now show this with kept keys.
+- **After a crash of a guest** the next start is the same agent and takes no messages, because the service ends the text session when another process
+  comes with the same key. One more start in order gives a new one.
+- **Unknown words** on the command line of the task client are refused now. Before, they were ignored.
+
+The tests use a stand-in for the credential store that several processes share. No real store was touched.
+
+10 planted faults, one at a time in a copy, were each caught by a failed assertion. Two of them were in the service: a kept key that still works after a
+revoke, and a second connection that is let in with a key in use.
+
+Not run: a real credential store, Windows, Linux, a real provider and an older version with a kept key.
+
+Next permitted step: a security review of these two slices, then the merge into `epic/ar11`.
+
+## 2026-12-27 · AR11.6: guests wait for their lasting key, and what the review asked for
+
+Scope: the second round for [#51](https://github.com/avidars2/AgentRelay/issues/51). The security review of the entry above found nothing that had to change
+before the merge. It asked for the points below, and the owner decided two questions.
+
+- **Guests wait.** Each start of a guest has a fresh two hours and 20 turns, so with a kept key a restart would renew both without the operator. A constant in
+  `src/dashboard/text/guest.ts` keeps `--name` of `coordinate.js join` off until the service counts both across restarts. The command then ends with one
+  sentence and exit code 1 before it asks for a store, a service or a provider. The code stays, and its tests turn the option on.
+  Two things have to be there before anybody turns it on: that count in the service, and the run id of a guest crossing the link to a paired
+  machine. Without the second the service there cannot see a restart and leaves the guest at tier C.
+- **Tier C does not come back by itself.** Each start of the task client and of a guest makes a random run id and sends it beside its proof. The
+  service keeps the last one of each working session. Another one, or none, is a restart. In one transaction the service then lowers tier C to
+  B and writes that as its own act, with the actor `service`. That row never counts as the operator's last choice of a tier.
+- **Unused approvals** for the tasks of that agent end as at a new working session: the policy version goes up, and that ends every unused approval in the
+  workspace. So it goes up only when the agent falls from C or has such an approval. A client at tier A or B that starts again and again ends nothing.
+- **Chats are left alone.** The connector sends no run id and opens the socket like the others. What tells it apart is the kind that the service stored when
+  it said hello. The service reads that from its store, because it takes connections before it can say where a chat joined.
+- **What this does not stop.** The lowering guards against an ordinary restart. A program behind the task client that says hello, or that stores and repeats
+  its run id, keeps tier C for that working session. A test shows both, so that nobody takes the rule for more than it is.
+- **A grant that is older than this change** has no run id, so its client counts as restarted once, unless it is a chat.
+- **One fixture changed.** `peer()` in `tests/ar4-sessions-fixture.ts` sends a run id that belongs to its key. Four tests reconnect a client at tier C
+  there and expect it to stay. No expectation changed.
+- **A stop while the store is slow** starts no provider of a guest any more and keeps no name. The same holds when its time is over by then.
+- **Command lines.** A second `--name` is refused. The usage of `join` says that a machine name beginning with `-` has to follow `--`.
+- **A secret of another form** gives no key and counts as damaged. The real store refused one already.
+- **Documents.** The handoff says what to do about a copied key, in order. Four documents still said that the task client has no lasting key.
+
+Left as they are: a frame that arrives while the task client keeps its key, the raw message of an error of `join` without a name, and the word "waiting" for
+an agent whose guest is carried to another machine.
+
+Not run: a real credential store, Windows, Linux and a real provider.
+
+Next permitted step: one security review of this round, then the merge into `epic/ar11`.

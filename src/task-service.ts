@@ -60,6 +60,8 @@ export type OperatorConsole = {
   // Every open task that the session owns or directs. This is what keeps a chat
   // without a working session on the list, see overview().
   openFor(session: string): OpenTask[];
+  // Whether the operator approved something for a task that it owns or directs, and that was not used yet.
+  hasApproval(session: string): boolean;
 };
 export type OpenTask = Pick<Task, "version" | "activeRevision"> & { id: string; origin: string; owner: string | null };
 
@@ -268,7 +270,15 @@ export class TaskService {
           openFor: session => inside(() => this.journal.openFor(session).map(([id, snapshot]) => {
             const { version, activeRevision, origin, owner } = snapshot as Job;
             return { id, version, activeRevision, origin, owner };
-          }))
+          })),
+          hasApproval: session => inside(() => {
+            const { version } = this.auth.policy();
+            return this.journal.unstarted().some(([, snapshot]) => {
+              const job = snapshot as Job;
+              return (job.owner === session || job.origin === session) &&
+                (gateOwner(job) ? job.approval : job.assignmentApproved) === version;
+            });
+          })
         });
       });
     } finally {

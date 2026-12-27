@@ -341,6 +341,8 @@ instead, when you start it under Agents or later with "Extend" under Machines. T
 - **Tier C.** Tiers A and B need nothing more. Tier C without an end has a box of its own to tick. When you start such a working session or
   raise one to tier C, it is the second box, below the one for tier C. "Extend" to "No end" shows only this one while the working
   session runs at tier C, and both when it had ended.
+  A task client that keeps its key is at tier B after each restart until you confirm C again. The
+  [AR4 handoff](../ar4/handoff.md#a-client-that-keeps-its-key) has the rule and what it does not stop.
 - **What ends it.** You revoke it, or you choose a length for it. "Freeze all" stops the chat from sending and ends nothing.
 - **What ends those of your other computer here.** They end at once when you remove the mark or the trust of that computer on this
   one. The dialog that removes the mark says how many end. They also end when you remove the mark over there, as soon as the two
@@ -587,6 +589,8 @@ version accepted the kept key of a chat, with its working session, role and tier
    **The pairing stays too**, with the trust and its key. The older version can pair as well, so with `--lan` the
    two computers link again. To end that, first remove the trust in the other machine and forget it, under Machines, as in step 1 of the
    [AR4 rollback](../ar4/handoff.md#rollback).
+   **Task clients with a [kept key](../ar4/handoff.md#a-client-that-keeps-its-key) too.** Their working sessions would
+   go on in the older version for whoever has the key. *This follows from the code and was not tried.*
 4. Remove the role communication limits that you added only for messages. In the older version such a
    limit is a rule for tasks alone, and it stays in force there.
 5. Freeze, then stop the service with Ctrl+C.
@@ -610,7 +614,8 @@ Do this even if you want to come back soon. A connector that stays goes on tryin
 reach the service, about every five minutes. The older service ends each try, and the
 tools of the chat answer `no_chats`.
 
-Then delete the secrets of the names, if you used any. Each is an entry `chat.<name>`,
+Then delete the secrets of the names, if you used any. Each is an entry `chat.<name>`, or
+`task.<name>` for task clients,
 see [connector.md](connector.md#the-name-and-the-key). *Not tried with a real store.*
 
 ### Start the older version
