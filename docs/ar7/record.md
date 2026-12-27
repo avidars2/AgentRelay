@@ -1,7 +1,7 @@
 # AR7 · The record of transfers
 
-This piece of AR7 keeps what chats asked to send and what came of it. The program sends no files yet, so
-there only questions and their answers fill it. [The part that sends](transfer.md) writes the rest. The service
+This piece of AR7 keeps what chats asked to send and what came of it. No chat can start a transfer yet, so
+in the running program only an offer of another computer could fill it. [The part that sends](transfer.md) writes most of it. The service
 gives the record to the page at the machine, and the page Files shows it there. No chat has a tool that reads it.
 The code is in `src/dashboard/transfer/record.ts`.
 

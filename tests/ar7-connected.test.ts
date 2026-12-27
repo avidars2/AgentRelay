@@ -11,7 +11,7 @@ import { receivedRefusal } from "../dashboard/src/shared/received.js";
 import { offeredOf } from "../src/dashboard/transfer/talk.js";
 import { openWire } from "../src/dashboard/transfer/wire.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
-import { assembled } from "./ar4-assembly-fixture.js";
+import { assembled, withoutPace } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { cut, freeze, openRoutes } from "./ar12-machines-kit.js";
 import { unmark } from "./ar12-own-kit.js";
@@ -512,6 +512,28 @@ test("a service without pairing starts, shows no transfer, refuses a wish and st
   refused(await f.submit({ kind: "transfer_cancel", machine: f.view().machines[0]!.id, transferId: crypto.randomUUID() }), "unknown_target");
   await f.restart();
   assert.deepEqual(f.view().transfers, []);
+});
+
+// The check after each action -------------------------------------------------------------------------------
+
+// The fixture asks after each action whether everything reached the view. While a transfer runs it leaves out four fields, and no more.
+const some = (view: WorkspaceView, change: object = {}, state: "running" | "paused" = "running"): WorkspaceView => ({ ...view, transfers: [{ machine: "m", id: "i", direction: "out", from: { chat: "a", machine: "m" }, to: { chat: "b", machine: "n" }, kind: "file",
+  name: "river.txt", state, files: { done: 0, all: 2 }, bytes: { done: 1, all: 9 }, carried: 1, offeredAt: 1, movedAt: 1, nextTry: null, reason: null, space: null, saidBy: null, ...change }] });
+const agree = (one: WorkspaceView, other: WorkspaceView) => { try { assert.deepEqual(withoutPace(one), withoutPace(other)); return true; } catch { return false; } };
+test("the check of the fixture still fails when another field of a transfer that runs differs", long, async t => {
+  const view = (await assembled(t)).view(), first = some(view);
+  assert.equal(agree(first, some(view, { files: { done: 1, all: 2 }, bytes: { done: 5, all: 9 }, carried: 5, movedAt: 7 })), true, "the four fields");
+  for (const change of [{ files: { done: 0, all: 3 } }, { bytes: { done: 1, all: 8 } }, { offeredAt: 2 }, { name: "hill.txt" }, { reason: "stalled" }, { nextTry: 5 }, { saidBy: "other_computer" }, { id: "j" }, { direction: "in" }]) {
+    assert.equal(agree(first, some(view, change)), false, JSON.stringify(change));
+  }
+  assert.equal(agree(first, some(view, {}, "paused")), false, "its state");
+  assert.equal(agree(first, { ...first, transfers: [] }), false, "the set of transfers");
+  assert.equal(agree(first, { ...first, frozen: !first.frozen }), false, "something else on the page");
+});
+test("the check of the fixture still fails when a transfer that does not run differs in its bytes", long, async t => {
+  const view = (await assembled(t)).view(), first = some(view, {}, "paused");
+  assert.equal(agree(first, some(view, {}, "paused")), true);
+  for (const change of [{ bytes: { done: 5, all: 9 } }, { files: { done: 1, all: 2 } }, { carried: 5 }, { movedAt: 7 }]) assert.equal(agree(first, some(view, change, "paused")), false, JSON.stringify(change));
 });
 
 // What the parts give each other -------------------------------------------------------------------------

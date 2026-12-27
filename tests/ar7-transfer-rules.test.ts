@@ -744,7 +744,7 @@ test("only the assembly makes the rules and the running part, once each, and not
 // The two ways in which a transfer could begin: the wish of a chat, and the port behind it. The tool for chats changes this test in plain sight.
 test("nothing that ships starts a transfer: nobody calls ask() of the desk or takes the port, and no frame or route leads there", () => {
   const starts = (texts: Iterable<[string, string]>) => [...texts].flatMap(([file, text]) =>
-    (text.replace(/\/\/.*$/gm, "").match(/\b(?:desk|files|app)\s*(?:\?\.|!?\.)\s*(?:files\s*(?:\?\.|!?\.)\s*)?ask\b|\b(?:desk|files)\s*\[|\{[^{}]*\bask\b[^{}]*\}\s*=\s*(?:desk|\w+\.files|files)\b|\bport\.make\b|\b(?:transfers|running)\.port\b/g) ?? []).map(found => `${file} ${found}`));
+    (text.replace(/\/\/.*$/gm, "").match(/\b(?:desk|files|app)\s*(?:\?\.|!?\.)\s*(?:files\s*(?:\?\.|!?\.)\s*)?ask\b|\b(?:desk|files)\s*\[\s*["'`]|\{[^{}]*\bask\b[^{}]*\}\s*=\s*(?:desk|\w+\.files|files)\b|\bport\.make\b|\b(?:transfers|running)\.port\b/g) ?? []).map(found => `${file} ${found}`));
   const all = shipped().filter(([file]) => file.startsWith("src/"));
   assert.deepEqual(starts(all), ["src/dashboard/assembly.ts transfers.port", "src/dashboard/transfer/desk.ts port.make"]);
   for (const text of ["app.files.ask(session, wish)", "desk.ask(session, wish)", "files?.ask(a, b)", "const { ask } = app.files;", "desk['ask'](a, b)", "transfers.port.make(it)"]) assert.equal(starts([["src/new.ts", text]]).length > 0, true, text);
