@@ -656,7 +656,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
     // For running.ts and nothing else: the lines of transfers that go on, and the rules at each piece.
     ways: {
-      move: record.move, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone, run, limited, stopped: stoppedNow, refusedOffer: record.refusedOffer,
+      move: record.move, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone, run, limited, stopped: stoppedNow, refusedOffer: record.refusedOffer, saidAsked: record.saidAsked,
       // Whether a transfer that was started may still go, by the rules of now. It reads no disk. ask: it went without a
       // question, and the operator lowered a tier to A since. A yes names exactly this transfer, so nothing is asked then.
       leaves(id: string): "over" | "refused" | "rules" | "held" | "ask" | null {

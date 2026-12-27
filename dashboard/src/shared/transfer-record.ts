@@ -24,6 +24,9 @@ export type TransferLine = TransferKey & {
   name: string | null;
   // Which computer said that it is in this state now. other_computer: it is the word of that one.
   saidBy: "this_computer" | "other_computer";
+  // Of one that came in: whether the other computer says that the operator said yes there. Its claim, and no yes that this
+  // computer knows of. Absent: nothing is recorded.
+  askedThere?: boolean;
   // When it was first in each state, and when it came into this one.
   times: Partial<Record<TransferState, number>>; since: number;
   // When it was counted for the limit. Null: it never ran.

@@ -284,7 +284,9 @@ test("details of one that came in, of one with another digest, and of one whose 
   const { user } = await open(state);
   const plugin = row(past(), "map-plugin"), tools = row(past(), "canyon-tools");
   await user.click(button(plugin, /^Details/));
-  expect(await within(plugin).findByText("Build laptop offered it")).toBeVisible();
+  // A yes of his on the other computer is only what that one says.
+  expect(await within(plugin).findByText("Build laptop offered it. It says that you said yes there. Nothing on this computer can check that.")).toBeVisible();
+  expect(plugin).not.toHaveTextContent(/You allowed it/);
   expect(plugin).toHaveTextContent("Its settings can name programs that Git starts. Look at them before you use Git in this folder.");
   expect(plugin).not.toHaveTextContent("The chat says");
   await user.click(button(tools, /^Details/));

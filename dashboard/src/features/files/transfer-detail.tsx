@@ -38,10 +38,11 @@ const Digest = ({ children }: { children: string }) => <code className="fi-diges
 
 type Row = [string, ReactNode];
 function rows(view: WorkspaceView, { line, files }: { line: ShownLine; files: TransferFile[] }, nameOf: (id: string) => string): Row[] {
-  const { path, by, wordsOfChat: words, times, done, claimOfOther: claim, digest, direction, kind } = line, other = machineName(view, line, nameOf), over = isOver(line);
+  const { path, by, askedThere, wordsOfChat: words, times, done, claimOfOther: claim, digest, direction, kind } = line, other = machineName(view, line, nameOf), over = isOver(line);
   return [
     [direction === "in" && path !== null ? "AgentRelay put it at" : "On this computer", path !== null ? <Path>{path}</Path> : kind === "files" && files.some(file => file.path !== null) ? "Each file has its own path, see below" : <Unknown>No path is recorded</Unknown>],
-    ["Allowed by", by ? byWords[by] : direction === "in" ? `${other} offered it` : "Nothing yet"],
+    ["Allowed by", by ? byWords[by] : direction === "out" ? "Nothing yet" : `${other} offered it. ${askedThere === undefined ? "Nothing is recorded about a yes of yours there."
+      : `It says that ${askedThere ? "you said yes there" : "it did not have to ask you"}. Nothing on this computer can check that.`}`],
     ...direction === "out" ? [["The chat says", words === null ? <Unknown>It gave no reason</Unknown> : <span className="given"><bdi>{words}</bdi></span>] as Row] : [],
     ["Times", <ul className="fi-closed">{transferStates.filter(item => times[item] !== undefined).sort((a, b) => times[a]! - times[b]!)
       .map(item => <li key={item}>{timeWords[item]}: {moment(times[item]!)}</li>)}</ul>],

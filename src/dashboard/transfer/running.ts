@@ -119,7 +119,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         return tasks.batch(() => {
           const made = store.add({ ...line, ...blank(now), out: false, other: from, key: peerKey, offered, from: writer, to, part, opened: true, state: "offered" }, { rows, left, files: [] }) &&
             ways().add({ ...line, from: writer, to: { chat: to, machine: machine() }, kind: offered.kind, state: "offered", by: null, path: null, files: offered.files, bytes: offered.bytes,
-              digest: offered.digest, words: null, ...offered.kind === "folder" && { name: offered.first }, ...left.length && { notSent: left.length }, ...holdsGit(rows) && { git: true } }, now);
+              digest: offered.digest, words: null, askedThere: offered.asked, ...offered.kind === "folder" && { name: offered.first }, ...left.length && { notSent: left.length }, ...holdsGit(rows) && { git: true } }, now);
           if (!made) throw new Error("used before");
           ways().list(line, rows, null, left);
           return true;
@@ -129,7 +129,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     begin(channel, offered) {
       const line = { machine: channel.machine, id: offered.id }, row = store.get(line);
       // A new yes over there makes it one that was asked about.
-      if (row && row.offered.asked !== offered.asked) store.set(line, { offered: { ...row.offered, asked: offered.asked } });
+      if (row && row.offered.asked !== offered.asked) tasks.batch(() => { store.set(line, { offered: { ...row.offered, asked: offered.asked } }); ways().saidAsked(line, offered.asked); });
       void takes(channel, line);
     },
     refused(from, code, offered) {

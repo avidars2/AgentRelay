@@ -10,7 +10,9 @@ The code is in `src/dashboard/transfer/record.ts`.
 - The id, which the sending service makes at random. It always goes with the number of the sending
   computer, because another computer can use the same id.
 - Both chats and both computers, by their numbers.
-- What allowed it: an approved folder, a yes for once, or a yes that also approved the folder.
+- What allowed it: an approved folder, a yes for once, or a yes that also approved the folder. A transfer that came in has none of
+  these, because the question comes up on the other computer. Its line has what that computer says instead: that the operator said yes there, or that it
+  did not have to ask him. The page shows it as the word of that computer.
 - The state, from one closed list, and when it was first in each state.
 - The number of files, the size, and the digest of the list of names and sizes. At the end also how
   much arrived and the digest of the contents.
