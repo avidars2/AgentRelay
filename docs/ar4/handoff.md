@@ -199,7 +199,8 @@ counts them across restarts.
   restart of the service.
 - **Tier C does not come back.** After a restart the agent is at tier B until you confirm C again. Tiers A and B stay. The history
   shows this as an act of the service. It also happens while the agent is paused or frozen, or after its time is over. A client
-  that only lost its connection, or a restart of the service, changes nothing.
+  that connects again by itself after it only lost its connection keeps its tier. The task client does not do that: it ends
+  when its connection or the service ends, so its next start is at tier B as well.
 - **Approvals.** An approval for one of its tasks that was not used yet ends at the restart. When that happens, or when tier C falls,
   **every unused approval in the workspace ends**, also for other agents, as at each new working session. You are asked again.
   A restart at tier A or B without such an approval ends nothing.

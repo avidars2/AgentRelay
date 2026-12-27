@@ -341,6 +341,8 @@ instead, when you start it under Agents or later with "Extend" under Machines. T
 - **Tier C.** Tiers A and B need nothing more. Tier C without an end has a box of its own to tick. When you start such a working session or
   raise one to tier C, it is the second box, below the one for tier C. "Extend" to "No end" shows only this one while the working
   session runs at tier C, and both when it had ended.
+  A task client that keeps its key is at tier B after each restart until you confirm C again. The
+  [AR4 handoff](../ar4/handoff.md#a-client-that-keeps-its-key) has the rule and what it does not stop.
 - **What ends it.** You revoke it, or you choose a length for it. "Freeze all" stops the chat from sending and ends nothing.
 - **What ends those of your other computer here.** They end at once when you remove the mark or the trust of that computer on this
   one. The dialog that removes the mark says how many end. They also end when you remove the mark over there, as soon as the two
