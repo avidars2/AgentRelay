@@ -114,7 +114,9 @@ async function remote(method: "passkey" | "password" = "passkey", id = browser) 
   };
   await kit.hello(1);
   render(<App source={source} />);
-  await user.click(await screen.findByRole("button", { name: yes }));
+  // A result, because its confirmation needs a note. The first question is about that note then.
+  await user.click(await screen.findByRole("button", { name: /Confirm the deploy result/ }));
+  await user.click(screen.getByRole("button", { name: yes }));
   write("Seen");
   return kit;
 }

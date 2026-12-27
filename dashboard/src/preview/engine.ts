@@ -3,6 +3,7 @@ import { credentialRefusal, secretsIn } from "../shared/secret";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
+import { noteMissing } from "../shared/decision";
 import { mostClosed } from "../shared/removal";
 import * as chats from "./chats";
 import { expireWaiting, leaveList, moveMessage, send } from "./messages";
@@ -33,7 +34,8 @@ function validate(body: IntentBody): IntentBody {
   const tierOk = (tier: unknown) => need(tiers.some(item => item === tier), "invalid", "Choose tier A, B or C.");
   switch (body.kind) {
     case "decide":
-      return { ...body, note: note(body.note, body.approved ? "what you checked" : "a reason for the rejection") };
+      // decide() says which decision needs a note.
+      return body.note?.trim() ? { ...body, note: note(body.note, "your note") } : { ...body, note: "" };
     case "message":
       if (body.to.kind === "role") roleOk(body.to.role);
       return { ...body, text: note(body.text, "a message", messageLimit) };
@@ -89,8 +91,10 @@ function decide(state: State, body: Extract<IntentBody, { kind: "decide" }>) {
   checkPolicy(state, body.policyVersion);
   const approval = state.view.approvals.find(item => item.id === body.approvalId && item.taskId === task.id);
   need(approval, "unknown_target", "That approval is not waiting any more.");
-  const op = !body.approved ? "block" : approval.kind === "human_check" ? "verify" : "approve";
-  const summary = advance(state, "operator", op, task.id, task.version, { text: body.note });
+  const check = approval.kind === "human_check", text = body.note ?? "";
+  need(text || (body.approved && !check), "invalid", body.approved ? noteMissing.check : noteMissing.rejection);
+  const op = !body.approved ? "block" : check ? "verify" : "approve";
+  const summary = advance(state, "operator", op, task.id, task.version, { text });
   // The record is a block with the note. Only the answer calls it a rejection.
   return body.approved ? summary : `Rejected “${task.title}”. It is on hold until you resolve it.`;
 }

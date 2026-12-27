@@ -378,6 +378,8 @@ test("a chat of another computer is removed here only, and its home does not bri
   assert.equal(host.agent("Heron"), undefined);
   assert.deepEqual(host.view().past!.find(item => item.id === heronThere), { id: heronThere, name: "Heron", machine: awayId });
   // With the marks again its home names it as before. It lists it, and here it stays out.
+  // Its home first has to hear that the mark ended, or it refuses a second one.
+  await until(() => !away.machine(hostId)!.own?.here, "the end of the mark at its home");
   await markBoth(pair);
   await settle(200);
   assert.equal(away.agent("Heron").id, heron.id);

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { IntentBody, Scenario, Section, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
 import { closeSources, open } from "../features/machines/harness.test-support";
+import { rejectedForNow } from "../features/approvals/model";
 import { likely, offered } from "../features/tasks/model";
 import { createPreview } from "../preview";
 import { previewSource } from "../preview/source";
@@ -43,6 +44,56 @@ test("approving says before the tap that it needs a proof, and rejecting does no
   await waitFor(() => expect(isOff(confirm)).toBe(false));
   await user.click(confirm);
   expect(sent).toEqual([expect.objectContaining({ kind: "decide", approved: true })]);
+});
+
+test("an approval without a note asks for its proof, and nothing goes before the touch", async () => {
+  const { sent, asked, workspace } = await at("Approvals pending", "Approvals");
+  await user.click(button(/Start merge work/));
+  await user.click(button("Approve"));
+  expect(within(dialog()).getByText(needsProof)).toBeVisible();
+  expect(within(dialog()).getByRole("textbox")).not.toBeRequired();
+  const confirm = within(dialog()).getByRole("button", { name: "Approve" });
+  await waitFor(() => expect(isOff(confirm)).toBe(false));
+  expect([asked.length, sent]).toEqual([1, []]);
+  await user.click(confirm);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent).toEqual(asked);
+  expect(sent[0]).toMatchObject({ kind: "decide", approved: true, taskId: "seam-merge" });
+  expect(sent[0]).not.toHaveProperty("note");
+  expect(workspace().outcomeOf(sent[0]!.operationId)?.status).toBe("confirmed");
+});
+
+test("the confirmation of a result asks for a note before a proof", async () => {
+  const { sent, asked } = await at("Approvals pending", "Approvals");
+  await user.click(button(/Confirm the deploy result/));
+  await user.click(button("Confirm result"));
+  const field = within(dialog()).getByRole("textbox"), confirm = within(dialog()).getByRole("button", { name: "Confirm result" });
+  expect(field).toBeRequired();
+  expect(field).toHaveValue("");
+  await user.type(field, "  ");
+  await act(async () => { await new Promise(done => setTimeout(done, 400)); });
+  expect(isOff(confirm)).toBe(true);
+  await user.click(confirm);
+  expect([sent, asked]).toEqual([[], []]);
+  await user.type(field, "Opened the page.");
+  await waitFor(() => expect(isOff(confirm)).toBe(false));
+});
+
+test("a rejection starts with its reason here too, goes without a proof, and not without a reason", async () => {
+  const { sent, asked } = await at("Approvals pending", "Approvals");
+  await user.click(button(/Start merge work/));
+  await user.click(button("Reject"));
+  const field = within(dialog()).getByRole("textbox"), confirm = within(dialog()).getByRole("button", { name: "Reject" });
+  expect(field).toHaveValue(rejectedForNow);
+  await user.clear(field);
+  expect(isOff(confirm)).toBe(true);
+  await user.click(confirm);
+  expect(sent).toEqual([]);
+  await user.keyboard("{Escape}");
+  await user.click(button("Reject"));
+  await user.click(within(dialog()).getByRole("button", { name: "Reject" }));
+  expect(sent).toEqual([expect.objectContaining({ kind: "decide", approved: false, taskId: "seam-merge", note: rejectedForNow })]);
+  expect(asked).toEqual([]);
 });
 
 test("the page at the machine says nothing of all this", async () => {

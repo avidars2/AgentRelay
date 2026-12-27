@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { ask, builtPage, key, name, pageFolder, script, temporary } from "./ar11-relay-app-kit.js";
-import { noStore } from "./helpers.js";
+import { installedPackages, noStore } from "./helpers.js";
 
 type Package = { version: string; dependencies: Record<string, string> };
 type Lock = { packages: Record<string, Package> };
@@ -27,7 +27,7 @@ function clone(t: TestContext) {
   const folder = join(temporary(t), "clone");
   for (const path of ["relay/src", "relay/assemble.mjs", "relay/tsconfig.json", "relay/package.json", "relay/package-lock.json",
     "dashboard/package.json", "dashboard/src/live/contracts/channel.ts"]) cpSync(path, join(folder, path), { recursive: true });
-  symlinkSync(resolve("node_modules"), join(folder, "node_modules"));
+  symlinkSync(installedPackages(), join(folder, "node_modules"));
   git(folder, "init", "-q");
   git(folder, "add", "relay", "dashboard");
   git(folder, "commit", "-q", "-m", "made up");

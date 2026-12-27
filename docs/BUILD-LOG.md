@@ -3935,3 +3935,48 @@ for guides for other hosts. Text was moved, and no statement changed its meaning
 Not run: every step on the host.
 
 Next permitted step: a text review of the split. A deployment needs the word of the owner.
+
+## 2026-12-26 · Approve without a note
+
+Scope: what the operator has to type for a decision about a request. The owner asked for this after a first try of the pages, because
+every approval wanted a reason.
+
+- **Approving** an assignment or the start of work needs no note any more. "What you checked" is optional. Without one nothing is
+  stored, and the task and History show the decision alone.
+- **Rejecting** still needs a reason, because the chat reads it on the task. The field starts with "Rejected for now.", which can
+  be sent, changed or replaced. An empty reason is refused.
+- **Confirming a result** still needs what was checked, and nothing stands in the field. The note is the evidence for the result.
+- **The service decides this**, whatever a page sends. A note of spaces counts as none. The task service takes the command
+  `approve` without evidence now, so the operator's own console can leave it out too. No chat can approve.
+- **What a chat reads.** A task whose last change was such an approval has no evidence, as after an offer or an acceptance.
+
+"Latest evidence" on a task is the last note that somebody wrote there. After an approval without a note it can still show an
+older one. Agents calls the same text "Last note" now, where it said "Last decision or hold". What a chat reads has no older note.
+
+Unchanged: the checks for an old version, old rules and a freeze, the receipts, and the fields of the record. No migration.
+
+Not run: a try with real chats. No person looked at the page in a browser.
+
+Next permitted step: the word of the owner about the merge.
+
+## 2026-12-26 · AR11: main with the approval without a note is merged in
+
+Scope: `main` at `0989b1e` is merged into `epic/ar11`. An approval needs no note any more, and the remote role stays as it was.
+
+- **No move changed.** An approval from a remote browser costs a proof with a note, with an empty one and without one, and a request
+  with a hidden part is approved only at the machine. An earlier proof covers the same kinds of work as before. A rejection is free.
+  [Decision record 4](adr/0004-remote-browser-moves.md) says nothing about notes, so no sentence of it changed.
+- **What the proof is for.** A proof for an approval with a note does not count for the same approval without it, or the other way
+  round. The page asks for the proof when the dialog opens now, because nothing has to be written first. A note that is written
+  after that needs a new request, as another text did before.
+- **The service still refuses** a rejection without a reason and a confirmed result without a note, from a remote browser too. The
+  second refusal comes after the proof. The page does not send such an action.
+- **One list for both.** `dashboard/src/shared/decision-cases.test-support.ts` names every decision with every kind of note, what it
+  costs from a remote browser and the answer. The tests of the service and of the preview both go through it, for both views.
+- **On the phone** the three dialogs fit at 360 and 390 wide in the four designs, with nothing written and with the longest note.
+
+Some page tests used the note to make the dialog ready. They confirm a result now, or leave the note out. Their expectations are unchanged.
+
+Not run: a phone, Safari, a real passkey, and real chats.
+
+Next permitted step: a review of this join, then the merge into `epic/ar11`.

@@ -84,6 +84,37 @@ test("nobody can create a task at the open task limit, and a closed one makes ro
   assert.equal(f.read(await f.create()).phase, "created");
 });
 
+test("the assignment of a task is approved without a note as well, and the answer has the same receipt", async t => {
+  const f = workspace(t);
+  f.operator({ op: "route", from: "orchestrator", to: "builder", tier: "A" });
+  const id = await f.create({ work: "deploy" });
+  const intent = { kind: "decide", taskId: id, taskVersion: 1, approvalId: approvalId(id, 1), approved: true, policyVersion: f.policy(), operationId: "plain", expectedVersion: 1 };
+  assert.match(confirmed(await f.submit(intent)).summary, /^Approved the assignment\./);
+  const task = f.read(id);
+  assert.deepEqual([task.assignmentApproved, task.action, "evidence" in task], [f.policy(), "approve", false]);
+  const before = f.stored();
+  assert.equal(confirmed(await f.submit(intent)).duplicate, true);
+  refused(await f.submit({ ...intent, note: "Another request" }), "op_conflict");
+  assert.equal(f.stored(), before);
+  confirmed(await f.act("deliver", id));
+});
+
+test("an old decision without a note is refused as old, and nothing is stored", async t => {
+  const f = workspace(t);
+  f.operator({ op: "route", from: "orchestrator", to: "builder", tier: "A" });
+  const id = await f.create({ work: "deploy" });
+  const old = { approvalId: approvalId(id, 1), taskVersion: 1, approved: false, policyVersion: f.policy() };
+  confirmed(await f.act("correct", id, { instruction: "Use another change" }));
+  const now = { ...old, approvalId: approvalId(id, 2), taskVersion: 2 };
+  const before = f.stored();
+  refused(await f.act("decide", id, old), "stale");
+  refused(await f.act("decide", id, { ...now, policyVersion: f.policy() - 1 }), "stale");
+  refused(await f.act("decide", id, { ...now, approvalId: approvalId(id, 1) }), "unknown_target");
+  // Only the note is missing here.
+  refused(await f.act("decide", id, now), "invalid");
+  assert.equal(f.stored(), before);
+});
+
 test("decide approves each kind of gate and a rejection holds the task", async t => {
   const f = workspace(t);
   f.operator({ op: "route", from: "orchestrator", to: "builder", tier: "A" });

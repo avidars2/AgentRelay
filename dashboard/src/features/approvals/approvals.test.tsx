@@ -15,6 +15,7 @@ import { App } from "../../shell/app";
 import { Notices } from "../../shell/notices";
 import { SectionView } from "../../shell/section";
 import { ApprovalQueue, FreezeControl, globals, sections as provided } from "./index";
+import { rejectedForNow } from "./model";
 
 const opened: PreviewSource[] = [];
 afterEach(() => {
@@ -118,7 +119,7 @@ test("the inbox shows requester, target, action, scope, revision, tier and impac
   expect(sent).toEqual([]);
 });
 
-test("an approval names the versions the operator saw, needs a note and shows the service's confirmation", async () => {
+test("an approval names the versions the operator saw, takes a note and shows the service's confirmation", async () => {
   const { user, sent } = await open("Approvals pending");
   await pick(user, /Start build work/);
   await user.click(main().getByRole("button", { name: "Approve" }));
@@ -127,8 +128,10 @@ test("an approval names the versions the operator saw, needs a note and shows th
   expect(fact("Requested by")).toHaveTextContent("Flint, primary builder");
   expect(fact("Impact")).toHaveTextContent("Uses the reserved build files");
   const confirm = dialog().getByRole("button", { name: "Approve" });
-  expect(confirm).toHaveAttribute("aria-disabled", "true");
-  await user.click(confirm);
+  expect(confirm).not.toHaveAttribute("aria-disabled");
+  expect(dialog().getByLabelText(/What you checked/)).toHaveAccessibleName(/Optional\. Recorded with your decision\./);
+  expect(dialog().getByLabelText(/What you checked/)).not.toBeRequired();
+  expect(dialog().getByLabelText(/What you checked/)).toHaveValue("");
   expect(sent).toEqual([]);
 
   await user.type(dialog().getByLabelText(/What you checked/), "The merged revision is tagged.");
@@ -160,6 +163,76 @@ test("the request shown by default is pinned: decided elsewhere, the detail says
   expect(main().getByText(/no longer waiting/)).toBeVisible();
   expect(main().queryByRole("article")).toBeNull();
   expect(main().queryByRole("button", { name: /Approve|Confirm result|Reject/ })).toBeNull();
+});
+
+test("an approval without a note stores none, and the task and History show the decision", async () => {
+  const { user, sent } = await open("Approvals pending");
+  for (const [action, taskId, note] of [[/Start build work/, "demo-1", ""], [/Assign/, "press-kit", "   "]] as const) {
+    await pick(user, action);
+    await user.click(main().getByRole("button", { name: "Approve" }));
+    if (note) await user.type(dialog().getByRole("textbox"), note);
+    await user.click(dialog().getByRole("button", { name: "Approve" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent.at(-1)).toMatchObject({ kind: "decide", approved: true, taskId });
+    expect(sent.at(-1)).not.toHaveProperty("note");
+    expect(main().getByText("Confirmed by the service.")).toBeVisible();
+  }
+  expect(api.view.tasks.find(item => item.id === "press-kit")!.evidence).toBeNull();
+  act(() => api.go("Tasks", { task: "press-kit" }));
+  expect(main().getByText("Latest evidence").parentElement).toHaveTextContent("None recorded");
+  act(() => api.go("History"));
+  const [entry] = within(await screen.findByRole("list", { name: "Activity, newest first" })).getAllByRole("listitem");
+  expect(entry).toHaveTextContent(/^.*You.*Approved.*Collect the press kit images/);
+  expect(entry).not.toHaveTextContent(/Evidence|undefined/);
+});
+
+test("a confirmed result needs what was checked, and nothing stands there before", async () => {
+  const { user, sent } = await open("Approvals pending");
+  await pick(user, /Confirm the deploy result/);
+  await user.click(main().getByRole("button", { name: "Confirm result" }));
+  const field = dialog().getByLabelText(/What you checked/), confirm = dialog().getByRole("button", { name: "Confirm result" });
+  expect(field).toBeRequired();
+  expect(field).toHaveValue("");
+  expect(field).not.toHaveAccessibleName(/Optional/);
+  await user.type(field, "  ");
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(confirm);
+  expect(sent).toEqual([]);
+  await user.type(field, "Opened the page.");
+  await user.click(confirm);
+  expect(sent[0]).toMatchObject({ kind: "decide", approved: true, note: "Opened the page." });
+});
+
+test("a rejection starts with a reason that can be sent, replaced and not left out", async () => {
+  const { user, sent } = await open("Approvals pending");
+  await pick(user, /Start build work/);
+  const reject = () => dialog().getByRole("button", { name: "Reject" });
+  const field = () => dialog().getByLabelText(/Reason for the rejection/);
+  await user.click(main().getByRole("button", { name: "Reject" }));
+  expect(field()).toHaveValue(rejectedForNow);
+  await user.clear(field());
+  for (const text of ["", "  "]) {
+    if (text) await user.type(field(), text);
+    expect(reject()).toHaveAttribute("aria-disabled", "true");
+    await user.click(reject());
+  }
+  expect(sent).toEqual([]);
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  // An approval opened after it starts empty, and a new rejection starts with the reason again.
+  await user.click(main().getByRole("button", { name: "Approve" }));
+  expect(dialog().getByRole("textbox")).toHaveValue("");
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  await user.click(main().getByRole("button", { name: "Reject" }));
+  await user.click(reject());
+  expect(sent[0]).toMatchObject({ approved: false, note: rejectedForNow });
+  expect(api.view.tasks.find(item => item.id === "demo-1")).toMatchObject({ hold: "blocked", evidence: rejectedForNow });
+
+  await pick(user, /Start merge work/);
+  await user.click(main().getByRole("button", { name: "Reject" }));
+  await user.clear(field());
+  await user.type(field(), "The fix is not reviewed yet.");
+  await user.click(reject());
+  expect(sent[1]).toMatchObject({ approved: false, note: "The fix is not reviewed yet." });
 });
 
 test("a rejection needs a reason and puts the task on hold", async () => {

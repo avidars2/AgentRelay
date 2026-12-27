@@ -89,7 +89,7 @@ function Work({ task, kind }: { task: TaskView; kind: Kind }) {
     {task.phase === "running" && <Progress value={task.progress} label={`Progress of ${task.title}`} />}
     <p className="agent-evidence">{checks[task.check]}.{" "}
       {task.report ? <>Reported result: “{task.report}”</> : "No result reported yet."}
-      {task.evidence && <> Last decision or hold: “{task.evidence}”</>}</p>
+      {task.evidence && <> Last note: “{task.evidence}”</>}</p>
     <div className="agent-row">
       <Button tone="quiet" aria-label={`Verification evidence for ${task.title}`}
         onClick={() => go("Tasks", { task: task.id })}>Verification evidence</Button>
