@@ -78,8 +78,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   // The received folder at the last look, and the transfers that were coming in when he chose another one.
   let place = received.setting().path;
   const moved = new Set<string>();
-  // Those that came whole and that the rules ended before they had their name. The disk is asked first, and a rule that is taken
-  // back meanwhile changes nothing.
+  // Those that came whole and that the rules ended before they had their name. The work on the name stops, the disk is asked, and a
+  // rule that is taken back meanwhile changes nothing.
   const ruled = new Map<string, NoCode>();
   let closed = false, opened = false, timer: unknown, telling: NodeJS.Timeout | undefined, swept = -Infinity;
   const isOpen = () => !closed && db.isOpen;
@@ -495,7 +495,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (!now || now.over !== null) return channel.close({ op: "stop", code: "stopped" });
       // It had come whole before this connection. Nothing that is said now takes that back.
       if (now.checking) {
-        if (mine.stop.signal.aborted) return pause(now);
+        // Ended by the rules, it goes on to names(), which asks the disk and ends it there.
+        if (mine.stop.signal.aborted && !ruled.has(nameOf(now))) return pause(now);
         if (end.how !== "whole") channel.close();
         return void await names(now, end.how === "whole" ? channel : null, mine.stop.signal);
       }
@@ -543,12 +544,16 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (its()?.state === "placing") await received.clean();
       const now = its();
       if (now?.state === "here") return { ok: true, path: placed(now.place, now.folder!) };
-      // Once more before the name, also when the other computer is away. While nobody knows whether it has its name, nothing ends it.
+      // Once more before the name, also when the other computer is away. Without an answer of the disk nothing ends it.
       const over = () => ruled.get(nameOf(row)) ?? null, barred = now?.state === "full" ? over() ?? ruledOut(row) : null;
       if (barred) return { ok: false, barred };
       const said = await received.finish(part, lists.rows, signal), since = over();
-      // The rules ended it while the disk was at work, and it got no name.
-      return !said.ok && since && its()?.state === "full" ? { ok: false, barred: since } : said;
+      if (said.ok || !since) return said;
+      // The rules ended it meanwhile, and that stopped the work. Only the last step can have given the name all the same, so the disk
+      // is asked at once. If it does not answer, the next try asks it. Meanwhile the page shows it without a name.
+      if (its()?.state === "placing") { changed(); await received.clean(); }
+      const then = its();
+      return then?.state === "here" ? { ok: true, path: placed(then.place, then.folder!) } : then?.state === "full" ? { ok: false, barred: since } : said;
     };
     const said = channel ? await busily(channel, pieces.working, finishing) : await finishing();
     if (said.ok) {
@@ -673,8 +678,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         const code = closedFor(row), why = code && endHere(code);
         if (!code || !why) continue;
         if (!row.checking) stop(row, "cancelled", { reason: why });
-        // It can have its name on the disk already, so names() looks first, and at once.
-        else if (!ruled.has(nameOf(row))) { ruled.set(nameOf(row), code); if (!mine) store.set(row, { nextTry: 0 }); }
+        // It can have its name on the disk already, so names() looks first, and at once. What works on the name stops.
+        else if (!ruled.has(nameOf(row))) { ruled.set(nameOf(row), code); if (mine) mine.stop.abort(); else store.set(row, { nextTry: 0 }); }
       }
     }
     if (now - swept >= 3_600_000) { swept = now; store.sweep(now); }

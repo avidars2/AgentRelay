@@ -1474,6 +1474,17 @@ same rule. The dialog also names the other chat of each task, and the page names
 
 Next permitted step: a short check of the fixes, then the word of the owner about the merge.
 
+## 2026-12-26 · AR7, a change of the rules while a transfer gets its final name
+
+On the branch `feat/ar7-5c-naming`, from `a8ba264`. The program still does not connect any of it.
+
+- **Receiving switched off, a role communication limit or a mark taken away** while a transfer is compared, marked or waits for its turn now stops
+  that work. The transfer ends there and gets no name. Before, it could still arrive.
+- **The change of the name itself** is stopped too, and the disk is asked at once. A folder that has its name has arrived.
+- **The test that nothing uses these parts yet** also finds a star import from inside `transfer/`.
+- **Open.** The page cannot set tier A for a chat that shows tier A from its home already.
+- **Not run.** Two real computers, a slow drive, and Windows.
+
 ## 2026-12-26 · AR7, main joined: working sessions without an end, and chats off the list
 
 On the branch `feat/ar7-join-main`. It brings `a84902c` of `main` into `epic/ar7`, which had grown beside it.

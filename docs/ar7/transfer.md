@@ -125,10 +125,11 @@ each piece, going on after a break, and the final name. So two moments cannot ha
 What ends a transfer is looked at first. So a transfer that may not come any more is not kept because something is also frozen. An
 end deletes the part, and a new switch or a new mark does not bring the transfer back.
 
-**When all files are here and only the name is missing.** What ends a transfer ends this one at once too. AgentRelay first looks whether it has its
-name on the disk already, because then it has arrived. While the disk is at work on the name, nobody knows that, so the end waits for its
-answer. If there is no name after that, the transfer ends, also when the operator has taken the change back meanwhile. A stop of the service in that moment forgets
-the change, and the rules after the start decide.
+**When all files are here and only the name is missing.** What ends a transfer ends this one at once too. The files are compared and marked before the
+name is given, and that can take minutes. Until the last step the transfer certainly has no name, so the work stops and the transfer
+ends. It also ends when the operator has taken the change back meanwhile. Only in the last step, the change of the name itself, the disk decides. AgentRelay stops that step
+and looks at the disk at once. If the folder has its name, the transfer has arrived, and the record says so. If not, it ends. If the disk
+does not answer, AgentRelay looks again at the next try. A stop of the service in that moment forgets the change, and the rules after the start decide.
 
 **When the service starts and the credential store does not answer.** Then no approved key is confirmed. That counts like a key that is gone: receiving is
 switched off, the transfers that were coming end, and the operator switches it on again.

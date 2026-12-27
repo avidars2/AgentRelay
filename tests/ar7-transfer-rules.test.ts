@@ -2,7 +2,7 @@
 // action of the operator on one of the two computers, as he would make it on the page.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { test } from "node:test";
 import { receivedRefusal } from "../dashboard/src/shared/received.js";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
@@ -437,13 +437,16 @@ test("a freeze or a pairing that does not work hides no lasting end, and what is
 
 let last = "";
 // All files came, and the received folder does not give the name. finish: what the disk says to that.
-async function whole(t: Parameters<typeof between>[0], finish: (real: () => Promise<unknown>) => Promise<unknown>) {
+async function whole(t: Parameters<typeof between>[0], finish: (real: () => Promise<unknown>) => Promise<unknown>, first = (_: Between["sides"]["away"]["made"]) => {}) {
   const f = await between(t), { received } = f.away.app.transferParts, real = received.finish;
   await f.receive(true);
+  first(f.sides.away.made);
   received.finish = ((...what: Parameters<typeof real>) => finish(() => real(...what))) as typeof real;
   const id = await f.send(await f.folder(2));
   await f.until(() => f.row(f.away, id)?.state === "checking", "all files", id);
-  return { ...f, id, usual() { received.finish = real; } };
+  // What lies in the received folder, with the parts that the page does not show.
+  const place = f.away.view().received!.path!;
+  return { ...f, id, usual() { received.finish = real; }, hidden: () => readdirSync(place) };
 }
 test("all files came and it has no name yet: what ends it ends it at once, and switching on or allowing again brings nothing back", long, async t => {
   const busy = async () => receivedRefusal("busy");
@@ -479,13 +482,86 @@ test("all files came and it has no name yet: what ends it ends it at once, and s
     await until(() => tries === 1, "the disk at work");
     await off(f);
     assert.equal(f.row(f.away, f.id)!.state, "checking", "nobody knows yet whether it has its name");
-    // Without an answer nobody knows whether it has its name. The next try asks the disk, and it has none.
+    // Without an answer nobody knows whether it has its name, and the first look at the disk gets none either. The next try asks once more.
+    let looks = 0;
+    const { received } = f.away.app.transferParts, { clean } = received;
+    if (lost) received.clean = async () => looks++ ? clean() : receivedRefusal("slow");
     if (lost) f.store(f.away).exec("UPDATE dash_received_parts SET state='placing', folder='7 art'");
     answer(lost ? receivedRefusal("slow") : await busy());
     if (!lost) await until(() => f.row(f.away, f.id)!.state === "cancelled", "the end without a clock");
     await f.ends(f.id);
     assert.deepEqual([f.row(f.away, f.id)!.state, f.row(f.away, f.id)!.reason, f.arrived()], ["cancelled", "here_off", []]);
+    assert.equal(looks > 1, lost);
   });
+});
+const unmarked: Change = async f => confirmed(await unmark(f.away, f.hostId));
+// Until the last step nothing has a name yet, so the work stops, and what comes after the change changes nothing.
+for (const [what, change, reason, back] of [
+  ["receiving is switched off", f => f.receive(false), "here_off", f => f.receive(true)],
+  ["the role limit goes", none("host"), "rules", f => openRoutes(f.host)],
+  ["the mark goes", unmarked, "here_off", f => f.markAgain()]
+] as [string, Change, string, Change][]) test(`${what} while the final name is prepared: it ends there, and gets no name`, long, async t => {
+  for (const moment of ["before the first step", "while the files are compared", "just before the change of the name"]) for (const again of [false, true]) await t.test(`${moment}${again ? ", and it is allowed again" : ""}`, async t => {
+    let begun = 0, go = () => {};
+    const gate = new Promise<void>(done => { go = done; }), root = (name: string) => f.sides.away.made.at(name);
+    const f: Awaited<ReturnType<typeof whole>> = await whole(t, async real => {
+      begun++;
+      if (moment === "before the first step") await gate;
+      // This file holds every child of the received folder, so it is there only when the first step begins.
+      if (moment === "while the files are compared") f.sides.away.made.put("wait");
+      return real();
+    }, made => { if (moment.startsWith("just")) made.put("hang-name"); });
+    t.after(() => { for (const name of ["wait", "hang-name"]) rmSync(root(name), { force: true }); });
+    await until(() => begun === 1 && (!moment.startsWith("just") || f.away.app.transferParts.received.parts()[0]?.state === "placing"), "the work on the name");
+    await new Promise(done => setTimeout(done, 300));
+    if (moment !== "before the first step") assert.deepEqual(f.hidden().filter(name => !name.startsWith(".")), [], "the hold");
+    await change(f);
+    // The stand-in does not hear the signal. The real steps do, so there it ends while the step is still held.
+    if (moment === "before the first step") { if (again) await back(f); go(); }
+    await until(() => f.row(f.away, f.id)!.state === "cancelled", "the end without a clock").catch(error => { throw new Error(`${String(error)} ${JSON.stringify([f.said(f.id), f.away.app.transferParts.received.parts()])}`); });
+    for (const name of ["wait", "hang-name"]) rmSync(root(name), { force: true });
+    if (again && moment !== "before the first step") await back(f);
+    // Without the mark the two say nothing to each other any more, so the sender does not hear of the end.
+    if (again || change !== unmarked) await f.ends(f.id);
+    // The record of the part goes first, and then a child removes it from the disk.
+    await f.until(() => !f.away.app.transferParts.received.parts().length && !f.hidden().length, "the end of the part");
+    for (const one of f.both) one.time.advance(60_000);
+    await new Promise(done => setTimeout(done, 200));
+    assert.deepEqual([f.row(f.away, f.id)!.state, f.row(f.away, f.id)!.reason, f.line(f.away, f.id)!.state, f.line(f.away, f.id)!.path, f.hidden(), begun], ["cancelled", reason, "cancelled", null, [], 1]);
+    assert.notEqual(f.row(f.host, f.id)!.state, "arrived");
+  });
+});
+test("the disk gave the name just before he switched off, and its answer is lost: it has arrived, and the record says so", long, async t => {
+  let begun = false, go = () => {};
+  const gate = new Promise<void>(done => { go = done; });
+  const f: Awaited<ReturnType<typeof whole>> = await whole(t, async real => {
+    await real();
+    f.store(f.away).exec("UPDATE dash_received_parts SET state='placing'");
+    begun = true;
+    await gate;
+    return receivedRefusal("stopped");
+  });
+  await until(() => begun, "the name");
+  await f.receive(false);
+  go();
+  await until(() => f.row(f.away, f.id)!.state === "arrived", "the end without a clock");
+  assert.deepEqual([f.arrived().length, f.line(f.away, f.id)!.state, f.line(f.away, f.id)!.path], [1, "arrived", join(f.away.view().received!.path!, f.arrived()[0]!)]);
+});
+test("switched off while the sender goes on with one that is here already: it ends at once too", long, async t => {
+  const f = await whole(t, async () => receivedRefusal("busy")), { rules } = f.sides.away.rules, { state } = f.away.app, { invalidate } = state;
+  await f.until(() => f.row(f.away, f.id)?.reason === "here_busy", "the refusal", f.id);
+  let off = false;
+  // The reason goes when the connection of the sender takes it up again, and the first look follows at once.
+  state.invalidate = (...what) => {
+    invalidate.apply(state, what);
+    if (off || f.row(f.away, f.id)?.reason !== null) return;
+    off = true;
+    rules.takes = () => "off";
+    f.sides.away.running.review();
+  };
+  await f.until(() => { if (!off) f.store(f.away).prepare("UPDATE dash_transfer_running SET next_try=? WHERE id=?").run(f.away.time.clock() + 36_000_000, f.id); return off; }, "the sender again", f.id);
+  await until(() => f.row(f.away, f.id)!.state === "cancelled", "the end without a clock");
+  assert.deepEqual([f.row(f.away, f.id)!.reason, f.arrived()], ["here_off", []]);
 });
 test("all files came and a tier falls to A: nobody can be asked any more, so it ends on both, and the chat can ask again", long, async t => {
   for (const [what, change] of [
@@ -654,8 +730,15 @@ test("nothing that ships reads the parts of the assembly or calls the rules of a
     ["by its name", "app['transferParts']"], ["loaded later", "const { createRunning } = await import('./dashboard/transfer/running.js');"], ["single quotes", "import { createTransferRules as rules } from './rules.js';"],
     ["given on", "export { createRunning as go } from \"./transfer/running.js\";"]
   ] as const) assert.equal(usesOf([...all, ["src/new.ts", text]]).length, known.length + 1, what);
-  // The whole of a file under another name gives the function without its name. Nobody takes these two files like that.
-  assert.deepEqual(all.filter(([, text]) => /import\s*(\*|\()[^;]*transfer\/(running|rules)\.js|export\s*\*[^;]*\/(running|rules|assembly)\.js/.test(text)).map(([file]) => file), []);
+  // The whole of a file under another name gives the function without its name. Nobody takes these files like that. The folder transfer/
+  // names its neighbours with "./", and elsewhere other files have these names too.
+  const wholes = (texts: [string, string][]) => texts.filter(([file, text]) => [...text.matchAll(/\b(?:import|export)\s*(?:\*[^;"']*|\(\s*)["'`]([^"'`]+)["'`]/g)].some(([, from]) =>
+    /\/transfer\/(running|rules)\.js$|\/dashboard\/assembly\.js$/.test(posix.join("/", posix.dirname(file), from!)))).map(([file]) => file);
+  assert.deepEqual(wholes(all), []);
+  for (const [file, text] of [
+    ["src/dashboard/transfer/new.ts", 'import * as some from "./running.js";'], ["src/dashboard/transfer/new.ts", "const some = await import('./rules.js');"], ["src/dashboard/transfer/new.ts", "export * from './running.js';"],
+    ["src/dashboard/new.ts", "import * as some from './transfer/running.js';"], ["src/dashboard/new.ts", "export * as some from \"./assembly.js\";"], ["src/new.ts", "import * as some from './dashboard/transfer/rules.js';"]
+  ] as [string, string][]) assert.deepEqual(wholes([[file, text]]), [file], text);
 });
 test("the parts are the very objects that the service works with, and nothing in them is a secret", long, async t => {
   const f = await between(t), { app } = f.away, { transferParts: parts } = app;
