@@ -1,5 +1,5 @@
-// What the chats of a computer are to hear of their transfers (AR7, part B1): the store alone, fed by the desk, and by whole transfers
-// between two computers. No chat gets any of it yet. No client, no model.
+// What the chats of a computer are to hear of their transfers (AR7): the store alone, fed by the desk, and by whole transfers
+// between two computers. How a chat gets it is in ar7-news-told.test.ts. No client, no model.
 import "./no-client.js";
 import "./no-store.js";
 import assert from "node:assert/strict";
@@ -245,11 +245,11 @@ test("without a line nothing is asked, and add() ends that before it writes, als
   db3.close();
 });
 
-test("only news.ts writes the lines, in one place, and nothing that ships opens them yet", () => {
+test("only news.ts writes the lines, in one place, and only the assembly opens them and joins them for the wake-ups", () => {
   const src = join(import.meta.dirname, "../../src"), files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".ts"));
   const text = (name: string) => readFileSync(join(src, name), "utf8").replace(/\/\/.*/g, ""), holding = (word: RegExp) => files.filter(name => word.test(text(name))).map(name => name.replaceAll("\\", "/")).sort();
   assert.deepEqual(holding(/dash_transfer_news/), ["dashboard/transfer/news.ts"]);
-  assert.deepEqual(holding(/openNews\(|joinNews\(/), ["dashboard/transfer/news-wake.ts", "dashboard/transfer/news.ts"]);
+  assert.deepEqual(holding(/openNews\(|joinNews\(/), ["dashboard/assembly.ts", "dashboard/transfer/news-wake.ts", "dashboard/transfer/news.ts"]);
   assert.deepEqual(text("dashboard/transfer/news.ts").match(/INSERT[A-Z ]*INTO \w+/g), ["INSERT OR REPLACE INTO dash_transfer_news"]);
 });
 

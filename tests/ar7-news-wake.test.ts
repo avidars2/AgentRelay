@@ -1,5 +1,5 @@
-// News of transfers beside messages, as the wakes would see both (AR7, part B1). The real store of news, the real wakes and their limits.
-// Doubles: the chats, which listen or do not, and the messages but for one test. Nothing that ships uses the joined source yet.
+// News of transfers beside messages, as the wakes would see both (AR7). The real store of news, the real wakes and their limits.
+// Doubles: the chats, which listen or do not, and the messages but for one test. The whole way is in ar7-news-told.test.ts.
 import "./no-client.js";
 import "./no-store.js";
 import assert from "node:assert/strict";
@@ -70,7 +70,7 @@ function setup(t: TestContext) {
       await settle(1);
       return id;
     },
-    // A look at the inbox, as part B2 has to make it: what the wakes allow, and told only after the answer.
+    // A look at the inbox, as text/clients.ts makes it: what the wakes allow, and told only after the answer.
     async look(agent = sable) {
       const look = service.look(agent), lines = news.untold(agent, 100).lines.map(({ id }) => id).filter(id => look.takes(id)), mine = open(agent).filter(id => look.takes(id));
       look.count([...lines, ...mine]);
@@ -219,9 +219,10 @@ test("beside the real messages: oldest first over both, each keeps its order, an
   held.add(sable);
   assert.deepEqual([source.waitingFor(sable), [...source.waiting()]], [[one, two], [[sable, 2], [iris, 1]]]);
   held.clear();
-  // The oldest one of Iris is older than what is left for Sable.
+  // Her look at the inbox takes the news along. What comes after it is newer than what Iris has.
   assert.deepEqual(await who.reads(), ["One", "Two"]);
-  news.told(sable, [all[1]!], 1);
+  assert.deepEqual([...source.waiting()], [[iris, 1]]);
+  line(sable);
   assert.deepEqual([...source.waiting()], [[iris, 1], [sable, 1]]);
   assert.ok(changes >= 2);
   stop();

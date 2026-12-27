@@ -31,6 +31,8 @@ import { createTextRules } from "./text/rules.js";
 import { createDesk, type DeskOptions } from "./transfer/desk.js";
 import { placesHere } from "./transfer/here.js";
 import { openTransferLimit } from "./transfer/limit.js";
+import { openNews } from "./transfer/news.js";
+import { joinNews } from "./transfer/news-wake.js";
 import { createReceived, type ReceivedOptions } from "./transfer/received.js";
 import { createReceivedDesk } from "./transfer/received-desk.js";
 import { createReceives } from "./transfer/receives.js";
@@ -230,8 +232,10 @@ export async function assemble(options: AssemblyOptions) {
     });
     started.push(() => messages.close(), () => text.close());
 
+    // What the chats here are to hear of their transfers. It waits beside the messages: the same check stops both, and one wake-up covers both.
+    const news = openNews(db), waiting = joinNews({ messages, news, clock, isHeld: agent => stopOf(agent) !== null });
     const wakes = createWakes({
-      db, clock, timers, messages, own, transport: clients, kinds, stopOf, chats: () => calls ?? null,
+      db, clock, timers, messages: waiting, own, transport: clients, kinds, stopOf, chats: () => calls ?? null,
       ...options.codex === undefined ? {} : { codex: options.codex },
       nameOf: agent => sessions.facts([agent]).get(agent)?.name ?? null,
       // A view that cannot be rebuilt now is rebuilt later, and must not undo a wake.
@@ -273,11 +277,11 @@ export async function assemble(options: AssemblyOptions) {
     const disk = createReader({ places }), reader = options.files?.reader?.(disk) ?? disk;
     const transferRules = createTransferRules({ devices, own, chats, rules, people, receives, limit: transferLimit, frozen: isFrozen, clock });
     const transfers = createRunning({
-      db, tasks, clock, timers, machine: () => self!, devices, received: folder, disk: reader, ways: () => desk.ways, ...transferRules, limit: transferLimit, isOwn: machine => devices.marked(machine),
+      db, tasks, clock, timers, machine: () => self!, devices, received: folder, disk: reader, ways: () => desk.ways, ...transferRules, limit: transferLimit, isOwn: machine => devices.marked(machine), news,
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }, free: () => desk.goOn(), ...options.files?.running
     });
     const desk = createDesk({
-      db, tasks, clock, timers, people, machine: () => self, places, disk: reader, port: options.files?.port ?? transfers.port, tell: options.files?.tell, limit: transferLimit,
+      db, tasks, clock, timers, people, machine: () => self, places, disk: reader, port: options.files?.port ?? transfers.port, tell: options.files?.tell, news, limit: transferLimit,
       heard(session, message) {
         // It comes from the chat. One that is no number of a message was handed to nobody.
         try { return messages.wasHanded(message, session) ? messages.read(message)?.sender ?? null : null; } catch { return null; }
@@ -386,6 +390,7 @@ export async function assemble(options: AssemblyOptions) {
         // role communication limit. A freeze or a pause is left out, because it passes. Receiving there is known only to that computer.
         takes: (from, to) => people.chat(from) !== null && !own.isKept(from) && people.reader(to) !== null && people.limit(from, to) !== null
       },
+      news: { untold: news.untold, told: news.told, waitingFor: waiting.waitingFor },
       machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });

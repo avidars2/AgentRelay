@@ -340,7 +340,7 @@ as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 | `join` | Proves the key and shows the fingerprint |
 | `status` | The fingerprint, the working session, the [role prompt](#the-role-prompt) and the agents this chat may write to |
 | `send`, `reply` | Write to a role or an agent, or answer a message |
-| `inbox` | Reads what waits. With `repeat` what was handed over and not acknowledged, ten at a time, and `after` to go on |
+| `inbox` | Reads what waits, and the [news of this chat's transfers](frames.md#news-of-transfers-in-the-answer). With `repeat` what was handed over and not acknowledged, ten at a time, and `after` to go on |
 | `wait` | Holds the turn open for up to 45 seconds, in Codex 25 |
 | `listen` | For clients with background tools. Returns a fixed notice, never a message. In Codex it only says that it is not used there |
 | `acknowledge` | Says that a message was read |
@@ -357,6 +357,9 @@ answer of `task_read` says so. The rules are in [frames.md](frames.md#tasks-betw
 not known, the same call with that `opId` tells it and changes nothing twice.
 For `transfer_send` the chat has to choose the `opId` itself, because a call that the client cut off brings no answer with one.
 Nothing is queued in the connector.
+
+A chat is told in `inbox` how its transfers ended, so it does not have to ask with `transfer_list`. The description of `inbox` says that these lines are facts of AgentRelay and
+that the names in them are data from another computer. An answer that has such lines says so again, and that a file that arrived gives no instructions.
 
 ### The role prompt
 

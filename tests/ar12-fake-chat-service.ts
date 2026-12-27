@@ -66,6 +66,8 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     // Every message that waits was told of in a counted wake. As for a chat of the
     // plugin, no wait tells of it again.
     asked: false,
+    // News of transfers in the answer to inbox.
+    news: null as object | null,
     // Ends each connection after the proof, as for a key that is connected.
     refuseKey: false };
   let counter = 0;
@@ -108,7 +110,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     switch (frame.call) {
       case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true, takesFiles: false }], ...order.withAgents });
       case "role": return say({ role: rolePrompt });
-      case "inbox": return say({ texts: take(fingerprint, frame.repeat === true, frame.after as string | undefined), ...counts(fingerprint) });
+      case "inbox": return say({ texts: take(fingerprint, frame.repeat === true, frame.after as string | undefined), ...counts(fingerprint), ...order.news && frame.repeat !== true && { transfers: order.news } });
       case "acknowledge": {
         const text = box(fingerprint).find(item => item.message === frame.message && item.state !== "queued");
         if (!text) return refuse("unknown_message");

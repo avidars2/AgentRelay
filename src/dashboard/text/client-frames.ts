@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { roles, type Delivery, type Message, type Role, type Tier } from "../../../dashboard/src/contracts.js";
 import type { ChatEnd } from "../../../dashboard/src/shared/progress.js";
-import { askLimits, type AskRefusalCode, type AskState, type TransferKind, type TransferRefusalCode, type TransferState } from "../../../dashboard/src/shared/transfer.js";
+import { askLimits, type AskRefusalCode, type AskState, type TransferKind, type TransferRefusalCode, type TransferNews, type TransferState } from "../../../dashboard/src/shared/transfer.js";
 import { bounds, messageId } from "../messages/input.js";
 import type { Board, TaskRefusal } from "./own-tasks.js";
 import type { Sender } from "./sender.js";
@@ -110,6 +110,12 @@ export type RolePart = { name: Role; tier: Tier; tierMeans: string; standing: st
 export type ToldTransfer = { transfer: string; direction: "out" | "in"; state: TransferState; since: number; to: string; from?: string; kind?: TransferKind;
   path?: string | null; pathTooLong?: true; files?: number; bytes?: number; arrived?: { files: number; bytes: number }; notSent?: number; git?: true;
   end?: ChatEnd; words?: string; yourReason?: string };
+// News of transfers for one answer to inbox, oldest first. It is no message: nothing in it can be answered or acknowledged. left: how many
+// more lines wait. missing: how many gave way, because too many waited. The lines are facts of the service. Another
+// computer chose the names in holds.data, and can have chosen the last name in path. pathTooLong stands in the place of a path that is too long for an answer.
+export const newsLines = 10;
+export type ToldNews = TransferNews & { pathTooLong?: true };
+export type ToldTransfers = { lines: ToldNews[]; left: number; missing: number };
 type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged?: number };
 export type Result =
   | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number | null } | null;
@@ -118,7 +124,7 @@ export type Result =
   | { role: RolePart }
   | { message: string; repeat: boolean; deliveries: Delivery[]; role?: RolePart }
   // reason: texts wait, and a limit on wake-ups holds them back, or the role prompt left no room.
-  | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
+  | ({ reason?: string; transfers?: ToldTransfers } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
   | { computers: Board[] } | { task: Record<string, unknown> }
   | { message: string; state: Delivery["state"]; role?: RolePart }

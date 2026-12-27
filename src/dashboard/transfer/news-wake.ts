@@ -1,5 +1,5 @@
-// What the wakes look at when news of transfers counts beside messages (AR7, part B1). It has the interface that they read of the messages, so
-// one wake-up covers all that waits and both use the same limits. The assembly does not use it yet, because no chat could read the news.
+// What the wakes look at when news of transfers counts beside messages (AR7). It has the interface that they read of the messages, so
+// one wake-up covers all that waits and both use the same limits. The calls of chats count with it what waits for them.
 import { longestHoldMs, type MessageService } from "../messages/index.js";
 import type { News } from "./news.js";
 
@@ -10,7 +10,8 @@ export function joinNews({ messages, news, clock, isHeld }: {
   messages: WakeSource & Pick<MessageService, "read">; news: Pick<News, "waking" | "onChange">; clock: () => number; isHeld(agent: string): boolean;
 }): WakeSource {
   // The wakes forget after this time that they woke a chat for something, so older news would wake it again. It stays for the inbox.
-  const newsOf = (agent: string | null) => news.waking(clock() - longestHoldMs, agent);
+  // News that cannot be read now waits, and the messages do not wait for it.
+  const newsOf = (agent: string | null) => { try { return news.waking(clock() - longestHoldMs, agent); } catch { return []; } };
   const timeOf = (message: string | undefined) => message === undefined ? Infinity : messages.read(message)?.at ?? -Infinity;
   return {
     // Oldest first over both, because the wakes take what is behind the last one that was paid for as newer. Each of the two keeps its own order.

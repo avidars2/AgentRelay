@@ -1621,16 +1621,18 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
 - **Not run.** Two real computers, a try with real chats, and Windows.
 - **Next.** The news of a transfer for chats.
 
-## 2026-12-27 · AR7, news of transfers for chats, first part
+## 2026-12-27 · AR7, news of transfers for chats
 
-On the branch `feat/ar7-news`, from `aa9c03e`. AgentRelay now stores what a chat has to hear of its transfers. Nothing is connected in the service yet, so no chat is told anything new.
+On the branch `feat/ar7-news`, from `aa9c03e`. A chat is now told what became of its transfers, and loud news can wake it.
 
 - **A store of news** with one line for each chat and transfer. The owner decided who hears what, and what may wake a chat. The table is in [transfer.md](ar7/transfer.md#news-for-the-chats).
 - **Written in the same database step as the end,** and for the answers of the operator by the part that already notices them. Words of the other computer never reach a line. Only
-  names that begin with a dot do, as data.
+  the path of files that arrived and names that begin with a dot do, as data, and only for the chat that got the files.
 - **The end counts more than its line.** A line that cannot be stored does not keep a transfer from its end. That line is lost, and `transfer_list` still shows the end.
-- **The joined source for wake-ups** puts news beside messages, under the same limits. Nothing in the wakes themselves changed.
-- **No old test changed.** Before the first line no commit asks the new table anything.
-- **Open.** The owner has not read the fixed words of the lines yet.
+- **`inbox` hands the lines over** beside the messages, ten at most. They count as told once the answer has left. News that cannot be read keeps no message back.
+- **One source for the wake-ups** puts news beside messages, under the same limits and stopped by the same check. Nothing in the wakes themselves changed, and the notice has the same words.
+- **The memory "none"** of the store of running transfers is a small file of its own now, because both stores use it.
+- **Tests that changed on purpose:** the guard of what the code of chats may reach names the new files, and the test of what chats get now states the one path that the receiving chat is told.
+- **Open.** The owner has not read the fixed words of the lines yet. They reach a chat with this change.
 - **Not run.** The whole root suite, two real computers, a try with real chats, and Windows.
-- **Next.** The second part: `inbox` hands the news over, and the wakes get the joined source.
+- **Next.** The security review of both parts, before they join `epic/ar7`.

@@ -277,7 +277,7 @@ waits for an answer there can only become "cancelled".
 
 ## News for the chats
 
-AgentRelay stores what a chat has to hear of its transfers. **It is not handed to chats yet, and no chat is woken for it.** Both come with the next part. Until then a chat looks with `transfer_list`.
+A chat is told what became of its transfers. The lines come with its next `inbox`, beside the messages, as [frames.md](../ar12/frames.md#news-of-transfers-in-the-answer) has them.
 
 | What happened | The chat that asked | The chat that gets the files |
 | --- | --- | --- |
@@ -300,8 +300,10 @@ stores news for its own chats only.
   `transfer_list`. An answer of the operator is noted again later, until its line is stored.
 - **At most 50 lines wait for one chat.** After that the oldest quiet one goes, then the oldest loud one, and the store knows how many are missing. Lines go after seven
   days, and with a chat that is revoked. A new working session under the same name or in the same role gets none of the old ones.
-- **Wake-ups.** The part that joins news with messages is built, and only its tests use it. One wake-up covers all that waits, within the same limits as for messages. News never
-  counts as a message of the operator, so it passes no limit. While a chat is frozen, paused or over its usage its news is stored and wakes nobody, and afterwards it wakes the chat once.
+- **Handed over once.** At most ten lines go with one answer. They count as told once the answer has left, so after a lost answer they come again. While something stops the chat nothing
+  is handed over, and it comes afterwards. A `wait` ends when only news waits, and the chat then calls `inbox`.
+- **Wake-ups.** One wake-up covers all that waits, within the same limits as for messages. News never
+  counts as a message of the operator, so it passes no limit. At a limit it waits, and the files arrive all the same. While a chat is frozen, paused or over its usage its news is stored and wakes nobody, and afterwards it wakes the chat once.
   News older than 48 hours wakes nobody and stays for the inbox.
 
 ## Limits for each other computer
@@ -347,7 +349,7 @@ begin at the last try that brought a byte.
 
 - The operator cannot start a transfer from the page, and a chat cannot cancel one.
 - A chat names the receiver by its id only, and not by its role.
-- No chat is told that files arrived, and none is woken for it. The [news](#news-for-the-chats) is stored, and the next part hands it over.
+- The orchestrator hears nothing of the transfers of other chats, and a receiving chat is not told when the limit in a row stops a transfer.
 - Two AgentRelay services with different data folders on one computer can both choose the same received folder. Nothing stops that. Each one takes
   the unfinished parts of the other for something that a crash left, and deletes them when it cleans up. Files that have their final name stay. One service
   for each user, which is what the program sets up, cannot get into this.
