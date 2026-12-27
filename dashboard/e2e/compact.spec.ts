@@ -1,0 +1,70 @@
+// The view "Needs you" of a remote browser on a phone. What each check means is in support/audit.ts.
+//
+//   npx playwright test -c e2e/full.config.ts e2e/compact.spec.ts
+import { expect, test, type Page } from "@playwright/test";
+import { covered, cut, dots, isFree, low, staysFree, wide } from "./support/audit";
+import { sizeName, slug, watch, type Scenario, type Variation } from "./support/cells";
+
+const sizes = [{ width: 360, height: 560 }, { width: 360, height: 640 }, { width: 390, height: 844 }] as const;
+const view = (page: Page) => page.getByRole("main", { name: "Needs you", exact: true });
+async function show(page: Page, design: Variation, scenario: Scenario) {
+  await page.goto("about:blank");
+  await page.goto(`/?remote#/${design}/needs-you/${slug(scenario)}`);
+  await expect(page.locator(".frame")).toHaveAttribute("data-design", design, { timeout: 20_000 });
+  await expect(view(page)).toBeVisible();
+}
+const simulate = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: "Simulate" }).click();
+  await page.getByRole("menuitem", { name }).click();
+};
+// The bar is as on the page of the service: without what only the preview has, and with the button that only the service's page has.
+async function asOnTheService(page: Page) {
+  await page.addStyleTag({ content: ".compact-bar > :is(.synthetic, .synthetic ~ .bar-button) { display: none !important; }" });
+  await page.locator(".compact-bar").evaluate(bar => {
+    const button = document.createElement("button");
+    button.className = "bar-button";
+    button.textContent = "This browser";
+    bar.insertBefore(button, bar.querySelector(".synthetic"));
+  });
+}
+const inBar = (page: Page, name: string) => page.locator(".shell-bar").getByRole("button", { name, exact: true });
+const larger = (page: Page) => page.addStyleTag({ content: "html { font-size: 200%; }" });
+
+for (const size of sizes) for (const letters of ["usual", "twice as large"] as const) {
+  test(`${sizeName(size)}, letters ${letters}: “Freeze all” and “This browser” are always in the window`,
+    size.height === 560 ? { tag: "@smoke" } : {}, async ({ page }) => {
+      const seen = watch(page);
+      await page.setViewportSize(size);
+      for (const state of ["connected", "frozen", "not connected"] as const) await test.step(state, async () => {
+        await show(page, "B", "Approvals pending");
+        if (state === "frozen") {
+          await inBar(page, "Freeze all").click();
+          await page.getByRole("dialog").getByRole("button", { name: "Freeze all" }).click();
+          await expect(inBar(page, "Resume work")).toBeVisible();
+        }
+        if (state === "not connected") {
+          await simulate(page, "Take the workspace service offline");
+          await expect(view(page)).toContainText("Old data.");
+        }
+        await asOnTheService(page);
+        if (letters !== "usual") await larger(page);
+        await staysFree(page, [inBar(page, state === "frozen" ? "Resume work" : "Freeze all"), inBar(page, "This browser")]);
+        expect.soft(await view(page).evaluate(item => item.clientHeight), "the height of the view").toBeGreaterThanOrEqual(180);
+        expect.soft(await wide(page), "something scrolls sideways").toBeLessThanOrEqual(0);
+        expect.soft(await covered(page), "the bar lies over the page").toBeLessThanOrEqual(0.5);
+        expect.soft(await cut(page), "text is cut without a sign").toEqual([]);
+        expect.soft(await low(page), "too low for a finger").toEqual([]);
+        expect.soft(await dots(page), "a button ends in dots").toEqual([]);
+      });
+      expect(seen).toEqual({ problems: [], outside: [] });
+    });
+}
+
+test("at the machine a narrow window never has the view, also with its address typed in", { tag: "@smoke" }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/#/B/needs-you/normal-day");
+  await expect(page.getByRole("main", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/#\/B\/overview\/normal-day$/);
+  await expect(view(page)).toHaveCount(0);
+  await isFree(page.locator(".shell-bar").getByRole("button", { name: "Freeze all", exact: true }));
+});

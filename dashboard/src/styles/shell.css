@@ -89,6 +89,18 @@
     .designs label:not(:has(:checked)) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
 
+  /* The view "Needs you" of a remote browser. Its bar never scrolls away: the frame has two rows, and only the lower one scrolls. */
+  .frame[data-compact] { overflow: hidden; }
+  .compact-bar { align-content: start; }
+  .compact-bar > .synthetic { flex: 1 1 12rem; }
+  .compact-bar > .connection { flex: 1 1 auto; }
+  .compact-bar > .connection:has(.connection-reason) { flex: 1 0 100%; }
+  /* The warning lines come first in what scrolls, so that with large letters they cannot push "Freeze all" out of the window. */
+  .compact-notes { font: .8125rem/1.4 var(--body); }
+  .compact-notes > :is(.stale, .cover-time) { margin: 0; padding-inline: 0; }
+  .compact-notes > .stale { padding: .5rem 1rem; }
+  .compact-notes .cover-time > div { padding: .375rem 1rem; }
+
   .plain { display: grid; grid-template-columns: 11rem minmax(0, 1fr); min-height: 0; }
   .plain nav { display: grid; align-content: start; padding: 1rem .5rem; }
   /* A box that scrolls also holds its hidden words. Those are absolute, so

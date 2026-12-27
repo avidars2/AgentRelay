@@ -49,7 +49,10 @@ export type Workspace = {
   variation: Variation;
   setVariation(next: Variation): void;
   section: Section;
-  // Changes section and optionally selects something there.
+  // The view "Needs you" instead of a section. Only ever true for a remote browser.
+  compact: boolean;
+  openCompact(): void;
+  // Changes section and optionally selects something there. It leaves the view "Needs you".
   go(section: Section, selection?: Partial<Selection>): void;
   selection: Selection;
   select(selection: Partial<Selection>): void;
@@ -126,9 +129,16 @@ export function readHash(hash: string) {
     scenario: scenarios.find(item => slug(item) === scenario) ?? null
   };
 }
-export function writeHash(variation: Variation, section: Section, scenario: Scenario | null) {
-  return "#/" + [variation, slug(section), ...scenario ? [slug(scenario)] : []].join("/");
+export function writeHash(variation: Variation, section: Section, scenario: Scenario | null, compact = false) {
+  return "#/" + [variation, compact ? compactName : slug(section), ...scenario ? [slug(scenario)] : []].join("/");
 }
+const compactName = "needs-you";
+// remote: the view "Needs you" is only for a remote browser. At the machine its address opens the Overview.
+const placeOf = (hash: string, remote: boolean) => {
+  const { variation, section } = readHash(hash);
+  return { variation, section, compact: remote && pageIn(hash) === compactName };
+};
+const pageIn = (hash: string) => hash.replace(/^#\/?/, "").split("/")[1];
 
 // A session from before the rule for names can still have one that reads like him.
 // And a name can hold the words that mark one that left.
@@ -147,7 +157,9 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   actions?: Actions;
 }) {
   const preview = isPreview(source) ? source : null;
-  const [place, setPlace] = useState(() => readHash(location.hash));
+  const [place, setPlace] = useState(() => placeOf(location.hash, !!view.remote));
+  // Only the preview changes from one to the other while the page is open.
+  if (place.compact && !view.remote) setPlace({ ...place, compact: false });
   const [selection, setSelection] = useState(nothing);
   const [filters, updateFilters] = useState(noFilters);
   const [drafts, updateDrafts] = useState<Record<string, unknown>>({});
@@ -172,16 +184,16 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   const asOf = online ? view.now : currentAt ?? view.now;
 
   useEffect(() => {
-    const next = writeHash(place.variation, place.section, scenario);
+    const next = writeHash(place.variation, place.section, scenario, place.compact);
     if (location.hash !== next) history.replaceState(null, "", next);
   }, [place, scenario]);
   // A link that disappears with its section must not drop the keyboard user.
-  const entered = useRef(place.section);
+  const at = place.compact ? compactName : place.section, entered = useRef(at);
   useEffect(() => {
-    if (entered.current === place.section) return;
-    entered.current = place.section;
+    if (entered.current === at) return;
+    entered.current = at;
     if (document.activeElement === document.body) document.getElementById("content")?.focus();
-  }, [place.section]);
+  }, [at]);
   // A new seed is a different workspace. Keep only where the operator is.
   const restart = useCallback((run: (source: PreviewSource) => void) => {
     if (!preview) return;
@@ -195,10 +207,9 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
 
   useEffect(() => {
     const follow = () => {
-      const next = readHash(location.hash);
-      setPlace(next);
-      if (next.scenario && next.scenario !== preview?.scenario) {
-        const wanted = next.scenario;
+      const wanted = readHash(location.hash).scenario;
+      setPlace(placeOf(location.hash, !!latest.current.remote));
+      if (wanted && wanted !== preview?.scenario) {
         restart(source => source.load(wanted));
       }
     };
@@ -240,12 +251,13 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   const value = useMemo<Workspace>(() => ({
     view: shown, connection, signedIn, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss: actions.dismiss, tell: actions.tell, learnNames,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
-    variation: place.variation, section: place.section,
+    variation: place.variation, section: place.section, compact: place.compact,
+    openCompact: () => setPlace(old => ({ ...old, section: "Overview", compact: true })),
     loadScenario: next => restart(target => target.load(next)),
     reset: () => restart(target => target.reset()),
     setVariation: variation => setPlace(old => ({ ...old, variation })),
     go: (section, next) => {
-      setPlace(old => ({ ...old, section }));
+      setPlace(old => ({ ...old, section, compact: false }));
       if (next) setSelection(old => ({ ...old, ...next }));
     },
     select: next => setSelection(old => ({ ...old, ...next })),

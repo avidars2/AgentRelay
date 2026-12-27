@@ -30,6 +30,10 @@
     .frame > :is(.cc, .b-shell, .c-layout, .d-layout) { min-height: auto; }
     .section { contain: size; contain-intrinsic-block-size: min(20.5rem, 90dvh); overflow-wrap: anywhere; }
 
+    /* The view "Needs you" never does that: its bar is short, and "Freeze all" stays in the window with large letters too. */
+    .frame[data-compact] { grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+    .frame[data-compact] .section { contain: none; }
+
     .bar-end { flex-wrap: wrap; justify-content: flex-end; }
     .shell-bar { gap: .375rem .5rem; padding-inline: .5rem; }
     .shell-bar > :is(.stale, .remote-line, .cover-time) { margin-inline: -.5rem; }
@@ -98,5 +102,7 @@
     .frame[data-remote] .bar-end { display: contents; }
     .frame[data-remote] .connection { flex: 1 0 calc(100% - 17.5rem); text-align: right; }
     .frame[data-remote] .connection:has(.connection-reason) { flex-basis: 100%; }
+    .frame[data-compact] .connection:not(:has(.connection-reason)) { flex: 1 1 auto; }
+    .frame[data-compact] .connection { text-align: left; }
   }
 }
