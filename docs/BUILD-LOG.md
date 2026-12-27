@@ -1610,7 +1610,10 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
   before the look, and `takesFiles` is false for it. A guard names every use of the way in, so the calls of chats cannot ask under another name.
 - **A wish that waited after a restart.** When a transfer could start just while an earlier try to start it ended, that was lost. Without another event it waited until its time was over: at most a day
   without a question, ten minutes after a yes. Now it is tried once more when the first try is over. A test of the connected transfers found it under load, and the fault was there before the tool. The same wait came when
-  this computer refused an offer while the wish found no free connection. The end of that connection lets it start now.
+  a connection that came in ended before a transfer ran on it, such as with an offer that this computer refused. Each such end lets a wish start now.
+- **A store that somebody else held for some seconds** could leave a transfer shown as running with nothing working on it. AgentRelay looks again now as long as a pause is not stored.
+- **A store that stays unwritable** let the final name be tried every five seconds, and each try compares all files. The first new try still comes after five seconds, and then the wait doubles up to five
+  minutes. When a look at the transfers fails, one line in the terminal of the service says so, with the kind of the error only.
 - **A wish that waits** no longer ends when the look at its approved folder was stopped or got no answer. It is tried again.
 - **Nothing new crosses the link,** and the role prompts did not change.
 - **One old test** put 80 requests of the same hour into the store, which the new limit counts. They are an hour older now.

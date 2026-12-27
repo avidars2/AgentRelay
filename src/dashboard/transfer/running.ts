@@ -91,6 +91,10 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   // Those whose work ended when the store could not be written, with the time of the next try. The store still says that they run or wait, and
   // nothing works on them. Their pause is stored as soon as that works again, and the next start of the service does it in any case.
   const unsaved = new Map<string, number>();
+  // Those whose try to give the name ended with an error, as when the store cannot be written: how often, and when the next one is due. The store
+  // cannot say it, and each try compares all files again.
+  const stuck = new Map<string, { times: number; next: number }>();
+  let failing = false;
   let closed = false, opened = false, timer: unknown, retry: unknown, telling: NodeJS.Timeout | undefined, swept = -Infinity;
   const isOpen = () => !closed && db.isOpen;
   const key = ({ machine, id }: RunningKey): RunningKey => ({ machine, id });
@@ -159,8 +163,6 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         return limit.stop({ at: tx.now, where: "here", machine: from, from: both ? writer : null, to: both ? to : null, kind: both ? offered!.kind : null });
       }); } catch { /* See above. */ }
       if (news) changed();
-      // The connection of a refused offer had a place. For less than an offer there was none yet.
-      if (offered) freed(from);
     },
     room(other) {
       if (!isOpen() || !opened) return;
@@ -169,6 +171,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (news) changed();
       if (waiting.length) pump();
     },
+    // Also when the offer on it was refused, or it broke off before that. Then no work here ends that would tell it.
+    ended: freed,
     over(from, id, failed) {
       if (!isOpen()) return;
       // The number of its own transfer or of one that goes there. It ends nothing between other computers.
@@ -271,6 +275,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     if (part !== null && state !== "arrived" && received.parts().some(({ id, state }) => id === part && state !== "here")) await received.drop(part).catch(() => {});
   }
 
+  // How long the next try waits: twice as long each time, and never longer than the longest.
+  const waitOf = (times: number) => Math.min(most.again * 2 ** Math.min(times, 10), most.longest);
   // Stands still. new: a file more is complete than before this try.
   function pause(row: Running, { reason = null, space = null, again = false, slow = false, bytes = 0, held = false }: How & { again?: boolean; slow?: boolean; bytes?: number; held?: boolean } = {}) {
     // The service has ended meanwhile. At the next start every row without work is paused.
@@ -284,7 +290,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const files = working.get(nameOf(row))?.done ?? stored.doneFiles;
       store.set(line, { reason, space, tries, doneFiles: files, doneBytes: bytesOf(row, files), waits, carried: stored.carried + bytes, ...bytes > 0 && { moved: now }, ...slow && { queued: now }, state: stored.checking ? "checking" : stored.state === "offered" ? "offered" : "paused",
         // Asking how it ended costs little, so that goes on.
-        nextTry: tries >= most.tries && !stored.checking ? null : now + Math.min(most.again * 2 ** Math.min(waits, 10), most.longest) });
+        nextTry: tries >= most.tries && !stored.checking ? null : now + waitOf(waits) });
     });
     // It is stored now, and the work ends only a moment later. Until then the page would count these bytes twice.
     const mine = working.get(nameOf(row));
@@ -306,7 +312,16 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   function soon() {
     if (isOpen()) retry ??= timers?.set(() => { retry = undefined; look(); }, most.again);
   }
-  const look = () => { try { review(); } catch { soon(); } };
+  const look = () => { try { review(); failing = false; } catch (error) { fails(error); } };
+  // One line for the operator until a look succeeds again. Only the kind of the error, because its words can name a file.
+  function fails(error: unknown) {
+    if (isOpen() && !failing) {
+      failing = true;
+      const { name, code } = Object(error) as { name?: unknown; code?: unknown }, kind = [name, code].filter(word => typeof word === "string" && /^\w{1,40}$/.test(word)).join(" ");
+      console.error(`AgentRelay could not look after its file transfers and tries it again (${kind || "unknown"}).`);
+    }
+    soon();
+  }
   // The operator lowered a tier. A transfer that nobody asked about becomes a question, between two pieces.
   function question(row: Running) {
     const line = key(row), now = clock();
@@ -378,8 +393,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     plan();
   }
   // A connection ended, and its transfer may go on later. A wish that found no free place may start now. Only the end
-  // of a connection calls this, and a wish that finds no place makes none, so it comes to rest. Nobody waits for it, so it never throws.
-  function freed(other: string) { try { if (isOpen()) free(other); } catch { soon(); } }
+  // of a connection and new room under the limit call this, and a wish that finds no place makes none, so it comes to rest. Nobody waits for it, so it never throws.
+  function freed(other: string) { try { if (isOpen()) free(other); } catch (error) { fails(error); } }
   // One that only the limit of this computer kept back does not wait for its time.
   const isDue = (row: Running) => row.nextTry !== null && (row.nextTry <= clock() || row.reason === "limit_here" && !ways().limited(key(row)));
   // Nothing of it goes out, and the page says whom the limit stopped.
@@ -621,7 +636,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const stored = store.get(row);
       if (!stored || stored.over !== null) return;
       const tries = stored.tries + 1;
-      store.set(row, { reason, tries, nextTry: clock() + Math.min(most.again * 2 ** Math.min(tries, 10), most.longest) });
+      store.set(row, { reason, tries, nextTry: clock() + waitOf(tries) });
       changed();
     }
   }
@@ -676,7 +691,18 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       else if (!part && moved.has(nameOf(row)) && !row.checking) stop(row, "cancelled", { reason: "here_changed" });
       // Nobody can tell whether it had come whole.
       else if (!part) stop(row, row.checking ? "outcome_unknown" : "failed", { reason: row.checking ? null : "here_missing" });
-      else if (part.state !== "open" && row.checking && row.nextTry !== null && row.nextTry <= clock()) void work(row, mine => names(row, null, mine.stop.signal)).catch(() => {});
+      else if (part.state !== "open" && row.checking && row.nextTry !== null && row.nextTry <= clock() && (stuck.get(nameOf(row))?.next ?? 0) <= clock()) void work(row, mine => namesAgain(row, mine)).catch(() => {});
+    }
+  }
+  async function namesAgain(row: Running, mine: Work) {
+    const name = nameOf(row);
+    try {
+      await names(row, null, mine.stop.signal);
+      stuck.delete(name);
+    } catch (error) {
+      const times = stuck.get(name)?.times ?? 0;
+      stuck.set(name, { times: times + 1, next: clock() + waitOf(times) });
+      throw error;
     }
   }
   const placed = (place: string, folder: string) => place + (place.includes("\\") ? "\\" : "/") + folder;
@@ -715,6 +741,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const row = live.find(row => nameOf(row) === name);
       if (row && !working.has(name)) rests(row); else unsaved.delete(name);
     }
+    for (const name of stuck.keys()) if (!live.some(row => row.checking && nameOf(row) === name)) stuck.delete(name);
+    // The timer can have come before the time of one of these, because a store that is held answers late. So there is a next look as long as there is one.
+    if (unsaved.size || stuck.size) soon();
     for (const row of store.live()) {
       const mine = working.get(nameOf(row));
       // Everything went, and he took the pairing or the mark back here. That computer will not say any more how it ended.
@@ -732,7 +761,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         if (!code || !why) continue;
         if (!row.checking) stop(row, "cancelled", { reason: why });
         // It can have its name on the disk already, so names() looks first, and at once. What works on the name stops.
-        else if (!ruled.has(nameOf(row))) { ruled.set(nameOf(row), code); if (mine) mine.stop.abort(); else store.set(row, { nextTry: 0 }); }
+        else if (!ruled.has(nameOf(row))) { ruled.set(nameOf(row), code); stuck.delete(nameOf(row)); if (mine) mine.stop.abort(); else store.set(row, { nextTry: 0 }); }
       }
     }
     if (now - swept >= 3_600_000) { swept = now; store.sweep(now); }

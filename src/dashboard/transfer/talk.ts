@@ -131,6 +131,9 @@ export type Host = {
   refused?(machine: string, code: NoCode, offered: Offered | null): void;
   // The limit of the other computer does not keep new transfers back now.
   room?(machine: string): void;
+  // A connection that came in, or that this side made because it was asked, is done here, and its place can be free. The bounds of
+  // visits, opens and returns hold for these too, so another computer can cause only so many in an hour.
+  ended?(machine: string): void;
 };
 export type Out = { machine: string; id: string; from: string; to: string; kind: TransferKind; first: string; rows: TransferRow[]; left?: LeftOut[]; asked?: boolean };
 export type Begun = { ok: true; channel: Channel; done: number } | Failed;
@@ -407,7 +410,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       wishes.delete(machine);
       opened.agreed();
       wish.done(channelOf(opened, wire, first.id, "out"));
-    } catch (error) { fault(error, wire); }
+    } catch (error) { fault(error, wire); } finally { host.ended?.(machine); }
   }
   devices.takeFiles(opened => void arrived(opened));
 
@@ -435,7 +438,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
         await wire.send({ op: "fetch", id });
         await receives(opened, wire, id, there);
       } catch (error) { fault(error, wire); }
-    } finally { there(); }
+    } finally { there(); host.ended?.(machine); }
   }
   const left = (machine: string) => {
     const still = (coming.get(machine) ?? 1) - 1;

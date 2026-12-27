@@ -334,6 +334,16 @@ test("of one computer 100 offers in an hour count, also refused ones, and going 
   assert.deepEqual(await (await offers(peer)).hear(), no("route"));
 });
 
+test("each connection that comes in tells once that it ended, and a computer whose offers are all refused reaches the bound of its connections", long, async t => {
+  let ended = 0;
+  const a = await computer(t, "Studio", { host: { may: () => "route", ended: () => { ended++; } }, limits: { visits: 6, opens: 4 } }), peer = await stranger(a);
+  for (let at = 0; at < 4; at++) assert.deepEqual(await (await offers(peer)).hear(), no("route"));
+  for (let at = 0; at < 2; at++) assert.deepEqual(await (await offers(peer)).hear(), no("crowded"));
+  await until(() => ended === 6, "the ends");
+  for (let at = 0; at < 10; at++) { const it = await offers(peer); await until(() => it.socket.destroyed || it.socket.closed, "the end of one too many"); }
+  assert.equal(ended, 6);
+});
+
 test("two connections are open for each computer, and four transfers are not finished", long, async t => {
   const a = await computer(t, "Studio"), peer = await stranger(a), other = await stranger(a, { machine: "e".repeat(32) });
   const begin = async (from = peer) => { const it = await offers(from); const said = await it.answer(); if (said?.op !== "go") return { it, said }; it.say(...lists(plain("river.png"))); return { it, said: await it.answer() }; };

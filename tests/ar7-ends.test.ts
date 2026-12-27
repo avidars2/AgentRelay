@@ -262,15 +262,61 @@ test("a store that fails while a later try gives the name is looked at again by 
   assert.deepEqual([f.said(id), f.arrived().length, problems], [["arrived null", "arrived null"], 1, []]);
 });
 
+test("a store that answers late with an error: the pause is stored once it works again, by the timers of this computer alone", long, async t => {
+  const f = await between(t, both), { host } = f, { tasks } = host.app, { batch } = tasks;
+  await f.receive(true);
+  const path = await f.folder(5);
+  let failed = 0;
+  // As with a store that somebody else holds: each try waits for it before it fails, and the clock goes on meanwhile.
+  f.before(2, () => { tasks.batch = () => { failed++; host.time.jump(3_000); throw new Error("database is locked"); }; });
+  const id = await f.send(path);
+  await until(() => failed > 1 && !f.sides.host.running.talk.channels().length, "the end of the work");
+  await pause(300);
+  tasks.batch = batch;
+  assert.equal(f.row(host, id)!.state, "running");
+  for (let at = 0; at < 60 && f.row(host, id)!.state === "running"; at++) { host.time.advance(1_000); await pause(15); }
+  assert.notEqual(f.row(host, id)!.state, "running");
+  await f.ends(id);
+  assert.deepEqual([f.said(id), f.counts()], [["arrived null", "arrived null"], [1, 1]]);
+});
+
+test("a store that stays unwritable: the name is tried again after five seconds, and then less and less often", long, async t => {
+  const f = await between(t, both), { away } = f, lines: string[] = [], { error } = console;
+  await f.receive(true);
+  const { id, finish } = await sent(f);
+  await f.until(() => f.row(away, id)?.reason === "here_busy" && !f.sides.host.running.talk.channels().length, "the refusal", id);
+  f.store(away).exec("CREATE TRIGGER full BEFORE UPDATE ON dash_transfer_running BEGIN SELECT RAISE(ABORT, 'full'); END");
+  console.error = line => { lines.push(String(line)); };
+  t.after(() => { console.error = error; });
+  const at: number[] = [];
+  let now = 0;
+  store(away).finish = async () => { at.push(now); return receivedRefusal("busy"); };
+  for (; now < 900; now += 5) { away.time.advance(5_000); await pause(20); }
+  const gaps = at.slice(1).map((time, n) => time - at[n]!);
+  // Five seconds, then twice as long each time, and at most five minutes.
+  assert.equal(gaps[0], 5);
+  assert.ok(gaps.every((gap, n) => gap <= 305 && (n === 0 || gap >= Math.min(gaps[n - 1]!, 295))) && at.length >= 6 && at.length <= 10, JSON.stringify(at));
+  f.store(away).exec("DROP TRIGGER full");
+  store(away).finish = finish;
+  console.error = error;
+  later(f, 400_000);
+  await f.ends(id);
+  assert.deepEqual([f.said(id), f.counts(), f.arrived().length], [["arrived null", "arrived null"], [1, 1], 1]);
+  assert.ok(lines.length <= 1, JSON.stringify(lines));
+});
+
 test("a look that fails after a step does not end the process, and it is made again", long, async t => {
   const f = await between(t, both), { host } = f, { talk, review } = f.sides.host.running, look = talk.review;
   await f.receive(true);
   const path = await f.folder(1);
   let failed = 0;
+  const lines: unknown[] = [], { error } = console;
+  console.error = (...line) => { lines.push(line); };
+  t.after(() => { console.error = error; });
   // As with a store that is locked just then. Outside of a step whoever calls gets the error, and here nobody does.
   const fails = async (run: () => unknown) => {
     const before = failed;
-    talk.review = () => { failed++; throw new Error("database is locked"); };
+    talk.review = () => { failed++; throw Object.assign(new Error(`locked: ${path}`), { code: "ERR_MADE_UP" }); };
     try { await run(); await until(() => failed > before, "the look"); await pause(50); } finally { talk.review = look; }
   };
   await fails(() => host.app.tasks.batch(() => { review(); }));
@@ -280,6 +326,9 @@ test("a look that fails after a step does not end the process, and it is made ag
   await until(() => f.row(host, id)?.state === "arrived", "the end");
   await f.ends(id);
   assert.deepEqual(f.said(id), ["arrived null", "arrived null"]);
+  // One line until a look succeeds again, and nothing of the error but its kind.
+  assert.ok(lines.length >= 1 && lines.length <= 2, JSON.stringify(lines));
+  for (const line of lines) assert.deepEqual(line, ["AgentRelay could not look after its file transfers and tries it again (Error ERR_MADE_UP)."]);
 });
 
 test("a freeze in the middle of the list of names lets no further part of it leave", long, async t => {
