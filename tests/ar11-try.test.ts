@@ -650,7 +650,48 @@ test("the removal takes everything of a practice without a relay of its own, fro
   assert.equal(await removePractice(folder, options), true);
   assert.deepEqual([existsSync(folder), Object.fromEntries(vault.kept), seen.asked], [false, kept, 1]);
   assert.ok(mine.every(name => said[0]!.includes(`  ${name}`)), said[0]);
-  assert.equal(said.at(-1), "The same goes for a passkey for “agents.example.com”. The relay and the page there are not touched either.");
+});
+
+test("a practice with a page or a relay somewhere else gets no usual start, before anything of it runs, and can be removed", async t => {
+  const asked = noNames(t), vault = memoryCredentials(), home = disposable(t), real = join(home, "AgentRelay"), folder = join(home, "practice"), assets = pageFolder(t), calls: string[] = [];
+  const it = await startWithoutRelay({ folder, assets, credentials: vault.store });
+  t.after(() => it.stop());
+  const page = await machine(it);
+  for (const body of [{ do: "set_up", addresses: elsewhere }, { do: "on" }] as RemoteAsk<RemoteDo>[]) assert.ok((await page.ask(body)).ok, body.do);
+  await it.stop();
+  const credentials = Object.fromEntries(Object.entries(vault.store).map(([what, run]) => [what, (...given: unknown[]) => { calls.push(what); return (run as (...rest: unknown[]) => unknown)(...given); }])) as unknown as typeof vault.store;
+  let listeners = 0;
+  const { listen } = Server.prototype;
+  t.mock.method(Server.prototype, "listen", function (this: Server, ...given: unknown[]) { listeners++; return (listen as (...args: unknown[]) => Server).apply(this, given); });
+  const refused = async (what: string) => {
+    asked.length = 0;
+    const before = everything(folder);
+    await assert.rejects(startTry({ folder, assets, credentials, say() {} }).then(early => early.stop()), /^Error: This practice was set up with a relay somewhere else\. Start it with the word own-relay\./, what);
+    // The time that a connection would have needed.
+    await new Promise(done => setTimeout(done, 300));
+    assert.deepEqual([asked, calls, listeners, everything(folder)], [[], [], 0, before], what);
+  };
+  await refused("both");
+  // One of the two is enough, and it does not count whether access is on.
+  const here = "localhost:50123", store = (what: string, ...values: string[]) => { const db = new DatabaseSync(join(folder, "state", "tasks.sqlite")); try { db.prepare(`UPDATE dash_remote_self SET ${what}`).run(...values); } finally { db.close(); } };
+  store("page = ?, mode = 'off'", `http://${here}`);
+  await refused("the relay");
+  store("page = ?, relayAddress = ?", elsewhere.page, `ws://${here}`);
+  await refused("the page");
+
+  // What the removal cannot reach stands before the question, with each host once.
+  const no = removing(vault, real, () => false), stays = async (relay: string) => {
+    store("page = ?, relayAddress = ?", elsewhere.page, relay);
+    no.said.length = 0;
+    assert.equal(await removePractice(folder, no.options), false);
+    return no.said[0]!.split("It cannot remove these. Do that yourself:\n")[1];
+  };
+  const passkey = "  The passkey for “agents.example.com” on your phone, or wherever you saved it.\n", still = "If it runs, it goes on, and it still knows the id of this\n  workspace until you change or remove it there.";
+  assert.equal(await stays("wss://relay.example.com:8443"), `${passkey}  What you run at “agents.example.com” and at “relay.example.com:8443”. ${still}`);
+  assert.equal(await stays(elsewhere.relayAddress), `${passkey}  What you run at “agents.example.com”. ${still}`);
+  const yes = removing(vault, real);
+  assert.equal(await removePractice(folder, yes.options), true);
+  assert.deepEqual([existsSync(folder), vault.kept.size, yes.said.at(-1)], [false, 0, `These are not touched either:\n${passkey}  What you run at “agents.example.com”. ${still}`]);
 });
 
 // Every call of one function of node:fs goes through this until the test ends or undo is called.
@@ -972,7 +1013,7 @@ test("the command with the word own-relay starts one program, names no address o
   const run = command(t, ["own-relay", "--folder", folder], [...noStore(`?log=${encodeURIComponent(calls)}`), "--import", terminal, ...watching(file)]);
   await until(() => run.out().includes("Stop with Ctrl+C."), "the text of the command");
   const text = run.out(), launch = /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}/.exec(text)![0];
-  assert.match(text, /An address of this computer, such as localhost, is refused, because another device\ncannot reach this computer under it\./);
+  assert.match(text, /Neither localhost nor a number such as 127\.0\.0\.1 is taken\./);
   assert.doesNotMatch(text, /relay off|\/\/localhost/);
   for (const word of ["relay off", "relay on"]) {
     const before = run.out().length;
@@ -998,6 +1039,17 @@ test("the command with the word own-relay starts one program, names no address o
   assert.equal(await within(run.ended, "the end of the command", 15_000), 0, run.out());
   assert.match(run.out(), /Stopped\. Nothing of the try is running\.\n$/);
   assert.deepEqual(readdirSync(run.home), []);
+});
+
+test("the command says in words that stored addresses cannot be used, and what to do", async t => {
+  const { folder, it } = await practised(t, memoryCredentials());
+  await it.stop();
+  const run = command(t, ["own-relay", "--folder", folder]);
+  await until(() => run.out().includes("Stop with Ctrl+C."), "the text of the command");
+  assert.match(run.out(), /The stored addresses cannot be used in this mode, so remote access stays closed\.\nChoose "Change addresses" in the settings.*\n.*the word remove, to begin again\./);
+  assert.doesNotMatch(run.out(), /badAddress/);
+  run.child.kill("SIGINT");
+  assert.equal(await within(run.ended, "the end of the command", 15_000), 0, run.out());
 });
 
 test("the word own-relay opens no real workspace and stands alone", async t => {

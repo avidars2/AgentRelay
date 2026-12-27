@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { assemble } from "../src/dashboard/assembly.js";
 import type { CredentialStore } from "../src/dashboard/devices/index.js";
 import type { JoinEvent } from "../src/dashboard/remote/index.js";
-import { openPractice, playPractice } from "./practice.js";
+import { openPractice, playPractice, runsAlready } from "./practice.js";
 import type { Said, Wanted } from "./relay.js";
 
 export type TryOptions = {
@@ -100,7 +100,7 @@ async function startPractice({ folder, assets, credentials, log }: Omit<TryOptio
     remoteAccess: { credentials: place.noting(credentials), ...log && { log } }
   }, relayHere ? { remote: { localPage: true } } : {}).catch(error => {
     // That sentence names an option which this command does not have.
-    throw error instanceof Error && error.message.includes("already running") ? Error("This try is already running in another terminal. Use it there, or stop it there first.") : error;
+    throw error instanceof Error && error.message.includes("already running") ? Error(runsAlready) : error;
   });
   return { place, app, shown: { folder: place.folder, origin: app.origin, launch: app.launch, link: app.remoteAccess!.link, view: () => app.state.snapshot() } };
 }

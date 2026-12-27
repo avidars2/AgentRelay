@@ -15,8 +15,8 @@ it, on this computer only. Your own AgentRelay workspace is not used.
 
   own-relay      Starts no relay. The practice workspace is reached through a
                  relay that you run somewhere else. You type its address and
-                 that of the page in the settings for remote access. An address
-                 of this computer, such as localhost, is refused there.
+                 that of the page in the settings for remote access. There
+                 localhost and numbers such as 127.0.0.1 are refused.
   remove         Removes the practice folder and its entries in the credential
                  store of this computer, whichever way it was used. It lists
                  them and asks first.
@@ -65,7 +65,12 @@ const ending = new AbortController();
 const common = {
   folder, assets, credentials, ending: ending.signal,
   // Only the name. The page says the rest.
-  log: ({ event }: JoinEvent) => { if (["broken", "repeatedKey", "badAddress", "notStarted", "roomRefused"].includes(event)) console.log(`Remote access: ${event}`); }
+  log: ({ event }: JoinEvent) => {
+    if (event === "badAddress") console.log(`The stored addresses cannot be used in this mode, so remote access stays closed.
+Choose "Change addresses" in the settings for remote access. Or stop this with Ctrl+C
+and start the same command with the word remove, to begin again.`);
+    else if (["broken", "repeatedKey", "notStarted", "roomRefused"].includes(event)) console.log(`Remote access: ${event}`);
+  }
 };
 const starting: Promise<Try | TryWithoutRelay> = options.ownRelay ? startWithoutRelay(common) : startTry({ ...common, say: text => console.log(text) });
 const input = createInterface({ input: process.stdin });
@@ -126,9 +131,8 @@ Type "relay off" or "relay on" to pull the connection and give it back, and "lin
 for a new sign-in link. Stop with Ctrl+C.`);
   else console.log(`No relay runs here. In its settings for remote access, type the addresses of the page
 and the relay that you run somewhere else. They start with https:// and wss://.
-An address of this computer, such as localhost, is refused, because another device
-cannot reach this computer under it. If the settings still have one from a try
-with the practice relay, choose "Change addresses" there.
+Neither localhost nor a number such as 127.0.0.1 is taken. Your phone needs a name
+that leads to what you run there.
 
 Type "link" for a new sign-in link. Stop with Ctrl+C.`);
 }
