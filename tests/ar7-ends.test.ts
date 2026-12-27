@@ -217,6 +217,32 @@ test("a wish that found the only connection in use starts by itself when that co
   });
 });
 
+test("a wish that found the only connection in use starts by itself when this computer refuses the offer on it", long, async t => {
+  const f = await between(t, { host: { ...quick, limits: { running: 1 } }, away: quick }), { host, away } = f, { made } = f.sides.away, back = join(made.home, "work", "back");
+  await f.receive(true);
+  confirmed(await host.submit({ kind: "receive_from", machineId: f.awayId, enabled: true, path: host.view().received!.proposed }));
+  await until(() => !host.view().received!.testing, "the test of the folder");
+  made.put("users/me/work/back/b0", "back");
+  await openRoutes(away);
+  confirmed(await away.submit({ kind: "folder_look", path: back }));
+  confirmed(await away.submit({ kind: "folder_add", lookId: away.view().folderLook!.id, path: back, users: { kind: "every" } }));
+  const path = await f.folder(1);
+  let there = false, go = () => {};
+  store(host).accept = async () => { there = true; await new Promise<void>(done => { go = done; }); return receivedRefusal("list"); };
+  const offered = await away.app.files.ask(f.iris.id, { what: { kind: "file", path: join(back, "b0") }, to: { kind: "agent", id: f.sableThere }, reason: null });
+  assert.ok(offered.ok, JSON.stringify(offered));
+  await until(() => there, "the offer");
+  const wish = await f.wish(join(path, "f0"), "file");
+  assert.ok(wish.ok && wish.state === "waiting", JSON.stringify(wish));
+  await pause(300);
+  assert.equal(f.row(host, wish.id), null);
+  // From here on no clock goes on and nobody calls goOn().
+  go();
+  await until(() => f.row(host, wish.id)?.state === "arrived", "the wish");
+  await until(() => f.row(away, offered.id)?.over != null, "the end of the offer");
+  assert.deepEqual([f.row(away, offered.id)!.state, f.row(host, offered.id), f.arrived().length], ["failed", null, 1]);
+});
+
 test("a store that fails while a later try gives the name is looked at again by itself", long, async t => {
   const f = await between(t, both), { away } = f, { tasks } = away.app, { batch } = tasks, problems = quiet(t);
   await f.receive(true);

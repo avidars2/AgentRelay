@@ -159,6 +159,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         return limit.stop({ at: tx.now, where: "here", machine: from, from: both ? writer : null, to: both ? to : null, kind: both ? offered!.kind : null });
       }); } catch { /* See above. */ }
       if (news) changed();
+      // The connection of a refused offer had a place. For less than an offer there was none yet.
+      if (offered) freed(from);
     },
     room(other) {
       if (!isOpen() || !opened) return;
