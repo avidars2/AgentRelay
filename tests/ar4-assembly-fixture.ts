@@ -44,6 +44,13 @@ export async function follow(open: Tab) {
   };
 }
 
+// How far a transfer is reaches the view only some times in a second, so of one that runs four fields may be behind: the bytes and
+// files that are done, the bytes that moved, and when. Its state and all else, and everything of any other transfer, stays as it is.
+export function withoutPace({ version: _, now: __, transfers, ...view }: WorkspaceView) {
+  return { ...view, transfers: transfers?.map(item => item.state !== "running" ? item
+    : { ...item, bytes: { ...item.bytes, done: null }, files: { ...item.files, done: null }, carried: null, movedAt: null }) };
+}
+
 export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string; codex?: AssemblyOptions["codex"]; asHome?: boolean;
   runsFrom?: AssemblyOptions["runsFrom"]; files?: AssemblyOptions["files"] } = {}) {
   // The directory goes last. A service that still stops would write into a
@@ -83,9 +90,12 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
   // Every commit must have reached the view by itself. Asking for a rebuild
   // now may show nothing new, or some commit path forgot to announce itself.
   function settled(what: string) {
-    const { version } = app.state.snapshot();
+    const before = app.state.snapshot();
     app.state.invalidate();
-    assert.equal(app.state.snapshot().version, version, `${what} did not reach the view`);
+    const after = app.state.snapshot();
+    if (after.version === before.version) return;
+    assert.ok(before.transfers?.some(({ state }) => state === "running"), `${what} did not reach the view`);
+    assert.deepEqual(withoutPace(after), withoutPace(before), `${what} did not reach the view`);
   }
 
   let counter = 0;

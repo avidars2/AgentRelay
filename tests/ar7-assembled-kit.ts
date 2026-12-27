@@ -1,20 +1,14 @@
 // Transfers between two assembled services on this computer: the real sessions, marks, role limits, links, desks, received
-// folders and child processes, with the rules of rules.ts. The program does not connect the running part yet, so this does it,
-// in the way that the connecting step will. Each service has a made-up computer of its own. No client, no model.
+// folders and child processes, connected by the assembly alone. Each service has a made-up computer of its own. No client, no model.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, rmSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AssemblyOptions } from "../src/dashboard/assembly.js";
-import { createDeviceProvider, type DeviceService, type TakeFiles } from "../src/dashboard/devices/index.js";
-import type { TransferPort } from "../src/dashboard/transfer/desk.js";
-import { createReader } from "../src/dashboard/transfer/reader.js";
-import { createTransferRules } from "../src/dashboard/transfer/rules.js";
-import { createRunning, type RunningOptions, type RunningTransfers } from "../src/dashboard/transfer/running.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { hour } from "./ar4-assembly-fixture.js";
-import { loopback, memoryCredentials, until } from "./ar4-devices-kit.js";
+import { until } from "./ar4-devices-kit.js";
 import { computer, ownFolder } from "./ar7-kit.js";
 import { meanwhile } from "./ar12-machines-kit.js";
 import { mark, own, ownOf } from "./ar12-own-kit.js";
@@ -23,66 +17,38 @@ import type { Service } from "./ar12-text-kit.js";
 const program = new URL("./ar7-received-child.js", import.meta.url);
 export const over = ["arrived", "cancelled", "failed", "outcome_unknown"];
 
-// Connections for files have to be taken before the start of the devices, which the assembly does first of all. So each service
-// that starts here takes them, and hands them on to its running part, which comes later. The connecting step needs the same.
-const takers = new WeakMap<DeviceService, TakeFiles>();
-{
-  const db = new DatabaseSync(":memory:"), some = createDeviceProvider({ db, self: { name: "Nobody", platform: "macOS" }, address: loopback, credentials: memoryCredentials().store, clock: () => 0 });
-  const made = Object.getPrototypeOf(some) as DeviceService, { start } = made;
-  some.close();
-  db.close();
-  made.start = function (this: DeviceService, ...what) {
-    try { this.takeFiles(opened => { const take = takers.get(this); if (take) take(opened); else opened.socket.destroy(); }); } catch { /* It was started before. */ }
-    this.takeFiles = take => { takers.set(this, take); };
-    return start.apply(this, what);
-  };
-}
-
-// One side: its made-up computer, and the running part of the service that runs now.
-function side(t: TestContext) {
+// One side: its made-up computer, and what a test changes between the parts of the service that runs now.
+type Limits = NonNullable<NonNullable<AssemblyOptions["files"]>["running"]>;
+function side(t: TestContext, limits: Limits = {}) {
   const made = computer(t, ownFolder(t));
   made.put("users/me/Downloads/note.txt", "his own");
-  // before: each piece that is sent. ready: whether something may start from here now, besides everything else.
-  const control = { before: (_piece: Buffer, _at: number): void | Promise<void> => {}, ready: true };
-  let running: RunningTransfers | undefined, rules: ReturnType<typeof createTransferRules>;
-  // The desk of the service gets this before there is anything behind it.
-  const port: Required<TransferPort> = {
-    offer: async (...what) => running ? running.port.offer(...what) : false, ready: to => control.ready && (running?.port.ready(to) ?? false),
-    make: what => running!.port.make(what), going: () => running?.port.going() ?? [], chats: () => running?.port.chats() ?? []
+  // before: each piece that is sent. looks: how often this computer looked at files for a wish. ready: whether something may start from here now, besides everything else.
+  const control = { before: (_piece: Buffer, _at: number): void | Promise<void> => {}, ready: true, looks: 0 };
+  let parts: Service["app"]["transferParts"];
+  const files: NonNullable<AssemblyOptions["files"]> = {
+    places: made.places, received: { program },
+    // The tests ask more often in a minute than chats may.
+    running: { ...limits, talk: { sizesOfChat: 1_000, sizes: 1_000, opens: 1_000, ...limits.talk } },
+    reader: real => ({ ...real, look: (...what) => { control.looks++; return real.look(...what); }, read: (what, take, signal, ended) => real.read(what, async (piece, at) => {
+      await control.before(piece, at);
+      if (!signal?.aborted) await take(piece, at);
+    }, signal, ended) })
   };
-  const files: NonNullable<AssemblyOptions["files"]> = { places: made.places, port, received: { program } };
-  async function connect(f: Service, more: Pick<RunningOptions, "limits" | "talk" | "pieces" | "wire"> = {}) {
-    const { app } = f, { devices, receives, files: desk, transferParts } = app, { own, chats, rules: grants, people, limit, received } = transferParts;
-    // The same store as that of the service, because one step writes for the desk and for the running part.
-    const { db } = app.tasks as unknown as { db: DatabaseSync }, reader = createReader({ places: made.places }), { clock, timers } = f.time;
-    rules = createTransferRules({ devices, own, chats, rules: grants, people, receives, limit, clock, frozen: () => db.prepare("SELECT frozen FROM task_policy").get()!.frozen !== 0 });
-    const mine = createRunning({
-      db, tasks: app.tasks, clock, machine: () => devices.list().find(item => item.host)!.id, devices, received, limit, timers, ways: () => desk.ways,
-      disk: { list: reader.list, read: (what, take, signal, ended) => reader.read(what, async (piece, at) => {
-        await control.before(piece, at);
-        if (!signal?.aborted) await take(piece, at);
-      }, signal, ended) },
-      ...rules, changed() { try { app.state.invalidate(); } catch { /* It stays marked. */ } }, free: () => desk.goOn(), ...more,
-      // The tests ask more often in a minute than chats may.
-      talk: { sizesOfChat: 1_000, sizes: 1_000, opens: 1_000, ...more.talk }
-    });
-    running = mine;
-    // What followSessions() does after each commit, with the two calls that the connecting step adds.
-    const { review } = desk;
-    desk.review = () => { review(); mine.review(); desk.goOn(); };
-    await mine.open();
+  // After each start of the service.
+  function connect(f: Service) {
+    parts = f.app.transferParts;
+    const { port } = parts.running, { ready } = port;
+    port.ready = (...what) => control.ready && ready(...what);
   }
-  return { made, files, control, connect, get running() { return running!; }, get rules() { return rules; }, async end() { const last = running; running = undefined; await last?.close(); } };
+  return { made, files, control, connect, get running() { return parts.running; }, get rules() { return parts.transferRules; } };
 }
 
 export type Between = Awaited<ReturnType<typeof between>>;
-export async function between(t: TestContext, limits: { host?: Parameters<ReturnType<typeof side>["connect"]>[1]; away?: Parameters<ReturnType<typeof side>["connect"]>[1] } = {}) {
-  const sides = { host: side(t), away: side(t) };
+export async function between(t: TestContext, limits: { host?: Limits; away?: Limits } = {}) {
+  const sides = { host: side(t, limits.host), away: side(t, limits.away) };
   const pair = await own(t, undefined, name => sides[name === "Studio" ? "host" : "away"].files), { host, away, hostId, awayId, sable, iris, irisThere, sableThere } = pair;
-  // Registered last, so it runs first.
-  t.after(() => Promise.all([sides.host.end(), sides.away.end()]));
-  await sides.host.connect(host, limits.host);
-  await sides.away.connect(away, limits.away);
+  sides.host.connect(host);
+  sides.away.connect(away);
   const both = [host, away] as Service[];
   const receive = async (enabled: boolean) => {
     const { path, proposed } = away.view().received!;
@@ -135,10 +101,8 @@ export async function between(t: TestContext, limits: { host?: Parameters<Return
     setLimit: async (f: Service, limit: number) => { confirmed(await f.submit({ kind: "transfer_limit", limit })); },
     tier: async (f: Service, agentId: string, tier: "A" | "B" | "C") => { confirmed(await f.submit({ kind: "tier", agentId, tier, confirmed: tier === "C" })); },
     async restart(f: Service) {
-      const its = f === host ? sides.host : sides.away;
-      await its.end();
       await f.restart();
-      await its.connect(f, f === host ? limits.host : limits.away);
+      (f === host ? sides.host : sides.away).connect(f);
     }
   };
   return Object.assign(it, { sable, iris, irisThere, sableThere, hour });

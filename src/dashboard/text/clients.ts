@@ -2,16 +2,20 @@
 // the contract. The sender is always the agent whose key was proven on the
 // connection. Text is data: it is stored and handed over, and never run.
 import type { Address, Claims as ShownClaims, Role, Tier } from "../../../dashboard/src/contracts.js";
+import { endWordsForChat } from "../../../dashboard/src/shared/progress.js";
+import { recordPage } from "../../../dashboard/src/shared/transfer-record.js";
+import { askNotes } from "../../../dashboard/src/shared/transfer.js";
 import { runs, timerEnd, waitFor } from "../../../dashboard/src/shared/session-end.js";
 import { MessageRefused, TextRefused, type MessageService, type Outbound, type Timers } from "../messages/index.js";
 import { nextPrimary } from "../messages/input.js";
 import { hasCredential } from "../messages/redact.js";
 import {
   answerBytes, bytesOf, callFrame, callLimits, fieldBytes, fits, idOfCall, lineOf, textBytes, type Answer, type Call, type CallOf, type Claims, type HandedText,
-  type RefusalCode, type Result, type Stop, type StopCode, type WaitEnd
+  type RefusalCode, type Result, type Stop, type StopCode, type ToldTransfer, type WaitEnd
 } from "./client-frames.js";
 import type { ClientTransport } from "./client-transport.js";
 import type { OwnTasks } from "./own-tasks.js";
+import type { Asked, ChatLine, Wish } from "../transfer/desk.js";
 import type { Look } from "../wake/index.js";
 import { placeOf } from "../wake/programs.js";
 import type { RolePrompts } from "./role-prompts.js";
@@ -24,6 +28,13 @@ export type Caller = { fingerprint: string; send(frame: Answer): boolean; end():
 
 // Frames of one key in a minute, over all its connections.
 const callsPerMinute = 120;
+// How long a wish to send files may take before the chat hears that it is still looked at. The connector holds the call for longer.
+export const lookingMs = 20_000;
+// A path that is longer than this in JSON is left out of a line, so that one line never keeps the others out.
+const pathBytes = 6_000;
+// How many transfers a list has at most, and what it says when it has so many.
+const listed = recordPage.lines;
+const olderWords = `This list has only the last ${listed} transfers. There can be older ones. One that this chat asked for is still found by its id, one that came for it is not.`;
 const reasons = {
   invalid: "The service does not accept this call as written.",
   hello_first: "Say hello first on this connection.",
@@ -43,7 +54,8 @@ const reasons = {
   unknown_message: "No such message was handed over to this agent.",
   self: "The recipient is this agent itself. Choose somebody else.",
   credential: "This message looks like it holds a password or token. Remove it, then send again.",
-  op_conflict: "This opId was already used for another message."
+  op_conflict: "This opId was already used for another message.",
+  unknown_transfer: "This chat has no such transfer."
 } satisfies Partial<Record<RefusalCode, string>>;
 
 const taskElsewhere = "The reader is a chat on another machine, and the name of a task does not go there with a message. Send the message without the task.";
@@ -51,7 +63,7 @@ const taskElsewhere = "The reader is a chat on another machine, and the name of 
 class Refused extends Error {
   constructor(readonly code: RefusalCode, message: string) { super(message); }
 }
-const refuse = (code: keyof typeof reasons): never => { throw new Refused(code, reasons[code]); };
+const refuse = (code: keyof typeof reasons, words: string = reasons[code]): never => { throw new Refused(code, words); };
 const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "frozen" ? code : "held";
 
 // What a wait says at its end when a limit on wakes held texts back. The same words
@@ -126,7 +138,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, isKept, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, ownTasks, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, isKept, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, ownTasks, files, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -160,6 +172,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   machineOf(agent: string): string | null;
   // Tasks of other computers of the operator. Absent: there are none.
   ownTasks?: Pick<OwnTasks, "computers" | "ask">;
+  // Files for other computers of the operator. Absent: none can go. The agent always comes from the connection.
+  files?: { ask(agent: string, wish: Wish & { opId: string }): Promise<Asked>;
+    // Its own transfers, newest first, and one of them. Null: there is none, or it is of another chat.
+    list(agent: string): ChatLine[]; one(agent: string, transfer: string): ChatLine | null;
+    // Whether this agent may ask to send files to that one. It says nothing about receiving there.
+    takes(from: string, to: string): boolean; isOut(line: ChatLine): boolean };
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
@@ -170,6 +188,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   const telling = createTelling(prompts);
   const settledAt = clock() + settleMs;
   const connections = new Map<Caller, Connection>();
+  // The timers of the wishes that are still looked at.
+  const looking = new Set<unknown>();
   // When each key made the calls that still count, oldest first. By key, so that a new
   // connection does not start a new minute.
   const rates = new Map<string, number[]>();
@@ -396,7 +416,58 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   function agents(self: Grant): Result {
     const takes = isKept(self.session) ? ["client"] : ["client", "remote"];
     return { agents: rules.others(self.session, clock()).map(({ session, role, leads }) => ({ id: session, name: nameOf(session),
-      role, primary: leads === 1, mayWrite: takes.includes(kinds.of(session)!) && !rules.denial(self, role, session) })) };
+      role, primary: leads === 1, mayWrite: takes.includes(kinds.of(session)!) && !rules.denial(self, role, session), takesFiles: files?.takes(self.session, session) ?? false })) };
+  }
+
+  // Answered later: the disk is looked at, and the other computer is asked for room. The desk decides everything.
+  function transfer(caller: Caller, connection: Connection, self: Grant, { id, opId, what, to, reason, message }: CallOf<"transfer">) {
+    if (!files) return refuse("invalid");
+    if (hasCredential(opId)) refuse("credential", "This opId looks like it holds a password or token. Choose another one. Nothing was sent.");
+    let open = true;
+    const say = (result: Result) => {
+      if (!open) return;
+      open = false;
+      timers.clear(timer);
+      looking.delete(timer);
+      // Nobody asked for this moment, so nobody hears of a fault. The connection or the session can be another one by now.
+      try {
+        if (connections.get(caller) !== connection) return;
+        const grant = rules.grantOfKey(caller.fingerprint), now = running(grant);
+        if (now?.session === self.session) told(caller, id, connection, now, () => result);
+        else answer(caller, id, explain(new Refused(grant ? "expired" : "no_session", reasons[grant ? "expired" : "no_session"])));
+      } catch { /* The chat repeats the call with its opId. */ }
+    };
+    const timer = timers.set(() => say({ state: "looking", note: askNotes.looking }), lookingMs);
+    looking.add(timer);
+    files.ask(self.session, { what, to: { kind: "agent", id: to.agent }, reason: reason ?? null, message: message ?? null, opId }).then(
+      asked => say(asked.ok ? { transfer: asked.id, state: asked.state, note: askNotes[asked.state] }
+        // The names and kinds that a refusal can have beside its words stay here.
+        : { error: asked.code, reason: asked.words, ..."at" in asked && asked.at !== undefined && { at: asked.at } }),
+      error => say(explain(error)));
+  }
+
+  // Fields are named one by one, so a new one of the record does not reach a chat by itself.
+  function toldTransfer(line: ChatLine): ToldTransfer {
+    const { id, state, since, to, from, kind, path, files: count, bytes, done, notSent, git, reason, wordsOfChat } = line;
+    const long = path != null && bytesOf([path]) > pathBytes;
+    return { transfer: id, direction: files!.isOut(line) ? "out" : "in", state, since, to: to.chat, ...from && { from: from.chat }, ...kind && { kind },
+      ...long ? { pathTooLong: true as const } : path != null && { path }, ...count !== undefined && { files: count, bytes }, ...done && { arrived: { files: done.files, bytes: done.bytes } },
+      ...notSent && { notSent }, ...git && { git }, ...reason && { end: reason, words: endWordsForChat(reason) }, ...wordsOfChat !== null && { yourReason: wordsOfChat } };
+  }
+  // While something stops this agent it hears nothing new, as in inbox().
+  function transfers(self: Grant, { transfer }: CallOf<"transfers">): Result {
+    if (!files) return refuse("invalid");
+    goesOn(self.session);
+    if (transfer !== undefined) return { transfers: [toldTransfer(files.one(self.session, transfer) ?? refuse("unknown_transfer"))], leftOut: 0 };
+    const own = files.list(self.session), all = own.map(toldTransfer), lines: ToldTransfer[] = [];
+    let bytes = 0;
+    for (const line of all) {
+      bytes += bytesOf(line) + 1;
+      if (bytes > textBytes) break;
+      lines.push(line);
+    }
+    // The list ends at a page of the record. Whether there is an older one is not looked at.
+    return { transfers: lines, leftOut: all.length - lines.length, ...own.length >= listed && { older: olderWords } };
   }
 
   // Who gets a text now. Throws the first rule that forbids it.
@@ -706,6 +777,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       // Mostly answered later, when the other computer has.
       case "task": return !ownTasks ? refuse("invalid")
         : ownTasks.ask(self, call.computer, call.command, result => { answer(caller, call.id, result); }) ?? undefined;
+      case "transfer": return transfer(caller, connection, self, call);
+      case "transfers": return told(caller, call.id, connection, self, () => transfers(self, call));
     }
   }
 
@@ -829,6 +902,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
     close() {
       stopListening();
+      for (const timer of looking) timers.clear(timer);
+      looking.clear();
       for (const connection of connections.values()) {
         for (const entry of [...connection.waits]) finishSafely(entry, "stopped");
         if (connection.pause !== undefined) timers.clear(connection.pause);

@@ -117,11 +117,11 @@ A call of the connector:
 | Field | Type |
 | --- | --- |
 | `op` | Always `"text"` |
-| `call` | `hello`, `agents`, `role`, `send`, `inbox`, `wait`, `stop`, `reply` or `acknowledge` |
+| `call` | `hello`, `agents`, `role`, `send`, `inbox`, `wait`, `stop`, `reply`, `acknowledge`, `computers`, `task`, `transfer` or `transfers` |
 | `id` | Whole number from 1 to 2,147,483,647, chosen by the connector. The answer repeats it. Use a new one for each call of a connection |
 
 Every call gets exactly one answer, unless the connection ends first. Answers
-to `wait` come later than answers to calls that follow it. So match answers by
+to `wait`, `task` and `transfer` can come later than answers to calls that follow it. So match answers by
 `id`. The service sends nothing on its own: no frame of part 2 arrives that is
 not an answer.
 
@@ -258,7 +258,7 @@ messages that fit beside it, oldest first, and that can be none. The others go o
 `waiting` counts them, and `reason` says that the prompt left no room and that the chat should call `inbox` now. The next
 answer brings no prompt, so the messages have their usual room.
 
-**The answers to `send`, `reply`, `agents` and `acknowledge` bring the same field when `prompt` is due,** also when they are a
+**The answers to `send`, `reply`, `agents`, `acknowledge`, `transfer` and `transfers` bring the same field when `prompt` is due,** also when they are a
 refusal, because such a call can be the first one of a chat. They bring no reminder and count nothing. When the prompt does not
 fit beside the rest, for example beside a long list of `agents`, the answer goes without it and the prompt stays due.
 
@@ -517,6 +517,46 @@ the chat does no work because of it.
 
 A service from before these calls refuses them as `invalid`.
 
+## `transfer` and `transfers`: files for another computer
+
+Only for a chat on [another computer of the operator](#two-computers-of-one-operator) where both marks hold. In the answer to `agents` such a chat
+has `"takesFiles":true` when a role communication limit leads to it, at any tier, and the operator does not keep the asking chat on this computer. It does not say whether that computer takes files now. What the operator is asked, and
+what goes without a question, is in [approved folders](../ar7/approved-folders.md).
+
+| Field of `transfer` | Type |
+| --- | --- |
+| `opId` | Required, as for `send`. The chat chooses it |
+| `what` | `{"kind":"file","path":"…"}`, `{"kind":"files","paths":["…"]}` with 1 to 100 paths, or `{"kind":"folder","path":"…"}`. Full paths of this computer, at most 4,096 characters each |
+| `to` | `{"agent":"…"}`. A role is not possible |
+| `reason` | Optional, at most 240 characters. The operator reads it |
+| `message` | Optional. The id of the message that the chat acts on |
+
+The answer has `state` and `note`, fixed words about it, and `transfer`, the id:
+
+| `state` | Meaning |
+| --- | --- |
+| `asked` | The operator is asked. Nothing is sent before he agrees |
+| `started` | It runs |
+| `waiting` | It may be sent, and waits for its turn or for the other computer |
+| `over` | Only for a repeat: the transfer that this `opId` made has ended |
+| `looking` | Nothing is decided after 20 seconds, so there is no `transfer`. The work goes on. The same call with the same `opId` joins it |
+
+A refusal can have `at`, which of the paths it is about, counted from 0, when all of them are in approved folders. It never has a path or a name.
+A question to the operator holds at most 50 files, so a longer list goes only from approved folders at tier B or C.
+
+`transfers` has one optional field, `transfer`, an id. The answer has `transfers`, the chat's own ones with the newest first, and `leftOut`, how many of its last 50 had no
+room in 25,000 bytes. With 50 of them there is also `older`, a sentence that there can be older ones. With an id it is that one alone. An id of another chat is refused like one that does not exist.
+
+| Field of a transfer | Meaning |
+| --- | --- |
+| `transfer`, `direction`, `state`, `since`, `to` | Its id, `out` or `in`, its state, since when, and the agent that gets it |
+| `from`, `kind`, `path`, `files`, `bytes`, `notSent`, `git` | Only once it was offered to the other computer. `path` is on this computer, and for one that comes in it is there only after it arrived. `pathTooLong` stands in place of a very long one |
+| `arrived` | The number of files and bytes that arrived |
+| `end`, `words` | Why it ended, as a code and in fixed words |
+| `yourReason` | The `reason` of the call, only for the chat that gave it |
+
+A service from before these calls refuses them as `invalid`.
+
 ## A message
 
 | Field | Type |
@@ -667,7 +707,9 @@ longer time cannot fill the store.
   the working session and stay used after a restart.
 - `inbox` without `repeat`, and `wait`: they hand over the next messages. A
   connector that lost an answer uses `"repeat":true`.
-- `acknowledge`, `stop`, `hello`, `agents`: safe to repeat.
+- `transfer`: the same `opId` with the same fields makes no second transfer, for a day or more. With
+  other fields it is refused with `op_conflict`.
+- `acknowledge`, `stop`, `hello`, `agents`, `transfers`: safe to repeat.
 
 After a lost connection a connector joins again, sends `hello` and then
 repeats calls whose answer it did not get, with the same `opId`.
@@ -754,7 +796,7 @@ from now (the action `unattended`). Until then no chain is stopped for its depth
 | `claim_fixed` | `hello` | This connection already named another chat |
 | `no_session` | all but `hello`, `stop` | The operator has not started a working session for this key |
 | `expired` | all but `hello`, `stop` | The working session has ended |
-| `frozen` | `send`, `reply`, `inbox`, `wait` | Everything is frozen, or the machine of this agent |
+| `frozen` | `send`, `reply`, `inbox`, `wait`, `transfers` | Everything is frozen, or the machine of this agent |
 | `paused` | same | This agent is paused |
 | `usage` | same | This agent reported that its usage is used up |
 | `untrusted` | same | The machine of this agent is not trusted |
@@ -769,8 +811,12 @@ from now (the action `unattended`). Until then no chain is stopped for its depth
 | `write_limit` | `send`, `reply` | This agent has written too many messages to agents, or too many to the operator. The operator has to [take part](#chains) |
 | `reader_full` | `send`, `reply` | Too many messages wait for the reader, of this agent or of all. Try later |
 | `copy_full` | `send`, `reply` | The orchestrator has too many unread copies, of this agent's messages or of all. Try later |
-| `credential` | `send`, `reply` | The message looks like it holds a password or token |
-| `op_conflict` | `send`, `reply` | This `opId` was used for another message |
+| `credential` | `send`, `reply`, `transfer` | The message, or the `opId` of a transfer, looks like it holds a password or token |
+| `op_conflict` | `send`, `reply`, `transfer` | This `opId` was used for another message or transfer |
+| `unknown_transfer` | `transfers` | This chat has no such transfer |
+
+`transfer` has codes of its own, with the words for the chat in `askRefusals` and `transferRefusals` in `dashboard/src/shared/transfer.ts`. For a freeze, a pause or
+used up usage, here or for the reader, it is always `held`. When the other computer takes no files, for whatever reason, it is `unavailable`, except when its limit of transfers is reached.
 
 `task` has codes of its own, most of them those of the task service. The full list with the words for the chat is `reasons` in
 `src/dashboard/text/own-tasks.ts`.

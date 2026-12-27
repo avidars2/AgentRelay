@@ -456,8 +456,8 @@ test("a held key, or two presses, neither removes a folder nor changes who may s
 test.each(["A", "B", "C", "D"])("design %s: below the approved folders stands where the guide to two outside programs is, and nothing to press", async design => {
   const view = own(), { sent, user } = await open(view, design);
   const pointer = screen.getByRole("region", { name: "Moving files today" });
-  expect(pointer.textContent).toBe("Moving files todayAgentRelay cannot move files between your computers yet. Until it can, a guide covers two outside programs, " +
-    "Syncthing and Magic Wormhole. It is in your checkout of AgentRelay: docs/guides/file-transfer-tools.md" +
+  expect(pointer.textContent).toBe("Moving files todayChats can send files between two computers of yours, but not to or from a Windows computer yet. " +
+    "For that, a guide covers two outside programs, Syncthing and Magic Wormhole. It is in your checkout of AgentRelay: docs/guides/file-transfer-tools.md" +
     "None of AgentRelay's rules apply to these programs: there are no approved folders, nobody asks you before a file leaves, and nothing is recorded.");
   expect(pointer.querySelectorAll("a, button, input, select, textarea, summary, form, iframe, img, [role=button], [role=link], [tabindex], [onclick]")).toHaveLength(0);
   expect(screen.getByRole("region", { name: "Approved folders" }).compareDocumentPosition(pointer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

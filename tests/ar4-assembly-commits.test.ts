@@ -120,7 +120,7 @@ test("every action and every agent command reaches the view without being asked"
   const kinds = Object.keys(f.app.actions.capabilities());
   const commands = ["create", "deliver", "accept", "start", "acknowledge", "correct", "cancel", "interrupt", "report", "verify",
     "conflict", "block", "usage"].map(name => `agent ${name}`);
-  // Nothing is behind transfer_cancel yet, so it is always refused.
+  // Without a second computer no transfer goes on, so there is none to cancel here. ar7-connected.test.ts does it.
   assert.deepEqual([...kinds, ...commands].filter(kind => !f.committed.has(kind)), ["transfer_cancel"]);
 });
 

@@ -1548,3 +1548,75 @@ On the branch `feat/ar7-tier-a-page`, from `a6e660d`. It closes the open point t
   the dialog says it.
 - **To confirm by the owner.** Both wordings and the new field, which the orchestrator allowed.
 - **Not run.** Two real computers, and Windows.
+
+## 2026-12-27 · AR7, the transfers connected in the service
+
+On the branch `feat/ar7-connect`, from `a6e660d`, with `c0039c9` joined. The service now makes the parts for transfers and starts and stops them. No chat can ask for a transfer yet,
+so nothing leaves a computer.
+
+- **One of each.** The desk, the rules and the running part share one limit, one received folder and one reader. Cancelling on the page works, and
+  so do the name and the delete for a transfer that came whole.
+- **What follows a commit.** After each change of a session, rule, mark or folder, what runs is looked at again and what waited may start.
+- **Receiving is off at first.** A computer that connects for files meanwhile gets the answer "off" before anything looks at the disk. One counter
+  in the record is written, a row for each hour.
+- **The start does not wait for the received folder.** Until that folder was looked at, another computer gets no answer about files.
+- **The stop** goes on after five seconds, whatever the work on a transfer does.
+- **At most 20 transfers to one computer that are not over.** A computer that says it has room and then takes back each yes could let them pile up.
+- **Two faults of the page,** found by the tests of the whole path. The bytes of a transfer that just ended or paused were counted twice for a moment. And a
+  transfer without a final name was offered for a name or a delete only at the next change of something else.
+- **No cost before the first transfer.** The rows of running transfers are looked at after each commit. As long as this store never had one, that asks the
+  database nothing. After the first one, sending a message takes about three statements more, and six when the reader waits for it.
+- **Tests** send files both ways between two whole services on one computer. They cover the question, the switch, cancelling, a freeze, the limit, restarts of each side
+  and a broken link. Tests that expected "not connected" expect the connected program now.
+- **Wrong until the fixes below.** The stop did not end the children that clean and test the received folder. One that hung kept the process alive for about a minute, and could then delete the
+  unfinished part of a transfer that the next service received.
+- **Not run.** Two real computers, a try with real chats, a slow drive, and Windows, where receiving stays refused.
+- **Next.** A security review and a second read by another model, then the tool for chats.
+
+## 2026-12-27 · AR7, fixes after the security review of the connected transfers
+
+On the branch `feat/ar7-connect`, after `52742f8`. The review found nothing that had to be fixed before the join. These points went in first, because the next piece starts real transfers.
+
+- **The stop** ends every child process of the transfers and of the received folder, and waits until they are gone, for at most five seconds. A test holds a cleaning child with a signal of the system.
+- **A transfer that was sent in full** and waits for the answer of the other computer can be cancelled where it came from. It ends as "outcome unknown", and its place among the 20 is free.
+  It ends the same way by itself when the mark "own computer" or the pairing is taken back there.
+- **A freeze** stops the list of names between two of its parts.
+- **A freeze or a pause while the final name is prepared** holds the name back. It is asked right before the last step.
+- **After the close** of the running part nothing is counted, no look at files starts and no transfer is added.
+- **A store that cannot be written** when the work on a transfer ends no longer ends the process. The pause is stored later.
+- **The page** showed a transfer as running after a start, until something else changed. The start tells it now.
+- **After the check of these fixes.** A wish that found every connection in use starts when one ends, also when the transfer of that one only waits. A store that fails while a file gets its name is looked at again
+  after five seconds. One that was sent in full ends as "outcome unknown" when the tier falls to A and the other computer does not take it.
+- **New transfers in an hour.** The owner raised how many this computer accepts from one other computer from 20 to 100 on 27 December 2026. A computer of his own that somebody else controls can now use up the limit
+  of 100 transfers in a row within one hour. Before, it took five. Nothing leaks. The number is still fixed in the program.
+- **Not run.** Two real computers, a slow drive, Windows, and the full root check, which runs once at the push.
+- **Next.** The tool for chats.
+
+## 2026-12-27 · AR7, the tool for chats
+
+On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files to a chat on another computer of the operator, and read what came of it.
+
+- **Two tools,** `transfer_send` and `transfer_list`. There is none to cancel, and the receiver is named by its id only. `status` says in `takesFiles` which chats can be
+  sent files at all, and not whether their computer receives now.
+- **Each wish has an `opId` that the chat chooses.** Within a day the same one with the same fields makes no second transfer, also after a lost answer, for two calls at once and over a
+  restart. The names have a small table of their own, so finding one does not get slower with what is stored.
+- **100 new transfers an hour for each chat,** with a question or without one, as the owner decided. Until now only questions were counted. The bound of 20 transfers to one
+  computer that are not over stays. The receiving computer takes 100 new ones an hour too, from each other computer and for all its chats together.
+- **A look at a large folder** can outlast the client. After 20 seconds the chat hears that the work goes on, and the same call joins it.
+- **What a chat may not learn.** One that may not ask gets the same answer for a missing and an existing place outside its folders. The id of another chat's
+  transfer is answered like an unknown one. Without the operator being asked, a chat that may still ask can find out for at most ten files or folders outside in an hour whether they are there. It can use the last of those ten
+  for one list of up to 50 files. Then it learns only that the operator was not asked about all of them, or, if the other computer answers slowly, probably also whether all of them are there. Before the review an existing place outside did not count while the other computer took nothing.
+- **After the security review:** nothing goes to the other computer for a chat that was frozen, paused or cut off during the look. A chat that the operator keeps on this computer is refused
+  before the look, and `takesFiles` is false for it. A guard names every use of the way in, so the calls of chats cannot ask under another name.
+- **A wish that waited after a restart.** When a transfer could start just while an earlier try to start it ended, that was lost. Without another event it waited until its time was over: at most a day
+  without a question, ten minutes after a yes. Now it is tried once more when the first try is over. A test of the connected transfers found it under load, and the fault was there before the tool. The same wait came when
+  a connection that came in ended before a transfer ran on it, such as with an offer that this computer refused. Each such end lets a wish start now.
+- **A store that somebody else held for some seconds** could leave a transfer shown as running with nothing working on it. AgentRelay looks again now as long as a pause is not stored.
+- **A store that stays unwritable** let the final name be tried every five seconds, and each try compares all files. The first new try still comes after five seconds, and then the wait doubles up to five
+  minutes. When a look at the transfers fails, one line in the terminal of the service says so, with the kind of the error only.
+- **A wish that waits** no longer ends when the look at its approved folder was stopped or got no answer. It is tried again.
+- **Nothing new crosses the link,** and the role prompts did not change.
+- **One old test** put 80 requests of the same hour into the store, which the new limit counts. They are an hour older now.
+- **Open.** A chat is not told when its transfer ends or the operator answers. It has to look.
+- **Not run.** Two real computers, a try with real chats, and Windows.
+- **Next.** The news of a transfer for chats.

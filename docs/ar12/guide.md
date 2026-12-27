@@ -64,6 +64,10 @@ Code use the plugin or the connector, never both.
    asked again.
    [The connector](connector.md#join-a-chat) says what each client offers, how long it lasts and how to take it back.
 
+   For files, `transfer_list` can be allowed for good, because it only reads. `transfer_send` belongs with `send`: take the narrowest choice
+   that lasts, or let the client ask each time. **A chat at tier B or C that is allowed `transfer_send` for good can send what lies in its approved
+   folders to your other computer without asking you, and so can whoever tricks that chat.**
+
    **Never allow `join`, `task_create`, `task_update` or `report_usage` for good.**
 
 Then for each chat:

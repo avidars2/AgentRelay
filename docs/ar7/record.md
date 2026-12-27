@@ -1,8 +1,7 @@
 # AR7 · The record of transfers
 
-This piece of AR7 keeps what chats asked to send and what came of it. The program sends no files yet, so
-there only questions and their answers fill it. [The part that sends](transfer.md) writes the rest. The service
-gives the record to the page at the machine, and the page Files shows it there. No chat has a tool that reads it.
+This piece of AR7 keeps what chats asked to send and what came of it. [The part that sends](transfer.md) writes most of it. The service
+gives the record to the page at the machine, and the page Files shows it there. A chat reads its own lines with the tool `transfer_list`.
 The code is in `src/dashboard/transfer/record.ts`.
 
 ## What a line holds
@@ -38,6 +37,7 @@ the transfer of another chat as for one that does not exist. It is not told what
 gets no digest. Until a transfer was offered to the other computer, its chat gets only the id, the state
 with its times, the receiver, why it ended, and its own words. So it cannot use a question to learn where a link leads or how
 much lies in a folder that it cannot read. After that it also gets the number of what was left out, with at most the first 20 names. One that is too long is skipped.
+The tool shows the last 50 transfers of the chat, and says when there can be older ones. With the id a chat also finds an older one that it sent itself, and not one that came for it.
 
 **The record is no proof.** It is a table in the store of AgentRelay on this computer. Every program that
 runs as the same user can read and change it.

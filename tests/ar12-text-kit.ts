@@ -16,7 +16,7 @@ export type Reply = { op: string; id: number; error?: string; reason?: string; m
   deliveries?: { agent: string; state: string; reason: string | null }[]; texts?: HandedText[]; role?: RolePart; waiting?: number;
   unacknowledged?: number; end?: string; stopped?: boolean; state?: string; fingerprint?: string;
   agent?: { id: string; name: string; role: string; tier: string; expires: number } | null;
-  agents?: { id: string; name: string; role: string; primary: boolean; mayWrite: boolean }[] };
+  agents?: { id: string; name: string; role: string; primary: boolean; mayWrite: boolean; takesFiles: boolean }[] };
 export type Chat = Awaited<ReturnType<typeof chat>>;
 
 // Until what is on its way has arrived, or nothing has for this long. Both ends run in

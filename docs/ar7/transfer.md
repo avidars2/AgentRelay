@@ -1,16 +1,35 @@
 # AR7 · How a transfer goes between two computers
 
 This is the fourth piece of AR7. The first half of this page goes from the question "is there room?" to the
-moment before the first byte of a file, and the second half from there to the end. Nothing in the running program
-uses it yet. Connecting it is a step of its own, after a security review. The code is in `src/dashboard/transfer/`:
+moment before the first byte of a file, and the second half from there to the end. The service connects it in
+`src/dashboard/assembly.ts`. A joined chat starts a transfer with its tool, see [below](#how-a-chat-asks), and no other way to start
+one exists. The code is in `src/dashboard/transfer/`:
 `wire.ts` reads and writes frames, `talk.ts` holds the talk, `pieces.ts` moves the files, `running.ts` decides when,
 `rules.ts` says what may come, and `running-store.ts` keeps what is needed to go on. The words for each end are in `dashboard/src/shared/progress.ts`.
+
+## How a chat asks
+
+A joined chat has two tools: `transfer_send` and `transfer_list`. The frames behind them are in
+[frames.md](../ar12/frames.md#transfer-and-transfers-files-for-another-computer). Who asks comes only from the key that was proven on the connection.
+
+- **One name, one transfer.** The chat gives each wish an `opId` of its own choice. Within a day the same `opId` with the same fields makes no second transfer: not after a lost answer, not
+  for two calls at the same moment and not after a restart. The name goes with the stored request, a day after that one started or ended. After that the same call is a new wish. With other fields it is refused. This is looked at before
+  anything else, so a repeat costs no look at the disk. The names have a table of their own, so finding one costs the same however many there are. When the wish joins a
+  question that is open already, that question keeps the new name too, up to 20 of them. A refusal that made no transfer keeps no name.
+- **100 new transfers an hour for each chat,** also those that need no question and those that were refused by the operator. A folder is one. It is counted from the
+  stored requests, so a restart changes nothing. Two other bounds hold for a whole computer and not for a chat. The receiving computer takes 100 new transfers an hour too,
+  from each other computer and for all its chats together. So two busy chats can reach that one before their own. And at most 20 that go to one computer can be [not over](#limits-for-each-other-computer).
+- **A look that takes long.** After 20 seconds the chat hears `looking` and the work goes on. A repeat with the same `opId` joins it. If the work ends with a
+  refusal before the repeat, the repeat looks again.
+- **What the chat sees later** comes from [the record](record.md#who-can-read-and-change-it), and only of its own transfers.
+- Nothing new goes to the other computer for this.
 
 ## The connection
 
 Each transfer has a connection of its own, on the port that the two computers use anyway. In the handshake
 it asks for the name `agentrelay-ar7`. The link that carries messages and freezes asks for `agentrelay-ar4`.
-A version without transfers refuses the new name, and a computer offers it only when this part is switched on.
+A version without transfers refuses the new name. A computer offers it whenever pairing is on, also while it receives from nobody,
+because the computer that made the link makes these connections too, whichever way the files go.
 
 **Who is there.** The key that the handshake proved decides, on both ends. It has to be the key of a link
 that is up now, and the key that the operator approved. Any other connection is closed before a byte of it
@@ -60,7 +79,7 @@ offers, and the reader a chat of this one. A name on the wrong side or one that 
 may not write to each other, and it gets it before the list is asked for.
 
 **An offer that nobody wants any more.** The sender asks its rules again when the connection is there, before the offer with its first name goes, and once more after `go`, so no name leaves when the yes ended while
-the other computer took its time. A cancel closes the connection at once, also while the other computer is still asked to come. If the
+the other computer took its time. It asks them before each part of the list too, so a freeze stops the names of the files that have not gone yet. A cancel closes the connection at once, also while the other computer is still asked to come. If the
 word that it is over arrives before the other computer has stored the transfer, it is not stored any more, and its folder goes.
 
 After a break the sender says `again` with all that it had offered. Every field has to be the same, and so has
@@ -101,7 +120,7 @@ the last piece leaves a file that does not count. For the sender a file counts w
 **When a transfer has arrived.** The receiver compares the digest of all contents before it gives the final name. The sender
 believes `arrived` only with the digest that it counted itself, and only after it sent `all`. A folder is listed once more before `all`,
 so a file that was added or changed meanwhile ends the transfer. From the moment at which the receiver has compared everything, the
-transfer is being completed there. Then it gets its name whatever the sender says, and the record names the place where it lies.
+transfer is being completed there. No word of the sender ends it any more. It gets its name as soon as the rules of the receiving computer allow it, and the record names the place where it lies.
 
 **How much is on the way.** Two pieces without an answer, and at most 64 pieces and ends of files together. So many small files
 do not each wait for an answer.
@@ -134,6 +153,11 @@ does not answer, AgentRelay looks again at the next try. A stop of the service i
 **When the service starts and the credential store does not answer.** Then no approved key is confirmed. That counts like a key that is gone: receiving is
 switched off, the transfers that were coming end, and the operator switches it on again.
 
+**A freeze or a pause while the name is prepared.** The rules are asked once more right before the last step. If everything is frozen here or there, or one of the two chats is
+paused, the files stay without a name, and the page says that it is held. After that the name is tried again by itself, at least every five minutes.
+The receiving computer cannot know everything here. When everything has gone, the sender does not say that the operator took an approved folder off its list or removed the pairing there.
+All files are on the receiving computer by then, so they get their name.
+
 **What the receiving computer hears, and when.** The question about the size holds no chat and no kind. If the limit stops it, the page of the
 receiving computer says only which computer wanted to send files. The same holds for the wish that the receiving computer makes the connection. The offer names both chats and the kind, and it comes after the yes. If
 the limit stops that, the page has the full line. The sending computer hears `limit` or `held`, and its chat hears which of the two computers
@@ -158,30 +182,31 @@ record is not asked, and clearing it changes nothing here.
 
 "Remove from the list" is refused for such a chat, and the reason says what to do: answer the question, cancel the transfer, or wait. Revoking always
 works. It ends almost every transfer of the chat at once, also one that came in and is still being checked. What can stay is a transfer
-that goes out and of which everything went, because only the other computer knows how it ended. While that computer is away this lasts up to
-seven days, and the chat is listed that long.
+that goes out and was sent in full, because only the other computer knows how it ended. While that computer is away this lasts up to
+seven days, and the chat is listed that long. The operator can cancel it before that.
 
 A removed chat cannot be the reader of a new wish, and no approved folder can be given to it. Its name stays on the page Files, in the record, in the
 questions, in the list of the limit and in the approved folders. The other computer is told nothing about it that it was not told before.
-
-The program connects no transfers yet, so no chat is held for one today.
 
 ## Rules at each piece
 
 Before each piece and each end of a file both computers look at their rules again. The sender asks for the chat, the approved folder, its secret check, the role
 communication limit, the tier, a freeze and a pause. The receiver asks for all that is in the table above but the limit, and once more
-before it gives the final name. When everything went, only a freeze still counts for the sender, because no content leaves any more.
+before it gives the final name. When everything went, only a freeze or a pause still counts for the sender, because no content leaves any more. It then stops asking for the outcome until that is over.
 
 - **A folder is taken off the list, or its chat is.** What has not started ends. What runs stops at the next piece and ends. Neither
   happens when another approved folder of that chat holds the files.
 - **The secret check is switched on.** A transfer that went without it ends. The same happens when another folder with the check on
   covers its files now. The chat can ask again, and then every file is checked. One that began with the check goes on.
 - **A freeze or a pause.** It stands still and goes on afterwards.
+- **A chat that is paused at its home only.** The page shows that pause on the other computer as well, but the rules for sending do not look at it. So when the reader is paused
+  at its home, the sending computer looks at its files and makes one offer. The other computer answers `held`, and no content goes. The
+  offer names both chats, the first file and the size.
 - **The tier falls to A.** A transfer that went without a question stops between two pieces and becomes one. A yes goes on with the
   same files, and it stays one transfer with one count. If the files changed, the yes comes to nothing. A no ends it. So does a chat
   that may not ask any more. When the operator had said yes before, nothing is asked again.
-- **The tier falls to A when everything went.** Then nobody is asked, because a no could not keep any file here. A transfer that has no name yet
-  ends on both computers. The chat can ask again, and that is a question.
+- **The tier falls to A when everything went.** Then nobody is asked, because a no could not keep any file here. If the other computer
+  does not take it now, it ends here with "outcome unknown", because the files may still get their name there. The chat can ask again, and that is a question.
 - **He refuses a file while a folder that holds it already runs.** The refusal does not stop that folder, because it was allowed before. He can cancel the transfer
   of the folder on the page Files.
 
@@ -220,14 +245,24 @@ complete. A file of 50 GB begins again from its start. Going on inside a file co
   by itself, at least every five minutes and also while the sender is away.
 - A transfer can be told that the other computer is stopped as often as that is so. No number of such answers ends it. The seven days do.
 - If the operator chooses another received folder, every transfer that is not complete ends here, and the record gives that as the reason.
+- If the store cannot be written when the work on a transfer ends, the store still says that it runs, and so does the page. Nothing works on it. AgentRelay tries to
+  store the pause every five seconds, and then the transfer goes on. A new start of the service stores it as paused in any case.
 - What a crash left between making a folder and storing its transfer is removed at the next start.
 - Until the start of this part is done, no other computer counts for it. So the order in which the service starts its parts cannot do harm.
+  The service does not wait for that start, because macOS can hold the received folder with a question. Meanwhile a connection for files is closed
+  before a byte of it is read.
+- A stop of the service does not wait for a transfer to finish. It ends the work and every child process that reads, tests, cleans or writes for it, and waits until they are gone.
+  That takes a moment, also for one that hangs. If the system does not let go of one, the stop goes on after five seconds. What such a child still says is not stored, and the next start
+  asks the disk. After the stop has begun, no other computer counts here, no look at files starts and no transfer is added. On macOS the tool of the system that
+  sets the quarantine mark on received files gets no such wait. It can run for a moment longer, and it only sets that mark.
 
 ## Ending one, and the word that it is over
 
 The operator can end a transfer on either computer. It ends in the same database step as its line in the record. After that the work stops and
 the unfinished part is deleted. One that waits for his answer is refused under Approvals instead. When the receiving computer ends that one,
-the question goes too. When everything went, it cannot be cancelled any more, on neither computer.
+the question goes too. When everything went, the receiving computer cannot cancel it any more. On the sending one he can, and then this computer stops waiting for the
+answer. The end is "outcome unknown", because the files may or may not have arrived under their name. The same end comes by itself when he takes the mark "own computer"
+or the pairing back there, or approves another key. What arrives after that changes nothing in the record of the sender.
 
 If the received folder cannot give such a transfer its name, the operator of that computer can ask for the name again or delete the transfer. Both are offered
 only after the sender said that everything went, and not while the name is being given. The name asks the rules once more. Deleting ends the
@@ -247,7 +282,7 @@ waits for an answer there can only become "cancelled".
 | Agreed connections, both directions together | 2 |
 | Connections that are not agreed | 4, for 5 seconds each. The link has other places |
 | Received transfers that are not finished | 4 |
-| New transfers in an hour, also refused ones and wishes | 20 |
+| New transfers in an hour, also refused ones and wishes | 100 |
 | Going on, and asking how one ended, in an hour | 120 |
 | Connections that say a first word, in an hour | 400 |
 | Questions about the size in a minute | 30, and 6 for each chat that asks |
@@ -257,6 +292,7 @@ waits for an answer there can only become "cancelled".
 | The sender waits | 15 minutes for its turns, before and after the list together, then five and a half for the work. 22 minutes in all, the list included |
 | Going on | One minute from the word to the answer |
 | Transfers that run, both directions together | 2 |
+| Transfers that go to that computer and are not over | 20 |
 | Nothing heard while something is on the way | 30 seconds at the receiver, 90 while it waits for `all`. 90 at the sender |
 | Listing the folder again, or giving the final name | 7 minutes |
 | Words that a transfer is over, and answers to them, in a minute | 200 |
@@ -266,7 +302,13 @@ Another computer waits for a list at most 60 seconds for each two before it. Wit
 each one before it, and that keeps nobody from a list. A list stays in memory while it waits for its folders, so
 there can be one of each computer.
 
-The numbers are in memory, so a restart begins them again. A list of 20,000 very long names can be more
+**Twenty that are not over.** This is about how many are open at one time, and not about the 100 new ones that a chat may start in an hour. A computer can say that it has room and then answer "held" to each offer. Such transfers are not counted by the limit in a
+row, because they never ran. So once there are 20 of them, the next one is not made before one ends. The chat that asked is told that its transfer waits for its turn or for the other computer, and
+not which of the two. The page Files shows the 20. When a place is free, every wish that waits looks at its files once, at most four at a time. So ten waiting wishes can start 20 looks, although only two
+transfers run at once. A yes ends after ten minutes if nothing started, and a transfer that needed no question ends after a day. A transfer
+that is there already and gets a new yes goes on, because it takes no new place.
+
+The numbers of connections, offers and questions are in memory, so a restart begins them again. A list of 20,000 very long names can be more
 than 40 MiB. The sender refuses it before it makes a connection.
 
 A paused transfer keeps no space for itself. It is asked about its space again when it goes on. Its seven days
@@ -274,7 +316,8 @@ begin at the last try that brought a byte.
 
 ## What is not built or tried
 
-- The program does not connect this yet. No chat can send a file with it, and the action to cancel is refused there.
+- The operator cannot start a transfer from the page, and a chat cannot cancel one.
+- A chat names the receiver by its id only, and not by its role.
 - No chat is told that files arrived, and none is woken for it. That comes with the next part.
 - Two AgentRelay services with different data folders on one computer can both choose the same received folder. Nothing stops that. Each one takes
   the unfinished parts of the other for something that a crash left, and deletes them when it cleans up. Files that have their final name stay. One service

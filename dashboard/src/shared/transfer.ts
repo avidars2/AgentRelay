@@ -104,10 +104,12 @@ export const addBars = {
 export type AddBar = keyof typeof addBars;
 
 // Limits for the questions of chats (M30). hourly: new ones of one chat. cleared: transfers of
-// one chat that need no answer and wait for the other computer. failedLooks: of one chat in an
-// hour, at places outside its approved folders.
+// one chat that need no answer and wait for the other computer. failedLooks: places outside its approved
+// folders that one chat has looked at in an hour without a question to the operator. newInAnHour: new transfers of one chat, also those that need no answer
+// and those that he refused. It is not the bound of 20 transfers to one computer that are not over, runLimits.outgoing in running.ts.
+// opIds: with how many opIds one chat can ask for the same transfer.
 export const askLimits = {
-  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, reason: 240,
+  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, newInAnHour: 100, opIds: 20, reason: 240,
   // How long a question waits, and how long a yes holds while nothing starts.
   waits: 86_400_000, holds: 600_000,
   // Files that one question can name. The bytes of all questions, of those of one chat, and of all
@@ -127,18 +129,33 @@ export const askRefusals = {
   receiver: "Files go only to a chat with a working session on the other computer of the operator.",
   route: "No role communication limit lets this chat send to that one. The operator can add one under Approvals.",
   invalid: "This request is not valid. A reason can have at most 240 characters.",
-  busy: "This chat asks too often. Wait a minute, and ask for one transfer after another.",
+  busy: "This chat asks too often. Wait two minutes, and ask for one transfer after another.",
   too_many_open: "Too many transfers wait already. Wait until the operator answered or one ended.",
-  too_many_asked: "This chat asked too many times in the last hour.",
+  too_many_asked: "This chat asked too many times in the last hour, or not all files that it named outside its approved folders could be asked about. Nothing was sent. " +
+    "Send the folder, or name fewer files, and not before an hour has passed.",
   refused_before: "The operator refused this place, one in it or one around it in this working session. Do not ask again.",
   silenced: "The operator wants no more questions about files from this chat in this working session.",
   too_large: "The list of files is too long to show to the operator. Send the folder, or fewer files.",
   unavailable: "The other computer cannot take files now.",
   // The desk says the number too. See transferLimitWords.
   transfer_limit: `Chats on this computer have taken part in as many transfers in a row as the operator allows. ${goesOn}`,
-  transfer_limit_there: "Chats on the other computer have taken part in as many transfers in a row as the operator allows. He has to let them go on there. Nothing was sent."
+  transfer_limit_there: "Chats on the other computer have taken part in as many transfers in a row as the operator allows. He has to let them go on there. Nothing was sent.",
+  op_conflict: "This opId was already used for another transfer. Choose a new one for a new transfer.",
+  too_many_transfers: "This chat started too many transfers in the last hour. Wait, or send one folder instead of many files."
 } as const;
 export type AskRefusalCode = keyof typeof askRefusals;
+// For too_large, when the question alone would fit and those that are open leave no room for it.
+export const noRoomWords = "The open questions leave no room for this list of files. Nothing was sent. Wait until the operator answered one, or send the folder or fewer files.";
+// What a chat is told beside the state of the transfer that it asked for. looking: AgentRelay is not done with its look, so
+// nothing is decided. over: an earlier call with this opId made the transfer, and it has ended since.
+export const askNotes = {
+  asked: "The operator is asked. Nothing is sent before he agrees. Do not wait for it and do not ask again.",
+  started: "The transfer runs. Use transfer_list to see what became of it.",
+  waiting: "The transfer may be sent and waits for its turn or for the other computer.",
+  over: "This transfer is over. Use transfer_list to see what became of it. A new transfer needs a new opId.",
+  looking: "AgentRelay still looks at the files. Call again with the same opId and the same fields."
+} as const;
+export type AskState = keyof typeof askNotes;
 
 // The answer to the chat. Fixed words, so nothing of a path or a file is in them.
 export const transferNotices = {

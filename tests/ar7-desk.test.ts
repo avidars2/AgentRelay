@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
+import { askLimits, askRefusals, noRoomWords, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
 import { refusal } from "../src/dashboard/transfer/contract.js";
 import { createGate, gateLimits, tooFast } from "../src/dashboard/transfer/gate.js";
 import { broad, touches } from "../src/dashboard/transfer/places.js";
@@ -434,7 +434,7 @@ test("names and paths are shown so that nothing in them is hidden", long, async 
   assert.deepEqual(no, { ok: false, code: "name", words: transferRefusals.name });
   f.put("users/me/work/art/customer/.env");
   const folder = await f.ask(f.sable, { kind: "folder", path: join(f.home, "work", "art") }), files = await f.ask(f.sable, { kind: "files", paths: [outside(f), outside(f, ".env")] });
-  assert.deepEqual([folder, files], [{ ok: false, code: "secret", words: transferRefusals.secret }, { ok: false, code: "secret", words: transferRefusals.secret, at: 1 }]);
+  assert.deepEqual([folder, files], [{ ok: false, code: "secret", words: transferRefusals.secret }, { ok: false, code: "secret", words: transferRefusals.secret }]);
   assert.equal(shownPath("a\u0000b\u200bc\u00a0d e\u0301 界"), "a\\u{0}b\\u{200b}c\\u{a0}d e\u0301 界");
   assert.equal(shortPath("/work/short", 20), "/work/short");
   const cut = shortPath(`/start/${"x".repeat(200)}/end.txt`, 40);
@@ -1192,7 +1192,7 @@ test("many refusals do not make the service stand still", { timeout: 240_000 }, 
   db.exec("BEGIN");
   for (let n = 0; n < 80; n++) {
     const places = Array.from({ length: 50 }, (_, at) => { const real = join(f.home, "work", "many", `d${(n + at) % 42}`, `${n}-${at}.png`); return { ...facts.places[0], given: real, real, file: `9${n}00${at}` }; });
-    prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, made, asked, ends, over, notice, told, ? FROM dash_transfer_requests WHERE id=?").run(`many-${n}`, JSON.stringify({ ...facts, places }), row.id!);
+    prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, made - 3600000, asked, ends, over, notice, told, ? FROM dash_transfer_requests WHERE id=?").run(`many-${n}`, JSON.stringify({ ...facts, places }), row.id!);
     places.forEach((_, at) => prepare("INSERT INTO dash_transfer_lifted VALUES (?,?,?)").run(`many-${n}`, at, ids[(n + at) % 42]!));
   }
   db.exec("COMMIT");
@@ -1471,4 +1471,129 @@ test("a yes that only a slow disk kept back is tried again by itself, and each o
     await settle();
     assert.equal(f.sent.length, before + 1);
   }
+});
+
+test("what lets a wish go while an earlier try to start it still ends is not lost, and tries it once more", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  const settle = () => new Promise(done => setTimeout(done, 300));
+  let ready = false, tries = 0;
+  Object.defineProperty(f.control, "ready", { get() { tries++; return ready; } });
+  let names = 0;
+  const wish = async () => {
+    ready = false;
+    const asked = await f.ask(f.sable, f.put(`users/me/work/game/again${names++}.txt`));
+    assert.ok(asked.ok && asked.state === "waiting", JSON.stringify(asked));
+    await settle();
+    tries = 0;
+    return asked.id;
+  };
+  const state = (id: string) => f.db.prepare("SELECT state FROM dash_transfer_requests WHERE id=?").get(id)!.state;
+
+  // The first call finds the other computer not ready, and the second one comes before that try is over. Nothing calls after it.
+  const id = await wish();
+  f.desk.goOn();
+  ready = true;
+  f.desk.goOn();
+  await settle();
+  assert.deepEqual([state(id), f.sent.length], ["used", 1]);
+
+  // However many calls come meanwhile, there is one more try, and it does not call for another.
+  const waits = await wish();
+  for (let at = 0; at < 20; at++) f.desk.goOn();
+  await settle();
+  assert.deepEqual([state(waits), tries], ["clear", 2]);
+
+  // A try that looks at the files goes on alone, and after a start there is no other one.
+  let release = () => {};
+  const hold = () => { const open = new Promise<void>(done => { release = done; }); f.swapped.look = async answer => { await open; return answer; }; };
+  hold();
+  ready = true;
+  let looks = f.looks;
+  f.desk.goOn();
+  await settle();
+  f.desk.goOn();
+  f.desk.goOn();
+  await settle();
+  assert.equal(f.looks, looks + 1);
+  release();
+  await until(() => f.sent.length === 2, "the start");
+  f.swapped.look = null;
+  await settle();
+  // One try looks at the file and at its approved folder.
+  assert.deepEqual([state(waits), f.looks, f.sent.length], ["used", looks + 2, 2]);
+
+  // A disk that did not answer keeps its fifteen seconds, also when something else happened meanwhile.
+  const slow = await wish();
+  f.swapped.look = async () => refusal("slow");
+  ready = true;
+  looks = f.looks;
+  f.desk.goOn();
+  f.desk.goOn();
+  await settle();
+  assert.deepEqual([state(slow), f.looks], ["clear", looks + 1]);
+  f.swapped.look = null;
+  f.ring(15_000);
+  await until(() => f.sent.length === 3, "the start after the disk");
+
+  // A close between the two tries: there is no second one.
+  const last = await wish();
+  f.desk.goOn();
+  ready = true;
+  f.desk.goOn();
+  f.desk.close();
+  tries = 0;
+  looks = f.looks;
+  await settle();
+  assert.deepEqual([state(last), f.looks, f.sent.length, tries], ["clear", looks, 3, 0]);
+});
+
+test("a wish that waits goes on waiting when the look at its approved folder was stopped, slow, busy or broken, and ends when that folder is gone", long, async t => {
+  const settle = () => new Promise(done => setTimeout(done, 300));
+  for (const code of ["stopped", "slow", "busy", "failed", "missing"] as const) {
+    const f = world(t);
+    await f.approve(f.game);
+    f.control.ready = false;
+    const asked = await f.ask(f.sable, join(f.game, "rock.txt"));
+    assert.ok(asked.ok && asked.state === "waiting", JSON.stringify(asked));
+    await settle();
+    f.control.ready = true;
+    // The file itself is there.
+    f.swapped.look = async (answer, what) => what.kind === "folder" ? refusal(code) : answer;
+    f.desk.goOn();
+    await settle();
+    const stands = () => Object.values(f.db.prepare("SELECT state, notice FROM dash_transfer_requests").get()!);
+    if (code === "missing") { assert.deepEqual([stands(), f.sent.length], [["ended", "rules"], 0]); continue; }
+    assert.deepEqual([stands(), f.sent.length], [["clear", null], 0], code);
+    f.swapped.look = null;
+    f.ring(15_000);
+    await until(() => f.sent.length === 1, `the start after ${code}`);
+  }
+  // A close in the middle of that look ends nothing either.
+  const f = world(t);
+  await f.approve(f.game);
+  f.control.ready = false;
+  await f.ask(f.sable, join(f.game, "rock.txt"));
+  await settle();
+  f.control.ready = true;
+  f.swapped.look = async (answer, what) => { if (what.kind === "folder") f.desk.close(); return answer; };
+  f.desk.goOn();
+  await settle();
+  f.swapped.look = null;
+  f.restart();
+  f.desk.goOn();
+  await until(() => f.sent.length === 1, "the start after the next start of the service");
+});
+
+test("a question that only the open ones leave no room for says so, and one that is too long alone says that", long, async t => {
+  const f = world(t), deep = Array(2).fill("d".repeat(200)).join("/"), most = Array(4).fill("e".repeat(200)).join("/");
+  const files = (count: number, name: string, folder = deep) => ({ kind: "files", paths: Array.from({ length: count }, (_, at) => f.put(`users/me/work/art/${folder}/${name}-${at}`)) });
+  assert.equal(state(await f.ask(f.sable, files(24, "a"))), "asked");
+  const { looks } = f, small = files(20, "b");
+  assert.deepEqual(await f.ask(f.sable, small), { ok: false, code: "too_large", words: noRoomWords });
+  assert.deepEqual(await f.ask(f.sable, files(50, "c", most.slice(0, 700))), { ok: false, code: "too_large", words: askRefusals.too_large });
+  // The text of the paths is enough for both.
+  assert.equal(f.looks, looks);
+  await f.refuse(f.questions()[0]!.id);
+  assert.equal(state(await f.ask(f.moss, small)), "asked");
 });

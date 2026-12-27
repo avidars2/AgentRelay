@@ -234,7 +234,7 @@ test("only a route at tier B or C lets an agent write, in that direction and at 
   assert.equal(await attempt(sable, { role: "builder" }), "self");
   assert.equal(await attempt(sable, { agent: "operator" }), "unknown_agent");
   assert.deepEqual((await sable.call("agents")).agents,
-    [{ id: irisId, name: "Iris", role: "reviewer", primary: true, mayWrite: true }]);
+    [{ id: irisId, name: "Iris", role: "reviewer", primary: true, mayWrite: true, takesFiles: false }]);
   assert.equal((await iris.call("agents")).agents![0]!.mayWrite, false);
 
   // A reply is a text between agents too. The first text failed at tier A.

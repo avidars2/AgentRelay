@@ -1,7 +1,8 @@
 # AR7 · Receiving, and the limit of transfers
 
 This piece lets the operator choose from which of his computers this one takes files, and where they
-land. It also counts transfers. No transfer runs in the program yet, and no chat can ask for one. The code is in
+land. It also counts transfers. The service answers the offers of another computer once receiving from there is switched on. An offer comes when a
+chat there asked for a transfer. The code is in
 `src/dashboard/transfer/`: `receives.ts`, `received-desk.ts` and `limit.ts`. The actions are in
 `src/dashboard/actions/receiving.ts`.
 
@@ -47,7 +48,7 @@ The received folder and an approved folder never lie in each other. Whichever co
 
 A transfer that came whole and got no final name can get it later or be deleted. While one is there, no other
 folder can be chosen. To give the name, its files are compared with the list in the record. Once that list is gone, the
-transfer can only be deleted. Once the program receives files, both go through [the part that sends](transfer.md#ending-one-and-the-word-that-it-is-over),
+transfer can only be deleted. Both go through [the part that sends](transfer.md#ending-one-and-the-word-that-it-is-over),
 so the record says the same as the disk. Until the sender has said its last word, neither is offered.
 
 Some of this changes the disk, and that cannot be undone. So the rules are checked before it, and the
@@ -102,8 +103,8 @@ computer that somebody else controls can do this:
 
 - It can name a new chat, which starts here at tier B. If a role communication limit lets that chat write to the reader, no question is due at all.
   Lowering one chat to A does not hold back the next one.
-- It can use up the limit of transfers in a row with transfers that it breaks off before a byte comes. At 20 new ones an hour, the first limit of 100 takes five
-  hours. After that no new transfer starts here until the operator lets the chats go on. Nothing leaks, and the record has a line for each one.
+- It can use up the limit of transfers in a row with transfers that it breaks off before a byte comes. At 100 new ones an hour from one computer, the first limit of 100 is
+  used up within one hour. After that no new transfer starts here until the operator lets the chats go on. Nothing leaks, and the record has a line for each one.
 
 What bounds it besides the switch:
 

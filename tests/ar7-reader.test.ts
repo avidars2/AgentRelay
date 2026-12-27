@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, symlinkSync, truncateSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { refusal } from "../src/dashboard/transfer/contract.js";
 import { childLimits, createReader, passedOnWindows, type ReaderOptions } from "../src/dashboard/transfer/reader.js";
@@ -279,12 +279,13 @@ test("the closed places of this computer hold the data of AgentRelay and the che
 });
 
 // Each new file that uses the transfer has to be named here on purpose.
-test("only the assembly and the actions of the page reach the transfer, and nothing that a chat or another computer speaks to", () => {
+test("the code of chats reaches only the words and shapes of a transfer, and nothing that decides, reads the disk or stores", () => {
   const all = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts") && !file.startsWith("dashboard/transfer/"));
   assert.ok(all.length > 50);
   // Any mention of the path counts, so no form of an import gets by.
   const users = all.filter(file => /transfer\/|shared\/transfer/.test(source(join("src", file)).replace(/\/\/.*/g, "")));
-  assert.deepEqual(users.sort(), ["dashboard/actions/receiving.ts", "dashboard/actions/transfers.ts", "dashboard/assembly.ts"]);
+  assert.deepEqual(users.sort(), ["dashboard/actions/receiving.ts", "dashboard/actions/transfers.ts", "dashboard/assembly.ts",
+    "dashboard/text/client-frames.ts", "dashboard/text/clients.ts"]);
   // What chats, other computers and the page's own server run, with all that it loads.
   const from = ["connector", "dashboard/text", "dashboard/devices", "dashboard/host", "dashboard/messages", "dashboard/wake", "dashboard/state", "dashboard/sessions"]
     .flatMap(folder => readdirSync(join("dist/src", folder), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".js")).map(file => join("dist/src", folder, file)));
@@ -298,19 +299,31 @@ test("only the assembly and the actions of the page reach the transfer, and noth
   for (const file of from) follow(resolve(file));
   assert.ok(from.length > 40 && seen.size >= from.length);
   const reached = () => [...seen].filter(file => /dashboard\/transfer\/|shared\/transfer\.js|actions\/transfers\.js/.test(file));
-  assert.deepEqual(reached(), []);
+  // The words, the shapes and the text of paths. A new one has to be named here on purpose.
+  assert.deepEqual(reached().map(file => relative("dist", file)).sort(), ["dashboard/src/shared/transfer.js", "src/dashboard/transfer/contract.js", "src/dashboard/transfer/names.js", "src/dashboard/transfer/places.js"]);
+  for (const name of ["desk", "record", "requests", "reader", "disk", "running", "talk", "received"]) {
+    assert.ok(existsSync(join("dist/src/dashboard/transfer", `${name}.js`)) && !seen.has(resolve("dist/src/dashboard/transfer", `${name}.js`)), name);
+  }
   // The assembly does, so this would be seen.
   follow(resolve("dist/src/dashboard/assembly.js"));
   assert.ok(reached().length > 10);
 });
 
-test("no part of the program asks for a transfer yet, so only a test can raise a question", () => {
+test("only the calls of joined chats ask for a transfer, in one place", () => {
   const all = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts"));
-  // The function is in desk.ts. The assembly hands the desk out, and nobody takes it.
+  // The function is in desk.ts. The assembly hands it to the calls of joined chats, and those use it once.
   assert.match(source(join(folder, "desk.ts")), /async function ask\(session/);
+  const asks: string[] = [];
   for (const file of all) {
     const text = source(join("src", file)).replace(/\/\/.*/g, "");
-    assert.ok(!/(?:desk|files)\??\.ask\b/.test(text), file);
+    asks.push(...(text.match(/(?:desk|files)\??\.ask\b/g) ?? []).map(found => `${file} ${found}`));
     if (file !== "dashboard/assembly.ts") assert.ok(!/\b(?:app|service|assembly)\??\.files\b/.test(text), file);
   }
+  assert.deepEqual(asks.sort(), ["dashboard/assembly.ts desk.ask", "dashboard/text/clients.ts files.ask"]);
+  // Every place where the calls of chats name what the assembly gave them, so it cannot get another name and be asked for another chat.
+  // Each use is with the session of the proven connection. The last ones are a type, a field of a line, and the count of files in it.
+  const calls = source(join("src", "dashboard/text/clients.ts")).replace(/\/\/.*/g, "");
+  assert.deepEqual((calls.match(/[\w$.]*\bfiles\b\S*/g) ?? []).sort(), ["files!.isOut(line)", "files)", "files)", "files,", "files.ask(self.session,", "files.list(self.session),", "files.one(self.session,", "files?.takes(self.session,",
+    "files?:", "done.files,", "files:", "files:", "files:"].sort());
+  assert.doesNotMatch(calls, /\barguments\b/);
 });

@@ -52,7 +52,7 @@ test("the operator ends a transfer at the sending or at the receiving computer, 
   }
 });
 
-test("what waits for his answer or has all its files is not cancelled, and nothing changes", long, async t => {
+test("what waits for his answer is not cancelled. With all its files it is not at the receiving computer, and at the sending one its outcome stays unknown", long, async t => {
   const { a, b } = await sites(t), { id, go } = await halfway(a, b), { actions, cancel } = provider(a), there = provider(b);
   a.control.tier = "A";
   go();
@@ -63,11 +63,13 @@ test("what waits for his answer or has all its files is not cancelled, and nothi
   await a.allow(id);
   await stands(a, id, "checking");
   await waits(b, id, () => b.one().reason === "here_unmarked", "the refusal");
-  for (const [one, its] of [[cancel, a], [there.cancel, b]] as const) {
-    assert.match(refused(await one(a.id, id), "held").message, /being completed/);
-    assert.equal(its.one().state, "checking");
-  }
   assert.deepEqual([actions.audit(null, 50), there.actions.audit(null, 50)], [[], []]);
+  assert.match(refused(await there.cancel(a.id, id), "held").message, /being completed/);
+  assert.equal(confirmed(await cancel(a.id, id)).summary, "Stopped waiting for the answer to a transfer that was sent in full. Its files may or may not have arrived under their name on the other computer.");
+  assert.deepEqual([a.one().state, a.one().reason, a.line(id).state, a.line(id).saidBy], ["outcome_unknown", "stopped", "outcome_unknown", "this_computer"]);
+  refused(await cancel(a.id, id), "unknown_target");
+  // The word that it is over does not reach what came whole there.
+  assert.deepEqual([b.one().state, there.actions.audit(null, 50)], ["checking", []]);
 });
 
 test("a crash right after the step loses nothing: the part goes at the next start, and the other computer hears of it", long, async t => {

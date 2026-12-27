@@ -25,6 +25,9 @@ const minute = 60_000;
 export const runLimits = {
   // Transfers with one computer at a time, in both directions. The other two of its four wait.
   running: 2,
+  // Transfers that go to one computer and are not over, whatever they wait for. The next one is not made before one of them ends, or a
+  // computer that takes back each yes could let them pile up without end.
+  outgoing: 20,
   // A transfer that was not offered in this time is over, like a yes that nothing started on.
   start: 10 * minute,
   // After a break: half the time to the first new try, which doubles each time, and the longest time between two.
@@ -34,11 +37,13 @@ export const runLimits = {
   // A word that a transfer is over and that nobody answered: when it goes once more, and how often at most on one link.
   word: 5 * minute, words: 12,
   // For the page: how long one that is over stays among those that go on, and how many.
-  shown: 10 * minute, mostShown: 20
+  shown: 10 * minute, mostShown: 20,
+  // How long a stop of the service waits for the work. Whatever a child process does, it goes on after that.
+  stop: 5_000
 };
 export type RunningOptions = {
   db: DatabaseSync; tasks: Pick<TaskService, "batch">; clock: () => number; machine: () => string;
-  devices: TalkOptions["devices"]; received: Received; disk: Pick<Reader, "read" | "list">;
+  devices: TalkOptions["devices"]; received: Received; disk: Pick<Reader, "read" | "list"> & Partial<Pick<Reader, "close">>;
   // The desk is made with the port of this, so it is asked for later.
   ways: () => TransferWays;
   // may gets the two chats by their working sessions here, because the names count only on the link. whole: all files came already.
@@ -49,6 +54,8 @@ export type RunningOptions = {
   // of a session for that computer. mine: the session of such a name for a chat of this computer and no other. theirs: the
   // same for a chat of exactly that computer. Null: there is none on that side.
   names: { there(session: string, machine: string): string | null; mine(name: string, machine: string): string | null; theirs(name: string, machine: string): string | null };
+  // Whether the mark that the operator gave that computer here is still stored, also while it is away and while nothing confirms its key.
+  isOwn?(machine: string): boolean;
   // Something that the page shows is another one now. progress: only how far it is.
   changed(): void; progress?(): void;
   // A place is free or a link is there, so what the desk has allowed can start.
@@ -64,7 +71,7 @@ const nameOf = ({ machine, id }: RunningKey) => `${machine} ${id}`;
 const passing = ["slow", "busy", "stopped", "failed", "away"];
 const deny = (code: DenialCode, words: string): Denied => ({ code, words });
 
-export function createRunning({ db, tasks, clock, machine, devices, received, disk, ways, rules, limit, names: chats, changed, progress = changed, free = () => {}, timers, ...given }: RunningOptions) {
+export function createRunning({ db, tasks, clock, machine, devices, received, disk, ways, rules, limit, names: chats, isOwn = () => true, changed, progress = changed, free = () => {}, timers, ...given }: RunningOptions) {
   const store = openRunning(db), most = { ...runLimits, ...given.limits }, pieces = { ...pieceLimits, ...given.pieces };
   const working = new Map<string, Work>();
   // Computers to which a connection is being made, with the transfer that waits for it, and those whose link was there at the last look.
@@ -81,11 +88,18 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   // Those that came whole and that the rules ended before they had their name. The work on the name stops, the disk is asked, and a
   // rule that is taken back meanwhile changes nothing.
   const ruled = new Map<string, NoCode>();
-  let closed = false, opened = false, timer: unknown, telling: NodeJS.Timeout | undefined, swept = -Infinity;
+  // Those whose work ended when the store could not be written, with the time of the next try. The store still says that they run or wait, and
+  // nothing works on them. Their pause is stored as soon as that works again, and the next start of the service does it in any case.
+  const unsaved = new Map<string, number>();
+  // Those whose try to give the name ended with an error, as when the store cannot be written: how often, and when the next one is due. The store
+  // cannot say it, and each try compares all files again.
+  const stuck = new Map<string, { times: number; next: number }>();
+  let failing = false;
+  let closed = false, opened = false, timer: unknown, retry: unknown, telling: NodeJS.Timeout | undefined, swept = -Infinity;
   const isOpen = () => !closed && db.isOpen;
   const key = ({ machine, id }: RunningKey): RunningKey => ({ machine, id });
-  // No other computer counts before open() is done, whatever is started first. So nothing comes, goes or ends until then.
-  const counts = (other: string) => opened && rules.counts(other);
+  // No other computer counts before open() is done and after close(), whatever is started first. So nothing comes, goes or ends then.
+  const counts = (other: string) => opened && !closed && rules.counts(other);
 
   const host: Host = {
     ...rules, counts,
@@ -115,6 +129,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       return row && row.over === null ? { machine: row.other, key: row.key } : null;
     },
     add(from, peerKey, offered, rows, part, left) {
+      if (closed) return false;
       const now = clock(), line = { machine: from, id: offered.id };
       const to = chats.mine(offered.to, from), writer = chats.theirs(offered.from, from);
       if (to === null || writer === null) return false;
@@ -133,7 +148,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const line = { machine: channel.machine, id: offered.id }, row = store.get(line);
       // A new yes over there makes it one that was asked about.
       if (row && row.offered.asked !== offered.asked) tasks.batch(() => { store.set(line, { offered: { ...row.offered, asked: offered.asked } }); ways().saidAsked(line, offered.asked); });
-      void takes(channel, line);
+      void takes(channel, line).catch(() => channel.close()).then(() => freed(line.machine));
     },
     refused(from, code, offered) {
       if (!isOpen()) return;
@@ -156,6 +171,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (news) changed();
       if (waiting.length) pump();
     },
+    // Also when the offer on it was refused, or it broke off before that. Then no work here ends that would tell it.
+    ended: freed,
     over(from, id, failed) {
       if (!isOpen()) return;
       // The number of its own transfer or of one that goes there. It ends nothing between other computers.
@@ -258,6 +275,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     if (part !== null && state !== "arrived" && received.parts().some(({ id, state }) => id === part && state !== "here")) await received.drop(part).catch(() => {});
   }
 
+  // How long the next try waits: twice as long each time, and never longer than the longest.
+  const waitOf = (times: number) => Math.min(most.again * 2 ** Math.min(times, 10), most.longest);
   // Stands still. new: a file more is complete than before this try.
   function pause(row: Running, { reason = null, space = null, again = false, slow = false, bytes = 0, held = false }: How & { again?: boolean; slow?: boolean; bytes?: number; held?: boolean } = {}) {
     // The service has ended meanwhile. At the next start every row without work is paused.
@@ -271,10 +290,37 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const files = working.get(nameOf(row))?.done ?? stored.doneFiles;
       store.set(line, { reason, space, tries, doneFiles: files, doneBytes: bytesOf(row, files), waits, carried: stored.carried + bytes, ...bytes > 0 && { moved: now }, ...slow && { queued: now }, state: stored.checking ? "checking" : stored.state === "offered" ? "offered" : "paused",
         // Asking how it ended costs little, so that goes on.
-        nextTry: tries >= most.tries && !stored.checking ? null : now + Math.min(most.again * 2 ** Math.min(waits, 10), most.longest) });
+        nextTry: tries >= most.tries && !stored.checking ? null : now + waitOf(waits) });
     });
+    // It is stored now, and the work ends only a moment later. Until then the page would count these bytes twice.
+    const mine = working.get(nameOf(row));
+    if (mine) Object.assign(mine, { base: bytesOf(row, mine.done), bytes: 0 });
     changed();
     plan();
+  }
+  // The same, for work that ended in an unknown way. Nobody waits for this, so it never throws.
+  function rests(row: Running) {
+    try {
+      pause(row);
+      unsaved.delete(nameOf(row));
+    } catch {
+      unsaved.set(nameOf(row), clock() + most.again);
+      soon();
+    }
+  }
+  // A look at everything after a while, when the store could not be read or written now.
+  function soon() {
+    if (isOpen()) retry ??= timers?.set(() => { retry = undefined; look(); }, most.again);
+  }
+  const look = () => { try { review(); failing = false; } catch (error) { fails(error); } };
+  // One line for the operator until a look succeeds again. Only the kind of the error, because its words can name a file.
+  function fails(error: unknown) {
+    if (isOpen() && !failing) {
+      failing = true;
+      const { name, code } = Object(error) as { name?: unknown; code?: unknown }, kind = [name, code].filter(word => typeof word === "string" && /^\w{1,40}$/.test(word)).join(" ");
+      console.error(`AgentRelay could not look after its file transfers and tries it again (${kind || "unknown"}).`);
+    }
+    soon();
   }
   // The operator lowered a tier. A transfer that nobody asked about becomes a question, between two pieces.
   function question(row: Running) {
@@ -300,8 +346,11 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (working.get(nameOf(row)) === mine) working.delete(nameOf(row));
       // While there was work, no time was set for its next try.
       plan();
+      // The page offers a name and a delete only for one that nothing works on, so it looks once more.
+      if (isOpen() && !row.out && store.get(row)?.checking) changed();
     });
-    mine.over = going.catch(() => {});
+    // The store may not know how it ended, and nothing else may look here for a long time.
+    mine.over = going.catch(soon);
     return going;
   }
   const moves = (row: Running, mine: Work, files: number, bytes: number) => {
@@ -331,7 +380,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   function pump() {
     if (!isOpen() || !opened) return;
     for (const row of store.live()) {
-      if (!row.out || row.asking || working.has(nameOf(row)) || !linked.has(row.other) || !isDue(row)) continue;
+      if (!row.out || row.asking || working.has(nameOf(row)) || unsaved.has(nameOf(row)) || !linked.has(row.other) || !isDue(row)) continue;
       if (connecting.has(row.other) || talk.busy(row.other) >= most.running) continue;
       const why = barOf(row);
       if (why === "held") continue;
@@ -339,10 +388,13 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (why === "ask") { question(row); continue; }
       if (why !== null) { stop(row, "cancelled", { reason: why }); continue; }
       connecting.set(row.other, row.id);
-      void work(row, mine => sends(row, mine)).catch(() => { pause(row); }).finally(() => { connected(row); pump(); });
+      void work(row, mine => sends(row, mine)).catch(() => { rests(row); }).then(() => { connected(row); pump(); freed(row.other); }).catch(soon);
     }
     plan();
   }
+  // A connection ended, and its transfer may go on later. A wish that found no free place may start now. Only the end
+  // of a connection and new room under the limit call this, and a wish that finds no place makes none, so it comes to rest. Nobody waits for it, so it never throws.
+  function freed(other: string) { try { if (isOpen()) free(other); } catch (error) { fails(error); } }
   // One that only the limit of this computer kept back does not wait for its time.
   const isDue = (row: Running) => row.nextTry !== null && (row.nextTry <= clock() || row.reason === "limit_here" && !ways().limited(key(row)));
   // Nothing of it goes out, and the page says whom the limit stopped.
@@ -363,8 +415,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     const out = outOf(row, lists), fails = (row: Running, code: FailCode, space: SpaceTold | null, again: boolean) => {
       if (code === "rules") return barred(row, barOf(row) ?? "rules");
       // Everything went, a tier fell to A after that, and the other computer does not have it all or does not take it. No file is
-      // left that a no could keep here, so nobody is asked and it ends. The chat can ask again.
-      if (code === "held" && row.checking && ways().leaves(row.id) === "ask") return stop(row, "cancelled", { reason: "rules" });
+      // left that a no could keep here, so nobody is asked and it ends. Only the other computer knows whether the files get their name.
+      if (code === "held" && row.checking && ways().leaves(row.id) === "ask") return stop(row, "outcome_unknown", { reason: "rules" });
       // Two computers can begin at the same moment. Only after some tries it is an end.
       if (code === "limit") tasks.batch(tx => ways().stopped(key(row), "there", tx.now));
       const end = code === "crowded" && !again && row.tries + 1 < most.tries ? null : endOf(code, again);
@@ -415,7 +467,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       moved(files, bytes) { if (files > mine.done) store.set(line, { there: files }); moves(line, mine, files, bytes); },
       sent(at, sha256) { tasks.batch(() => { store.setDigest(line, at, sha256); ways().fileDone(key(line), numbers[at]!, sha256); }); },
       // Once it was said that everything went, the folder of now does not matter any more.
-      again: async () => line.checking ? null : sameFolder(line),
+      again: async () => line.checking ? null : sameFolder(line, signal),
       all() { tasks.batch(tx => { store.set(line, { checking: true, state: "checking" }); ways().move(key(line), "checking", tx.now); }); changed(); }
     });
     const after = store.get(line), more = { bytes: mine.bytes, again: mine.done > was };
@@ -447,9 +499,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     if (why === "ask") question(store.get(row)!);
   }
   const linkedNow = (other: string) => devices.filesRoute(other) !== null && counts(other);
-  async function sameFolder(row: Running): Promise<TransferRefusal | null> {
+  async function sameFolder(row: Running, signal: AbortSignal): Promise<TransferRefusal | null> {
     if (row.root === null) return null;
-    const listed = await disk.list(row.root, false);
+    const listed = await disk.list(row.root, false, signal);
     return !listed.ok ? listed : transferPrint(listed.rows, listed.left) === row.print ? null : refusal("changed");
   }
   // How it ended there. True: it did not, so it goes on.
@@ -478,6 +530,10 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     const row = store.get(line), lists = row && store.lists(row);
     if (!row || row.over !== null || row.part === null || !lists) return channel.close({ op: "no", code: "unknown" });
     if (working.has(nameOf(row))) return channel.close({ op: "no", code: "crowded" });
+    if (unsaved.has(nameOf(row))) {
+      rests(row);
+      if (unsaved.has(nameOf(row))) return channel.close({ op: "no", code: "held" });
+    }
     await work(row, async mine => {
       const begins = runs(row);
       if (begins === "limit") unsure(row.other);
@@ -523,7 +579,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         case "slow": return pause(now, { ...more, reason: "stalled" });
         case "fault": return end.code === "protocol" ? stop(now, "failed", { reason: "protocol" }, channel.wire.closed) : pause(now, { ...more, reason: end.code === "stalled" ? "stalled" : null });
       }
-    }).catch(() => { channel.close(); pause(row); });
+    }).catch(() => { channel.close(); rests(row); });
   }
   function refused(row: Running, refusal: ReceivedRefusal, channel: Channel | null, more: { bytes: number; again: boolean }) {
     const { code, needed, reserve, missing } = refusal;
@@ -547,7 +603,10 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       // Once more before the name, also when the other computer is away. Without an answer of the disk nothing ends it.
       const over = () => ruled.get(nameOf(row)) ?? null, barred = now?.state === "full" ? over() ?? ruledOut(row) : null;
       if (barred) return { ok: false, barred };
-      const said = await received.finish(part, lists.rows, signal), since = over();
+      // Comparing and marking can take minutes. So the rules are asked again right before the change of the name.
+      let late: NoCode | null = null;
+      const said = await received.finish(part, lists.rows, signal, () => (late = over() ?? ruledOut(row)) === null), since = over();
+      if (!said.ok && late) return { ok: false, barred: late };
       if (said.ok || !since) return said;
       // The rules ended it meanwhile, and that stopped the work. Only the last step can have given the name all the same, so the disk
       // is asked at once. If it does not answer, the next try asks it. Meanwhile the page shows it without a name.
@@ -577,7 +636,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const stored = store.get(row);
       if (!stored || stored.over !== null) return;
       const tries = stored.tries + 1;
-      store.set(row, { reason, tries, nextTry: clock() + Math.min(most.again * 2 ** Math.min(tries, 10), most.longest) });
+      store.set(row, { reason, tries, nextTry: clock() + waitOf(tries) });
       changed();
     }
   }
@@ -632,7 +691,18 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       else if (!part && moved.has(nameOf(row)) && !row.checking) stop(row, "cancelled", { reason: "here_changed" });
       // Nobody can tell whether it had come whole.
       else if (!part) stop(row, row.checking ? "outcome_unknown" : "failed", { reason: row.checking ? null : "here_missing" });
-      else if (part.state !== "open" && row.checking && row.nextTry !== null && row.nextTry <= clock()) void work(row, mine => names(row, null, mine.stop.signal)).catch(() => {});
+      else if (part.state !== "open" && row.checking && row.nextTry !== null && row.nextTry <= clock() && (stuck.get(nameOf(row))?.next ?? 0) <= clock()) void work(row, mine => namesAgain(row, mine)).catch(() => {});
+    }
+  }
+  async function namesAgain(row: Running, mine: Work) {
+    const name = nameOf(row);
+    try {
+      await names(row, null, mine.stop.signal);
+      stuck.delete(name);
+    } catch (error) {
+      const times = stuck.get(name)?.times ?? 0;
+      stuck.set(name, { times: times + 1, next: clock() + waitOf(times) });
+      throw error;
     }
   }
   const placed = (place: string, folder: string) => place + (place.includes("\\") ? "\\" : "/") + folder;
@@ -648,12 +718,12 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       row.moved + runningLimits.kept, ...row.out && !row.opened ? [row.made + most.start] : [], ...row.nextTry !== null && row.nextTry > now && (!row.out || linked.has(row.other)) ? [row.nextTry] : []]),
       ...[...spoken.values()].flatMap(words => [...words.values()].flatMap(({ next, times }) => times < most.words ? [next] : [])),
       ...limit.isFull() ? [] : [...rooms].flatMap(([other, { next }]) => next > now && linked.has(other) ? [next] : []));
-    if (next !== Infinity) timer = timers.set(review, Math.max(0, Math.min(next - now, 2_000_000_000)));
+    if (next !== Infinity) timer = timers.set(look, Math.max(0, Math.min(next - now, 2_000_000_000)));
   }
   // After each commit on sessions, rules, machines and folders, and after each change of a link.
   function review() {
     if (!isOpen() || !opened) return;
-    if (db.isTransaction) return queueMicrotask(review);
+    if (db.isTransaction) return queueMicrotask(look);
     talk.review();
     const now = clock(), live = store.live();
     for (const other of new Set([...linked, ...live.map(row => row.other), ...store.others(), ...spoken.keys(), ...rooms.keys()])) {
@@ -667,8 +737,18 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       tellRoom(other);
       free(other);
     }
+    for (const [name, until] of [...unsaved]) if (until <= now) {
+      const row = live.find(row => nameOf(row) === name);
+      if (row && !working.has(name)) rests(row); else unsaved.delete(name);
+    }
+    for (const name of stuck.keys()) if (!live.some(row => row.checking && nameOf(row) === name)) stuck.delete(name);
+    // The timer can have come before the time of one of these, because a store that is held answers late. So there is a next look as long as there is one.
+    if (unsaved.size || stuck.size) soon();
     for (const row of store.live()) {
       const mine = working.get(nameOf(row));
+      // Everything went, and he took the pairing or the mark back here. That computer will not say any more how it ended.
+      const key = devices.keyOf(row.other);
+      if (row.out && row.checking && (key !== null && key !== row.key || !isOwn(row.other))) { stop(row, "outcome_unknown", { reason: "rules" }); continue; }
       // One that waits for a new yes ends as a question that nobody answered in time. The record has no way from there to "failed".
       if (!mine && row.asking && row.moved + runningLimits.kept <= now) stop(row, "cancelled", { reason: "late" });
       else if (!mine && row.moved + runningLimits.kept <= now) stop(row, row.checking ? "outcome_unknown" : "failed", { reason: row.checking ? null : "lost" });
@@ -681,7 +761,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         if (!code || !why) continue;
         if (!row.checking) stop(row, "cancelled", { reason: why });
         // It can have its name on the disk already, so names() looks first, and at once. What works on the name stops.
-        else if (!ruled.has(nameOf(row))) { ruled.set(nameOf(row), code); if (mine) mine.stop.abort(); else store.set(row, { nextTry: 0 }); }
+        else if (!ruled.has(nameOf(row))) { ruled.set(nameOf(row), code); stuck.delete(nameOf(row)); if (mine) mine.stop.abort(); else store.set(row, { nextTry: 0 }); }
       }
     }
     if (now - swept >= 3_600_000) { swept = now; store.sweep(now); }
@@ -697,8 +777,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   const roomAgain = () => queueMicrotask(() => {
     if (!isOpen() || !opened) return;
     if (db.isTransaction) return roomAgain();
-    review();
-    for (const other of [...linked]) free(other);
+    look();
+    for (const other of [...linked]) freed(other);
   });
   const forgetting = [devices.onChange(review), limit.onRoom(roomAgain)];
 
@@ -709,7 +789,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const said = await talk.size(to.machine, chat, size);
       return said.ok || said.code === "limit" && "limit";
     },
-    ready: to => opened && linkedNow(to.machine) && devices.keyOf(to.machine) !== null && !connecting.has(to.machine) && talk.busy(to.machine) < most.running &&
+    ready: (to, id) => opened && !closed &&
+      // One that is there already and got a new yes takes no new place.
+      (id !== undefined && store.get({ machine: machine(), id }) !== null || store.live().filter(row => row.out && row.other === to.machine).length < most.outgoing) && linkedNow(to.machine) && devices.keyOf(to.machine) !== null && !connecting.has(to.machine) && talk.busy(to.machine) < most.running &&
       // One that the limit of this computer keeps back takes no turn, so one that was counted passes it.
       !store.live().some(row => row.out && row.other === to.machine && !row.opened && !(row.reason === "limit_here" && ways().limited(key(row)))),
     make({ id, from, to, files, rows, left, print, asked, root }) {
@@ -730,7 +812,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         store.add({ ...line, ...blank(now), out: true, other: to.machine, key: peerKey, from, to: to.session, root, print, state: "offered",
           offered: { id, from: writer, to: reader, kind: root !== null ? "folder" : files.length === 1 ? "file" : "files", first, files: files.length, bytes, rows: sent.length, digest: listDigest(sent), left: left.length, asked } }, lists);
       }
-      queueMicrotask(review);
+      queueMicrotask(look);
     },
     going: () => store.live().filter(row => row.out).map(({ id }) => id),
     chats: () => store.live().map(row => ({ ...key(row), chats: [row.from, row.to] }))
@@ -754,6 +836,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         // Without a row it was made just before a crash, and nobody goes on with it. One with files that came whole is never removed for that.
         if (row ? row.over !== null : part.state === "open" || part.files === 0) void drop({ part: part.id, state: row?.state ?? "failed" });
       }
+      // The page showed them as they were stored before.
+      changed();
       review();
     },
     // The operator ends one, in the step of his action. after(): what follows once it is stored.
@@ -762,12 +846,14 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         const row = store.get({ machine: from, id });
         if (!row || row.over !== null) return deny("unknown_target", "This transfer is over or is not known here.");
         if (row.asking) return deny("held", "This transfer waits for your answer under Approvals. Refuse it there.");
-        // Here it can be deleted as long as it has no name.
-        return row.checking ? deny("held", `All files are there already, and the transfer is being completed. ${!row.out && !working.has(nameOf(row)) ? "To end it, delete it under the received folder." : "It cannot be cancelled any more."}`) : null;
+        // Here it can be deleted as long as it has no name. One that went out ends without an answer about how it ended.
+        return row.checking && !row.out ? deny("held", `All files are there already, and the transfer is being completed. ${!working.has(nameOf(row)) ? "To end it, delete it under the received folder." : "It cannot be cancelled any more."}`) : null;
       },
+      // Whether it goes out and everything of it was sent. Then only the other computer knows whether the files have their name there.
+      isSent(from: string, id: string): boolean { const row = store.get({ machine: from, id }); return !!row?.out && row.checking; },
       run(from: string, id: string, now: number): Denied | null {
         const denied = this.check(from, id);
-        if (!denied) finish(store.get({ machine: from, id })!, "cancelled", { reason: "stopped" }, now);
+        if (!denied) finish(store.get({ machine: from, id })!, this.isSent(from, id) ? "outcome_unknown" : "cancelled", { reason: "stopped" }, now);
         return denied;
       },
       after(from: string, id: string) { const row = store.get({ machine: from, id }); if (row?.over != null) after(row); }
@@ -776,7 +862,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     view(): TransferProgress[] {
       const now = clock();
       return [...store.live(), ...store.since(now - most.shown, most.mostShown)].map(row => {
-        const mine = working.get(nameOf(row)), done = doneOf(row, mine), whole = row.state === "arrived";
+        // Of one that is over everything is stored, also while its work still ends.
+        const mine = row.over === null ? working.get(nameOf(row)) : undefined, done = doneOf(row, mine), whole = row.state === "arrived";
         return {
           machine: row.machine, id: row.id, direction: row.out ? "out" : "in", from: { chat: row.from, machine: row.machine }, to: { chat: row.to, machine: row.out ? row.other : machine() },
           kind: row.offered.kind, name: shownPath(row.offered.first), state: row.state, files: { done: whole ? row.offered.files : done.files, all: row.offered.files },
@@ -790,11 +877,16 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       closed = true;
       for (const stop of forgetting) stop();
       if (timer !== undefined) timers?.clear(timer);
+      if (retry !== undefined) timers?.clear(retry);
       clearTimeout(telling);
       talk.close();
       const all = [...working.values()];
       for (const mine of all) mine.stop.abort();
-      await Promise.all(all.map(mine => mine.over));
+      // Every child process is ended, also those that clean or test the received folder and that no work here waits for. That takes a moment. Even
+      // one that is ended can stay for as long as the system holds it, and the stop goes on without it after a while.
+      let late: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.all([...all.map(mine => mine.over), received.close(), disk.close?.()]), new Promise(done => { late = setTimeout(done, most.stop); })]);
+      clearTimeout(late);
     }
   };
 }
