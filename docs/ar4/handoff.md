@@ -171,10 +171,44 @@ file permissions and the credential store.
 | Text session of a guest (`coordinate.js join`) | two hours, also when its working session is longer | Start the guest again |
 | Trust between two machines | until you remove it or a key changes | Reconnects by itself, also after a restart |
 | Working session of an agent | 30 minutes, 2, 8 or 24 hours, or 7 days, as you choose, or [no end](../ar12/guide.md#a-working-session-without-an-end) | Extend it, or start a new one |
-| A client process | until it ends, the service stops or its session is revoked | A new process has a new key and needs a new working session |
+| A client process | until it ends, the service stops or its session is revoked | A new process has a new key and needs a new working session, unless its key is [kept under a name](#a-client-that-keeps-its-key) |
 
 Trusting a machine never gives an agent a working session. The reconnection of
 machines was tested only within one computer.
+
+### A client that keeps its key
+
+Added on 27 December 2026 with [#51](https://github.com/avidars2/AgentRelay/issues/51). The
+task client and the managed guest take a name for their key:
+
+```sh
+node dist/src/tasks.js client --name desk
+node dist/src/coordinate.js join "$(command -v agy)" --name desk
+```
+
+A name has 1 to 40 lowercase letters, digits and dots, as for the
+[key of a chat](../ar12/connector.md#the-name-and-the-key). A guest for a paired machine takes the option as well.
+
+- **What comes back.** Start the client again with the same name, and it is the same agent. It keeps its
+  working session, its name and its tasks, and you grant nothing again. That also holds after a restart of the service.
+- **What a guest loses.** Its new process has a new provider, which knows nothing of the earlier
+  conversation. Its text session ends too, because the service ends it when the process behind it changes. After a
+  guest that you stopped, the next start gets a new text session by itself. After a guest that crashed, the next start
+  takes no messages. Enter `stop` there and start it once more.
+- **When the key is kept.** The credential store gets the entry once the service has taken the client. A client that is
+  refused leaves nothing there. The entry is `task.desk` for the task client and `guest.desk` for the guest. They are two different
+  keys, also when somebody copies the content of one entry to the other.
+- **A store that does not work.** When the entry is damaged or the store is locked, the client says so and stops. It does not go
+  on with another key. On a computer without a supported store, such as Linux, it says in one line that the key is in memory only.
+- **Without a name** the key is in memory, as before, and the client does not ask for the store. A mistyped option is refused.
+- **After a revoke** the kept key is that of a stranger. The client is listed as waiting, with the same fingerprint as before, and has
+  nothing of the old agent. A working session that ended by time stays ended until you extend it or start a new one.
+- **To delete a key** on macOS: `security delete-generic-password -a task.desk -s agentrelay.devices`. On Windows delete
+  `task.desk.bin` in `%LOCALAPPDATA%\AgentRelay\credentials`. *Not run here.*
+
+**A copied key.** A second client with a key that is in use is refused. That holds only while the first one is connected. Whoever can read
+the credential store, which every program of the same user may be able to, can start a client with that key once the first one has gone. It
+is then that agent, with its working session, role and tier. Revoke the agent to end that.
 
 ## Integration checklist
 
@@ -532,7 +566,7 @@ The merge also adds one dependency to the root, `ws`, and its types,
 | | macOS | Windows (not run here) |
 | --- | --- | --- |
 | Workspace of AR3 and the dashboard | `~/Library/Application Support/AgentRelay/ar3` | `%LOCALAPPDATA%\AgentRelay\ar3` |
-| Keys, stored only with `--lan` | Keychain, service `agentrelay.devices` | `%LOCALAPPDATA%\AgentRelay\credentials` |
+| Keys: of machines only with `--lan`, of chats and clients only with a name | Keychain, service `agentrelay.devices` | `%LOCALAPPDATA%\AgentRelay\credentials` |
 
 The browser keeps the proof of the tab, which ends with the sign-in, some state
 of the page and your notification preferences.
@@ -564,7 +598,10 @@ since. Step 1 is only for a computer that was paired.
    does not read it again.
 2. Finish or stop running work and reconcile it.
 3. Revoke every agent that must not work. Do not rely on a pause or
-   on used-up usage. `main` ignores both.
+   on used-up usage. `main` ignores both. **Revoke every task client and guest whose key is
+   [kept under a name](#a-client-that-keeps-its-key)**, and do it before you stop the service. An older version accepts a kept key too, so
+   the working session would go on there. Then delete the entries `task.<name>` and `guest.<name>`. *This follows from the code
+   and was not tried with an older version.*
 4. Freeze, then stop the service with Ctrl+C.
 
 A freeze and an earlier revoke hold on `main`. A freeze also ends earlier
@@ -600,7 +637,8 @@ approvals, so a push that waits must be approved again there.
   without approval.
 - **Revoking no longer marks running work.** The task stays `running` instead of
   becoming uncertain.
-- **Agents need a new grant.** `tasks.js client` makes a new key at each start.
+- **Agents need a new grant.** `tasks.js client` makes a new key at each start. That is also so for one with a kept key: the
+  client of `main` does not read the store and ignores `--name`. `coordinate.js join` answers `--name` there with its usage.
   Tasks accepted under the old key stay with the old session. `main`
   has a `handoff` command for this. It was not tried.
 - Messages, machines and dashboard history stay in the store but are not shown.

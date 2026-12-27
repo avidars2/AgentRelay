@@ -42,8 +42,8 @@ export async function clientKey(kind: ClientKind, named: Named | undefined, endp
   await reach({ endpoint: () => endpoint, gone: new AbortController().signal, answerMs: 0 });
   return keptKey({ entry: kinds[kind].prefix + name, identity: secret => clientIdentity(kind, secret), who: "this client",
     note: "The key is kept. After a restart, start this client with the same name to be the same agent.",
-    damaged: "What is kept under this name cannot be used. The client did not start. Choose another name.",
-    unavailable: "The credential store could not be used. It may be locked. The client did not start. " +
+    damaged: "What is kept under this name cannot be used. The client does not go on. Choose another name.",
+    unavailable: "The credential store could not be used. It may be locked. The client does not go on. " +
       "Try again, or start it without --name for a key in memory only." }, store());
 }
 

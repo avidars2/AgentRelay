@@ -4198,3 +4198,32 @@ A page review of this fix found nothing that has to change before the merge. It 
 less than before, and that after going round with Tab the first control can have the focus while it is out of sight.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-27 · AR11.6: a lasting key for the task client and the managed guest
+
+Scope: for [#51](https://github.com/avidars2/AgentRelay/issues/51), the first two of the three slices that are left. `tasks.js client` and
+`coordinate.js join` take `--name`, the option and the name rule of the connector. The length of life and the turns of a guest (decision 12) are not part of this.
+
+- **One flow for all three.** The connector's way of reading and keeping a secret is now a function that `src/connector/client-key.ts` uses too. The keys
+  of chats are the same as before.
+- **Each kind for itself.** The entries are `task.<name>` and `guest.<name>`, and each key is made with a fixed text for its kind. A
+  secret that was copied from one kind to the other gives another key.
+- **Kept after the service took the client.** For the task client that is the answer to its proof. For a guest it is the registration, or the word that it is
+  carried to another machine. Until then a guest names no fingerprint. If another process was faster with the same name, the client connects again with
+  the key that is kept.
+- **A damaged or locked store** ends the client with a reason and exit code 1, and a guest starts no provider when that shows at the start.
+  If a locked store shows only when a new key is to be kept, the provider runs already and is ended.
+- **The service did not change.** It already refuses a second connection with a key in use, treats a key after a revoke as a stranger's, and leaves an
+  ended working session ended. Tests now show this with kept keys.
+- **After a crash of a guest** the next start is the same agent and takes no messages, because the service ends the text session when another process
+  comes with the same key. One more start in order gives a new one. The [handoff](ar4/handoff.md#a-client-that-keeps-its-key) says so.
+- **Unknown words** on the command line of the task client are refused now. Before, they were ignored.
+
+The tests use a stand-in for the credential store that several processes share. No real store was touched.
+
+10 planted faults, one at a time in a copy, were each caught by a failed assertion. Two of them were in the service: a kept key that still works after a
+revoke, and a second connection that is let in with a key in use.
+
+Not run: a real credential store, Windows, Linux, a real provider and an older version with a kept key.
+
+Next permitted step: a security review of these two slices, then the merge into `epic/ar11`.

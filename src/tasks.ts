@@ -89,7 +89,7 @@ async function runClient(name: string | undefined) {
       // Another process was faster with this name. Its key counts.
       settled = true;
       socket.destroy();
-      open(kept);
+      try { open(kept); } catch (error) { fail(error); }
     }
     receive(socket, frame => {
       if (!challenged) {

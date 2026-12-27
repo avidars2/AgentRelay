@@ -587,6 +587,8 @@ version accepted the kept key of a chat, with its working session, role and tier
    **The pairing stays too**, with the trust and its key. The older version can pair as well, so with `--lan` the
    two computers link again. To end that, first remove the trust in the other machine and forget it, under Machines, as in step 1 of the
    [AR4 rollback](../ar4/handoff.md#rollback).
+   **Task clients and managed guests with a [kept key](../ar4/handoff.md#a-client-that-keeps-its-key) too.** Their working sessions would
+   go on in the older version for whoever has the key. *This follows from the code and was not tried.*
 4. Remove the role communication limits that you added only for messages. In the older version such a
    limit is a rule for tasks alone, and it stays in force there.
 5. Freeze, then stop the service with Ctrl+C.
@@ -610,7 +612,8 @@ Do this even if you want to come back soon. A connector that stays goes on tryin
 reach the service, about every five minutes. The older service ends each try, and the
 tools of the chat answer `no_chats`.
 
-Then delete the secrets of the names, if you used any. Each is an entry `chat.<name>`,
+Then delete the secrets of the names, if you used any. Each is an entry `chat.<name>`, or
+`task.<name>` and `guest.<name>` for task clients and managed guests,
 see [connector.md](connector.md#the-name-and-the-key). *Not tried with a real store.*
 
 ### Start the older version
