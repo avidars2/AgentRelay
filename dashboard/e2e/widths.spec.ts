@@ -3,6 +3,7 @@
 //
 //   npx playwright test -c e2e/full.config.ts e2e/widths.spec.ts
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Connection } from "../src/contracts";
 import { broken, covered, cut, dots, inside, isFree, low, sideways, staysFree, wide } from "./support/audit";
 import { goTo, open, ready, sections, shortSizes, sizeName, variations, type Section, type Variation } from "./support/cells";
 
@@ -29,19 +30,22 @@ for (const design of variations) test(`${design} at 360: the minutes of a proof 
 
 // The bar is as on the page of the service: without the controls of the preview, and with the button that only the service's
 // page has. path-designs.live.ts looks at the same through the relay.
+async function asOnTheService(page: Page) {
+  await page.addStyleTag({ content: ".scenario, .shell-bar > .bar-button { display: none !important; }" });
+  await page.locator(".bar-end").evaluate(item => {
+    const button = document.createElement("button");
+    button.className = "bar-button";
+    button.textContent = "This browser";
+    item.append(button);
+  });
+  return ["Freeze all", "This browser", "End now"].map(name => page.locator(".shell-bar").getByRole("button", { name, exact: true }));
+}
 for (const size of shortSizes) for (const design of variations) {
   test(`${design} at ${sizeName(size)}: “Freeze all”, “This browser” and “End now” stay in the window of every section`,
     design === "D" && size.width === 360 ? { tag: "@smoke" } : {}, async ({ page }) => {
       await page.setViewportSize(size);
       await prove(page, design);
-      await page.addStyleTag({ content: ".scenario, .shell-bar > .bar-button { display: none !important; }" });
-      await page.locator(".bar-end").evaluate(item => {
-        const button = document.createElement("button");
-        button.className = "bar-button";
-        button.textContent = "This browser";
-        item.append(button);
-      });
-      const controls = ["Freeze all", "This browser", "End now"].map(name => page.locator(".shell-bar").getByRole("button", { name, exact: true }));
+      const controls = await asOnTheService(page);
       for (const section of sections) await test.step(section, async () => {
         await goTo(page, section);
         await expect(page.getByText(/^(Reading|Loading)\b/)).toHaveCount(0);
@@ -55,6 +59,42 @@ for (const size of shortSizes) for (const design of variations) {
         expect.soft(await page.getByRole("main").evaluate(item => item.clientHeight), "the height of the section").toBeGreaterThanOrEqual(200);
       });
     });
+}
+
+// While the view is old the bar has a line more, and the connection says why. These are the words of live/remote/source.ts.
+// The frame may scroll a little then, but not so far that a button leaves the window.
+const unconnected: [name: string, connection: Connection, line: RegExp][] = [
+  ["Updating", { state: "reconnecting", cause: "view", connected: true, reason: "Updating. What you see can be two minutes old." }, /^Updating\. What you see is from/],
+  ["lost", { state: "reconnecting", reason: "The connection to the computer was lost. Connecting again." }, /^Old data\./]
+];
+for (const [name, connection, line] of unconnected) for (const size of shortSizes) for (const design of variations) {
+  test(`${design} at ${sizeName(size)}, ${name}: the three buttons stay in the window, and the reason has a row of its own`, async ({ page }) => {
+    await page.setViewportSize(size);
+    let replaced = 0;
+    await page.route(/\/src\/preview\/source\.ts/, async route => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, body: (await answer.text()).replace(/const offline = \{[^}]*\}/, () => { replaced++; return `const offline = ${JSON.stringify(connection)}`; }) });
+    });
+    await prove(page, design);
+    expect(replaced, "the connection of the preview was replaced").toBe(1);
+    await page.getByRole("button", { name: "Simulate" }).click();
+    await page.getByRole("menuitem", { name: "Take the workspace service offline" }).click();
+    await expect(page.locator(".stale")).toHaveText(line);
+    const controls = await asOnTheService(page);
+    for (const section of sections) await test.step(section, async () => {
+      await goTo(page, section);
+      const frame = page.locator(".frame");
+      await frame.evaluate(item => { item.scrollTop = 0; });
+      for (const control of controls) await isFree(control);
+      const [designs, reason, bar] = await Promise.all([".designs", ".connection", ".shell-bar"].map(async what => (await page.locator(what).boundingBox())!));
+      expect.soft(reason!.y, "the reason stands below the designs").toBeGreaterThanOrEqual(designs!.y + designs!.height);
+      expect.soft(reason!.width, "the reason has the whole row").toBeGreaterThanOrEqual(bar!.width - 17);
+      await page.getByRole("main").evaluate(item => { for (const box of [item, item.closest(".frame")!]) box.scrollTop = box.scrollHeight; });
+      for (const control of controls) await isFree(control);
+      expect.soft(await wide(page), "something scrolls sideways").toBeLessThanOrEqual(0);
+      expect.soft(await covered(page), "the bar lies over the page").toBeLessThanOrEqual(0.5);
+    });
+  });
 }
 
 // What opens above the page: the dialogs of the actions that matter most, and every menu of the page.

@@ -4047,16 +4047,28 @@ relay in Chromium, with the line about the last proof showing, in all eight sect
   has. The whole frame then scrolled by up to 86 px in "Workspace", and in "Catch-up" by up to 98 px in Overview and 202 px in the other sections. "Freeze all"
   stands 82 px from the top, so it could leave the window. The frame of "Command Center" and "Mission Control" scrolled too, by at most 56 px, which left the button in sight.
 - **The section gives way.** In a remote browser, in a window up to 768 px wide and lower than 844 px, a section may now shrink to 96 px and its padding.
-  With letters twice as large it keeps the height it had. At 360 by 640 the lowest section, in "Catch-up", still has 200 px or more.
+  With letters twice as large it keeps the height it had. At 360 by 640, connected, every section still has 200 px or more. While the page
+  is updating, or the connection is lost or off, the lowest one in "Catch-up" has 136 px with its padding, and the frame scrolls a little.
 - **One row less in the bar.** In such a window up to 429 px wide, the state of the connection stands beside the designs. "Freeze all", "Alerts" and "This browser"
   then share one row, which gives the section 54 px. The order for the keyboard and for a screen reader is unchanged.
 - **Where nothing changes.** The page at the machine has none of these rules. At 390 by 844 every measured place is as before.
 - **The tests.** `dashboard/e2e/path-designs.live.ts` holds every design at 360 by 640 and 390 by 664, at the top and at the end of each section, "End now" included.
   `dashboard/e2e/widths.spec.ts` holds the same in the preview, and one of its cases is in the small run. Both also check that the frame does not scroll at all.
+  The preview also holds the buttons while the page is updating and while the connection is lost, and that the reason then has a row of its own.
 
 Not changed: with letters twice as large at 360 by 640, the bar alone is about 570 px high and the frame scrolls by 750 to 1,350 px, so "Freeze all" leaves the
 window in every design. That needs another bar and is left for a later step. The same goes for a phone on its side at 640 by 360, where it can leave the window
 in "Command Center" and, by 2 px, in "Catch-up".
+
+Still open, found by the review of this fix. "Freeze all" can leave the window in these states:
+
+- "Catch-up" at 360 by 640 while the page is updating, with the line about the last proof, an agent or a task selected, and the list in the line
+  "Since your mark" open. The frame scrolls by 155 px with an agent and 176 px with a task, and the button stands at 125 px. A lower list is not
+  enough: with an agent selected the frame scrolls by 89 px with the list closed.
+- "Catch-up" in a window from 844 px high, with the line about the last proof and that list open. The new rules end at 843 px.
+- "Command Center" at 360 by 560 and 375 by 553, while the page is updating.
+- Letters of 18 and 20 px, depending on the design and the window.
+- The page at the machine at 360 by 640 in "Catch-up".
 
 Found, and not changed here: after an approval, "Dismiss" in the line "Confirmed by the service." breaks inside the word in Approvals at 360 and 390 wide.
 
