@@ -84,7 +84,8 @@ It needs BuildKit, the builder that Docker uses by default. The older builder do
 
 ## Behind a host's router
 
-These four properties of the host were taken as given and not looked up or tried: it names the port in `PORT`, its
+The host has four properties that matter here. What its pages say about them is in the deploy guide, in the
+[list of what nobody has tried](../docs/ar11/deploy.md#what-nobody-has-tried). The host names the port in `PORT`, its
 router ends TLS and sets `X-Forwarded-Proto`, the router closes a connection after about a minute without traffic,
 and the host stops the process after 30 minutes without a web request. The tests in
 `tests/ar11-relay-host.test.ts` run the relay behind a stand-in with these properties, made with Node alone.

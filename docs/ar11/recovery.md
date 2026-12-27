@@ -121,14 +121,16 @@ side away from your workspace. Write to the host.
 icon on the home screen, the website data and the cached files for the old name. The old page can otherwise stay usable
 there, even without a network, and ask for your password. Type nothing into it.
 
-**If the old name must stay,** both of these are needed before anybody opens it again:
+A new name is the sure way. **If the old name must stay,** do both of these before anybody opens it again:
 
-- Clear the website data and the cached files in every browser that was enrolled, and in any other that has opened the
-  page. Clearing the website data alone is not enough. In the Chromium of our tests a hostile script still ran after
-  that, and it went only with the cached files. Another browser engine, such as that of Safari, was not tried.
-- Deploy a build whose file names differ. The same revision gives the same names, so take another one, and compare
-  `page/assets` of both folders. No name of the old one may be in the new one. Revisions that are close to each other
-  often share some names. Then only a new name for the relay helps.
+- This is what removes the script: clear the website data and the cached files in every browser that was enrolled, and
+  in any other that has opened the page. Clearing the website data alone is not enough. In the Chromium of our tests a
+  hostile script still ran after that, and it went only with the cached files. Another browser engine, such as that of
+  Safari, was not tried.
+- As a second safeguard deploy a build whose file names differ, for a browser that was forgotten. The same revision
+  gives the same names, so take another one, and compare `page/assets` of both folders. Revisions that are close to each
+  other often share some names. This safeguard is weak: the repository is public, so a hostile host can prepare the
+  names of any revision in it.
 
 For the practice workspace, steps 3 to 6 are simpler: stop it with Ctrl+C, run `node dist/try/main.js remove`, and begin
 with step 1 of the deploy guide. The new name and the new app are still needed.

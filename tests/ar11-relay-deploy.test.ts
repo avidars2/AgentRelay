@@ -42,10 +42,13 @@ const refused = (why: string) => ({ status: 1, text: `Nothing was made. ${why}\n
 test("the folder for a host has the relay, the page and one web process, and the relay starts from it alone", async t => {
   const { folder, revision } = clone(t), page = pageFolder(t), place = temporary(t), to = join(place, "relay-host");
   // The page names a second script, and that one a third. The others are no part of it.
-  const more = { "index-A1_b-2.js": `${script}import("./view-B2.js");\n`, "view-B2.js": 'const parts = ["assets/wire-C3.js"];\n', "wire-C3.js": script };
+  const more = { "index-A1_b-2.js": `${script}import("./view-B2.js");\n`, "view-B2.js": 'const parts = ["assets/wire-C3.js", "assets/more/list-E5.txt"];\n',
+    "wire-C3.js": script, "more/list-E5.txt": "made up", "more/part-F6.js": script };
+  more["wire-C3.js"] += 'import("./more/part-F6.js");\n';
+  mkdirSync(join(page, "assets", "more"));
   for (const [file, text] of Object.entries(more)) writeFileSync(join(page, "assets", file), text);
   for (const file of [".left-behind", "notes.txt", "assets/old-D4.js"]) writeFileSync(join(page, file), "made up");
-  assert.deepEqual(assemble(folder, page, to), { status: 0, text: `Made from revision ${revision}: 22 files.\n` });
+  assert.deepEqual(assemble(folder, page, to), { status: 0, text: `Made from revision ${revision}: 24 files.\n` });
 
   const own = json<Package>("relay", "package.json"), ownLock = json<Lock>("relay", "package-lock.json"), engines = { node: "24.x" };
   const { "package.json": made, "package-lock.json": lock, ...files } = contents(to);
@@ -114,6 +117,10 @@ test("the script writes over nothing, and leaves nothing after a page that is no
   assert.deepEqual(assemble(folder, page, to), refused("The page is no fresh build of the dashboard."));
   writeFileSync(index, builtPage.replace(/<script.*<\/script>/, ""));
   assert.deepEqual(assemble(folder, page, to), refused("The page names no script."));
+  for (const name of ['"assets/icon.svg"', '"./icon.svg"', "/icon.svg", "'/icon.svg'", '"//cdn.example.org/icon.svg"', '"https://cdn.example.org/icon.svg"']) {
+    writeFileSync(index, builtPage.replace("</head>", `<link rel="icon" href=${name}></head>`));
+    assert.deepEqual(assemble(folder, page, to), refused(`The page names something in a way that is not known here: ${name}`));
+  }
   writeFileSync(index, builtPage);
   writeFileSync(join(page, "assets", "index-A1_b-2.js"), 'import("./view-B2.js");');
   assert.deepEqual(assemble(folder, page, to), refused("The page names a file that is not there: assets/view-B2.js"));
@@ -131,6 +138,14 @@ test("the script makes nothing from a clone with changes that are in no commit",
     // Such a setting of the owner would hide the file.
     git(folder, "config", "status.showUntrackedFiles", "no");
     assert.deepEqual(assemble(folder, page, to), dirty);
+    rmSync(join(folder, stray));
+  }
+  // Git says nothing of such a file, and the compiler would take it.
+  writeFileSync(join(folder, ".git", "info", "exclude"), "stray.ts\n");
+  for (const [stray, seen] of [["relay/src/stray.ts", "src/stray.ts"], ["dashboard/src/stray.ts", "../dashboard/src/stray.ts"]] as const) {
+    writeFileSync(join(folder, stray), "export {};\n");
+    assert.equal(git(folder, "status", "--porcelain", "--untracked-files=all", "--", "relay", "dashboard"), "");
+    assert.deepEqual(assemble(folder, page, to), { status: 1, text: `Nothing was made. Git ignores files that are in no commit. Seen from relay/ they are:\n${seen}\n` });
     rmSync(join(folder, stray));
   }
   appendFileSync(join(folder, "relay/src/main.ts"), "// made up\n");

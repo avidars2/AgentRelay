@@ -149,8 +149,16 @@ node relay/assemble.mjs dashboard/dist ../relay-host
 ```
 
 It answers "Made from revision", the full commit id and the number of files. The id has to be the one of step 1. The
-script refuses a clone with changes or new files in `relay/` or `dashboard/`, so what you push is what that revision
-has. It cannot see from which revision the page was built. That is why step 1 takes a fresh clone and builds both.
+script refuses a clone when Git reports changes or new files in `relay/` or `dashboard/`, and when a file in one of
+their `src` folders is in no commit, also one that a Git rule ignores.
+
+The script does not notice everything:
+
+- It cannot see from which revision the page or the installed packages come. That is why step 1 takes a fresh clone and
+  installs and builds everything there.
+- It does not see a change in a file that somebody has marked in Git as `assume-unchanged` or `skip-worktree`.
+- It finds the files of the page by their names in `index.html`, in scripts and in style sheets. A name that a script
+  puts together only while it runs, or one with an ending that the script does not know, is left out without a word.
 
 The new folder holds the built relay (`dist`), the built page (`page`), a `package.json` with Node 24 and one library,
 its lock file and a `Procfile` with one line for one web process. The host installs that library and builds nothing. The

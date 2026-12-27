@@ -3897,12 +3897,12 @@ After the review of this step:
   stays in the browser's cache, because the relay serves `/assets/*` as immutable for a year and the same revision gives
   the same file names. It still ran after the relay was repaired and after the website data was cleared, and it went
   only with the cached files. A hostile service worker stays too. If the old name must stay, the guide asks to clear
-  website data and cached files in every browser, and for a build with other file names. Another browser engine was not
-  tried.
-- **The script refuses** a clone with changes or new files in `relay/` or `dashboard/`, a page without its script and a
-  page that names a missing file. It copies only what the page names, and says the revision and the number of files. The
-  `.gitignore` of the folder keeps the relay in when a rule of the computer leaves out `dist`, and the guide compares
-  the number before the commit.
+  website data and cached files in every browser. A build with other file names is only a second safeguard. Another
+  browser engine was not tried.
+- **The script refuses** a clone with changes or new files in `relay/` or `dashboard/`, also with a source file that a
+  Git rule ignores, a page without its script, and a page that names a missing file or names one in an unknown way. It
+  copies only what the page names, and says the revision and the number of files. The `.gitignore` of the folder keeps
+  the relay in when a rule of the computer leaves out `dist`, and the guide compares the number before the commit.
 - **The test** compares the whole folder, both package files with the version of `ws`, and a second run. A third test
   covers a clone with changes.
 - **The guides** ask for a second factor on both accounts, for a sign-out of the host's command line program, and for a

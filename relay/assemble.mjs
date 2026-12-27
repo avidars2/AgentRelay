@@ -17,25 +17,35 @@ const engines = { node: "24.x" };
 // Else the folder would hold something that no revision has. Only the page cannot be told: it is built before.
 function cleanRevision() {
   const git = (...args) => execFileSync("git", ["-C", here, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  let changed, revision;
+  let changed, unknown, revision;
   try {
     changed = git("status", "--porcelain", "--untracked-files=all", "--", ".", "../dashboard");
+    // Also those that a rule of Git ignores, because the compiler takes them all the same.
+    unknown = git("ls-files", "--others", "--", "src", "../dashboard/src");
     revision = git("rev-parse", "HEAD");
   } catch { throw Error("Git could not tell the revision of this clone."); }
   if (changed) throw Error("There are changes or new files in relay/ or dashboard/ that are in no commit.");
+  if (unknown) throw Error(`Git ignores files that are in no commit. Seen from relay/ they are:\n${unknown}`);
   return revision;
 }
 
 // What the page consists of: index.html, the files that it names, and those that they name. Anything else in
 // the folder is left out, because the relay would serve it to everybody.
 function partsOf(files) {
-  if (!/<script [^>]*src="\/assets\//.test(files.get("/").body)) throw Error("The page names no script.");
+  const index = files.get("/").body.toString("utf8");
+  if (!/<script [^>]*src="\/assets\//.test(index)) throw Error("The page names no script.");
+  // Every name in index.html is an address in quotes that begins with one slash, or the page is not understood.
+  for (const [, value] of index.matchAll(/\s(?:src|srcset|href)\s*=\s*("[^"]*"|[^\s>]+)/gi)) {
+    if (!/^"\/[\w.-][\w./-]*"$/.test(value)) throw Error(`The page names something in a way that is not known here: ${value}`);
+  }
   const parts = new Set(["/"]);
   for (const target of parts) {
     if (!/\.(js|css)$|^\/$/.test(target)) continue;
-    const named = target === "/" ? /(?:src|href)="\/([^"]+)"/g : /["'`(](?:\/?assets\/|\.\/)([\w.-]+\.(?:js|css|json|svg|png|jpg|webp|ico|woff2))["'`)]/g;
+    const named = target === "/" ? /\s(?:src|srcset|href)\s*=\s*"([^"]+)"/gi
+      : /["'`(]((?:\/?assets\/|\.\.?\/)[\w./-]+\.(?:js|css|json|txt|svg|png|jpg|webp|ico|woff2|webmanifest))["'`)]/g;
     for (const [, name] of files.get(target).body.toString("utf8").matchAll(named)) {
-      const part = target === "/" ? `/${name}` : `/assets/${name}`;
+      // "assets/..." is seen from the top, "./..." and "../..." from the file that says it.
+      const part = new URL(name.replace(/^assets\//, "/assets/"), `https://relay.example.org${target}`).pathname;
       if (!files.has(part)) throw Error(`The page names a file that is not there: ${part.slice(1)}`);
       parts.add(part);
     }
