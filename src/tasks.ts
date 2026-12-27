@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import { connect } from "node:net";
-import { clientArguments, clientKey, isTaken, keyRefused, nameUsage, serviceClosed, wrongService } from "./connector/client-key.js";
+import { clientArguments, clientKey, isTaken, keyRefused, nameUsage, newRun, serviceClosed, wrongService } from "./connector/client-key.js";
 import type { Key } from "./connector/key.js";
 import { Problem } from "./connector/problem.js";
 import { platformCredentialStore } from "./dashboard/devices/credentials.js";
@@ -42,6 +42,7 @@ if (mode === "operator") {
 
 async function runClient(name: string | undefined) {
   const endpoint = taskEndpoint(taskDirectory);
+  const run = newRun();
   // Only with a name. Without one a connection that ends is the end of the program and no more.
   const fail = (error: unknown) => {
     console.error(error instanceof Problem ? error.reason : "The client could not start.");
@@ -94,7 +95,7 @@ async function runClient(name: string | undefined) {
     receive(socket, frame => {
       if (!challenged) {
         challenged = true;
-        send(socket, key.identity.prove(frame, "AR3"));
+        send(socket, { ...key.identity.prove(frame, "AR3"), run });
         return;
       }
       if (input) return console.log(JSON.stringify(frame));

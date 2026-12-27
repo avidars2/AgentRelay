@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Intent, IntentKind, Tier } from "../../../dashboard/src/contracts.js";
 import type { ActionOrigin } from "../../../dashboard/src/live/contracts/service.js";
@@ -65,7 +66,7 @@ export type Committed = {
   result: Record<string, unknown>;
 };
 export type AuditEntry = {
-  seq: number; operationId: string; at: number; actor: "operator"; kind: IntentKind;
+  seq: number; operationId: string; at: number; actor: "operator" | "service"; kind: IntentKind;
   target: string | null; detail: Record<string, unknown>; summary: string;
   // Null: recorded by an earlier version, or the action came through no transport.
   origin: ActionOrigin | null;
@@ -80,11 +81,15 @@ function entry(row: Record<string, unknown>): AuditEntry {
   const { origin = null, ...detail } = JSON.parse(String(row.detail));
   return {
     seq: Number(row.seq), operationId: String(row.operation), at: Number(row.at),
-    actor: "operator", kind: String(row.kind) as IntentKind,
+    actor: row.actor === "service" ? "service" : "operator", kind: String(row.kind) as IntentKind,
     target: row.target === null ? null : String(row.target),
     detail, summary: String(row.summary), origin
   };
 }
+
+// The one thing that the service itself changes here, see arrive() in sessions/index.ts.
+export const loweredAtRestart = "The agent came back after a restart, so its tier went from C to B. " +
+  "Confirm C again if you want it. Earlier approvals must be given again.";
 
 // The answer to a device action can name each chat that a choice was for. The only other
 // one that can pass 400 is that of removed trust in a machine with a very long name.
@@ -106,7 +111,7 @@ export function openLedger(db: DatabaseSync) {
   db.exec(`CREATE INDEX IF NOT EXISTS dash_actions_tier_set ON dash_actions (target, ${unchanged}, seq) WHERE kind = 'tier'`);
 
   return {
-    // The newest choice of a tier for each of these agents. The operation of an action begins with
+    // The newest choice of a tier for each of these agents. What the service lowered is nobody's choice. The operation of an action begins with
     // relay: when a remote browser sent it. Only a stored origin that is the machine's counts as that.
     // afar is null for every other row, also for one from before origins were stored.
     lastTiers(agentIds: readonly string[]) {
@@ -114,7 +119,7 @@ export function openLedger(db: DatabaseSync) {
             WHEN json_valid(a.detail) AND json_extract(a.detail, '$.origin.transport') = 'local' THEN 0 END AS afar,
           CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.tier') END AS tier
         FROM json_each(?) AS asked JOIN dash_actions AS a
-          ON a.seq = (SELECT seq FROM dash_actions WHERE kind = 'tier' AND target = asked.value AND ${unchanged} = 0 ORDER BY seq DESC LIMIT 1)`)
+          ON a.seq = (SELECT seq FROM dash_actions WHERE kind = 'tier' AND target = asked.value AND ${unchanged} = 0 AND actor = 'operator' ORDER BY seq DESC LIMIT 1)`)
         .all(JSON.stringify(agentIds)).map(({ agent, afar, tier }) =>
           [String(agent), { tier: tier === "A" || tier === "B" || tier === "C" ? tier as Tier : null, afar: afar === null ? null : afar === 1 }]));
     },
@@ -137,10 +142,19 @@ export function openLedger(db: DatabaseSync) {
               ...origin.covered && { covered: { method: origin.covered.method, at: origin.covered.at } } } } }), done.summary.slice(0, longest(intent.kind)));
     },
 
+    // The service lowered an agent from tier C. No operation of the operator can have this id.
+    lowered(agent: string, at: number, policyVersion: number) {
+      if (!db.isTransaction) throw Error("Ledger write outside transaction");
+      db.prepare(`INSERT INTO dash_actions
+        (operation, request, at, actor, kind, target, detail, summary) VALUES (?,?,?,?,?,?,?,?)`)
+        .run(`service:${randomUUID()}`, "", at, "service", "tier", agent,
+          JSON.stringify({ tier: "B", reason: "restart", result: { policyVersion } }), loweredAtRestart);
+    },
+
     // Newest first. Pass the last seq of a page to read the page before it.
     page(before: number | null, limit: number): AuditEntry[] {
       const size = Math.min(50, Math.max(1, Math.trunc(limit) || 1));
-      return db.prepare(`SELECT seq, operation, at, kind, target, detail, summary FROM dash_actions
+      return db.prepare(`SELECT seq, operation, at, actor, kind, target, detail, summary FROM dash_actions
         WHERE seq < ? ORDER BY seq DESC LIMIT ?`)
         .all(before ?? Number.MAX_SAFE_INTEGER, size).map(entry);
     },
@@ -148,7 +162,7 @@ export function openLedger(db: DatabaseSync) {
     // The same, of some kinds only. search is matched as the task journal
     // matches it, with the function that it adds to this handle.
     select(filter: LedgerFilter): AuditEntry[] {
-      return db.prepare(`SELECT seq, operation, at, kind, target, detail, summary FROM dash_actions
+      return db.prepare(`SELECT seq, operation, at, actor, kind, target, detail, summary FROM dash_actions
         WHERE seq < :before AND kind IN (SELECT value FROM json_each(:kinds))
           AND (:search IS NULL OR dash_matches(:search, summary, kind, actor, target))
         ORDER BY seq DESC LIMIT :limit`)

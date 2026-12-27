@@ -76,7 +76,9 @@ export async function live(t: TestContext) {
       closed.then(() => reject(Error("closed")));
     });
     receive(socket, frame => waiting.shift()?.(frame as Result), 32768);
-    send(socket, identity.prove(await next(), "AR3"));
+    // One key is one run of its program here, as for a client that only lost its connection. Without
+    // the run each connection would count as a restart, which ends tier C.
+    send(socket, { ...identity.prove(await next(), "AR3"), run: identity.fingerprint });
     const hello = await next();
     return { fingerprint: String(hello.fingerprint), identity, socket, closed,
       call(command) {

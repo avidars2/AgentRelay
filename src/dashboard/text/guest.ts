@@ -5,7 +5,7 @@
 import { connect, type Socket } from "node:net";
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
-import { clientArguments, clientKey, isTaken, keyRefused, nameUsage, wrongService, type Named } from "../../connector/client-key.js";
+import { clientArguments, clientKey, isTaken, keyRefused, nameUsage, newRun, wrongService, type Named } from "../../connector/client-key.js";
 import type { Key } from "../../connector/key.js";
 import { Problem } from "../../connector/problem.js";
 import { Correspondent } from "../../coordination.js";
@@ -43,6 +43,9 @@ const providerEndMs = 5_000;
 // Off until the service counts the turns and the time of a guest across its restarts. With a kept
 // key each start has a fresh two hours and 20 turns, and nobody is asked. Nothing but a change
 // of this line turns it on for the command.
+// Turn it on only together with two things: that count in the service, and the run of a guest (see
+// newRun) crossing the link to a paired machine. Until then the service there cannot see that a
+// guest was started again and would leave it at tier C.
 export const guestsKeepKeys = false;
 const usage = (names: boolean) => `Usage: node dist/src/coordinate.js join PROVIDER_BINARY [MACHINE]${names ? " [--name NAME]" : ""}\n` +
   "PROVIDER_BINARY is the full path of the signed-in provider CLI. MACHINE is the name or id of a paired machine.\n" +
@@ -59,6 +62,8 @@ export async function joinService({ directory, binary, machine, kept, show, retr
   // What was typed, until the service has named the one machine that it is.
   // From then on this guest is for that machine and key, or for nobody.
   let target: string | Pinned | undefined = machine;
+  // The same for each connection of this process.
+  const run = newRun();
   let ready = false;
   let stopped = false;
   let tries = 0;
@@ -146,7 +151,7 @@ export async function joinService({ directory, binary, machine, kept, show, retr
       const next = socket = connect(endpoint.address);
       let step = 0;
       receive(next, input => {
-        if (step++ === 0) return send(next, identity.prove(input, "AR3"));
+        if (step++ === 0) return send(next, { ...identity.prove(input, "AR3"), run });
         if (step > 2) return hear(input);
         if (kept && !isTaken(input, identity)) {
           reject(wrongService());

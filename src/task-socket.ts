@@ -37,6 +37,14 @@ const unprovenBytes = 8_192;
 // One frame of a client after that. The longest answer of a text session, 3200 characters
 // that JSON writes as six bytes each, must fit.
 const frameBytes = 24_576;
+// A client can say with its proof which start of its program this is. It is no part of the proof
+// and gives nothing: see arrive() in dashboard/sessions/index.ts.
+function runOf(input: unknown) {
+  if (!input || typeof input !== "object" || !("run" in input)) return { proof: input, run: null };
+  const { run, ...proof } = input;
+  if (typeof run !== "string" || !/^[a-f0-9]{32}$/.test(run)) throw Error("Invalid run");
+  return { proof, run };
+}
 const isText = (input: unknown) => !!input && typeof input === "object" && "op" in input && input.op === "text";
 
 // Local operator input is separate from the authenticated client channel.
@@ -77,9 +85,11 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
       receive(socket, input => {
         const key = peers.get(socket);
         if (!key) {
-          const fingerprint = authenticate(input, nonce, "AR3");
-          // Throws when this key is connected already, which ends this socket.
-          disconnect = live.connect({ fingerprint, machine: machine(), end: () => socket.destroy() });
+          const { proof, run } = runOf(input);
+          const fingerprint = authenticate(proof, nonce, "AR3");
+          // Throws when this key is connected already, which ends this socket. Whatever a restart
+          // changes is stored before the client gets its answer.
+          disconnect = live.arrive(tasks, { fingerprint, machine: machine(), run, end: () => socket.destroy() });
           peers.set(socket, fingerprint);
           client = { fingerprint, end: () => socket.destroy(), send(frame) {
             if (socket.writableLength > unreadBytes) socket.destroy();

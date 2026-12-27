@@ -192,11 +192,20 @@ A name has 1 to 40 lowercase letters, digits and dots, as for the
 and 20 turns. With a kept key a restart would renew both without asking you. So `coordinate.js join` refuses `--name` until the service
 counts them across restarts.
 
+**Chats are not part of this.** The key of a chat belongs to one conversation, and a chat that comes back keeps its tier.
+
 - **What comes back.** Start the client again with the same name, and it is the same agent. It keeps its
   working session with its end, its name, its role and its tasks, and you grant nothing again. That also holds after a
   restart of the service.
-- **The tier comes back too, C included,** and so does an approval for a task that was not used yet. *The owner decided on
-  27 December 2026 that tier C has to be confirmed again after a restart and that such an approval ends. That is not built yet.*
+- **Tier C does not come back.** After a restart the agent is at tier B until you confirm C again. Tiers A and B stay. The history
+  shows this as an act of the service. It also happens while the agent is paused or frozen, or after its time is over. A client
+  that only lost its connection, or a restart of the service, changes nothing.
+- **Approvals.** An approval for one of its tasks that was not used yet ends at the restart. When that happens, or when tier C falls,
+  **every unused approval in the workspace ends**, also for other agents, as at each new working session. You are asked again.
+  A restart at tier A or B without such an approval ends nothing.
+- **What this does not stop.** It guards against an ordinary restart. A program behind the task client that says hello as a chat
+  does, or that stores its run id and repeats it, keeps tier C for that working session. Do not give tier C to a program that you
+  do not trust with it.
 - **When the key is kept.** The credential store gets the entry `task.desk` once the service has accepted the key of the client.
   If the service does not accept it, nothing is kept. An entry gives no authority by itself. Only a working session does.
 - **A store that does not work.** When the entry is damaged or the store is locked, the client says so and stops. It does not go
@@ -209,7 +218,7 @@ counts them across restarts.
 
 **A copied key.** A second client with a key that is in use is refused. That holds only while the first one is connected. Whoever can read
 the credential store, which every program of the same user may be able to, can start a client with that key once the first one has gone. It
-is then that agent, with its working session, role and tier. To end that, in this order:
+is then that agent, with its working session and role, at tier B or lower unless it does what stands under "What this does not stop". To end that, in this order:
 
 1. Revoke the agent. That ends its working session.
 2. Delete the entry, or take another name. The old name would come back with the same key, and whoever has the copy has that key.

@@ -4236,9 +4236,20 @@ before the merge. It asked for the points below, and the owner decided two quest
 - **Guests wait.** Each start of a guest has a fresh two hours and 20 turns, so with a kept key a restart would renew both without the operator. A constant in
   `src/dashboard/text/guest.ts` keeps `--name` of `coordinate.js join` off until the service counts both across restarts. The command then ends with one
   sentence and exit code 1 before it asks for a store, a service or a provider. The code stays, and its tests turn the option on.
-- **Tier C after a restart is decided and not built.** The owner wants a restarted agent with a kept key at tier B until he confirms C again, and unused
-  approvals for its tasks ended. The service cannot tell a chat from a task client in the way that the plan asked for, so the
-  shape of this change is open.
+  Two things have to be there before anybody turns it on: that count in the service, and the run id of a guest crossing the link to a paired
+  machine. Without the second the service there cannot see a restart and leaves the guest at tier C.
+- **Tier C does not come back by itself.** Each start of the task client and of a guest makes a random run id and sends it beside its proof. The
+  service keeps the last one of each working session. Another one, or none, is a restart. In one transaction the service then lowers tier C to
+  B and writes that as its own act, with the actor `service`. That row never counts as the operator's last choice of a tier.
+- **Unused approvals** for the tasks of that agent end as at a new working session: the policy version goes up, and that ends every unused approval in the
+  workspace. So it goes up only when the agent falls from C or has such an approval. A client at tier A or B that starts again and again ends nothing.
+- **Chats are left alone.** The connector sends no run id and opens the socket like the others. What tells it apart is the kind that the service stored when
+  it said hello. The service reads that from its store, because it takes connections before it can say where a chat joined.
+- **What this does not stop.** The lowering guards against an ordinary restart. A program behind the task client that says hello, or that stores and repeats
+  its run id, keeps tier C for that working session. A test shows both, so that nobody takes the rule for more than it is.
+- **A grant that is older than this change** has no run id, so its client counts as restarted once, unless it is a chat.
+- **One fixture changed.** `peer()` in `tests/ar4-sessions-fixture.ts` sends a run id that belongs to its key. Four tests reconnect a client at tier C
+  there and expect it to stay. No expectation changed.
 - **A stop while the store is slow** starts no provider of a guest any more and keeps no name. The same holds when its time is over by then.
 - **Command lines.** A second `--name` is refused. The usage of `join` says that a machine name beginning with `-` has to follow `--`.
 - **A secret of another form** gives no key and counts as damaged. The real store refused one already.
@@ -4249,4 +4260,4 @@ an agent whose guest is carried to another machine.
 
 Not run: a real credential store, Windows, Linux and a real provider.
 
-Next permitted step: the shape of the change for tier C, then its build and one review of this round.
+Next permitted step: one security review of this round, then the merge into `epic/ar11`.

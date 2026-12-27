@@ -1,6 +1,7 @@
 // The lasting key of the two clients that a person starts in a terminal: the task
 // client (tasks.js client) and the managed guest (coordinate.js join). The operator
 // chooses a name on the command line, and the credential store holds one secret for it.
+import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import type { SharedStore } from "../dashboard/devices/credentials.js";
 import type { Endpoint } from "../dashboard/sessions/ipc.js";
@@ -47,6 +48,10 @@ export async function clientKey(kind: ClientKind, named: Named | undefined, endp
     unavailable: "The credential store could not be used. It may be locked. The client does not go on. " +
       "Try again, or start it without --name for a key in memory only." }, store());
 }
+
+// Which start of the program this is. Made once at each start and never kept, so that the service
+// can tell a connection that came back from a program that was started again.
+export const newRun = () => randomBytes(16).toString("hex");
 
 // Whether the service answered the proof of this key. A new name is kept only after that.
 export const isTaken = (answer: unknown, { fingerprint }: Identity) =>
