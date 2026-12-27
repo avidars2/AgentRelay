@@ -720,10 +720,19 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       save({ key: String(grant.fingerprint), machine: of.machine, chat: of.chat, session: null, tier, choice: null, home: tier, paused: 0, refused: 1 });
       unsettled();
     },
-    // Home decides about this session: its role and end, and the most of its tier.
-    homeOf(session: string): { name: string; machine: string; tier: Tier } | null {
+    // Home decides about this session: its role and end, and the most of its tier. lowered: he set tier A here himself, so it is
+    // no word of home, whatever home says since.
+    homeOf(session: string): { name: string; machine: string; tier: Tier; lowered: boolean } | null {
+      const row = rowOf(session), now = row && rules.grantOf(session)?.tier;
+      return row ? { name: nameOf(row.machine), machine: row.machine, tier: row.home, lowered: (now === row.tier ? row.choice : now) === "A" } : null;
+    },
+    // He set this tier here, inside the transaction of that. apply() sees a choice only by a tier that is another one than before,
+    // and that misses a tier A for a chat that has tier A at home already.
+    chose(session: string, tier: Tier) {
       const row = rowOf(session);
-      return row ? { name: nameOf(row.machine), machine: row.machine, tier: row.home } : null;
+      if (!row) return;
+      save({ ...row, tier, choice: tier });
+      unsettled();
     },
 
     // For the view.

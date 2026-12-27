@@ -226,30 +226,30 @@ export async function assemble(options: AssemblyOptions) {
     const keyOf = db.prepare("SELECT fingerprint FROM task_grants WHERE session=?");
     const places = options.files?.places ?? placesHere();
     const running = (session: string) => isActive(session) ? rules.grantOf(session) : null;
+    const people: DeskOptions["people"] = {
+      chat(session) { const grant = kinds.of(session) === "client" ? running(session) : null; return grant && { session, role: grant.role }; },
+      held(session) {
+        // First, because a pause ends a yes also during a freeze.
+        if (sessions.facts([session]).get(session)?.session?.paused) return "paused";
+        const code = stopOf(session)?.code;
+        return code === undefined || code === "expired" ? null : code === "frozen" ? "frozen" : "other";
+      },
+      reader(session) {
+        const machine = kinds.of(session) === "remote" ? chats.machineOf(session) : null;
+        const grant = machine !== null && own.agreed(machine) ? running(session) : null;
+        return grant && { session, role: grant.role, machine: machine!, key: String(keyOf.get(session)!.fingerprint) };
+      },
+      holder: primary,
+      limit(from, to) {
+        const [one, other] = [rules.grantOf(from), rules.grantOf(to)];
+        return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
+      }
+    };
     const desk = createDesk({
-      db, tasks, clock, timers, machine: () => self, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell, limit: transferLimit,
+      db, tasks, clock, timers, people, machine: () => self, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell, limit: transferLimit,
       heard(session, message) {
         // It comes from the chat. One that is no number of a message was handed to nobody.
         try { return messages.wasHanded(message, session) ? messages.read(message)?.sender ?? null : null; } catch { return null; }
-      },
-      people: {
-        chat(session) { const grant = kinds.of(session) === "client" ? running(session) : null; return grant && { session, role: grant.role }; },
-        held(session) {
-          // First, because a pause ends a yes also during a freeze.
-          if (sessions.facts([session]).get(session)?.session?.paused) return "paused";
-          const code = stopOf(session)?.code;
-          return code === undefined || code === "expired" ? null : code === "frozen" ? "frozen" : "other";
-        },
-        reader(session) {
-          const machine = kinds.of(session) === "remote" ? chats.machineOf(session) : null;
-          const grant = machine !== null && own.agreed(machine) ? running(session) : null;
-          return grant && { session, role: grant.role, machine: machine!, key: String(keyOf.get(session)!.fingerprint) };
-        },
-        holder: primary,
-        limit(from, to) {
-          const [one, other] = [rules.grantOf(from), rules.grantOf(to)];
-          return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
-        }
       },
       received: () => folder.setting().path,
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
@@ -388,6 +388,9 @@ export async function assemble(options: AssemblyOptions) {
       // The same parts for the channels to agents, which are no operator input.
       state, actions, tasks, sessions, devices, messages,
       attachText, files: desk, receives,
+      // For the tests and for the step that connects transfers between computers. Nothing that ships reads it. The very objects
+      // that are used here, and none of them holds a secret.
+      transferParts: { own, chats, kinds, rules, people, limit: transferLimit, received: folder },
       // When a text waits for a client, and what that client said about itself.
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // Repeated calls share one stop.

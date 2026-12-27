@@ -76,6 +76,11 @@ test("the list says who was stopped, for whom, with what kind and by which compu
   expect(panel().queryByText(/There can be more of them/)).toBeNull();
 });
 
+test("when the other computer only asked for room, the list says which one it was and invents no chat", () => {
+  show(view => set(view, { count: 100, stopped: [stop(view, { from: null, to: null, kind: null })] }));
+  expect(within(panel().getByRole("list", { name: "Transfers that a limit stopped" })).getByRole("listitem")).toHaveTextContent(/^Build laptop wanted to send files here, stopped by the limit of this computer .+\.$/);
+});
+
 test("a long list is folded, and a full one says that there can be more", () => {
   show(view => set(view, { count: 100, stopped: Array.from({ length: 50 }, (_, index) => stop(view, { from: `chat-${index}` })) }));
   expect(panel().getByText("45 more").closest("details")).not.toHaveAttribute("open");

@@ -32,6 +32,10 @@ export type NewLine = TransferKey & {
   words: string | null;
   // How many entries are left out and named, and whether a repository goes along. Absent: none.
   notSent?: number; git?: true;
+  // Of a folder that comes in, as the other computer calls it. It has no path here before it arrived, and its list has only what is in it.
+  name?: string;
+  // Of one that comes in: the other computer says that the operator said yes there. Nothing here can check that.
+  askedThere?: boolean;
 };
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 // It comes from the other computer.
@@ -83,6 +87,8 @@ export function openRecord(db: DatabaseSync, here: () => string) {
   ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS dash_transfer_record_marks (line INTEGER PRIMARY KEY, not_sent INTEGER NOT NULL, git INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS dash_transfer_record_left (line INTEGER NOT NULL, n INTEGER NOT NULL, name TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (line, n)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS dash_transfer_record_names (line INTEGER PRIMARY KEY, name TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS dash_transfer_record_asked (line INTEGER PRIMARY KEY, there INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS dash_transfer_record_said (line INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS dash_transfer_record_refused (
     who TEXT NOT NULL, what TEXT NOT NULL, hour INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (who, what, hour)
@@ -113,16 +119,23 @@ export function openRecord(db: DatabaseSync, here: () => string) {
       return fits;
     });
   }
-  // From what the line has anyway: its path, or the list as long as that is kept.
+  // From what the line has anyway: its path, or the list as long as that is kept. A folder that comes in has its own.
   function nameOf(row: Record<string, unknown>): string | null {
+    const given = db.prepare("SELECT name FROM dash_transfer_record_names WHERE line=?").get(Number(row.seq));
+    if (given) return shownPath(String(given.name)) || null;
     if (row.path !== null) return shownPath(String(row.path).split(/[\\/]/).filter(Boolean).at(-1) ?? "") || null;
+    if (row.kind === "folder") return null;
     const first = db.prepare("SELECT name FROM dash_transfer_record_files WHERE line=? AND n=0").get(Number(row.seq));
     return first ? shownPath((JSON.parse(String(first.name)) as NameParts)[0] ?? "") || null : null;
   }
   // A row there means that the other computer said it.
   const saidBy = (seq: unknown) => db.prepare("SELECT 1 FROM dash_transfer_record_said WHERE line=?").get(Number(seq)) ? "other_computer" as const : "this_computer" as const;
+  const askedOf = (seq: unknown) => {
+    const row = db.prepare("SELECT there FROM dash_transfer_record_asked WHERE line=?").get(Number(seq));
+    return row && { askedThere: row.there !== 0 };
+  };
   const line = (row: Record<string, unknown>): Line => ({
-    ...marksOf(row.seq), name: nameOf(row), saidBy: saidBy(row.seq),
+    ...marksOf(row.seq), ...askedOf(row.seq), name: nameOf(row), saidBy: saidBy(row.seq),
     seq: Number(row.seq), machine: String(row.machine), id: String(row.id), factsFrom: row.machine === here() ? "this_computer" : "other_computer",
     from: { chat: String(row.from_chat), machine: String(row.machine) }, to: { chat: String(row.to_chat), machine: String(row.to_machine) },
     kind: row.kind as TransferKind, by: row.allowed_by as AllowedBy | null, state: row.state as TransferState,
@@ -166,7 +179,7 @@ export function openRecord(db: DatabaseSync, here: () => string) {
 
   return {
     // False when this machine used the id before. Nothing is changed then.
-    add({ machine, id, from, to, kind, state, by, path, files, bytes, digest, words, notSent = 0, git }: NewLine, at: number): boolean {
+    add({ machine, id, from, to, kind, state, by, path, files, bytes, digest, words, notSent = 0, git, name, askedThere }: NewLine, at: number): boolean {
       inStep();
       if (machine === to.machine) throw Error("No transfer within one computer");
       if ((state === "allowed") !== (by !== null) || (state === "offered") === (machine === here())) throw Error("No start for a line of the record");
@@ -174,6 +187,8 @@ export function openRecord(db: DatabaseSync, here: () => string) {
         (machine,id,from_chat,to_chat,to_machine,kind,allowed_by,state,times,since,path,files,bytes,digest,chat_words) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(machine, id, from, to.chat, to.machine, kind, by, state, JSON.stringify({ [state]: at }), at, path, files, bytes, hex.parse(digest), words && redact(words)).changes) === 1;
       if (added && (notSent || git)) db.prepare("INSERT INTO dash_transfer_record_marks VALUES (?,?,?)").run(find({ machine, id })!.seq!, notSent, git ? 1 : 0);
+      if (added && name !== undefined) db.prepare("INSERT INTO dash_transfer_record_names VALUES (?,?)").run(find({ machine, id })!.seq!, name);
+      if (added && askedThere !== undefined && machine !== here()) db.prepare("INSERT INTO dash_transfer_record_asked VALUES (?,?)").run(find({ machine, id })!.seq!, Number(askedThere));
       if (added) version++;
       return added;
     },
@@ -209,6 +224,14 @@ export function openRecord(db: DatabaseSync, here: () => string) {
       rows.forEach((item, n) => put.run(row.seq!, n, item.kind, JSON.stringify(item.parts), item.kind === "file" ? item.bytes : 0, paths?.[n] ?? null));
       db.prepare("UPDATE dash_transfer_record SET list_rows=?, list_kept=1 WHERE seq=?").run(rows.length, row.seq!);
       trim();
+      version++;
+    },
+    // The other computer says something else about his yes there, because a tier fell to A since. Only for one that comes in.
+    saidAsked(key: TransferKey, there: boolean) {
+      inStep();
+      const row = key.machine === here() ? undefined : find(key);
+      if (!row) return;
+      db.prepare("INSERT OR REPLACE INTO dash_transfer_record_asked VALUES (?,?)").run(row.seq!, Number(there));
       version++;
     },
     // The digest of the contents of one file. Nothing happens when the list is gone.
@@ -255,7 +278,7 @@ export function openRecord(db: DatabaseSync, here: () => string) {
     clear(at: number): number {
       inStep();
       const over = "state IN (SELECT value FROM json_each(?))";
-      for (const table of ["files", "left", "marks", "said"]) db.prepare(`DELETE FROM dash_transfer_record_${table} WHERE line IN (SELECT seq FROM dash_transfer_record WHERE ${over})`).run(ended);
+      for (const table of ["files", "left", "marks", "names", "asked", "said"]) db.prepare(`DELETE FROM dash_transfer_record_${table} WHERE line IN (SELECT seq FROM dash_transfer_record WHERE ${over})`).run(ended);
       const lines = Number(db.prepare(`DELETE FROM dash_transfer_record WHERE ${over}`).run(ended).changes);
       db.prepare("DELETE FROM dash_transfer_record_refused WHERE hour<?").run(Math.floor(at / hour) - 1);
       db.prepare("INSERT INTO dash_transfer_record_cleared VALUES (?,?)").run(at, lines);

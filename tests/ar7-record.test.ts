@@ -604,3 +604,38 @@ test("the version of the record rises with what its page shows, and not with one
   rises("a refused call", it => it.refusedCall(f.chat, 4), false);
   rises("a cleared record", it => it.clear(5));
 });
+
+test("a folder that comes in has the name that the other computer gave it, and never that of the first thing in it", t => {
+  const f = store(t), more = { machine: there, from: "heron", to: { chat: f.chat, machine: here }, kind: "folder" as const, state: "offered" as const, path: null, words: null };
+  f.add(1, { ...more, name: "maps\u202e" });
+  f.add(2, more);
+  for (const n of [1, 2]) f.step(it => it.list(key(n, there), names(2)));
+  f.restart();
+  // It is a word of the other computer, so nothing in it is hidden.
+  assert.deepEqual(f.record.page().map(line => line.name).sort(), ["maps\\u{202e}", null].sort());
+  assert.equal(f.count("dash_transfer_record_names"), 1);
+  for (const n of [1, 2]) f.walk(n, ["cancelled"], 2_000, there);
+  f.step(it => it.clear(3_000));
+  assert.deepEqual([f.record.page(), f.count("dash_transfer_record_names")], [[], 0]);
+});
+
+test("what the other computer says about his yes there is kept as its claim, and never as a yes of this computer", t => {
+  const f = store(t), more = { machine: there, from: "heron", to: { chat: f.chat, machine: here }, state: "offered" as const, path: null, words: null };
+  const said = () => f.record.page().map(line => [line.id, line.askedThere, line.by]).reverse();
+  f.add(1, { ...more, askedThere: true });
+  f.add(2, { ...more, askedThere: false });
+  f.add(3, more);
+  // Nothing is claimed about one that goes out.
+  f.add(4, { askedThere: true });
+  assert.deepEqual(said(), [[id(1), true, null], [id(2), false, null], [id(3), undefined, null], [id(4), undefined, null]]);
+  const before = f.record.version();
+  f.step(it => { it.saidAsked(key(2, there), true); it.saidAsked(key(4), true); it.saidAsked(key(9, there), true); });
+  assert.deepEqual([said().map(([, claim]) => claim), f.record.version() > before], [[true, true, undefined, undefined], true]);
+  f.restart();
+  assert.equal(f.record.one(key(2, there))!.askedThere, true);
+  // A chat is not told what allowed a transfer, so it does not hear this either.
+  assert.ok(!/askedThere/.test(JSON.stringify([f.record.ofChat(f.chat, key(1, there)), f.record.lastOfChat(f.chat)])));
+  for (const n of [1, 2]) f.walk(n, ["cancelled"], 2_000, there);
+  f.step(it => it.clear(3_000));
+  assert.equal(f.count("dash_transfer_record_asked"), 0);
+});

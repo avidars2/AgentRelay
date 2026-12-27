@@ -30,8 +30,8 @@ function Row({ transfer, live, at, onCancel }: { transfer: TransferProgress | Sh
   const waits = transfer.state === "asked" || transfer.state === "allowed";
   const question = waits && view.transferQuestions?.some(item => item.id === transfer.id);
   const [files, bytes] = [transfer.files, transfer.bytes].map(count => typeof count === "number" ? count : count.all);
-  // The record has no name for a folder that comes in, only what is in it, until the folder has a place here.
-  const unnamed = "path" in transfer && transfer.direction === "in" && transfer.kind === "folder" && transfer.path === null;
+  // It is what the other computer calls the folder. Without that word its record knows only what is in it, and never says that instead.
+  const unnamed = "path" in transfer && transfer.direction === "in" && transfer.kind === "folder" && transfer.name === null;
   const path = "path" in transfer && transfer.direction === "in" && transfer.state === "arrived" ? transfer.path : null;
   return <li ref={box} className="fi-entry" aria-current={chosen ? "true" : undefined}>
     <div className="fi-state"><Chip tone={tone}>{stateLabel(view, transfer, nameOf)}</Chip>{" "}<span className="text-muted">{live && "Moved "}{ago(view, at)}</span></div>

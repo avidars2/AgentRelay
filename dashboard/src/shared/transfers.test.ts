@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
-import { endWords, isTransferEnd, toldStates, wireEnds, type TransferEnd, type TransferProgress } from "./progress";
+import { endWords, endWordsForChat, isTransferEnd, toldStates, wireEnds, type TransferEnd, type TransferProgress } from "./progress";
 import { receivedRefusals } from "./received";
 import { endedTransfer, transferNotices, transferRefusals, transferStates } from "./transfer";
 import { clockOn } from "./format";
@@ -123,4 +123,11 @@ test("sizes and progress never say more than there is", () => {
   expect(at(0, 0)).toBe(50);
   expect(percent({ files: { done: 0, all: 0 }, bytes: { done: 0, all: 0 } })).toBe(0);
   expect(soFar(out)).toBe("13 of 26 files, 24.2 MB of 48.3 MB");
+});
+
+test("an end that he caused here says what he did, and not what the folder alone would say", () => {
+  expect(endWords("here_off")).toBe("This computer takes no files from the other one. Receiving was switched off, a mark or the pairing was taken back, or no received folder was chosen.");
+  expect(endWords("here_changed")).toBe("The received folder is another one now, or it changed while AgentRelay used it.");
+  // A chat hears of it what it heard before.
+  expect(endWordsForChat("here_off")).toBe("This computer does not take files from the other one.");
 });

@@ -43,6 +43,11 @@ export function createReceives({ db, devices, own }: ReceivesOptions) {
       const row = db.prepare("SELECT * FROM dash_receives WHERE machine=?").get(machine) as Row | undefined;
       return row !== undefined && devices.capability().available && holds(row);
     },
+    // The same without the question whether pairing works now. While it does not, nothing comes, and what is there waits.
+    isKept(machine: string): boolean {
+      const row = db.prepare("SELECT * FROM dash_receives WHERE machine=?").get(machine) as Row | undefined;
+      return row !== undefined && holds(row);
+    },
     bar,
     // What the switch would be bound to. Null: it cannot be switched on.
     boundTo: (machine: string): string | null => bar(machine) === null ? JSON.stringify([keyOf(machine), own.marks(machine)]) : null,

@@ -42,10 +42,15 @@ export function endForChat(end: TransferEnd): ChatEnd {
   const code = folderOf(end);
   return code === null ? end as ChatEnd : `here_${stateOfRefusal(code) as ToldState}`;
 }
+// As the end of a transfer these say what he did. The words of the folder alone would name another cause.
+const here: Partial<Record<ReceivedRefusalCode, string>> = {
+  off: "This computer takes no files from the other one. Receiving was switched off, a mark or the pairing was taken back, or no received folder was chosen.",
+  changed: "The received folder is another one now, or it changed while AgentRelay used it."
+};
 // For the page of the computer whose record it is.
 export function endWords(end: TransferEnd): string {
   const code = folderOf(end), told = toldOf(end);
-  return code !== null ? receivedRefusals[code] : told !== null ? receivedTold(told)! : { ...transferNotices, ...transferRefusals, ...wireEnds }[end as Exclude<TransferNotice, "allowed"> | TransferRefusalCode | WireEnd];
+  return code !== null ? here[code] ?? receivedRefusals[code] : told !== null ? receivedTold(told)! : { ...transferNotices, ...transferRefusals, ...wireEnds }[end as Exclude<TransferNotice, "allowed"> | TransferRefusalCode | WireEnd];
 }
 // For a chat. No sentence has a number, a path or a name in it.
 export function endWordsForChat(end: ChatEnd): string {

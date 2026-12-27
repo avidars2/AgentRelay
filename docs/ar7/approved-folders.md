@@ -31,7 +31,8 @@ look at what it leads to. A file, a folder, a locked folder, a closed place and 
 something in an approved folder that is not there is answered with `missing`. That tells about the approved folder only.
 
 Only a chat that joined on this computer can send. Guests and chats of other computers cannot, also
-when an entry is for every chat.
+when an entry is for every chat. While one of the two chats is paused or has used up its usage, or everything is frozen, a wish is refused
+before anything looks at the disk.
 
 ## The question
 

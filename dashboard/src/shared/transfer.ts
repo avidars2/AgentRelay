@@ -123,7 +123,7 @@ export const transferLimitWords = (limit: number) => `Chats on this computer hav
 // What a chat is told when nothing was asked, beside the refusals above.
 export const askRefusals = {
   session: "Only a chat that joined AgentRelay on this computer and has a running working session can send files.",
-  held: "Nothing can be sent now. This chat is paused or has used up its usage, or everything is frozen.",
+  held: "Nothing can be sent now. This chat or the one that would get it is paused or has used up its usage, or everything is frozen.",
   receiver: "Files go only to a chat with a working session on the other computer of the operator.",
   route: "No role communication limit lets this chat send to that one. The operator can add one under Approvals.",
   invalid: "This request is not valid. A reason can have at most 240 characters.",

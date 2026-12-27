@@ -4,9 +4,11 @@ import { chmodSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSy
 import { join } from "node:path";
 import { test } from "node:test";
 import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
+import { refusal } from "../src/dashboard/transfer/contract.js";
 import { createGate, gateLimits, tooFast } from "../src/dashboard/transfer/gate.js";
 import { broad, touches } from "../src/dashboard/transfer/places.js";
 import { openRecord } from "../src/dashboard/transfer/record.js";
+import { until } from "./ar4-devices-kit.js";
 import { denied, every, minute, only, world, type World } from "./ar7-desk-kit.js";
 import { computer, madeUpToken, ownFolder } from "./ar7-kit.js";
 
@@ -1429,4 +1431,44 @@ test("no approved folder lies around the received folder or in it", long, async 
   assert.equal(denied(await f.allow(other, art)), "conflict");
   assert.deepEqual([f.questions().find(row => row.id === other)!.state, f.desk.view().approvedFolders.map(({ path }) => path)], ["asked", [beside]]);
   assert.equal(await f.allow(other), "started");
+});
+
+test("a yes that only a slow disk kept back is tried again by itself, and each other thing that kept one back lets it go at once", long, async t => {
+  const f = world(t);
+  await f.approve(f.game);
+  // The disk answers the wish and not the start.
+  const slow = async () => refusal("slow");
+  f.control.ready = false;
+  const first = await f.ask(f.sable, join(f.game, "rock.txt"));
+  assert.ok(first.ok && first.state === "waiting", JSON.stringify(first));
+  f.control.ready = true;
+  f.swapped.look = slow;
+  assert.equal(await f.desk.begin(first.id), "waiting");
+  f.swapped.look = null;
+  // Not at once, also when something else happens, so a disk that hangs is not asked all the time.
+  const settle = () => new Promise(done => setTimeout(done, 300));
+  f.ring(14_000);
+  f.desk.goOn();
+  await settle();
+  assert.equal(f.sent.length, 0);
+  f.ring(1_000);
+  await until(() => f.sent.length === 1, "the start");
+  // A freeze, the turn of another one, and a store that is just writing.
+  for (const [stop, go] of [[() => f.held.set(f.sable, "frozen"), () => f.held.clear()], [() => { f.control.ready = false; }, () => { f.control.ready = true; }]]) {
+    f.control.ready = false;
+    const next = await f.ask(f.sable, f.put(`users/me/work/game/${f.sent.length}.txt`));
+    assert.ok(next.ok && next.state === "waiting", JSON.stringify(next));
+    f.control.ready = true;
+    stop!();
+    f.desk.goOn();
+    await settle();
+    const before: number = f.sent.length;
+    go!();
+    f.tasks.batch(() => { f.desk.goOn(); });
+    await until(() => f.sent.length === before + 1, "the start after it");
+    // What went is not started twice.
+    f.desk.goOn();
+    await settle();
+    assert.equal(f.sent.length, before + 1);
+  }
 });

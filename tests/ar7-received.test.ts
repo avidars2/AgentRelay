@@ -1,9 +1,10 @@
 // The received folder seen from the service: choosing it, its states, taking a transfer and
 // cleaning up. The bytes come from a stand-in. The child processes, the disk and the store are real.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import child, { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { receivedLimits, receivedRefusal, receivedTold } from "../dashboard/src/shared/received.js";
@@ -917,4 +918,33 @@ test("a finished transfer that somebody removed counts for nothing in the weight
   renameSync(join(place, "0002 a"), join(place, "0002 b"));
   mkdirSync(join(place, "0002 a"));
   assert.deepEqual(await received.weighAll(200, 10_000), { ok: true, transfers: 1, bytes: 3, oldest: time.now, whole: true });
+});
+
+test("an offer that comes while a cleaning is at work waits for it, so the cleaning does not take its new part", slow, async t => {
+  const { received, place } = await ready(t), rows = [file(3, "a")];
+  // Holds back what the next cleaning says to its process. By then it has written down which parts it keeps.
+  const real = child.spawn, programs = child as { spawn: unknown }, held = { go: null as (() => void) | null };
+  const set = (spawn: unknown) => { programs.spawn = spawn; syncBuiltinESMExports(); };
+  t.after(() => set(real));
+  set((...args: Parameters<typeof real>) => {
+    const started = real(...args), { send } = started;
+    started.send = ((...given: Parameters<typeof send>) => {
+      if ((given[0] as { do?: string }).do !== "tidy" || held.go) return send.apply(started, given);
+      held.go = () => { send.apply(started, given); };
+      return true;
+    }) as typeof send;
+    return started;
+  });
+  const cleaning = received.clean();
+  while (!held.go) await new Promise(done => setTimeout(done, 10));
+  let answered = false;
+  const accepting = received.accept(offer(rows)).finally(() => { answered = true; });
+  await new Promise(done => setTimeout(done, 400));
+  assert.deepEqual([answered, received.parts(), parts(place)], [false, [], []]);
+  held.go();
+  need(await cleaning);
+  const { id } = need(await accepting);
+  assert.deepEqual(parts(place), [id]);
+  need(await received.write(id, rows, honest));
+  need(await received.finish(id, rows));
 });
