@@ -1,7 +1,8 @@
-// A first try of remote access on this computer alone: the service on a practice workspace, and the
-// real relay beside it as a process of its own. This is the one place outside the tests that turns
-// remote access on and lets a page at http://localhost be the remote one. The shipped program does
-// neither, and nothing in it leads here. main.ts is the command.
+// A try of remote access: the service on a practice workspace. startTry() is for this computer alone, with
+// the real relay beside the service as a process of its own. startWithoutRelay() starts no relay, for one that runs
+// somewhere else. This is the one place outside the tests that turns remote access on, and startTry()
+// lets a page at http://localhost be the remote one. The shipped program does neither, and nothing in it
+// leads here. main.ts is the command.
 import { fork, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +26,7 @@ export type TryOptions = {
   ending?: AbortSignal;
 };
 export type Try = Awaited<ReturnType<typeof startTry>>;
+export type TryWithoutRelay = Awaited<ReturnType<typeof startWithoutRelay>>;
 
 const lookMs = 250, endMs = 5_000, answerMs = 10_000;
 const systems: Partial<Record<NodeJS.Platform, "macOS" | "Linux">> = { darwin: "macOS", linux: "Linux" };
@@ -88,17 +90,40 @@ function createRelayProcess(wanted: Omit<Wanted, "room">, say: (text: string) =>
   };
 }
 
-export async function startTry({ folder, assets, credentials, say, log, ending }: TryOptions) {
+// relayHere: only then the settings take addresses at localhost. Without it the rule of the shipped program
+// decides, and there is no other one here.
+async function startPractice({ folder, assets, credentials, log }: Omit<TryOptions, "say" | "ending">, relayHere: boolean) {
   if (!existsSync(join(assets, "index.html"))) throw Error("The dashboard is not built. Run: npm --prefix dashboard run build");
-  const place = await openPractice(folder);
-  const name = `localhost:${place.port}`;
+  const place = await openPractice(folder, undefined, relayHere);
   const app = await assemble({
     stateDirectory: place.stateDirectory, assets, name: "Practice workspace", machine: { name: "Practice computer", platform: systems[process.platform] ?? null },
     remoteAccess: { credentials: place.noting(credentials), ...log && { log } }
-  }, { remote: { localPage: true } }).catch(error => {
+  }, relayHere ? { remote: { localPage: true } } : {}).catch(error => {
     // That sentence names an option which this command does not have.
     throw error instanceof Error && error.message.includes("already running") ? Error("This try is already running in another terminal. Use it there, or stop it there first.") : error;
   });
+  return { place, app, shown: { folder: place.folder, origin: app.origin, launch: app.launch, link: app.remoteAccess!.link, view: () => app.state.snapshot() } };
+}
+
+// Without a relay of its own. The operator types the addresses of the page and the relay into the settings.
+export async function startWithoutRelay({ ending, ...options }: Omit<TryOptions, "say">) {
+  const { place, app, shown } = await startPractice(options, false);
+  let leave = async () => {}, stopped: Promise<void> | undefined;
+  async function stop() { try { await leave(); } finally { await app.stop(); } }
+  try {
+    leave = await playPractice(app, place.stateDirectory);
+    if (ending?.aborted) throw Error("The try was stopped.");
+  } catch (error) {
+    await stop().catch(() => { /* the reason for the failed start counts */ });
+    throw error;
+  }
+  // For good. Repeated calls share one stop.
+  return { ...shown, stop: () => stopped ??= stop() };
+}
+
+export async function startTry({ say, ending, ...options }: TryOptions) {
+  const { place, app, shown } = await startPractice(options, true), { assets } = options;
+  const name = `localhost:${place.port}`;
   const relay = createRelayProcess({ name, folder: assets, port: place.port }, say);
   let leave = async () => {}, timer: NodeJS.Timeout | undefined;
   // Whether the operator wants the relay to run, and the workspace that the one that runs was started for.
@@ -144,11 +169,9 @@ export async function startTry({ folder, assets, credentials, say, log, ending }
     throw error;
   } finally { ending?.removeEventListener("abort", giveUp); }
   return {
-    folder: place.folder, origin: app.origin, launch: app.launch,
+    ...shown,
     // What the operator types into the settings of remote access.
     page: `http://${name}`, relayAddress: `ws://${name}`,
-    link: app.remoteAccess!.link,
-    view: () => app.state.snapshot(),
     get relayRuns() { return relay.pid !== null; },
     // As when the network or the host of the relay is gone, and comes back.
     async relayOff() { wanted = false; running = null; await relay.end(); },

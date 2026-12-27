@@ -3811,3 +3811,27 @@ The records of AR11 say so now.
 Not run: a phone, Safari, a real passkey, the real credential store, Windows, the starter, and real chats without an end.
 
 Next permitted step: a short check of the second guard, then the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.7: the practice starter without a relay of its own
+
+Scope: a second way to start the practice workspace of `try/`, for stage 2. The owner reaches it from his phone through a relay that
+runs somewhere else.
+
+- **`node dist/try/main.js own-relay`** starts the service on the practice workspace and no relay. The operator types the addresses of
+  the page and the relay in Settings, as in the program later. Nothing about the relay stands on the command line or in the environment.
+- **Addresses.** `localPage` is off, so the rule of the shipped program decides, and it was not changed. It refuses `localhost`, names that end in
+  it and loopback numbers. The command says before why. The two sentences in Settings for a refused address now also say that a name of this
+  computer cannot be used.
+- **The same practice.** The folder, its checks and the store label `practice` are those of the usual way. The port of the practice relay does not
+  have to be free. Addresses at `localhost` from an earlier try open nothing, until "Change addresses" replaces them.
+- **Words of the command.** `link` stays. `relay off` and `relay on` answer that the relay is not a part of the program.
+- **`remove`** clears a practice of either way. When the stored page was somewhere else, it also names the passkey for that page, which it does not touch.
+
+Without a word the command works as before, and its tests are unchanged. The shipped program still cannot turn remote access on.
+
+Known limits: a name that leads to this computer through the name service is not noticed. The usual way still takes other addresses than
+those at `localhost`, so a practice that stage 2 has set up connects to the relay that is stored, also when it is started without the word.
+
+Not run: the starter with the real credential store, a connection to a relay on a real host, TLS, a phone.
+
+Next permitted step: the security review of this step, then its merge into `epic/ar11`.

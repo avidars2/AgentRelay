@@ -153,12 +153,13 @@ function find(path: string, real: string, removing = false) {
 }
 
 // Throws for every folder that is not new, empty or from an earlier try. Nothing is changed then.
-export async function openPractice(path: string, real = applicationData()) {
+// relayHere: whether the practice relay is to run on this computer. Only then its port has to be free.
+export async function openPractice(path: string, real = applicationData(), relayHere = true) {
   const { folder, way, still, now: found } = find(path, real);
   let now: Mark;
   if (found) {
     now = found;
-    if (await free(now.port) === null) throw Error(`Another program uses port ${now.port}. It can be this try in another terminal. The practice relay needs the port, because browsers were added for that address. Stop that program first.`);
+    if (relayHere && await free(now.port) === null) throw Error(`Another program uses port ${now.port}. It can be this try in another terminal. The practice relay needs the port, because browsers were added for that address. Stop that program first.`);
   } else {
     let found: number | null = null;
     for (let i = 0; i < 20 && (found === null || taken.includes(found)); i++) found = await free(0);
@@ -213,6 +214,19 @@ function selfOf(stateDirectory: string) {
     const db = new DatabaseSync(file);
     try { return String(db.prepare("SELECT machine FROM dash_device_self").get()!.machine); } finally { db.close(); }
   } catch { throw Error(`The database of this practice cannot be read, so its entries cannot be shown to be its own. Their names are in ${entriesName}, if you want to delete them by hand.`); }
+}
+// The name that a passkey of this practice belongs to, when its page was somewhere else than on this computer. It is
+// only for a sentence, so whatever cannot be read gives none.
+function hostOf(stateDirectory: string): string | null {
+  const file = join(stateDirectory, "tasks.sqlite");
+  if (!existsSync(file)) return null;
+  try {
+    const db = new DatabaseSync(file);
+    try {
+      const { hostname } = new URL(String(db.prepare("SELECT page FROM dash_remote_self").get()!.page));
+      return /^[a-z0-9.-]+$/.test(hostname) && hostname !== "localhost" ? hostname : null;
+    } finally { db.close(); }
+  } catch { return null; }
 }
 const inUse = "This practice is running. Stop it there with Ctrl+C first. Nothing was removed.";
 // Why the lock was not given. A crash can leave one whose process number another program has by now, and only the
@@ -277,7 +291,7 @@ export async function removePractice(path: string, { credentials, sure, say, rea
     try { release = acquireLock(state); } catch (error) { locked = error; }
     if (locked) throw new Refused(await whyLocked(state, locked));
     names = entries();
-    const others = foreign(folder);
+    const others = foreign(folder), host = hostOf(state);
     say([`This removes the practice in\n  ${folder}`,
       names.length ? `and what it keeps in the credential store of this computer:\n${list(names)}` : "It keeps nothing in the credential store of this computer.",
       ...others.length ? [`These are not of the practice, so they stay, and the folder with them:\n${list(others.map(shown))}`] : []].join("\n"));
@@ -315,6 +329,7 @@ export async function removePractice(path: string, { credentials, sure, say, rea
     if (stay.length) say(`The folder stays with what is not of the practice:\n${list(stay.map(shown))}`);
     else try { rmdirSync(folder); } catch { say("The folder could not be deleted. Nothing of the practice is in it, so you can delete it by hand."); }
     say("The practice is removed.\nA passkey for “localhost” is not touched. Remove it where you saved it.");
+    if (host) say(`The same goes for a passkey for “${host}”. The relay and the page there are not touched either.`);
     return true;
   } catch (error) {
     if (error instanceof Refused) throw error;

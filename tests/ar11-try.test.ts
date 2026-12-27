@@ -1,16 +1,17 @@
-// #49, step 7d. The starter for the first try on one computer: which folder it takes, what it
+// #49, step 7d, and the way with a relay somewhere else for stage 2. The starter for a try: which folder it takes, what it
 // starts and what is left after it. The relay is a real process on loopback, the credential store
 // is a stand-in, and the home folder is a temporary one.
 import "./no-client.js";
 import "./no-store.js";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import child, { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import dns from "node:dns";
 import fs, { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
-import { connect, createServer, Server, type AddressInfo } from "node:net";
-import { basename, join, resolve } from "node:path";
+import { connect, createServer, isIP, Server, type AddressInfo } from "node:net";
+import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { test as plain, type TestContext } from "node:test";
@@ -18,7 +19,7 @@ import type { RemoteAccess, RemoteAnswer, RemoteAsk, RemoteDo } from "../dashboa
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { applicationData } from "../src/paths.js";
 import { entriesName, markName, openPractice, originName, practiceFolder, removePractice } from "../try/practice.js";
-import { startTry, type Try } from "../try/start.js";
+import { startTry, startWithoutRelay, type Try } from "../try/start.js";
 import { memoryCredentials } from "./ar4-devices-kit.js";
 import { call, json, signIn, within } from "./ar4-host-support.js";
 import { pageFolder } from "./ar11-relay-app-kit.js";
@@ -551,6 +552,107 @@ test("the removal refuses what it cannot show as its own, and goes on where it w
   assert.deepEqual([everything(folder), [...vault.kept.keys()]], [["my notes.txt"], [own]]);
 });
 
+// Addresses of a relay somewhere else. Nobody is asked for them: every name that this process looks up is
+// written down and not found, so no connection leaves this computer.
+const elsewhere = { page: "https://agents.example.com", relayAddress: "wss://agents.example.com", way: "alone" } as const;
+function noNames(t: TestContext) {
+  const asked: string[] = [], { lookup } = dns;
+  t.after(() => { dns.lookup = lookup; syncBuiltinESMExports(); });
+  dns.lookup = ((name: string, ...rest: unknown[]) => {
+    // A number is no question to anybody. A listener asks for its own that way.
+    if (isIP(name)) return (lookup as (...given: unknown[]) => unknown)(name, ...rest);
+    asked.push(name);
+    const done = rest.at(-1) as (error: Error) => void;
+    process.nextTick(() => done(Object.assign(Error("Not in this test"), { code: "ENOTFOUND" })));
+  }) as unknown as typeof lookup;
+  syncBuiltinESMExports();
+  return asked;
+}
+// What "localhost" and the loopback addresses look like when somebody types them, each with a right one beside it.
+const ofThisComputer = ["localhost", "localhost:50123", "agents.localhost", "127.0.0.1", "127.0.0.1:8443", "[::1]", "[::1]:8443"].flatMap(name => [
+  ...["http", "https"].map(scheme => [{ ...elsewhere, page: `${scheme}://${name}` }, "address"] as const),
+  ...["ws", "wss"].map(scheme => [{ ...elsewhere, relayAddress: `${scheme}://${name}` }, "relay"] as const)
+]);
+
+test("without a relay of its own it starts no program and no listener but the service, and takes only addresses of another computer", async t => {
+  const asked = noNames(t), folder = join(disposable(t), "practice"), vault = memoryCredentials(), hosts: unknown[] = [], ports: unknown[] = [];
+  // A port that somebody else has is no trouble, because no relay needs it.
+  const { port } = await openPractice(folder, join(folder, "..", "real")), other = createServer();
+  t.after(() => { other.close(); });
+  await new Promise<void>(done => { other.listen(port, "127.0.0.1", done); });
+  const { listen } = Server.prototype, programs: unknown[] = [], fork = child.fork, start = child.spawn;
+  t.after(() => { Object.assign(child, { fork, spawn: start }); syncBuiltinESMExports(); });
+  Object.assign(child, { fork: (...given: unknown[]) => { programs.push(given[0]); return (fork as (...rest: unknown[]) => unknown)(...given); },
+    spawn: (...given: unknown[]) => { programs.push(given[0]); return (start as (...rest: unknown[]) => unknown)(...given); } });
+  syncBuiltinESMExports();
+  t.mock.method(Server.prototype, "listen", function (this: Server, ...given: unknown[]) {
+    const [first, second] = given as [{ path?: string; host?: string; port?: number } | string | number, unknown];
+    const socket = typeof first === "string" || (typeof first === "object" && first.path !== undefined);
+    hosts.push(socket ? "socket" : typeof first === "object" ? first.host : second);
+    if (!socket) this.once("listening", () => ports.push((this.address() as AddressInfo).port));
+    return (listen as (...args: unknown[]) => Server).apply(this, given);
+  });
+  const options = { folder, assets: pageFolder(t), credentials: vault.store };
+  let it = await startWithoutRelay(options);
+  t.after(() => it.stop());
+  let page = await machine(it);
+  // The form hears of no exception, and the service makes none.
+  assert.equal("localAddresses" in await page.read(), false);
+  for (const [addresses, why] of ofThisComputer) assert.deepEqual(await page.ask({ do: "set_up", addresses }), { ok: false, why }, JSON.stringify(addresses));
+  assert.deepEqual([(await page.read()).addresses, vault.kept.size, asked], [null, 0, []]);
+  assert.deepEqual(await page.ask({ do: "set_up", addresses: elsewhere }), { ok: true });
+  for (const [addresses, why] of ofThisComputer) assert.deepEqual(await page.ask({ do: "change_addresses", addresses }), { ok: false, why }, JSON.stringify(addresses));
+  assert.deepEqual([(await page.read()).addresses, asked], [elsewhere, []]);
+  // Turned on, it looks for that relay and for nothing else.
+  assert.deepEqual(await page.ask({ do: "on" }), { ok: true });
+  await until(() => asked.length && it.link() === "waiting", "the search for the relay");
+  // Longer than the starter of a relay looks for a workspace.
+  await new Promise(done => setTimeout(done, 600));
+  await it.stop();
+  await assert.rejects(fetch(it.origin));
+  assert.equal(it.stop(), it.stop());
+  // Access comes back by itself, as in the program.
+  asked.length = 0;
+  it = await startWithoutRelay(options);
+  page = await machine(it);
+  await until(() => asked.length, "the search after the restart");
+  assert.deepEqual((await page.read()).addresses, elsewhere);
+  await it.stop();
+  assert.deepEqual([[...new Set(asked)], programs], [["agents.example.com"], []]);
+  assert.deepEqual([[...new Set(hosts)].sort(), hosts.filter(host => host !== "socket").length, ports.includes(port)], [["127.0.0.1", "socket"], 2, false]);
+});
+
+test("addresses at localhost from a try with the practice relay open nothing without it, and can be changed", async t => {
+  const asked = noNames(t), vault = memoryCredentials(), { folder, it: before } = await practised(t, vault), { page: old } = before, events: string[] = [];
+  await before.stop();
+  const it = await startWithoutRelay({ folder, assets: pageFolder(t), credentials: vault.store, log: ({ event }) => { events.push(event); } });
+  t.after(() => it.stop());
+  const page = await machine(it), now = await page.read();
+  assert.deepEqual([now.addresses?.page, now.mode, now.open, now.link, events], [old, "on", false, "bad_address", ["badAddress"]]);
+  assert.deepEqual(await page.ask({ do: "change_addresses", addresses: elsewhere }), { ok: true });
+  assert.deepEqual(await page.ask({ do: "let_back_in", epoch: (await page.read()).epoch, browsers: [] }), { ok: true });
+  await until(() => asked.length, "the search for the new relay");
+  assert.deepEqual([...new Set(asked)], ["agents.example.com"]);
+});
+
+test("the removal takes everything of a practice without a relay of its own, from the first start on", async t => {
+  noNames(t);
+  const kept = { [`remote.key.${"d".repeat(32)}.1`]: "1".repeat(64) }, vault = memoryCredentials(kept), home = disposable(t), real = join(home, "AgentRelay"), folder = join(home, "practice");
+  const it = await startWithoutRelay({ folder, assets: pageFolder(t), credentials: vault.store });
+  t.after(() => it.stop());
+  const page = await machine(it), madeUpWords = "seven lanterns over the quiet harbour";
+  for (const body of [{ do: "set_up", addresses: elsewhere }, { do: "on" }, { do: "set_password", password: madeUpWords }] as RemoteAsk<RemoteDo>[]) assert.ok((await page.ask(body)).ok, body.do);
+  await assert.rejects(removePractice(folder, removing(vault, real).options), /This practice is running/);
+  await it.stop();
+  const mine = [...vault.kept.keys()].filter(name => !(name in kept)).sort(), { options, said, seen } = removing(vault, real);
+  assert.ok(mine.length >= 4, mine.join());
+  assert.deepEqual(noted(folder), mine);
+  assert.equal(await removePractice(folder, options), true);
+  assert.deepEqual([existsSync(folder), Object.fromEntries(vault.kept), seen.asked], [false, kept, 1]);
+  assert.ok(mine.every(name => said[0]!.includes(`  ${name}`)), said[0]);
+  assert.equal(said.at(-1), "The same goes for a passkey for “agents.example.com”. The relay and the page there are not touched either.");
+});
+
 // Every call of one function of node:fs goes through this until the test ends or undo is called.
 function through<K extends "rmSync" | "rmdirSync" | "linkSync">(t: TestContext, name: K, before: (path: string) => void) {
   const usual = fs[name] as (...rest: unknown[]) => unknown, undo = () => { Object.assign(fs, { [name]: usual }); syncBuiltinESMExports(); };
@@ -863,6 +965,57 @@ test("both programs listen on this computer alone, the relay gets no variable, a
   assert.equal(await within(run.ended, "the end of the command", 15_000), 0, run.out());
   assert.match(run.out(), /Stopped\. Nothing of the try is running\.\n$/);
   assert.deepEqual([await answers(port), await isFree(port)], [false, true]);
+});
+
+test("the command with the word own-relay starts one program, names no address of its own, and keeps to the folder and the store of the practice", async t => {
+  const { folder, port } = await earlier(t), place = disposable(t), file = join(place, "seen"), calls = join(place, "calls");
+  const run = command(t, ["own-relay", "--folder", folder], [...noStore(`?log=${encodeURIComponent(calls)}`), "--import", terminal, ...watching(file)]);
+  await until(() => run.out().includes("Stop with Ctrl+C."), "the text of the command");
+  const text = run.out(), launch = /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}/.exec(text)![0];
+  assert.match(text, /An address of this computer, such as localhost, is refused, because another device\ncannot reach this computer under it\./);
+  assert.doesNotMatch(text, /relay off|\/\/localhost/);
+  for (const word of ["relay off", "relay on"]) {
+    const before = run.out().length;
+    run.child.stdin.write(`${word}\n`);
+    await until(() => run.out().slice(before).includes("The relay is not a part of this program."), word);
+  }
+  run.child.stdin.write("link\nhelp\n");
+  await until(() => /Open this link once:\n {2}http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}\nI know: link\. Stop with Ctrl\+C\.\n/.test(run.out()), "the new link");
+  // Only a Mac has a store that this command can use. The stand-in keeps nothing, so nothing is set up.
+  if (process.platform === "darwin") {
+    const page = await machine({ origin: new URL(launch).origin, launch: () => /.*#launch=[\w-]{43}(?=\nI know)/.exec(run.out())![0].trim() });
+    assert.equal((await page.ask({ do: "set_up", addresses: { ...elsewhere, page: "https://localhost" } })).ok, false);
+    assert.equal(existsSync(calls), false);
+    await page.ask({ do: "set_up", addresses: elsewhere });
+    const names = readFileSync(calls, "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]).filter(call => call.includes("-s")).map(call => call[call.indexOf("-s") + 1]);
+    assert.deepEqual([...new Set(names)], ["agentrelay.devices.check-practice"]);
+  }
+  const seen = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line) as { pid: number; at?: string });
+  assert.deepEqual([...new Set(seen.map(({ pid }) => pid))], [run.child.pid]);
+  assert.deepEqual([...new Set(seen.flatMap(({ at }) => at ?? []))].sort(), ["127.0.0.1", "socket"]);
+  assert.equal(await isFree(port), true);
+  run.child.kill("SIGINT");
+  assert.equal(await within(run.ended, "the end of the command", 15_000), 0, run.out());
+  assert.match(run.out(), /Stopped\. Nothing of the try is running\.\n$/);
+  assert.deepEqual(readdirSync(run.home), []);
+});
+
+test("the word own-relay opens no real workspace and stands alone", async t => {
+  const usual = command(t, ["own-relay", "--folder", "home/AgentRelay"], undefined, root => { mkdirSync(join(root, "home", "AgentRelay"), { mode: 0o700 }); new DatabaseSync(join(root, "home", "AgentRelay", "tasks.sqlite")).close(); });
+  assert.equal(await within(usual.ended, "the end of the command", 15_000), 1);
+  assert.match(usual.out(), /no practice workspace\. Nothing was changed/);
+  // The real folder of that home, new or not.
+  const own = applicationData(process.platform, {}, usual.home), real = command(t, ["own-relay", "--folder", join("home", relative(usual.home, own))]);
+  assert.equal(await within(real.ended, "the end of the command", 15_000), 1);
+  assert.match(real.out(), /belongs to your real AgentRelay/);
+  assert.deepEqual(readdirSync(real.home), []);
+  // No address and no other label on the command line, and no two words.
+  for (const args of [["own-relay", "remove"], ["remove", "own-relay"], ["own-relay", "wss://agents.example.com"], ["own-relay", "--relay", "wss://agents.example.com"], ["own-relay", "--label", "a"], ["own"]]) {
+    const run = command(t, args);
+    assert.equal(await within(run.ended, "the end of the command", 15_000), 1, args.join(" "));
+    assert.match(run.out(), /^Usage: node dist\/try\/main\.js \[own-relay \| remove\]/);
+    assert.deepEqual(readdirSync(run.home), []);
+  }
 });
 
 // In place of the relay: it never answers and does not hear that it should stop. When the test process

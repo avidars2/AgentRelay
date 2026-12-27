@@ -285,7 +285,7 @@ test("addresses that cannot be right are not sent, and a refused one keeps the f
   expect(sent).toEqual([]);
   await addresses(user, "https://agents.example.com", "wss://localhost");
   await user.click(save);
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("The address of the relay cannot be used.");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("The address of the relay cannot be used. It needs wss:// and a name, and nothing after the name. A name of this computer, such as localhost, cannot be used. Nothing was changed.");
   expect(within(dialog()).getByRole("textbox", { name: /^Address of the relay/ })).toHaveValue("wss://localhost");
 });
 
@@ -683,7 +683,7 @@ test("the form takes addresses at localhost only where the service says so, and 
       await addresses(user, "http://localhost:50123/", "ws://localhost:50123");
       await user.click(send());
       expect(sent).toEqual([{ do: "set_up", addresses: { page: "http://localhost:50123", relayAddress: "ws://localhost:50123", way: "alone" } }]);
-      expect(dialog()).toHaveTextContent("The address of the page cannot be used.");
+      expect(dialog()).toHaveTextContent("The address of the page cannot be used. It needs https:// and a name, and nothing after the name. A name of this computer, such as localhost, cannot be used. Nothing was changed.");
     } else expect(sent).toEqual([]);
     cleanup();
     source.close();

@@ -1,19 +1,25 @@
-// The command for a first try of remote access on this computer alone. It is no part of the
-// AgentRelay program and uses nothing of your workspace. See start.ts.
+// The command for a try of remote access, on this computer alone or through a relay somewhere else. It is
+// no part of the AgentRelay program and uses nothing of your workspace. See start.ts.
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { platformCredentialStore } from "../src/dashboard/devices/index.js";
+import type { JoinEvent } from "../src/dashboard/remote/index.js";
 import { practiceFolder, removePractice } from "./practice.js";
-import { startTry, type Try } from "./start.js";
+import { startTry, startWithoutRelay, type Try, type TryWithoutRelay } from "./start.js";
 
-const usage = `Usage: node dist/try/main.js [remove] [--folder PATH]
+const usage = `Usage: node dist/try/main.js [own-relay | remove] [--folder PATH]
 
 Starts a practice workspace with made-up agents and tasks, and the relay beside
 it, on this computer only. Your own AgentRelay workspace is not used.
 
+  own-relay      Starts no relay. The practice workspace is reached through a
+                 relay that you run somewhere else. You type its address and
+                 that of the page in the settings for remote access. An address
+                 of this computer, such as localhost, is refused there.
   remove         Removes the practice folder and its entries in the credential
-                 store of this computer. It lists them and asks first.
+                 store of this computer, whichever way it was used. It lists
+                 them and asks first.
   --folder PATH  The practice folder. It must be new, empty or from an earlier
                  try. Without this it is
                  ${practiceFolder()}`;
@@ -26,7 +32,8 @@ function refuse(message: string): never {
 function readOptions() {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: { folder: { type: "string" }, help: { type: "boolean", default: false } } });
-    return positionals.length > 1 || positionals.some(word => word !== "remove") ? null : { ...values, remove: positionals.length === 1 };
+    const [word] = positionals;
+    return positionals.length > 1 || !["own-relay", "remove", undefined].includes(word) ? null : { ...values, ownRelay: word === "own-relay", remove: word === "remove" };
   } catch { return null; }
 }
 process.umask(0o077);
@@ -55,11 +62,12 @@ if (options.remove) {
 }
 
 const ending = new AbortController();
-const starting = startTry({
-  folder, assets, credentials, ending: ending.signal, say: text => console.log(text),
+const common = {
+  folder, assets, credentials, ending: ending.signal,
   // Only the name. The page says the rest.
-  log: ({ event }) => { if (["broken", "repeatedKey", "badAddress", "notStarted", "roomRefused"].includes(event)) console.log(`Remote access: ${event}`); }
-});
+  log: ({ event }: JoinEvent) => { if (["broken", "repeatedKey", "badAddress", "notStarted", "roomRefused"].includes(event)) console.log(`Remote access: ${event}`); }
+};
+const starting: Promise<Try | TryWithoutRelay> = options.ownRelay ? startWithoutRelay(common) : startTry({ ...common, say: text => console.log(text) });
 const input = createInterface({ input: process.stdin });
 let stopping = false;
 // Whatever hangs, the command ends.
@@ -85,29 +93,42 @@ input.on("line", async text => {
   if (stopping || !word || !it) return;
   try { await obey(it, word); } catch { console.log("That did not work. Try it again, or stop with Ctrl+C."); }
 });
-async function obey(it: Try, word: string) {
-  if (word === "relay off") { await it.relayOff(); console.log("The practice relay is off."); }
+async function obey(it: Try | TryWithoutRelay, word: string) {
+  if (!("relayOn" in it)) {
+    if (word === "relay off" || word === "relay on") return console.log("The relay is not a part of this program. Stop and start it where it runs. To end access here, use the settings for remote access.");
+  }
+  else if (word === "relay off") { await it.relayOff(); return console.log("The practice relay is off."); }
   else if (word === "relay on") {
     const how = await it.relayOn();
     if (how !== "failed") console.log(how === "on" ? "The practice relay is on." : "The practice relay is not running. It starts once remote access was turned on.");
+    return;
   }
-  else if (word === "link") console.log(`Open this link once:\n  ${it.launch()}`);
+  if (word === "link") console.log(`Open this link once:\n  ${it.launch()}`);
   else if (word === "remove") console.log("Stop this with Ctrl+C first. Then start the same command with the word remove.");
-  else console.log("I know: relay off, relay on, link. Stop with Ctrl+C.");
+  else console.log(`I know: ${"relayOn" in it ? "relay off, relay on, " : ""}link. Stop with Ctrl+C.`);
 }
 const it = await starting.catch(error => {
   if (!stopping) refuse(error instanceof Error ? error.message : "The try could not start.");
   return null;
 });
-if (it && !stopping) console.log(`Practice workspace in ${it.folder}
+if (it && !stopping) {
+  console.log(`Practice workspace in ${it.folder}
 
 This computer's own page. Open this link once:
   ${it.launch()}
-
-In its settings for remote access, use
+`);
+  if ("relayOn" in it) console.log(`In its settings for remote access, use
   Address of the page:   ${it.page}
   Address of the relay:  ${it.relayAddress}
 The second browser opens ${it.page} once remote access is on.
 
 Type "relay off" or "relay on" to pull the connection and give it back, and "link"
 for a new sign-in link. Stop with Ctrl+C.`);
+  else console.log(`No relay runs here. In its settings for remote access, type the addresses of the page
+and the relay that you run somewhere else. They start with https:// and wss://.
+An address of this computer, such as localhost, is refused, because another device
+cannot reach this computer under it. If the settings still have one from a try
+with the practice relay, choose "Change addresses" there.
+
+Type "link" for a new sign-in link. Stop with Ctrl+C.`);
+}
