@@ -2,7 +2,7 @@
 // action of the operator on one of the two computers, as he would make it on the page.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { test } from "node:test";
 import { receivedRefusal } from "../dashboard/src/shared/received.js";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
@@ -654,8 +654,15 @@ test("nothing that ships reads the parts of the assembly or calls the rules of a
     ["by its name", "app['transferParts']"], ["loaded later", "const { createRunning } = await import('./dashboard/transfer/running.js');"], ["single quotes", "import { createTransferRules as rules } from './rules.js';"],
     ["given on", "export { createRunning as go } from \"./transfer/running.js\";"]
   ] as const) assert.equal(usesOf([...all, ["src/new.ts", text]]).length, known.length + 1, what);
-  // The whole of a file under another name gives the function without its name. Nobody takes these two files like that.
-  assert.deepEqual(all.filter(([, text]) => /import\s*(\*|\()[^;]*transfer\/(running|rules)\.js|export\s*\*[^;]*\/(running|rules|assembly)\.js/.test(text)).map(([file]) => file), []);
+  // The whole of a file under another name gives the function without its name. Nobody takes these files like that. The folder transfer/
+  // names its neighbours with "./", and elsewhere other files have these names too.
+  const wholes = (texts: [string, string][]) => texts.filter(([file, text]) => [...text.matchAll(/\b(?:import|export)\s*(?:\*[^;"']*|\(\s*)["'`]([^"'`]+)["'`]/g)].some(([, from]) =>
+    /\/transfer\/(running|rules)\.js$|\/dashboard\/assembly\.js$/.test(posix.join("/", posix.dirname(file), from!)))).map(([file]) => file);
+  assert.deepEqual(wholes(all), []);
+  for (const [file, text] of [
+    ["src/dashboard/transfer/new.ts", 'import * as some from "./running.js";'], ["src/dashboard/transfer/new.ts", "const some = await import('./rules.js');"], ["src/dashboard/transfer/new.ts", "export * from './running.js';"],
+    ["src/dashboard/new.ts", "import * as some from './transfer/running.js';"], ["src/dashboard/new.ts", "export * as some from \"./assembly.js\";"], ["src/new.ts", "import * as some from './dashboard/transfer/rules.js';"]
+  ] as [string, string][]) assert.deepEqual(wholes([[file, text]]), [file], text);
 });
 test("the parts are the very objects that the service works with, and nothing in them is a secret", long, async t => {
   const f = await between(t), { app } = f.away, { transferParts: parts } = app;
