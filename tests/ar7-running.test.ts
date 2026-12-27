@@ -261,10 +261,17 @@ test("he cancels at the receiving computer while the other one is away, and it h
   assert.deepEqual(b.toTell(), [id]);
   await a.begin();
   assert.equal(a.one().state, "paused");
+  const { talk } = b.running, { over: say } = talk, since = b.clock.now, said: unknown[] = [];
+  talk.over = (...what) => { said.push([...what, b.clock.now - since]); return say(...what); };
   await relinked(a, b);
+  // It goes with the link, before any clock moves.
+  await until(() => said.length, "the word at the next link");
+  assert.deepEqual(said[0], [a.id, id, false, 0]);
   await through(a, b, id);
   over(a, b, id, "cancelled", [null, "stopped"]);
-  await until(() => b.toTell().length === 0, "the answer");
+  // Both can dial at once. Then the first link is replaced, and the word on it can be lost. It goes again five minutes later.
+  let last = Date.now();
+  await waits(b, id, () => { if (Date.now() - last > 500) { last = Date.now(); b.pass(5 * minute); } return b.toTell().length === 0; }, "the answer");
 });
 
 // What the operator takes back ---------------------------------------------------------------------------
