@@ -34,14 +34,14 @@ decision:
 
 **Status.** The owner made decisions 1 to 12 on 25 December 2026, decisions 13
 to 21 on 26 December 2026 and decisions 22 to 25 on 27 December 2026. They are being
-built on the branch `epic/ar11` only. The rule for each action is there. So are the two views of decisions 8 and 14, the switch
-between them, the parts of decisions 17 and 18, the search of decision 20, decisions 15
-and 21 to 25, and the number of decision 19. The service's side of decision 16 is there too:
-one proof covers the listed actions in the same browser for up to the set minutes. It is
-not joined to the stored minutes yet, and no page uses it. The page at the machine has
-controls for the switch and for the two numbers. Decision 10 is not built, and neither is
-the remote page.
-Nothing of this is joined into the shipped program, and nothing is deployed. Some
+built on the branch `epic/ar11` only. The rule for each action is there. So are the two
+views of decisions 8 and 14, the switch between them, the parts of decisions 17 and 18, the
+search of decision 20, decisions 15 and 21 to 25, and the number of decision 19. Decision 16
+is there too: one proof covers the listed actions in the same browser for up to the stored
+minutes. The page at the machine has controls for the switch and for the two numbers, and
+the remote page is built. Decision 10 is not built.
+All of this is joined into the program and not switched on: no start that is shipped turns
+remote access on. Nothing is deployed. Some
 [rulings of the orchestrator](#rulings-of-the-orchestrator-for-the-owner-to-confirm)
 wait for the owner to confirm them.
 
@@ -278,16 +278,16 @@ free. This changes [decision 1](#1-tasks-can-be-sent-closed-and-settled-from-a-r
   that asked before the handoff still asks after it. So the proof makes misuse harder and
   does not rule it out.
 - **What it does not reach.** A task that was sent for free while its builder had tier B
-  stays there when the machine raises the builder to tier C later. Then the builder can
-  push and merge without asking. Somebody with the unlocked phone can prepare that:
-  lowering a tier is free, so they lower a builder of tier C to B and send it a push for
-  free. Once the owner raises it again at the machine, the push starts without asking.
+  stays there when the machine raises the builder to tier C later. Somebody with the unlocked
+  phone can prepare that: lowering a tier is free, so they lower a builder of tier C to B and
+  send it tasks for free. A push or merge among them asks before it starts, also after the
+  owner raises the builder again at the machine. Until
+  [#165](https://github.com/avidars2/AgentRelay/issues/165) it did not.
   This is to be closed where the machine raises a tier, and not in the rule for a remote
   browser. Before remote access can be turned on, the button for it has to say how many of
   the builder's open tasks were sent or changed from a remote browser. So does the button
   that makes a builder of tier C the primary one. Neither is built.
-- **Note to this condition, since #165.** A push or merge among those tasks now asks before it
-  starts, also after the raise. The condition stays until the owner says otherwise. It is about
+- **Note to this condition, since #165.** The condition stays until the owner says otherwise. It is about
   all open tasks that were sent or changed from a remote browser, so also about work that a
   builder of tier B or C does without asking, such as an edit.
 
@@ -316,11 +316,10 @@ a one-time key.
   them. A sign-in does not start them.
 - **Not decided.** The other actions on the list [below](#what-one-proof-covers), which are
   [rulings](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
-- **As built.** The list, the stored minutes and the service's side of the covered time. It is
-  not joined to the program, and the pages for it are missing. At a reload the page loses the
-  value that it needs for a covered action. The service keeps the time until its end, also when
-  the connection closes, so there a reload does not end the minutes yet. The reloaded page will
-  send `end_window` for that.
+- **As built.** The list, the stored minutes, the covered time in the service and the remote
+  page that uses it. At a reload the page loses the value that it needs for a covered action.
+  The service keeps the time also when the connection closes. So the reloaded page sends
+  `end_window`, and the service ends the minutes then.
 
 ### 17. What has a hidden part is approved, confirmed and settled only at the machine
 
@@ -433,10 +432,17 @@ the machine. A raise to tier C is still possible only there, and a lower tier is
 - **As built.** The service goes by the tier that it has stored. As at the machine, the raise
   ends the approvals given before. A task that waits for one, or needed one when it was
   sent, still asks.
+- **Second guard.** The rule judges before the action begins. The action asks again in its own
+  transaction. It refuses a raise from a remote browser unless it goes from A to B by the tier
+  that is stored then, with a proof of its own. In the same way it asks for the proof of
+  decisions [22](#22-a-working-session-can-lose-its-end-for-one-proof) and
+  [24](#24-an-old-chat-is-removed-from-the-list-with-one-proof).
 - **Accepted cost.** Somebody with the unlocked phone and the passkey can let an agent work
-  that asked before any work until then. From then on they can send it tasks without a proof,
-  and it does them without asking. It still asks before it pushes, merges, uploads, spends,
-  deploys or does destructive work, and each approval costs a proof.
+  that asked before any work until then. After the raise, everyday tasks that are sent to it from
+  the remote browser start without a proof, for example research, documentation, edits and
+  commits. That lasts until somebody lowers the tier. It still asks before it pushes, merges,
+  deploys or does destructive work, and an approval costs a proof. A task to upload or to spend
+  does not start at any tier.
 
 ## Rulings of the orchestrator, for the owner to confirm
 

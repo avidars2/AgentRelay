@@ -13,7 +13,7 @@ Any deployment, any spending and a merge into main need him. His review of this
 record is still to come. He has since answered most of the [open points](#open), many of
 them in a [later record](0004-remote-browser-moves.md). What is left waits for him.
 
-This is what `epic/ar11` holds on 26 December 2026. Items 11.1 and 11.2 are merged
+This is what `epic/ar11` holds on 27 December 2026. Items 11.1 and 11.2 are merged
 there, and so are these parts of the next three:
 
 - **11.3.** The sealed channel, the relay as an app of its own, the service's link to
@@ -22,12 +22,11 @@ there, and so are these parts of the next three:
   limits that a review found, and chose to decide later. What the relay costs in memory
   is not measured yet.
 - **11.4.** The stored state, the passkey and password proofs, the sign-in and the
-  service's side of an enrolment. The screens, the page's side and the joining to the
-  channel are missing, so no browser can be enrolled yet. The service's side of
+  enrolment, with its screens on both sides and joined to the channel. The service's side of
   removing a browser, of the revoke and of the return is there too, after its review and
-  three rounds of fixes. So is the local route through which the page at the machine is
-  to manage all of this. Its page in Settings exists for setting up, on and off, the
-  addresses, the password, the list of browsers and "Let back in". Only the preview shows it. This item was built on the orchestrator's
+  three rounds of fixes. So is the local route through which the page at the machine
+  manages all of this. Its page in Settings exists for setting up, on and off, the
+  addresses, the password, the list of browsers and "Let back in". This item was built on the orchestrator's
   recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
   owner answered points 10, A and B as assumed. He also confirmed that the password
   brings no access back after a revoke, and he added one-time keys as a way back besides
@@ -47,11 +46,11 @@ there, and so are these parts of the next three:
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The full view that the owner chose
   afterwards is there too, with the switch for the stricter one. The page at the machine
-  has a control for that switch. The remote page is not built. The service's side of the
-  minutes in which one proof covers other actions is there as well. No page uses it.
+  has a control for that switch. The remote page is built, and so are the minutes in which
+  one proof covers other actions, in the service and in that page.
 
-Nothing of this is joined into the shipped program, nothing is deployed, and no code of
-AR11 is in main. On 27 December 2026 the owner tried remote access at the machine with a
+All of this is joined into the program and not switched on: no start that is shipped turns
+remote access on. Nothing is deployed, and no code of AR11 is in main. On 27 December 2026 the owner tried remote access at the machine with a
 second browser and a passkey, the first stage of
 [user guidance checkpoint 2](0004-remote-browser-moves.md#open). He said that it passed and
 opened items 11.6 to 11.8.
@@ -175,9 +174,8 @@ at the machine. The dashboard says where the password is set that it is weaker. 
 at the machine. It ends every remote connection and sign-in, including the
 browser that pressed it, and needs no proof. Before it acts it asks whether to
 freeze all work as well. By itself it does not stop agents. Enrolled browsers are
-suspended and not forgotten. Access returns at the machine, or with the password in
-a browser that was enrolled before. Without a password it returns only at the
-machine.
+suspended and not forgotten. Access returns at the machine. At first the password was to
+bring it back too, in a browser that was enrolled before. The owner changed that, see below.
 
 - **Reason.** The brief calls it the step for an emergency. It gives no reason
   for suspending browsers instead of forgetting them, or for letting the
@@ -307,7 +305,7 @@ can:
 - ask for a passkey touch as if for a sign-in and use it to approve, resume, extend or
   do anything else that costs a proof. The proof names its action to the service, but the prompt of the device
   does not show it to the operator;
-- once it is built, use the five minutes after a proof for every action that they cover;
+- use the five minutes after a proof for every action that they cover;
 - show "Revoke all remote access" as done when it was not;
 - enrol a key of its own. The page's code makes the browser's key and draws the
   fingerprint that the operator compares. While a browser is enrolled, it can send

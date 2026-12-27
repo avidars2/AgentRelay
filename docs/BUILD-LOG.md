@@ -3798,11 +3798,16 @@ decided from the stored tier. A raise to tier C stays at the machine, and a lowe
 
 The rule now has 75 moves: 24 are free, 17 cost a proof and 34 are only at the machine. Before the joins it had 71, 24, 14 and 33. The
 orchestrator was told of each existing expectation that changed. Which of the new moves an earlier proof covers is a ruling of the
-orchestrator that the owner has not confirmed. For `no_end`, `remove` and `tier_to_b` the door is the only guard against a remote browser.
+orchestrator that the owner has not confirmed.
+
+After the security review `no_end`, `remove` and `tier_to_b` got a second guard. The action asks in its transaction whether a proof stands
+behind it, and for a tier it reads what is stored then. So a request that was judged while the agent had a higher tier raises nothing. The
+review found nothing that had to be fixed. Old sentences in the records about what is built are corrected too: remote access is
+joined into the program and not switched on.
 
 The owner also tried remote access at the machine that day with a second browser and a passkey, said that it passed, and opened 11.6 to 11.8.
 The records of AR11 say so now.
 
 Not run: a phone, Safari, a real passkey, the real credential store, Windows, the starter, and real chats without an end.
 
-Next permitted step: the security review of both joins, then the merge into `epic/ar11`.
+Next permitted step: a short check of the second guard, then the merge into `epic/ar11`.
