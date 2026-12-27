@@ -187,6 +187,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       rows, aside: new Map((allAside.all() as Aside[]).map(row => [row.key, row])), bySession: new Map(rows.map(row => [row.session, row])), kept, keptSessions: new Set(kept.filter(row => row.kept).map(row => row.session)), restarts: setting.get()!.restarts as number | null };
   }
   const rowOf = (session: string) => facts().bySession.get(session);
+  // He set tier A here himself for a session that home keeps. A tier that is another one than
+  // at the last look is his choice too. The rules of transfers and the page both ask this.
+  const loweredHere = (session: string, row: Row) => {
+    const now = rules.grantOf(session)?.tier;
+    return (now === row.tier ? row.choice : now) === "A";
+  };
   const isKept = (session: string) => facts().keptSessions.has(session);
   // Whether a chat without a session was kept: by the last choice for its own key, or by
   // that for a chat with the name it joined with, because a new conversation has a new key.
@@ -809,8 +815,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // Home decides about this session: its role and end, and the most of its tier. lowered: he set tier A here himself, so it is
     // no word of home, whatever home says since.
     homeOf(session: string): { name: string; machine: string; tier: Tier; lowered: boolean } | null {
-      const row = rowOf(session), now = row && rules.grantOf(session)?.tier;
-      return row ? { name: nameOf(row.machine), machine: row.machine, tier: row.home, lowered: (now === row.tier ? row.choice : now) === "A" } : null;
+      const row = rowOf(session);
+      return row ? { name: nameOf(row.machine), machine: row.machine, tier: row.home, lowered: loweredHere(session, row) } : null;
     },
     // He set this tier here, inside the transaction of that. apply() sees a choice only by a tier that is another one than before,
     // and that misses a tier A for a chat that has tier A at home already.
@@ -838,7 +844,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       });
       const of = chatOf(session);
       const idle = of && counts(of.machine) && rules.grantOf(session) && !buildsAt(of.machine, of.chat);
-      return { ...idle && { takesTasks: false as const }, ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const },
+      return { ...idle && { takesTasks: false as const }, ...row && { home: { tier: row.home, paused: row.paused === 1, ...loweredHere(session, row) && { lowered: true as const } } }, ...isKept(session) && { keptHere: true as const },
         ...worksAt.length && { worksAt } };
     },
     // For a client, which has no session. remote: it joined on another computer.

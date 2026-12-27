@@ -169,8 +169,10 @@ export type Agent = {
   // Only for a remote chat whose session here comes from its own computer, because
   // the operator marked both as his. Its role and its end are decided there. Here it
   // can be paused, lowered or revoked. tier: what it has there, the most that it
-  // can have here. paused: paused there.
-  home?: { tier: Tier; paused: boolean };
+  // can have here. paused: paused there. lowered: the operator set tier A here himself,
+  // so it stays when that computer gives the chat a higher tier. Absent: he did not. Only
+  // this page gets it. That computer is not told.
+  home?: { tier: Tier; paused: boolean; lowered?: true };
   // Only for a chat of another computer of the operator: that computer does not list it
   // as a builder with a working session now. As a builder here it could do no task.
   takesTasks?: false;

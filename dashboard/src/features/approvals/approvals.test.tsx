@@ -7,6 +7,8 @@ import {
   sections, type Connection, type Intent, type IntentBody, type Scenario, type WorkspaceView
 } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
+import { seed } from "../../fixtures";
+import { apply } from "../../preview/engine";
 import { previewSource } from "../../preview/source";
 import { tierText } from "../../shared/format";
 import type { PreviewSource } from "../../shared/preview";
@@ -696,4 +698,123 @@ test("the table of the tiers says the same as the words of each tier", async () 
     expect([work, cells]).toEqual([work, ["Asks you", ...(["B", "C"] as const).map(tier => words.test(tierText[tier]) ? "Asks you" : "Allowed")]]);
   }
   expect(table.getByText("A task to upload or spend does not start at any tier, because no profile for it can be set up yet.")).toBeVisible();
+});
+
+// Heron lives on another computer, which gives it tier A. The preview engine answers.
+async function openFromHome(lowered?: true) {
+  let state = seed("Your own computers");
+  const agent = (id: string) => state.view.agents.find(item => item.id === id)!;
+  Object.assign(agent("heron"), { tier: "A", home: { tier: "A", paused: false, ...lowered && { lowered } } });
+  location.hash = "#/A/approvals";
+  const { source: made } = source("Your own computers"), sent: Intent[] = [];
+  const listeners = new Set<(view: WorkspaceView) => void>();
+  const show = (change?: () => void) => {
+    change?.();
+    state.view.version++;
+    for (const listener of listeners) listener(structuredClone(state.view));
+  };
+  Object.assign(made, {
+    snapshot: async () => structuredClone(state.view),
+    subscribe: (listener: (view: WorkspaceView) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+    submit: async (intent: Intent) => {
+      sent.push(intent);
+      const done = apply(state, intent);
+      state = done.state;
+      show();
+      return done.outcome;
+    }
+  });
+  render(<World source={made} />);
+  await waitFor(() => bar());
+  return { sent, agent, view: () => state.view, show, user: userEvent.setup() };
+}
+const keeps = () => main().queryAllByRole("button", { name: /^Keep at tier A here/ });
+const ownChoice = "Tier A is your own choice here.";
+
+test("a chat that has tier A from its own computer can be kept at tier A here, and only then the page calls it his choice", async () => {
+  const { sent, agent, view, show, user } = await openFromHome();
+  // Only for that chat. Others here have tier A of this computer or another tier.
+  expect(keeps().map(button => button.getAttribute("aria-label"))).toEqual(["Keep at tier A here: Heron"]);
+  expect(screen.queryByText(ownChoice)).toBeNull();
+  // The tier that is shown still does nothing.
+  await user.click(within(main().getByRole("group", { name: "Tier of Heron" })).getByRole("button", { name: "Tier A" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(keeps()[0]!);
+  const dialog = within(screen.getByRole("dialog", { name: "Keep Heron at tier A here" }));
+  expect(dialog.getByText(/^Heron stays at tier A here, also when it gets a higher tier on Build laptop\. Build laptop is not told of this\.$/)).toBeVisible();
+  expect(dialog.getByText("If its working session on Build laptop ends or is revoked and you start a new one there, the chat comes here without this choice. " +
+    "Extending it keeps the choice.")).toBeVisible();
+  expect(dialog.getByText(/^Approvals you gave for work that has not started end\./)).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+  expect(dialog.queryByRole("button", { name: "Keep as is" })).toBeNull();
+  const { policyVersion } = view();
+  await user.click(dialog.getByRole("button", { name: "Keep at tier A here" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent).toMatchObject([{ kind: "tier", agentId: "heron", tier: "A", confirmed: false, policyVersion }]);
+  expect(main().getByText(ownChoice)).toBeVisible();
+  expect(keeps()).toHaveLength(0);
+  // Its own computer gives it more. The choice stays until he takes another tier here.
+  await act(async () => show(() => { agent("heron").home!.tier = "B"; }));
+  expect(main().getByText(ownChoice)).toBeVisible();
+  await user.click(within(main().getByRole("group", { name: "Tier of Heron" })).getByRole("button", { name: "Tier B" }));
+  await user.click(screen.getByRole("button", { name: "Set tier B" }));
+  await waitFor(() => expect(screen.queryByText(ownChoice)).toBeNull());
+  expect([agent("heron").tier, agent("heron").home]).toStrictEqual(["B", { tier: "B", paused: false }]);
+  expect(keeps()).toHaveLength(0);
+});
+
+test("the offer to keep tier A has the gate of the tier buttons, also while its dialog is open", async () => {
+  const { sent, agent, view, show, user } = await openFromHome();
+  const { session } = agent("heron");
+  // The reason that both give, or null while both can be pressed.
+  const closed = () => {
+    const [offer, tierB] = [keeps()[0]!, within(main().getByRole("group", { name: "Tier of Heron" })).getByRole("button", { name: "Tier B" })]
+      .map(button => button.getAttribute("aria-disabled") === "true" ? button.getAttribute("title") : null);
+    expect(offer).toBe(tierB);
+    return offer;
+  };
+  const press = async () => { await user.click(keeps()[0]!); return screen.queryByRole("dialog"); };
+  const updating = { available: false, reason: "Updating now." } as const;
+  expect(closed()).toBeNull();
+  // A freeze and a pause close no change of a tier.
+  await act(async () => show(() => { view().frozen = true; agent("heron").home!.paused = true; agent("heron").state = "paused"; }));
+  expect(closed()).toBeNull();
+  await act(async () => show(() => { agent("heron").session = null; }));
+  expect(closed()).toBe("Heron no longer has access. Start a new working session for it first.");
+  expect(await press()).toBeNull();
+  await act(async () => show(() => { agent("heron").session = session; view().capabilities.tier = updating; }));
+  expect(closed()).toBe("Updating now.");
+  expect(await press()).toBeNull();
+  await act(async () => show(() => { view().capabilities.tier = { available: true }; }));
+  expect(await press()).toBeVisible();
+  await act(async () => show(() => { view().capabilities.tier = updating; }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Keep at tier A here" }));
+  expect(sent).toHaveLength(0);
+});
+
+test("tier A that is his choice already, and tier A of a chat of this computer, are offered nothing", async () => {
+  const { sent, agent, show, user } = await openFromHome(true);
+  expect(keeps()).toHaveLength(0);
+  expect(main().getAllByText(ownChoice)).toHaveLength(1);
+  await act(async () => show(() => { agent("iris").tier = "A"; }));
+  expect(within(main().getByRole("group", { name: "Tier of Iris" })).getByRole("button", { name: "Tier A" })).toHaveAttribute("aria-pressed", "true");
+  expect(keeps()).toHaveLength(0);
+  expect(main().getAllByText(ownChoice)).toHaveLength(1);
+  await user.click(within(main().getByRole("group", { name: "Tier of Iris" })).getByRole("button", { name: "Tier A" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sent).toHaveLength(0);
+});
+
+test("what changes while the dialog to keep tier A is open is refused, and then nothing is left to change", async () => {
+  const { sent, agent, view, show, user } = await openFromHome();
+  await user.click(keeps()[0]!);
+  // He made the choice in another window.
+  await act(async () => show(() => { agent("heron").home!.lowered = true; view().policyVersion++; }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "Keep at tier A here" }));
+  expect(dialog.getByRole("alert")).toHaveTextContent("Not done.");
+  await user.click(dialog.getByRole("button", { name: "Review the latest state" }));
+  expect(dialog.getByText("Heron already works at tier A, and that is your own choice here. There is nothing to change.")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Keep at tier A here" }));
+  expect(sent).toHaveLength(1);
 });

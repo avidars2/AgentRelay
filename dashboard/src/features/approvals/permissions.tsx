@@ -47,7 +47,11 @@ function TierGuide() {
 
 // Its own computer sets the most for a session that comes from there.
 const above = ({ home }: Agent, tier: Tier) => !!home && tier > home.tier;
-type TierChange = { agentId: string; name: string; tier: Tier };
+// It has tier A because its own computer says so. The operator can still make tier A his own choice here.
+const canKeep = (agent: Agent) => agent.tier === "A" && !!agent.home && !agent.home.lowered;
+const nothingNew = (agent: Agent, tier: Tier) => agent.tier === tier && !(tier === "A" && canKeep(agent));
+// keep: from the offer to keep tier A.
+type TierChange = { agentId: string; name: string; tier: Tier; keep?: true };
 
 function AgentTiers() {
   const { view, selection, can } = useWorkspace();
@@ -92,12 +96,16 @@ function AgentTiers() {
             <td><AgentChip agent={agent} /></td>
             <td>{tierText[agent.tier]}</td>
             <td><TierChoice label={`Tier of ${agent.name}`} current={agent.tier} gate={tierGate(agent)}
-              onPick={tier => setChange({ agentId: agent.id, name: agent.name, tier })} /></td>
+              onPick={tier => setChange({ agentId: agent.id, name: agent.name, tier })} />
+              {canKeep(agent) && <div><Button tone="quiet" gate={tierGate(agent)} aria-haspopup="dialog" aria-label={`Keep at tier A here: ${agent.name}`}
+                onClick={() => setChange({ agentId: agent.id, name: agent.name, tier: "A", keep: true })}>Keep at tier A here</Button></div>}
+              {agent.home?.lowered && <p className="text-muted">Tier A is your own choice here.</p>}</td>
           </tr>;
         })}</tbody>
       </table>}
     <ActionDialog kind="tier" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
-      title={`Change ${change?.name} to tier ${change?.tier}`} confirm={`Set tier ${change?.tier}`}
+      title={change?.keep ? `Keep ${change.name} at tier A here` : `Change ${change?.name} to tier ${change?.tier}`}
+      confirm={change?.keep ? "Keep at tier A here" : `Set tier ${change?.tier}`} leave={change?.keep && "Cancel"}
       tone={toC ? "danger" : "primary"}
       acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before upload, spend, deploy or destructive work.`
         : undefined}
@@ -105,7 +113,7 @@ function AgentTiers() {
       impact={seen => change && <TierImpact seen={seen} change={change} />}
       body={(seen, { confirmed, also }) => {
         const agent = seen.agents.find(item => item.id === change?.agentId);
-        return change && agent && agent.tier !== change.tier && !above(agent, change.tier) ? { kind: "tier", agentId: agent.id, tier: change.tier,
+        return change && agent && !nothingNew(agent, change.tier) && !above(agent, change.tier) ? { kind: "tier", agentId: agent.id, tier: change.tier,
           confirmed: toC && confirmed, ...also && { noEndConfirmed: true as const }, policyVersion: seen.policyVersion } : null;
       }} />
   </section>;
@@ -114,10 +122,28 @@ function AgentTiers() {
 function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange }) {
   const agent = seen.agents.find(item => item.id === change.agentId);
   if (!agent) return <p className="callout" data-tone="warn">{change.name} is no longer in this workspace.</p>;
-  if (agent.tier === change.tier) return <p className="callout" data-tone="warn">
-    {agent.name} already works at tier {change.tier}. There is nothing to change.</p>;
+  if (nothingNew(agent, change.tier)) return <p className="callout" data-tone="warn">
+    {agent.name} already works at tier {change.tier}{agent.home?.lowered && ", and that is your own choice here"}. There is nothing to change.</p>;
   if (above(agent, change.tier)) return <p className="callout" data-tone="warn">
     {tierThere(agent.home!, elsewhere(seen, agent) ?? "its own computer")}</p>;
+  if (agent.tier === change.tier) {
+    const place = elsewhere(seen, agent) ?? "its own computer";
+    return <>
+      <Facts rows={[
+        ["Agent", `${agent.name}, ${roleText(agent)}`],
+        ["Now", `${tierLine("A")}, as on ${place}`],
+        ["After", `${tierLine("A")}, your own choice here`]
+      ]} />
+      <ul>
+        <li>{agent.name} stays at tier A here, also when it gets a higher tier on {place}. {place} is not told of this.</li>
+        <li>If its working session on {place} ends or is revoked and you start a new one there, the chat comes here without this
+          choice. Extending it keeps the choice.</li>
+        <li>You can choose another tier here later, up to the one that it has on {place}.</li>
+        <li>{approvalsEnd}</li>
+      </ul>
+      <Outdated seen={seen} />
+    </>;
+  }
   // A limit narrower than the new tier keeps deciding for that route.
   const limits = seen.routes.filter(rule =>
     (rule.from === agent.role || rule.to === agent.role) && rule.tier < change.tier);
