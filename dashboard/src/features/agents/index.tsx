@@ -17,6 +17,7 @@
 //   RolePromptLink  leads there from another place
 //   AgentChats      short list of the chats that joined, for an overview: how
 //                   text reaches each one and what waits
+//   LetGoOn         button and dialog that let the agents go on that a limit stopped
 //   AddAgent        button that opens the steps for joining a chat. Their text
 //                   is in add-agent.ts
 //   AgentActions    optional wrapper. Parts inside the same wrapper share one
@@ -42,7 +43,7 @@ export { AgentActions } from "./actions";
 export { AddAgent } from "./add-agent-dialog";
 export { AgentChats, AgentWaking, EndedChains } from "./chats";
 export { AgentDetail } from "./detail";
-export { GoOnFromAfar } from "./go-on";
+export { GoOnFromAfar, LetGoOn } from "./go-on";
 export { RolePromptLink, RolePrompts } from "./role-prompts";
 export { AgentClients, AgentHierarchy, AgentList, AgentRoles } from "./views";
 

@@ -7,6 +7,7 @@
 //                               sessions of the agents on that machine.
 //   <SessionClock agent/>       time left by the view clock, paused or expired.
 //   <SessionList agents/>       session rows with extend and revoke.
+//   <ExtendSession agent/>      the button of such a row and its dialog.
 //   <ClientList machineId?/>    connected clients without a session.
 //   <DeviceActions machine/>, <Fingerprints machine/>
 //   <OwnComputer machine/>      whether it is the operator's own computer too.
@@ -28,7 +29,7 @@ export { MachineDetail } from "./detail";
 export { DeviceActions, Fingerprints } from "./device";
 export { useMachineChoice, useMachineFocus } from "./focus";
 export { MachineList } from "./list";
-export { ClientList, SessionClock, SessionList } from "./sessions";
+export { ClientList, ExtendSession, SessionClock, SessionList } from "./sessions";
 export * from "./status";
 
 export function Machines() {
