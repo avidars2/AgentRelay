@@ -232,12 +232,12 @@ the operator lets the agents go on.
 | How it ended, without having run | Counts on this computer |
 | --- | --- |
 | The other computer refused the offer, or something failed | yes |
-| The rules, a changed file or the time ended it, also as a question that nobody answered or a yes that nothing started on | yes |
+| The rules, a changed file or the time ended it, also as a question that nobody answered or a yes that nothing started on, or a waiting wish that needed no answer and ended because the operator said no to a question of the same chat for the same place | yes |
 | The other computer says that it is over there, also when its operator cancelled it | yes |
 | The limit of this computer ended it | no, the limit is reached already |
 | The operator refused it here, took back his yes here or cancelled it here | no |
 
-A wish that is refused at once makes no transfer and counts nothing. Neither does a repeat with the same `opId`. The receiving computer counts by the same table, but only a transfer that it has stored. An offer
+A wish that is refused at once makes no transfer and counts nothing. Neither does a repeat with the same `opId`. A wish that gets `changed` because a file changed between the look and the start was stored first, so it counts. The receiving computer counts by the same table, but only a transfer that it has stored. An offer
 that it refuses before that takes no place there. It counts among the 100 new ones an hour, and the sending computer counts the failed transfer. A computer
 that refuses every offer can so use up the limit of the one that sends. If the count cannot be stored, the transfer ends all the same, and the terminal of the service says so once.
 

@@ -35,7 +35,7 @@ export function openTransferLimit(db: DatabaseSync) {
   return {
     most: () => now().most,
     isFull() { const { most, count } = now(); return count >= most; },
-    // One more transfer runs. False: there is no room, and nothing was counted.
+    // One more transfer counts, at its first run or when it ends without having run. False: there is no room, and nothing was counted.
     count(): boolean {
       inStep();
       return change("UPDATE dash_transfer_limit SET count=count+1 WHERE count<most") === 1;
