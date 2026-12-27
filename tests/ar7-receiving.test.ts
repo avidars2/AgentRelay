@@ -441,11 +441,11 @@ test("without its list a transfer can only be deleted, and the free space has a 
   await f.quiet();
 });
 
-test("on Windows the view says that the check did not pass there, and proposes nothing", () => {
+test("on Windows the view says that receiving is off, not that a check is missing, and proposes nothing", () => {
   const it = createReceivedDesk({ received: { setting: () => ({ path: null, reserve: 1 }), shown: () => ({ path: null, reserve: 1, unnamed: [] }) } as unknown as ReceivedDeskOptions["received"],
     places: { system: "win32", home: "C:\\Users\\me" }, clock: () => 1, accepted: () => null, changed() {} });
   const { state, problem, proposed } = it.view();
-  assert.deepEqual([state, problem!.code, proposed, it.actions.shown()], ["blocked", "unchecked", null, null]);
+  assert.deepEqual([state, problem!.code, proposed, it.actions.shown()], ["off", "off", null, null]);
 });
 
 test("an off wins over an on that still waits for the folder", slow, async t => {

@@ -154,5 +154,9 @@ transfer is removed only when it is empty. **A finished file is never removed.**
   removing 20,000 folders took about half a minute on a busy Mac.
 - A look for a project reads the names in each folder from the place up to the top of the drive.
 - A test file, `.incoming-test-<id>`, can stay in the received folder if the service is killed at that moment. The next cleaning removes it. Something else with such a name, or a larger file, is reported and stays.
-- Receiving is off on Windows, like sending. The lines for it in `tests/ar7-windows-check.ts` passed once on a real Windows computer, on
-  27 December 2026, in a run that failed in other lines. They have to pass again with the whole check.
+- Receiving is allowed on Windows, like sending. The check of one Windows computer passed on 27 December 2026, with its
+  lines for the received folder ([the record](checks.md#windows)). No transfer between two real computers was tried. On
+  Windows the page proposes no received folder; the operator types one.
+- The check skipped the file whose content is only in the cloud, because it ran without `--cloud`. So it is not known on
+  Windows whether a look at such a file fetches it, whether it is listed as a file and not left out as a link, and
+  whether reading it ends in time.

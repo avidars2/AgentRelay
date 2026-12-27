@@ -178,9 +178,12 @@ test("a file whose content was swapped for a link during the way through the ser
   assert.deepEqual(await reader.read([file], () => assert.fail("Nothing may come")), refusal("changed", { at: 0 }));
 });
 
-test("on Windows sending is not available until the check has passed there", async () => {
-  assert.equal(passedOnWindows, false);
-  const places = { system: "win32" as const, home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] }, reader = createReader({ places });
+test("on Windows sending is allowed since the check passed there, and refused without that", async () => {
+  assert.equal(passedOnWindows, true);
+  const places = { system: "win32" as const, home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] };
+  // By itself a reader goes on to the path. This text is refused before anything is started.
+  assert.equal(code(await createReader({ places }).look({ kind: "file", path: "nothing" })), "path");
+  const reader = createReader({ places, onWindows: false });
   const rock = "C:\\work\\rock.txt", print = { device: 1n, file: 1n, size: 1n, modified: 1n, changed: 1n };
   for (const answer of [await reader.available(), await reader.look({ kind: "file", path: rock }), await reader.list("C:\\work", true),
     await reader.read([{ real: rock, print, within: null, secrets: true }], () => {})]) assert.deepEqual(answer, refusal("unchecked"));

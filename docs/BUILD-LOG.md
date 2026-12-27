@@ -1682,3 +1682,16 @@ Added on 27 December, on the branch `fix/ar7-tests-before-transfer`, from `6d6e1
 - **After the review of the count:** two tests that were missing, and the documents, the guide and a comment say now which ends count.
 - **Two tests that each failed once on a busy computer** were at fault themselves. One waited for less than switching receiving on needs.
   The other restarted a computer before the receiver had the files that the test counts on.
+
+## 2026-12-27 · AR7, Windows is switched on
+
+On the branch `feat/ar7-windows-on`, from `4706c32`.
+
+- **Sending and receiving are allowed on Windows.** `passedOnWindows` is `true`. The check of the paths ran on one Windows computer on revision `64a9b0e`, in a normal terminal: exit code 0, 158 lines passed, none
+  failed, 1 skipped. The record is in [checks.md](ar7/checks.md#windows).
+- **Not proven on Windows:** the file whose content is only in the cloud, because the run was without `--cloud`. It is not known whether a look fetches it, whether it is listed as a file and not left out as a link,
+  and whether reading it ends in time. The owner accepted this on 27 December 2026.
+- **Not tried.** A transfer between two real computers. On Windows the page proposes no received folder; the operator types one. The proposal is a later piece.
+- **Tests.** The refusal `unchecked` is tested with `onWindows: false` for sending and for receiving. The received desk has no such option, so its test holds the opposite: on Windows it says that receiving is off.
+- **Words.** The page Files and the guide to outside programs no longer say that Windows is left out.
+- **Next.** One review, the join into `epic/ar7`, and the owner's first real transfer.
