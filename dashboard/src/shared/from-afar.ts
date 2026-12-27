@@ -44,7 +44,10 @@ const whyProof: Partial<Record<Move, string>> = {
   handoff_looser: "The new agent asks you less often than the one that has the task now, or that cannot be compared.",
   correct_looser: "The agent that has the task does nearly all without asking you, or is not known.",
   deliver_looser: "The agent that gets the task does nearly all without asking you, or is not known.",
-  later_end: "The working session would end later than now."
+  later_end: "The working session would end later than now.",
+  tier_to_b: "The agent would ask you less often.",
+  no_end: "The working session would go on until you end it.",
+  remove: "Its open tasks close, and that cannot be undone."
 };
 // A browser has one of the two. Both are named only while the page does not know which.
 export const proofName = (method: Method | null) => method === null ? "your passkey or password" : `your ${method}`;
@@ -73,6 +76,8 @@ export const saysChanged = (message: string) => message === changedMeanwhile;
 const ownTouch = "This needs a touch of its own each time.";
 const whyAlone: Partial<Record<Move, string>> = {
   later_end: "A later end of a working session needs a touch of its own each time.",
+  no_end: "A working session without an end needs a touch of its own each time.",
+  tier_to_b: "Raising a tier needs a touch of its own each time.",
   chain_resume: "Letting stopped agents go on needs a touch of its own each time.",
   message_secret: "What was sent cannot be taken back, so this needs a touch of its own each time."
 };

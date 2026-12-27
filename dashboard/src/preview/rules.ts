@@ -9,6 +9,7 @@ import { ownOperator } from "../shared/elsewhere";
 import { clockFrom } from "../shared/format";
 import { endedOf, held } from "../shared/held";
 import { reachOfYours } from "../shared/own-text";
+import { runs } from "../shared/session-end";
 import { agreed, reportOwn } from "./own";
 import { need, type Meta, type State } from "./types";
 
@@ -43,7 +44,7 @@ export const isClosed = (task: TaskView) =>
 export const findAgent = (view: WorkspaceView, id: string | null) =>
   view.agents.find(agent => agent.id === id);
 export const isActive = (view: WorkspaceView, agent: Agent | undefined): agent is Agent =>
-  !!agent?.session && agent.session.expires > view.now;
+  !!agent?.session && runs(agent.session.expires, view.now);
 export const primaryOf = (view: WorkspaceView, role: Role) =>
   view.agents.find(agent => agent.role === role && agent.primary && isActive(view, agent));
 
@@ -157,6 +158,12 @@ const waitingSince = (view: WorkspaceView) => view.messages
 export function reportReach(state: State) {
   const { view } = state;
   reportOwn(state);
+  for (const agent of view.agents) {
+    const ending = view.messages.reduce((sum, { sender, to, deliveries }) => sum + deliveries.filter(item => item.state === "queued" &&
+      (sender === agent.id || (to.kind !== "role" && item.agent === agent.id))).length, 0);
+    if (ending) agent.textsEnding = ending;
+    else delete agent.textsEnding;
+  }
   if (view.textWait) view.textWait.waitingSince = waitingSince(view);
   // Chats of another computer: nothing here wakes them, and only their own
   // operator writes to them.

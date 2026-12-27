@@ -11,7 +11,7 @@ import { Button, Field } from "./ui";
 import { useCover } from "./use-cover";
 import { useProof } from "./use-proof";
 
-export type ActionValues = { note: string; confirmed: boolean };
+export type ActionValues = { note: string; confirmed: boolean; also: boolean };
 type Workspace = ReturnType<typeof useWorkspace>;
 type Props = {
   kind: IntentKind;
@@ -32,7 +32,10 @@ type Props = {
   // Evidence or a reason, recorded with the action.
   note?: { label: string; required: boolean; hint?: string };
   // Explicit second acknowledgment, for example for tier C.
-  acknowledge?: string;
+  acknowledge?: string | ((seen: WorkspaceView) => string | undefined);
+  // One more, for something that the first does not say. A tick holds for exactly this
+  // text and is gone when the text changes or goes away.
+  acknowledgeAlso?: (seen: WorkspaceView) => string | undefined;
   // Extra inputs owned by the caller.
   children?: ReactNode;
   onDone?: ((outcome: Outcome) => void) | undefined;
@@ -62,7 +65,7 @@ const gateOf = (can: Workspace["can"], { kind, always, blocked }: Pick<Props, "k
 // For the button that opens a dialog. From afar an action that this can only be at the machine is off
 // before anything is opened.
 export function openingGate({ view, can, may }: Workspace, props: Pick<Props, "kind" | "always" | "blocked" | "like" | "body">) {
-  const like = view.remote ? props.like ?? props.body(view, { note: "", confirmed: false }) : null;
+  const like = view.remote ? props.like ?? props.body(view, { note: "", confirmed: false, also: false }) : null;
   const first = can(props.kind, props.always, like).available ? like : null;
   const rule = first && may(first, { always: props.always });
   return isAtMachine(rule ?? undefined) ? rule! : gateOf(can, props, like);
@@ -102,6 +105,7 @@ function Form(props: Props & { close: () => void }) {
   const [seen, setSeen] = useState(view);
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [also, setAlso] = useState<string>();
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   // The first action is confirmed and the ones after it are being sent.
@@ -126,14 +130,19 @@ function Form(props: Props & { close: () => void }) {
     };
   }, []);
   const { confirm, tone = "primary" } = props;
-  const body = props.body(seen, { note: note.trim(), confirmed });
+  const first = typeof props.acknowledge === "function" ? props.acknowledge(seen) : props.acknowledge;
+  const second = props.acknowledgeAlso?.(seen);
+  useEffect(() => { setAlso(undefined); }, [second]);
+  useEffect(() => { setConfirmed(false); }, [first === undefined]);
+  const body = props.body(seen, { note: note.trim(), confirmed, also: second !== undefined && also === second });
   // By the view that is on the screen. A newer one is not what the operator reads here.
   const rule = body && may(body, { always: props.always, seen });
   const able = gateOf(can, props, body), gate: May = able.available && rule ? rule : able;
   const proof = gate.available ? gate.proof : undefined;
   // Also when it is blocked, because what blocks it can be what changed.
   const needs = can(props.kind, props.always, body).available ? rule?.available && rule.proof : undefined;
-  const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
+  const ready = body && (!props.note?.required || note.trim()) && (!first || confirmed) &&
+    (second === undefined || also === second);
   // A lost answer must be checked and retried from the notice, which keeps
   // the operation identity. Sending again from here would be a new action.
   const locked = outcome?.status === "unknown" || left.length > 0;
@@ -217,6 +226,7 @@ function Form(props: Props & { close: () => void }) {
     setOutcome(undefined);
     setMissed(undefined);
     setConfirmed(false);
+    setAlso(undefined);
     asked.again();
   }}>Review the latest state</Button>;
   return <form onSubmit={event => { event.preventDefault(); void run(); }}>
@@ -228,8 +238,10 @@ function Form(props: Props & { close: () => void }) {
         {props.note && <Field label={props.note.label} hint={props.note.hint}>
           <textarea rows={2} maxLength={240} value={note} required={props.note.required}
             onChange={event => setNote(event.target.value)} /></Field>}
-        {props.acknowledge && <label className="check"><input type="checkbox" checked={confirmed}
-          onChange={event => setConfirmed(event.target.checked)} />{props.acknowledge}</label>}
+        {first && <label className="check"><input type="checkbox" checked={confirmed}
+          onChange={event => setConfirmed(event.target.checked)} />{first}</label>}
+        {second !== undefined && <label className="check"><input type="checkbox" checked={also === second}
+          onChange={event => setAlso(event.target.checked ? second : undefined)} />{second}</label>}
       </fieldset>
       {isOnlyDown(seen, props.kind) && !isAtMachine(gate) && <p className="text-muted">From a remote browser this can only be turned down.</p>}
       {/* In words, because a touch screen shows no title of a button. */}

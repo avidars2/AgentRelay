@@ -172,6 +172,17 @@ export class TaskJournal {
       .map(row => [String(row.owner), { tasks: Number(row.open), running: Number(row.running) }]));
   }
 
+  // Every open task that this session owns or directs, oldest first.
+  openFor(session: string) {
+    return this.db.prepare(`
+      SELECT task_id AS id, snapshot FROM task_history WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.phase') NOT IN ('completed', 'cancelled', 'failed', 'superseded')
+        AND ?1 IN (json_extract(snapshot, '$.owner'), json_extract(snapshot, '$.origin'))
+      ORDER BY rowid`).all(session)
+      .map(row => [String(row.id), JSON.parse(String(row.snapshot)) as Task] as const);
+  }
+
   // The tasks that may ask before they are sent, accepted or started.
   unstarted() {
     return this.db.prepare(`

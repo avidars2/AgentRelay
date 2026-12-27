@@ -13,7 +13,7 @@ Any deployment, any spending and a merge into main need him. His review of this
 record is still to come. He has since answered most of the [open points](#open), many of
 them in a [later record](0004-remote-browser-moves.md). What is left waits for him.
 
-This is what `epic/ar11` holds on 26 December 2026. Items 11.1 and 11.2 are merged
+This is what `epic/ar11` holds on 27 December 2026. Items 11.1 and 11.2 are merged
 there, and so are these parts of the next three:
 
 - **11.3.** The sealed channel, the relay as an app of its own, the service's link to
@@ -22,12 +22,11 @@ there, and so are these parts of the next three:
   limits that a review found, and chose to decide later. What the relay costs in memory
   is not measured yet.
 - **11.4.** The stored state, the passkey and password proofs, the sign-in and the
-  service's side of an enrolment. The screens, the page's side and the joining to the
-  channel are missing, so no browser can be enrolled yet. The service's side of
+  enrolment, with its screens on both sides and joined to the channel. The service's side of
   removing a browser, of the revoke and of the return is there too, after its review and
-  three rounds of fixes. So is the local route through which the page at the machine is
-  to manage all of this. Its page in Settings exists for setting up, on and off, the
-  addresses, the password, the list of browsers and "Let back in". Only the preview shows it. This item was built on the orchestrator's
+  three rounds of fixes. So is the local route through which the page at the machine
+  manages all of this. Its page in Settings exists for setting up, on and off, the
+  addresses, the password, the list of browsers and "Let back in". This item was built on the orchestrator's
   recommendations for points 7, 9, 10, A and B. On 26 December 2026 the
   owner answered points 10, A and B as assumed. He also confirmed that the password
   brings no access back after a revoke, and he added one-time keys as a way back besides
@@ -47,13 +46,14 @@ there, and so are these parts of the next three:
 - **11.5.** The rule for each action, what the service sends to a remote browser, and
   how messages and resumes from there behave. The full view that the owner chose
   afterwards is there too, with the switch for the stricter one. The page at the machine
-  has a control for that switch. The remote page is not built. The service's side of the
-  minutes in which one proof covers other actions is there as well. No page uses it.
+  has a control for that switch. The remote page is built, and so are the minutes in which
+  one proof covers other actions, in the service and in that page.
 
-Nothing of this is joined into the shipped program, nothing is deployed, and no code of
-AR11 is in main. Items 11.6 to 11.8 are not open. They wait for the first stage of
-[user guidance checkpoint 2](0004-remote-browser-moves.md#open), in which the owner
-tries a remote browser at the machine.
+All of this is joined into the program and not switched on: no start that is shipped turns
+remote access on. Nothing is deployed, and no code of AR11 is in main. On 27 December 2026 the owner tried remote access at the machine with a
+second browser and a passkey, the first stage of
+[user guidance checkpoint 2](0004-remote-browser-moves.md#open). He said that it passed and
+opened items 11.6 to 11.8.
 
 ## In short
 
@@ -64,7 +64,9 @@ From there the operator sees everything and does the everyday work. Approving a
 request, resuming after a freeze or a pause and extending a working session need
 a passkey or a password. One such proof is to cover most actions for five minutes, by a
 [later decision](0004-remote-browser-moves.md#16-after-one-proof-most-actions-need-no-other-for-five-minutes).
-Other raising of authority stays at the
+The owner has since allowed
+[some more](0004-remote-browser-moves.md#what-each-action-needs) with a proof, such as raising
+an agent from tier A to B. Other raising of authority stays at the
 machine. Remote access is off by default, and the local dashboard works without
 it.
 
@@ -111,6 +113,11 @@ its tier. All other raising of authority stays at the machine.
   A message of the operator to an agent also lets stopped chains go on and wakes
   a chat past the limits on wakes.
 - **Turned down.** The brief names no alternative.
+- **Changed by the owner, 27 December 2026.** Two kinds of raising authority are
+  possible from a remote browser too, with one proof each:
+  [a working session without an end](0004-remote-browser-moves.md#22-a-working-session-can-lose-its-end-for-one-proof)
+  for an agent that is here already, and
+  [a raise from tier A to B](0004-remote-browser-moves.md#25-an-agent-is-raised-from-tier-a-to-b-with-one-proof).
 
 [What this says about each action](#the-remote-role-for-each-action) is below.
 The [record on what a remote browser may do](0004-remote-browser-moves.md) sets this
@@ -167,9 +174,8 @@ at the machine. The dashboard says where the password is set that it is weaker. 
 at the machine. It ends every remote connection and sign-in, including the
 browser that pressed it, and needs no proof. Before it acts it asks whether to
 freeze all work as well. By itself it does not stop agents. Enrolled browsers are
-suspended and not forgotten. Access returns at the machine, or with the password in
-a browser that was enrolled before. Without a password it returns only at the
-machine.
+suspended and not forgotten. Access returns at the machine. At first the password was to
+bring it back too, in a browser that was enrolled before. The owner changed that, see below.
 
 - **Reason.** The brief calls it the step for an emergency. It gives no reason
   for suspending browsers instead of forgetting them, or for letting the
@@ -215,6 +221,10 @@ asks for no confirmation, as before. The limit was built as a follow-up to AR4.
 - **Turned down.** Working sessions that renew by themselves.
 - **Not said.** Whether "no confirmation" also means no proof when a remote browser
   extends such a session, see [point 11](#open).
+- **Changed by the owner.** Since 26 December 2026 a working session can also have no end, at
+  every tier, when the operator says so. Seven days is still the longest length. On 27 December
+  2026 he allowed this from a remote browser too, see
+  [decision 22 of the later record](0004-remote-browser-moves.md#22-a-working-session-can-lose-its-end-for-one-proof).
 
 ### 8. AR11 comes before AR7
 
@@ -291,11 +301,11 @@ can:
 - use the browser's key for all that the remote role allows without a proof,
   such as new tasks, messages, corrections, cancelling and revoking;
 - take the password when it is typed, and with it give the proofs for approving,
-  resuming and extending in a browser without a passkey;
-- ask for a passkey touch as if for a sign-in and use it to approve, resume or
-  extend. The proof names its action to the service, but the prompt of the device
+  resuming, extending and every other action that costs one, in a browser without a passkey;
+- ask for a passkey touch as if for a sign-in and use it to approve, resume, extend or
+  do anything else that costs a proof. The proof names its action to the service, but the prompt of the device
   does not show it to the operator;
-- once it is built, use the five minutes after a proof for every action that they cover;
+- use the five minutes after a proof for every action that they cover;
 - show "Revoke all remote access" as done when it was not;
 - enrol a key of its own. The page's code makes the browser's key and draws the
   fingerprint that the operator compares. While a browser is enrolled, it can send
@@ -458,6 +468,8 @@ issue it has to be answered before.
    together or for each by itself: in AR12 before its gate, back in item 11.6, or
    not at all. Not building the life and turns would change decision 12. *Before the
    AR12 gate*, because one option builds it there, and before #52, which needs #51.
+   On 27 December 2026 the owner opened item 11.6. He has not said which parts of this rest
+   it is to hold.
 9. **What returns after a revoke** (new). Decision 6 says that access returns at the
    machine. The threat list spoke of restoring one browser. Three things are not
    said. *Before #49.*

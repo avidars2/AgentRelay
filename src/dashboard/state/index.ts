@@ -1,13 +1,14 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { TaskService } from "../../task-service.js";
-import type { Agent, Client, AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { Agent, Client, AgentKind, Claims, Machine, PastName, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { Report, Waking } from "../wake/index.js";
 import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
-import { fit, viewBytes } from "./fit.js";
+import { fit, named, viewBytes } from "./fit.js";
 import { createHistory, type EntrySource } from "./history.js";
 import { approval, people, taskView, type Connected, type LastTiers, type SessionFacts } from "./view.js";
 
@@ -33,7 +34,7 @@ export type StateOptions = {
   // count is every message kept. Without it only rows cut here are counted.
   messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number;
     // How many texts wait, for each agent that any waits for, and since when.
-    waitingTexts?(): { counts: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; since: number[]; fromAfar?: number | null };
+    waitingTexts?(): { counts: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; ending?: ReadonlyMap<string, number>; since: number[]; fromAfar?: number | null };
     // How many texts of agents each agent did not take in time.
     lapsed?(): ReadonlyMap<string, number>;
     chains?(): NonNullable<WorkspaceView["chains"]>;
@@ -62,6 +63,7 @@ export type StateOptions = {
   remoteView?(): NonNullable<WorkspaceView["remoteView"]>;
   // How long one proof counts there. See remote/minutes.ts.
   remoteMinutes?(): NonNullable<WorkspaceView["remoteMinutes"]>;
+  noEnd?(): NonNullable<WorkspaceView["noEnd"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -109,6 +111,9 @@ export function createStateProvider(options: StateOptions): StateProvider {
   let timer: unknown;
   let closed = false;
 
+  const namesOf = (ids: string[], host?: string): PastName[] => !ids.length || !options.sessionFacts ? [] : [...options.sessionFacts(ids)].flatMap(([id, { name, machine }]) =>
+    name === null ? [] : [{ id, name, ...host !== undefined && machine && machine !== host && { machine } }]);
+
   function build(now: number, version: number): WorkspaceView {
     const connected = clients.list();
     const facts = tasks.overview(now, {
@@ -120,12 +125,16 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const texts = messages.waitingTexts?.();
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), options.sessionFacts,
-      { waiting: texts?.counts, fromOwn: texts?.fromOwn, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
+      { waiting: texts?.counts, fromOwn: texts?.fromOwn, ending: texts?.ending, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
         wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, lastTiers: options.lastTiers, ownClient: options.own?.client });
-    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
+    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && runs(grant.expires, now));
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
+    // What a chat wrote and did keeps its name after it left the list.
+    const known = new Set(agents.map(agent => agent.id));
+    const gone = options.sessionFacts ? [...named({ tasks: rows, messages: shown })].filter(id => !known.has(id)) : [];
+    const past = namesOf(gone, gone.length ? devices.list().find(row => row.host)?.id : undefined);
     const hadWake = options.wakes?.hadWake?.();
     const chains = messages.chains?.();
     const textWait = messages.textWait?.();
@@ -138,12 +147,14 @@ export function createStateProvider(options: StateOptions): StateProvider {
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown).map(message => message.writtenOn !== undefined && message.deliveries.some(({ agent, state }) =>
         state === "queued" && hadWake?.(agent, message.id)) ? { ...message, hadWake: true as const } : message),
+      ...options.sessionFacts && { past },
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
       ...options.remoteView && { remoteView: options.remoteView() }, ...options.remoteMinutes && { remoteMinutes: options.remoteMinutes() },
       ...texts?.fromAfar !== undefined && { waitingFromAfar: texts.fromAfar },
       ...messages.remotePlaces && { remotePlaces: messages.remotePlaces() },
+      ...options.noEnd && { noEnd: options.noEnd() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);
@@ -207,13 +218,18 @@ export function createStateProvider(options: StateOptions): StateProvider {
   }
   const sources = [devices, messages, clients].map(source => source.onChange(unattended(invalidate)));
 
+  const read = createHistory(tasks, messages, options.history);
   return {
     snapshot() {
       const now = clock();
       if (!isFresh(now)) refresh(now);
       return { ...cached!, now };
     },
-    history: createHistory(tasks, messages, options.history),
+    history(query) {
+      const page = read(query);
+      const names = namesOf([...new Set(page.entries.flatMap(({ actor, deliveries }) => [actor, ...(deliveries ?? []).map(row => row.agent)]))]);
+      return names.length ? { ...page, names } : page;
+    },
     invalidate,
     onDelta(listener) {
       if (closed) return () => {};

@@ -18,7 +18,7 @@ const actions: Record<string, string> = {
   handoff: "Handoff", keep: "Question kept", reconcile: "Outcome settled", fail: "Closed as failed", supersede: "Closed as replaced",
   touch: "Changed elsewhere", freeze: "Frozen", resume: "Resumed", grant: "Working session granted", role: "Role changed",
   replace: "Agent replaced", tier: "Tier changed", route: "Role communication limit changed", pause: "Paused", unpause: "Unpaused",
-  session: "Working session extended", revoke: "Access removed", wake: "Waking changed", wake_all: "Waking changed for all", wake_total: "Total of wake-ups changed",
+  session: "Working session extended", revoke: "Access removed", remove: "Removed from the list", wake: "Waking changed", wake_all: "Waking changed for all", wake_total: "Total of wake-ups changed",
   role_prompt: "Role prompt changed", role_reminder: "Reminder changed",
   remote_view: "View of remote browsers changed", remote_places: "Places for messages from remote browsers changed", remote_minutes: "Time of a proof changed", inbox_hold: "Looks at a limit changed", forget_folder: "Folder of a chat removed",
   "wake asked": "Wake-up asked for", "wake read": "Wake-up read", "wake unread": "Wake-up not read", "wake refused": "Wake-up refused",

@@ -7,9 +7,12 @@ import { ActionDialog } from "../../components/action-dialog";
 import { AtMachine } from "../../components/at-machine";
 import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
 import { clockOn, left, tierText } from "../../shared/format";
+import { proofName } from "../../shared/from-afar";
 import { elsewhere } from "../../shared/elsewhere";
 import { textRule } from "../../shared/limits";
 import { tierThere } from "../../shared/own";
+import { noEndPledge } from "../../shared/no-end";
+import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { TierOrigin } from "../agents/parts";
 import { RolePromptLink } from "../agents/role-prompts";
@@ -81,7 +84,8 @@ function AgentTiers() {
     <p className="text-muted">A tier decides when an agent must ask you before it acts. Changing a tier
       applies to each next operation. Work in flight is not interrupted.</p>
     <TierGuide />
-    <AtMachine what="A looser tier" gates={view.agents.flatMap(agent => tiers.map(tierGate(agent)))} />
+    <AtMachine what="Tier C" gates={view.agents.flatMap(agent => tiers.map(tierGate(agent)))} />
+    {view.remote && <p className="text-muted">To raise an agent from tier A to tier B, you need {proofName(null)} each time.</p>}
     {view.agents.length === 0 ? <Empty>No agent has a working session in this workspace.</Empty>
       : <table className="ap-table">
         <thead><tr><th scope="col">Agent</th><th scope="col">Role</th><th scope="col">Status</th>
@@ -103,11 +107,12 @@ function AgentTiers() {
       tone={toC ? "danger" : "primary"}
       acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before upload, spend, deploy or destructive work.`
         : undefined}
+      acknowledgeAlso={seen => toC && seen.agents.find(item => item.id === change.agentId)?.session?.expires === null ? noEndPledge(change.name) : undefined}
       impact={seen => change && <TierImpact seen={seen} change={change} />}
-      body={(seen, { confirmed }) => {
+      body={(seen, { confirmed, also }) => {
         const agent = seen.agents.find(item => item.id === change?.agentId);
         return change && agent && agent.tier !== change.tier && !above(agent, change.tier) ? { kind: "tier", agentId: agent.id, tier: change.tier,
-          confirmed: toC && confirmed, policyVersion: seen.policyVersion } : null;
+          confirmed: toC && confirmed, ...also && { noEndConfirmed: true as const }, policyVersion: seen.policyVersion } : null;
       }} />
   </section>;
 }
@@ -132,8 +137,9 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
     <ul>
       <li>{agent.name} asks you {change.tier > agent.tier ? "less" : "more"} often, from its next operation on.
         Work in flight is not interrupted.</li>
-      {change.tier === "C" && agent.session && agent.session.expires > seen.now && <li>The working session has{" "}
-        {left(seen, agent.session.expires)} and ends {clockOn(seen, agent.session.expires)}. Tier C ends with it, unless you extend it.</li>}
+      {change.tier === "C" && agent.session && runs(agent.session.expires, seen.now) && <li>{agent.session.expires === null
+        ? "The working session has no end, so tier C does not end by itself."
+        : `The working session has ${left(seen, agent.session.expires)} and ends ${clockOn(seen, agent.session.expires)}. Tier C ends with it, unless you extend it.`}</li>}
       {change.tier === "A" && <li>{agent.name} may then write no messages to other agents. One of its messages that still
         waits fails at once.</li>}
       {agent.tier === "A" && <li>{agent.name} may then write messages to other agents where a role communication limit with

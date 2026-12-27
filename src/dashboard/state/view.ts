@@ -1,5 +1,6 @@
 // Maps what the task service records to the rows of the shared view. Null
 // means the service has no such record. Nothing here decides an action.
+import { runs, type End } from "../../../dashboard/src/shared/session-end.js";
 import { isTerminal } from "../../task-lifecycle.js";
 import { heldUnder, type TaskService } from "../../task-service.js";
 import type {
@@ -24,8 +25,9 @@ export type SessionFacts = {
   usage?: Agent["usage"];
   // Its usage is used up, so it takes no new work.
   limited?: boolean;
-  // When it ends or ended. The grant itself no longer says so after the end.
-  expires?: number | null;
+  // When it ends or ended. The grant itself no longer says so after the end. null: no
+  // end. Absent: it has no session, or nothing is known.
+  expires?: End;
   // What it last was, once its access was revoked.
   last?: { role: Role; tier: Tier } | null;
 };
@@ -118,7 +120,7 @@ export function people(
   // Absent: nobody knows more than the task service does.
   known: ((agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>) | undefined,
   // Each part is absent when nobody reports it.
-  { waiting, fromOwn, lapsed, claims, shared, wakes, kindOf, isUnlisted, awaySince, own, lastTiers, ownClient }: { waiting?: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+  { waiting, fromOwn, ending, lapsed, claims, shared, wakes, kindOf, isUnlisted, awaySince, own, lastTiers, ownClient }: { waiting?: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; ending?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
     claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report;
     kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean;
     awaySince?: (fingerprint: string) => number | null; own?: (agent: string) => Pick<Agent, "home" | "keptHere">;
@@ -154,7 +156,7 @@ export function people(
   };
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
   const texts = (session: string) => ({ ...waiting && { textsWaiting: waiting.get(session) ?? 0 }, ...fromOwn?.has(session) && { textsFromOwn: fromOwn.get(session)! },
-    ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
+    ...ending?.has(session) && { textsEnding: ending.get(session)! }, ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
   const said = (fingerprint: string) => claims ? { claims: claims.get(fingerprint) ?? null } : {};
   // The key of a chat that joined on this computer, and since when it is away.
   const key = (session: string, fingerprint: string) => {
@@ -174,10 +176,10 @@ export function people(
     return {
       id: grant.session, name: nameOf(grant.role, grant.session), ...named(grant.session), ...fromAfar(grant), machine: link?.machine ?? known?.machine ?? null,
       role: grant.role, primary: grant.primary, tier: grant.tier,
-      state: !link ? "offline" : grant.expires <= now ? "expired"
+      state: !link ? "offline" : !runs(grant.expires, now) ? "expired"
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
-      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session),
+      session: { expires: known?.expires === undefined ? grant.expires : known.expires, paused }, messaging: messaging(grant.session),
       ...kind(grant.session), ...key(grant.session, grant.fingerprint), ...isUnlisted?.(grant.session) && { unlisted: true as const }, ...own?.(grant.session),
       ...texts(grant.session), ...said(grant.fingerprint), ...shared?.has(grant.session) && { wakeShared: true as const }, ...wakes?.(grant.session)
     };

@@ -109,7 +109,10 @@ export type MessageService = MessageProvider & {
   // first, once for each reader and at most 500.
   // fromOwn: those of counts that he wrote on another computer of his.
   // fromAfar: the number that letWaitingPass() compares. Null: more than the action takes.
-  waitingTexts(): { counts: ReadonlyMap<string, number>; fromOwn: ReadonlyMap<string, number>; since: number[]; fromAfar: number | null };
+  // ending: how many waiting texts fail once the access of an agent is revoked. These
+  // are the ones for this agent alone and the ones that it wrote. Text for a role and
+  // copies wait for the next agent with that role.
+  waitingTexts(): { counts: ReadonlyMap<string, number>; fromOwn: ReadonlyMap<string, number>; ending: ReadonlyMap<string, number>; since: number[]; fromAfar: number | null };
   // Call after a commit that may have changed a session, a route, a tier or a
   // pause. Fails waiting texts that can never be handed over now, and offers
   // those that nothing holds back any more.
@@ -699,7 +702,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   function waitingTexts() {
     const barrier = barriers();
-    const counts = new Map<string, number>(), fromOwn = new Map<string, number>();
+    const counts = new Map<string, number>(), fromOwn = new Map<string, number>(), ending = new Map<string, number>();
     const stored = store.waitingRoutes();
     // Each message once. One that is too old counts until it has failed, as the action counts it.
     const afar = new Set(stored.filter(row => row.afar === 1).map(row => row.message)).size;
@@ -708,7 +711,10 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     for (const row of rows) if (isOpen(row, barrier)) {
       for (const map of isFromOwn(row) ? [counts, fromOwn] : [counts]) map.set(row.agent, (map.get(row.agent) ?? 0) + 1);
     }
-    return { counts, fromOwn, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince), fromAfar: afar <= mostNamed ? afar : null };
+    for (const row of rows) if (!row.copy) for (const agent of row.role === null ? [row.agent, row.sender] : [row.sender]) {
+      ending.set(agent, (ending.get(agent) ?? 0) + 1);
+    }
+    return { counts, fromOwn, ending, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince), fromAfar: afar <= mostNamed ? afar : null };
   }
 
   function reassign(role: Role, from: string | null, to: string) {

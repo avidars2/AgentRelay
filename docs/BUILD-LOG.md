@@ -3689,3 +3689,125 @@ Limits:
 - Not run: a real phone, Safari, Firefox and a screen reader. For a phone held sideways nothing was built.
 
 Next permitted step: the merge of this step into the epic branch.
+
+## 2026-12-26 · A working session without an end
+
+Scope: a step of its own that the owner decided today. A working session had one of five lengths, 7 days at most. For a chat on
+a computer that stands next to him he wants one that goes on until he ends it.
+
+- **The choice.** "No end" stands beside the five lengths, when a working session starts and when it is extended. Eight hours stay
+  the default. The pages show "No end" in place of a time.
+- **Who can have it.** Chats of this computer, and chats of a computer that both sides have marked as the operator's own. A
+  chat of any other paired computer never can. When it is not known where a chat joined, the answer is no.
+- **Tier C.** A working session at tier C without an end needs a confirmation of its own, `noEndConfirmed`, beside the one of
+  tier C. It is asked at the start, at an extension and at a raise to tier C. The terminal can neither create such a
+  working session nor raise one to tier C.
+- **What ends it.** Revoke, a length that is chosen later, and for a chat of an own computer the end of the mark, of the trust or
+  of the pairing on this computer. The service checks this again at each start. "Freeze all" stops it from sending, as before.
+- **Removing the mark** ends the working sessions of that computer at once, and its dialog says how many end and how many of them have no end.
+- **Between own computers** the message about a chat says `noEnd` beside a `left` of 7 days. A computer with an older AgentRelay
+  reads the 7 days, counted again from each message. Tier C falls back to B on the other computer until it is confirmed there.
+- **When home goes silent.** Home alone ends a copy, and after the trust was removed there it cannot say so. So a copy without an end
+  ends here when home was not heard for 7 days, the longest time that every copy had before. It comes back by itself when home is
+  heard again and still keeps it. A new table, `dash_own_heard`, holds the time. The security review found this, and the
+  orchestrator chose the strict way.
+- **The store.** `task_grants.expires` may now be empty. The table is rebuilt once at the start, in one transaction. If that
+  fails the old table stays, and the page says why "No end" is not offered.
+- **Words.** The entry "Working session" in [CONTEXT.md](../CONTEXT.md) names the bounded length as the default and this as the
+  exception, in the words of the owner.
+
+Unchanged: the five lengths, tiers, role communication limits, wakes and chains. A chat that returns or replaces
+another starts at 8 hours.
+
+Not run: a try with real chats or with two real computers.
+
+The security review found no fault that had to be fixed and four that should be. They are fixed, with a test each.
+
+Next permitted step: a short check of the fixes, then the owner decides about the merge.
+
+## 2026-12-26 · AR11: main with the working session without an end is merged in
+
+Scope: `main` at `8489488` is merged into the epic. Both sides had changed eleven files, and both meanings stay. The code of AR11 read an
+end as a number. In JavaScript `null` compares as 0, so a working session without an end counted there as one that was long over.
+
+- **What the rule reads.** The service and the page now ask the helpers of `session-end.ts`. A chat without an end runs, holds its role
+  and gets the messages for it. Any length is an earlier end for it, so to choose one from a remote browser is free, as every earlier end is.
+- **With a proof.** The owner decided on 27 December 2026 that a remote browser can take the end of a working session away and start one
+  again without an end, also at tier C, see [decision 22](adr/0004-remote-browser-moves.md#22-a-working-session-can-lose-its-end-for-one-proof). The move is `no_end`. It always needs a proof of its own, like a later end. The service decides as before which chats may have none.
+- **Only at the machine.** A new client gets no working session from a remote browser, with any length
+  ([decision 23](adr/0004-remote-browser-moves.md#23-a-new-client-is-let-in-only-at-the-machine-with-any-length)). A change of tier that carries
+  `noEndConfirmed` counts as a raise, also when the tier goes down. That word beside a length is the move `no_end_mixed`, which no page
+  sends. The door refuses these, and the action layer refuses them again.
+- **Copies.** A copy from the operator's other computer arrives with no end and with what its home says. Its home alone gives it a length.
+  The 7 days without a word from home are unchanged.
+- **The practice.** The made-up agents of the starter in `try/` have eight hours, and nothing there reads an end.
+
+The scan for comparisons without the helpers knows eight more lines by file and exact text. All of them are about a sign-in, a proof
+request or a one-time link.
+
+## 2026-12-26 · Remove an old chat from the list
+
+Scope: an action for the operator that takes a chat off the list of agents, and a page that says what keeps a chat there. The owner
+asked for it, because his old chats stay with "Working session expired".
+
+- **What keeps a chat on the list.** The rule is the old one: a running working session, a connection, the place of a primary, or an open
+  task that the chat owns or directs. The page counted only tasks that a chat owns. Machines and Agents now name every reason.
+- **What the action does.** In one transaction it closes every open task of the chat as replaced, ends the leftover working session and
+  so lets the rule drop the chat. There is no new table and no migration. The history, the messages and the closed tasks stay, and what
+  the chat left behind keeps its name, marked "no longer listed". A page of History brings the names of its agents, so
+  an entry keeps its name also after the view has no task or message of the chat any more.
+- **What refuses.** A running or paused working session, also one without an end, the place of a primary, a connected chat, a task that runs or has an unknown
+  outcome, a task shared with a chat whose working session runs, more than 50 open tasks, and anything that changed since the dialog
+  opened. The service checks each of them again. The page shows the reason as text beside the grey button.
+- **A chat that connects again** is a new client. It gets no role, task or approval back.
+- **A chat of another computer** is removed from this list only. The other computer is not told of the removal. It learns that
+  the chat has no work here any more. A chat of a
+  computer marked as his own comes back here with a new working session there. With the same one it stays out while the pairing
+  lasts, as after "Revoke".
+- **The preview** follows the listing rule of the service from now on. Eight expectations that an agent without work stays listed were
+  changed for that, with the agreement of the orchestrator.
+
+Not built: a block on the return of a chat, and removal from another computer or by an agent.
+
+Known limits: an old builder whose orchestrator still works cannot be removed before its shared task is closed, handed over or the
+builder is replaced. A task that starts to require a closing one after the dialog opened is not named, and the service does not check it.
+
+Not run: a try with real chats or with two real computers. No person looked at the page in a browser.
+
+The security review found nothing that had to be fixed and one point that should be: a removed chat of an own computer came back by
+itself when a second session of it, which was over and not listed, was extended at home. It stays out now, and "Revoke" follows the
+same rule. The dialog also names the other chat of each task, and the page names a replacement of the agent as a way out.
+
+Next permitted step: a short check of the fixes, then the word of the owner about the merge.
+
+## 2026-12-26 · AR11: main with the removal of an old chat is merged in
+
+Scope: `main` at `a84902c` is merged into the join of AR11, as a second merge commit, so one review covers both.
+
+- **With a proof.** The owner decided on 27 December 2026 that a remote browser can remove an old chat from the list, see
+  [decision 24](adr/0004-remote-browser-moves.md#24-an-old-chat-is-removed-from-the-list-with-one-proof). The move is `remove`. A proof for something
+  else, given within the set minutes, is enough. The action checks every rule itself, as for a removal at the machine, and the dialog on the
+  phone names every task that closes.
+- **Names of chats that are gone.** The view and a page of History send them like the name of any other agent: as they are in the full
+  view, masked in the stricter one. Their ids and the id of their computer are sent as they are.
+- **A page of History** has a list of its fields now, like the view. A new field in the contract stops the build until somebody decides about it.
+
+One more decision of the same day came with the join, as a commit of its own. A remote browser can raise an agent from tier A to B with a proof of
+its own, see [decision 25](adr/0004-remote-browser-moves.md#25-an-agent-is-raised-from-tier-a-to-b-with-one-proof). The move is `tier_to_b`,
+decided from the stored tier. A raise to tier C stays at the machine, and a lower tier stays free.
+
+The rule now has 75 moves: 24 are free, 17 cost a proof and 34 are only at the machine. Before the joins it had 71, 24, 14 and 33. The
+orchestrator was told of each existing expectation that changed. Which of the new moves an earlier proof covers is a ruling of the
+orchestrator that the owner has not confirmed.
+
+After the security review `no_end`, `remove` and `tier_to_b` got a second guard. The action asks in its transaction whether a proof stands
+behind it, and for a tier it reads what is stored then. So a request that was judged while the agent had a higher tier raises nothing. The
+review found nothing that had to be fixed. Old sentences in the records about what is built are corrected too: remote access is
+joined into the program and not switched on.
+
+The owner also tried remote access at the machine that day with a second browser and a passkey, said that it passed, and opened 11.6 to 11.8.
+The records of AR11 say so now.
+
+Not run: a phone, Safari, a real passkey, the real credential store, Windows, the starter, and real chats without an end.
+
+Next permitted step: a short check of the second guard, then the merge into `epic/ar11`.

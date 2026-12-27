@@ -8,6 +8,7 @@
 // chat more than one start, and nothing at all to one that was stopped meanwhile.
 import { randomUUID } from "node:crypto";
 import type { Machine } from "../../../dashboard/src/contracts.js";
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 import { Denied } from "../../protocol.js";
 import type { TaskService } from "../../task-service.js";
 import type { DeviceService } from "../devices/index.js";
@@ -129,7 +130,7 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     if (!key || !grant || kinds.of(grant.session) !== "remote" || chatOf(grant.session)?.machine !== machine) return no("no_session");
     const home = own.grantFrom(machine, from);
     if (!home) return no("no_session");
-    if (!home.left || grant.expires <= clock()) return no("expired");
+    if (!home.left || !runs(grant.expires, clock())) return no("expired");
     const stop = stopOf(grant.session);
     if (stop) return no(lookedAt[stop.code] ?? "paused");
     if (home.paused) return no("paused");

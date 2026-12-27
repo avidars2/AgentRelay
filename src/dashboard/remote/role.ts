@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Address, Role, Tier, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import { areReadersShown, partsOf, textsOf, workOf } from "../../../dashboard/src/shared/remote-parts.js";
 import type { Facts } from "../../../dashboard/src/shared/remote-role.js";
+import { runs, timerEnd, type End } from "../../../dashboard/src/shared/session-end.js";
+import { running } from "../../task-authority.js";
 import type { Shown } from "./shown.js";
 
 // The stored facts that the rule for a remote browser asks for. They are read from the shared
@@ -42,7 +44,7 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
   // Who gets a message for a role now. A holder whose working session has ended is none: the
   // message would wait, and nobody knows who holds the role next.
   const holder = db.prepare(`SELECT p.session FROM task_primaries AS p JOIN task_grants AS g ON g.session = p.session
-    WHERE p.role = ? AND g.role = p.role AND g.expires > ?`);
+    WHERE p.role = ? AND g.role = p.role AND ${running("g.expires")}`);
   // Also after the end of its working session. Without access it has no role, as in the view.
   const primary = db.prepare("SELECT p.session FROM task_primaries AS p JOIN task_grants AS g ON g.session = p.session WHERE p.role = ? AND g.role = p.role");
   const readersOf = (to: Address, now: number) => to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids
@@ -86,7 +88,7 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
           } catch { return false; }
         },
         // The service stores 0 once it has seen the end. Before that the end itself is there.
-        endOf(id) { const row = agent.get(id); return row ? Number(row.expires) : null; },
+        endOf(id) { const row = agent.get(id); return row ? timerEnd(row.expires as End) : null; },
         agentOf(id) { const row = agent.get(id); return row ? { role: row.role as Role, tier: row.tier as Tier } : null; },
         // machine is the stored one. The working sessions also check the machine that the connection
         // comes from. A session without a machine may work, as there.
@@ -94,7 +96,7 @@ export function createRoleFacts({ db, clock, view, shown, trusted, frozenAt, wak
           const row = agent.get(id);
           // No record of its working session, so nobody knows whether it is paused.
           if (!row || row.paused === null) return null;
-          return Number(row.expires) <= now || row.paused !== 0 || (row.home !== null && row.home !== 0) ||
+          return !runs(row.expires as End, now) || row.paused !== 0 || (row.home !== null && row.home !== 0) ||
             (row.machine !== null && (trusted(String(row.machine)) !== true || frozenAt(String(row.machine)) !== false));
         },
         limitOf(from, to) { return (limit.get(from, to)?.tier ?? null) as Tier | null; },

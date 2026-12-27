@@ -1,14 +1,17 @@
 import { useId, useState } from "react";
 import {
-  defaultSession, sessionPresets, type Agent, type WorkspaceView
+  defaultSession, sessionPresets, type Agent, type SessionLength, type WorkspaceView
 } from "../../contracts";
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
 import { aboutTasks, elsewhere, unlistedText } from "../../shared/elsewhere";
 import { ago, clockOn, tierText } from "../../shared/format";
+import { noEndBar, noEndPledge, noEndText } from "../../shared/no-end";
 import { extendThere, onOwn } from "../../shared/own";
+import { timerEnd } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
-import { openTasksOf, presetLabel, sessionClock, sessionState } from "./status";
+import { RemoveChat } from "./remove";
+import { directedTasksOf, openTasksOf, presetLabel, sessionClock, sessionState, whyListed } from "./status";
 
 const count = (items: unknown[], one: string, many = one + "s") =>
   `${items.length} ${items.length === 1 ? one : many}`;
@@ -33,6 +36,11 @@ function sessionNote(view: WorkspaceView, agent: Agent) {
     case "paused":
       return onOwn(view, agent) ? "It takes no new work, and it cannot report before you resume it." : "It takes no new work. It can still report.";
     default:
+      if (machine && !machine.connected && agent.session?.expires === null) {
+        return `${machine.connected === null ? `It is not known whether ${machine.name} is connected` : `${machine.name} is not connected`}. ${agent.home
+          ? `The working session has no end. It ends here when ${machine.name} was not heard for 7 days, and comes back when it is heard again and still keeps it.`
+          : "The working session has no end and goes on."}`;
+      }
       return !machine || machine.connected ? ""
         : machine.connected === null
           ? `It is not known whether ${machine.name} is connected. The working session clock keeps running.`
@@ -44,60 +52,68 @@ function sessionNote(view: WorkspaceView, agent: Agent) {
 export function EndedWork({ seen, agents }: { seen: WorkspaceView; agents: Agent[] }) {
   const open = agents.flatMap(agent => openTasksOf(seen, agent));
   const running = open.filter(task => task.phase === "running");
+  const directed = agents.flatMap(agent => directedTasksOf(seen, agent)).filter(task => !open.includes(task));
   return <>
     {agents.filter(agent => agent.primary).map(agent =>
       <li key={agent.id}>{agent.name} stops being the primary {agent.role}.</li>)}
     {running.length > 0 && <li>{count(running, "running task")} {running.length === 1 ? "loses" : "lose"} contact.
       The outcome is unknown until you check it: {running.map(task => `“${task.title}”`).join(", ")}.</li>}
     <li>{open.length ? `${count(open, "open task")} ${open.length === 1 ? "stays" : "stay"} assigned until you move ${
-      open.length === 1 ? "it" : "them"}.` : "No open task is affected."}</li>
+      open.length === 1 ? "it" : "them"}.` : directed.length ? "It owns no open task." : "No open task is affected."}</li>
+    {directed.length > 0 && <li>{count(directed, "open task")} {directed.length === 1 ? "stays" : "stay"} directed by {agents.length === 1
+      ? "it" : "these agents"} until you move {directed.length === 1 ? "it" : "them"}. New work there waits, and the chat stays on the list as long.</li>}
   </>;
 }
 
 function ExtendSession({ agent }: { agent: Agent }) {
   const { view } = useWorkspace();
-  const [duration, setDuration] = useState<typeof sessionPresets[number]>(defaultSession);
+  const [duration, setDuration] = useState<SessionLength>(defaultSession);
   const group = useId();
+  // Everything in the dialog is read from the view that it shows.
+  const agentIn = (seen: WorkspaceView) => seen.agents.find(item => item.id === agent.id);
   // An ended session gave its authority back. Tier C returns only when the
   // operator says so again, and in no other case is that question asked.
-  const returnsTierC = agent.tier === "C" && sessionState(view, agent.session) === "expired";
-  const find = (seen: WorkspaceView) => seen.agents.find(item => item.id === agent.id)?.session ?? null;
+  const returnsTierC = (seen: WorkspaceView) => agentIn(seen)?.tier === "C" && sessionState(seen, agentIn(seen)!.session) === "expired";
   return <GatedAction kind="session" label="Extend" triggerLabel={`Extend the working session of ${agent.name}`}
     gate={!agent.session ? { available: false, reason: `${agent.name} has no working session. Start a new one for it in Agents.` }
       : agent.home ? { available: false, reason: extendThere(elsewhere(view, agent) ?? "another computer") } : undefined}
     onOpen={() => setDuration(defaultSession)}
-    title={`Extend the working session of ${agent.name}`} confirm={`Set to ${presetLabel(duration)}`}
-    acknowledge={returnsTierC ? `I confirm that ${agent.name} may work at tier C again.` : undefined}
+    title={`Extend the working session of ${agent.name}`} confirm={duration === null ? "Set to no end" : `Set to ${presetLabel(duration)}`}
+    acknowledge={seen => returnsTierC(seen) ? `I confirm that ${agent.name} may work at tier C again.` : undefined}
+    acknowledgeAlso={seen => agentIn(seen)?.tier === "C" && duration === null ? noEndPledge(agent.name) : undefined}
     impact={seen => {
-      const session = find(seen);
+      const now = agentIn(seen), session = now?.session;
       if (!session) return <p>{agent.name} has no working session any more. There is nothing to extend.</p>;
+      const bar = noEndBar(seen, now);
       const state = sessionState(seen, session);
       return <>
         <Facts rows={[["Now", sessionClock(seen, session).label],
-          ["After", `${presetLabel(duration)} left, counted from now. It ends ${clockOn(seen, seen.now + duration)}.`]]} />
+          ["After", duration === null ? "No end" : `${presetLabel(duration)} left, counted from now. It ends ${clockOn(seen, seen.now + duration)}.`]]} />
         <ul>
-          <li>This sets the time left. It does not add to it.</li>
+          <li>{duration === null ? noEndText(elsewhere(seen, now)) : "This sets the time left. It does not add to it."}</li>
           {state === "expired" && <li>{agent.name} can take new work again. Its unfinished work was kept.</li>}
-          {returnsTierC && <li>{agent.name} works at tier C again: {tierText.C.toLowerCase()}. That needs your
+          {returnsTierC(seen) && <li>{agent.name} works at tier C again: {tierText.C.toLowerCase()}. That needs your
             explicit confirmation, because the working session had ended.</li>}
           {state === "paused" && <li>It stays paused.</li>}
           <li>Role, tier and tasks stay as they are.</li>
           <li>Approvals you gave for work that has not started end. Those requests come back to you.</li>
           <li>Only this step extends a working session. Reconnecting or trusting a machine never does.</li>
         </ul>
-        {session.expires - seen.now > duration && <p className="callout" data-tone="warn">
-          This is shorter than the time left now.</p>}
+        {duration !== null && timerEnd(session.expires) - seen.now > duration && <p className="callout" data-tone="warn">
+          {session.expires === null ? `It has no end now. After this it ends in ${presetLabel(duration)}.` : "This is shorter than the time left now."}</p>}
+        <fieldset className="presets">
+          <legend>Working session length</legend>
+          {sessionPresets.map(ms => <label key={ms} className="check">
+            <input type="radio" name={group} checked={ms === duration} onChange={() => setDuration(ms)} />
+            {presetLabel(ms)}{ms === defaultSession && " (default)"}</label>)}
+          {(bar === null || duration === null) && <label className="check">
+            <input type="radio" name={group} checked={duration === null} onChange={() => setDuration(null)} />No end</label>}
+          {seen.noEnd && bar && <p className="text-muted">{bar}</p>}
+        </fieldset>
       </>;
     }}
-    body={(seen, { confirmed }) => find(seen) ? { kind: "session", agentId: agent.id, durationMs: duration,
-      confirmed: returnsTierC && confirmed, policyVersion: seen.policyVersion } : null}>
-    <fieldset className="presets">
-      <legend>Working session length</legend>
-      {sessionPresets.map(ms => <label key={ms} className="check">
-        <input type="radio" name={group} checked={ms === duration} onChange={() => setDuration(ms)} />
-        {presetLabel(ms)}{ms === defaultSession && " (default)"}</label>)}
-    </fieldset>
-  </GatedAction>;
+    body={(seen, { confirmed, also }) => agentIn(seen)?.session && (duration !== null || !noEndBar(seen, agentIn(seen)!)) ? { kind: "session", agentId: agent.id, durationMs: duration,
+      confirmed: returnsTierC(seen) && confirmed, ...also && { noEndConfirmed: true as const }, policyVersion: seen.policyVersion } : null} />;
 }
 
 export function RevokeSession({ agent, label = "Revoke", offered = true }: { agent: Agent; label?: string; offered?: boolean }) {
@@ -130,6 +146,8 @@ function SessionRow({ agent }: { agent: Agent }) {
   const { view, selection } = useWorkspace();
   const state = sessionState(view, agent.session);
   const open = openTasksOf(view, agent);
+  const directed = directedTasksOf(view, agent);
+  const why = state === "active" || state === "paused" ? null : whyListed(view, agent);
   const place = elsewhere(view, agent);
   return <li className="session-row" data-agent={agent.id} tabIndex={-1}
     aria-current={selection.agent === agent.id ? "true" : undefined}>
@@ -140,19 +158,20 @@ function SessionRow({ agent }: { agent: Agent }) {
     </div>
     <div className="session-time">
       <SessionClock agent={agent} />
-      {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
+      {agent.session && agent.session.expires !== null && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
     <p className="session-note">{agent.keptHere && "You keep this chat on this computer only. "}{place !== null && `This chat joined on ${onOwn(view, agent) ? "your other" : "another"} computer. ${agent.unlisted
       ? `${unlistedText(place)} You can revoke its working session here.` : aboutTasks(view, agent)} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length
-      ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>
-    <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
+      ? `It keeps ${count(open, "open task")}.` : directed.length ? "It owns no open task." : "It has no open task."}{why ? ` ${why}` : directed.length > 0 && ` It directs ${count(directed, "open task")}.`}</p>
+    <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} />
+      {(state === "expired" || state === "none") && <RemoveChat agent={agent} />}</div>
   </li>;
 }
 
 export function SessionList({ agents }: { agents: Agent[] }) {
   if (!agents.length) return <Empty>No agent has a working session here.</Empty>;
   return <>
-    <Reasons kinds={["session", "revoke"]} />
+    <Reasons kinds={["session", "revoke", "remove"]} />
     <ul className="session-list">{agents.map(agent => <SessionRow key={agent.id} agent={agent} />)}</ul>
   </>;
 }

@@ -35,7 +35,8 @@ export function watch(page: Page): Watch {
 }
 
 export async function ready(page: Page, design: Variation, section: Section, scenario: Scenario) {
-  await expect(page.locator(".frame")).toHaveAttribute("data-design", design);
+  // The first drawing gets longer than the usual 5 s, because many pages load at once on a busy computer.
+  await expect(page.locator(".frame")).toHaveAttribute("data-design", design, { timeout: 20_000 });
   await expect(page.getByRole("main", { name: section, exact: true })).toBeVisible();
   await expect(page.getByLabel("Scenario")).toHaveValue(scenario);
   // History and the briefing of design D are read after the first drawing.

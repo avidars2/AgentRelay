@@ -80,7 +80,8 @@ Then for each chat:
    [connector.md](connector.md#join-a-chat). For Antigravity without a name, change only the first sentence.
 7. In the dashboard, Agents lists the chat under "Connected without a working
    session". Compare the fingerprint, and start a working session. It needs a name for the agent, a role, a tier and a
-   length, which is eight hours unless you choose another. The next step depends on the roles that you choose here. *Seen.*
+   length, which is eight hours unless you choose another. "No end" is described [below](#a-working-session-without-an-end).
+   The next step depends on the roles that you choose here. *Seen.*
 8. For two chats to write to each other, there must be a role communication limit **for each direction**, from the role
    of the one to the role of the other, at tier B or C. Without the way back a reply is
    refused. There are two places to add it:
@@ -182,13 +183,44 @@ with a real client.*
 3. **Revoke the access of the old agent**, under Machines in the list of working
    sessions. Work that it was doing gets an unknown
    outcome, and messages that waited for it fail. For Codex this step is needed before
-   the new agent is woken, because both name the same chat.
+   the new agent is woken, because both name the same chat. An old agent that still has open
+   tasks stays on the list after that. [Remove it](#an-old-chat-stays-on-the-list) if you do not need them.
 4. Start a working session for the new one. Send messages again that still matter.
 
 `key_unavailable` is something else: the store is there and could not be used, for
 example because it is locked. Unlock it and join again with the same name. It is then
 the same agent. `key_damaged` means that the entry cannot be read. Join with another
 name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) says.
+
+### An old chat stays on the list
+
+The list keeps a chat only while something holds it: its working session still runs or has no end, it is connected, it has
+the place of a primary, or it owns or directs an open task. Machines and Agents name what it is. When nothing
+holds the chat any more, it leaves the list by itself. Its messages and closed tasks stay, with its name.
+
+"Remove from the list", in Machines and Agents, takes an old chat off at once. It appears when the working
+session is over. One without an end is never over by itself, so revoke it first. The dialog names every open
+task of the chat and who else owns or directs it, and all of them close as replaced. To keep one, hand it over
+or replace the agent first. The history, the messages and the closed tasks stay.
+
+The button is grey while something still uses the chat, and the page says what to do:
+
+| What the page says | What helps |
+| --- | --- |
+| It holds the place of a primary | Revoke its working session, or make another chat the primary |
+| It is connected now | Close the chat, or revoke its working session |
+| A task runs, waits for a check or has an unknown outcome | Settle the task under Tasks |
+| Another chat with a running working session takes part in a task | Hand over or close that task under Tasks, or replace the old agent |
+| It has more than 50 open tasks | Close or move some under Tasks |
+
+A removed chat that connects again is a new client. It gets no role, task or approval back, and you start a
+new working session for it.
+
+A chat of your other computer or of a guest is removed from the list of this computer only. The other
+computer still lists it, so remove it there as well to take it off both lists. It is not told of the removal.
+Its page only stops counting the work that the chat had here. A chat of a computer that you marked as yours
+stays out with the working session that it has there now, as long as the pairing lasts. After a new one there it comes back here. If you accept a new key of that computer, its mark
+ends. When you mark it again, removed chats can come back too.
 
 ### A chat is not woken
 
@@ -296,6 +328,36 @@ not such turns.
 **"Freeze all" stops every message and every new wake-up at once.** A turn that already runs
 in a chat goes on, because AgentRelay does not control the client. Stop it there.
 Revoking one agent does the same for that one and ends its connection.
+
+## A working session without an end
+
+A working session has a length, eight hours unless you choose another. For a chat that you want to keep, choose "No end"
+instead, when you start it under Agents or later with "Extend" under Machines. The pages then show "No end" in place of a time.
+*Tested with simulated clients.*
+
+- **Which chats.** The chats on this computer, and those on your other computer once each of the two is marked as your own on
+  the page of the other one. The mark on one side alone does not count. The chat of
+  another person's computer always has a length, also when you trust that computer.
+- **Tier C.** Tiers A and B need nothing more. Tier C without an end has a box of its own to tick. When you start such a working session or
+  raise one to tier C, it is the second box, below the one for tier C. "Extend" to "No end" shows only this one while the working
+  session runs at tier C, and both when it had ended.
+- **What ends it.** You revoke it, or you choose a length for it. "Freeze all" stops the chat from sending and ends nothing.
+- **What ends those of your other computer here.** They end at once when you remove the mark or the trust of that computer on this
+  one. The dialog that removes the mark says how many end. They also end when you remove the mark over there, as soon as the two
+  computers are connected.
+- **When the other computer goes silent.** If you remove the trust over there, or that computer is gone, this one is not told.
+  A working session that came from there by itself then ends here after 7 days without a word from it, and leaves the list. It comes back by itself
+  when that computer is heard again and still keeps it. To end it sooner, remove the mark or the trust here as well.
+- **One that you started here yourself** for a chat of your other computer is not a copy. It goes on when the chat's working session
+  over there ends, and also when that computer is silent. Revoke it here.
+- **What does not inherit it.** A chat that returns or takes the place of another starts at eight hours again.
+- **On your other computer.** A chat that has no end at home has none there either. Its tier C goes back to B
+  there until you confirm on that computer that it may have both. If AgentRelay there is older, or its store could not be changed, the chat has
+  7 days there. They are counted again each time the two computers tell each other something new or connect again.
+- **When it is not offered.** The page says why. After an update the service brings its store up to date once. If that fails, the
+  store stays as it was, the working sessions go on, and "No end" is not offered until a later start succeeds.
+
+The terminal command that starts a working session always gives it a length.
 
 ## Role prompts
 
@@ -570,7 +632,7 @@ it again afterwards with the same agents, messages and tasks.
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
 - **Thirty-three tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
   `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
-  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and seven that begin with `dash_own_`. They hold settings, counts, times and ids of
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and eight that begin with `dash_own_`. They hold settings, counts, times and ids of
   agents, machines and messages, and no word of a message and no secret key. Four hold more: `dash_role_prompts` the role prompts that you edited,
   `dash_wake_folders` the paths of the folders where chats said they work, `dash_own_kept_keys` the names of chats whose working session you
   started with a choice about keeping them on this computer, and `dash_own_differs` the names of chats for which you can choose the

@@ -11,7 +11,7 @@ import { test, type TestContext } from "node:test";
 import { workKinds, type Outcome, type Work } from "../dashboard/src/contracts.js";
 import { beatMs } from "../dashboard/src/live/contracts/channel.js";
 import { stricterSent } from "../dashboard/src/shared/remote-view.js";
-import type { Facts, ProofMove } from "../dashboard/src/shared/remote-role.js";
+import { remoteRefusalOf, type Facts, type Move, type ProofMove } from "../dashboard/src/shared/remote-role.js";
 import { createActionProvider } from "../src/dashboard/actions/index.js";
 import type { RelayDoor } from "../src/dashboard/host/access.js";
 import { createRequests, type Covering, type MayAct, type Proof } from "../src/dashboard/host/requests.js";
@@ -47,7 +47,10 @@ const costly: Record<ProofMove, Body> = {
   correct_looser: about("correct", { instruction: "Do it in another way" }, "loose"), deliver_looser: about("deliver"), resolve: about("resolve", { evidence }),
   reconcile: about("reconcile", { evidence, outcome: "no_effect" }), chain_resume: { kind: "chain_resume", waiting: 0 },
   message_secret: { kind: "message", to: { kind: "agent", id: "a" }, text: "A text", taskId: null, replyTo: null, ackRequested: false, secretConfirmedFor: ["a"] },
-  device_revoke: { kind: "device", machineId: "m", action: "revoke", fingerprint: "abcd" }
+  device_revoke: { kind: "device", machineId: "m", action: "revoke", fingerprint: "abcd" },
+  no_end: { kind: "session", agentId: "a", confirmed: true, durationMs: null, noEndConfirmed: true },
+  tier_to_b: { kind: "tier", agentId: "asking", tier: "B", confirmed: false },
+  remove: { kind: "remove", agentId: "a", tasks: [{ taskId: "t", taskVersion: 1 }], failing: 0 }
 };
 
 // For windows without a task service.
@@ -62,7 +65,7 @@ async function windowKit(t: TestContext, options: { minutes?: number; now?: (() 
   const kit = await signInKit(t, { ...options.doorHas && { doorHas: options.doorHas }, more: {
     ...options.now !== null && { covering: { minutes: options.now ?? (() => set), onFreeze: options.onFreeze ?? (run => { freeze = run; }) } }, policy: () => known.policy,
     shown: { sent: stricterSent, onChange(end) { viewSwitched = end; } },
-    facts: () => ({ now: kit.of.clock.now, endOf: () => 0, agentOf: agent => ({ role: "builder", tier: agent === "looser" ? "C" : "B" }), stoppedOf: () => true, limitOf: () => "B",
+    facts: () => ({ now: kit.of.clock.now, endOf: () => 0, agentOf: agent => ({ role: "builder", tier: agent === "looser" ? "C" : agent === "asking" ? "A" : "B" }), stoppedOf: () => true, limitOf: () => "B",
       taskOf: task => ({ version: known.version, owner: task === "loose" ? "looser" : "old", hidden: false, work: known.work }), primaryOf: () => "looser", readersShown: () => true,
       elsewhere: () => "no", wakeOf: () => null, numberOf: () => null, restarts: () => undefined, ...known.facts })
   } });
@@ -160,7 +163,7 @@ test("a sign-in, an action with its own touch, 0 minutes, damaged minutes and no
   await kit.prove(locked);
   await none(kit, locked, "a sign-in again");
   const page = kit.at(1);
-  for (const move of ["later_end", "chain_resume", "message_secret"] as const) {
+  for (const move of ["later_end", "no_end", "tier_to_b", "chain_resume", "message_secret"] as const) {
     await kit.opened(page, costly[move]);
     assert.deepEqual([page.last("prove_with")!.minutes, kit.origins.at(-1)!.proven?.method], [0, "passkey"], move);
     await none(kit, page, move);
@@ -265,7 +268,8 @@ const [yes, no] = [true, false];
 // Written out by hand, as in the test of the table.
 const cells: Record<ProofMove, boolean | "work"> = {
   freeze_off: yes, pause_off: yes, approve: "work", verify: "work", later_end: no, handoff_stopped: yes, handoff_looser: yes,
-  correct_looser: yes, deliver_looser: yes, message_secret: no, resolve: yes, reconcile: yes, chain_resume: no, device_revoke: yes
+  correct_looser: yes, deliver_looser: yes, message_secret: no, resolve: yes, reconcile: yes, chain_resume: no, device_revoke: yes,
+  no_end: no, tier_to_b: no, remove: yes
 };
 const byWork: Record<Work, boolean> = {
   research: yes, documentation: yes, edit: yes, build: yes, commit: yes, assign: yes, push: yes, merge: yes, security: yes,
@@ -605,6 +609,19 @@ test("an action that something overtook says so, and one that is no longer cover
   kit.known.facts = { agentOf: () => ({ role: "builder", tier: "C" }), endOf: () => 0 };
   for (const confirmed of [false, true]) assert.equal((await kit.cover(page, { ...costly.later_end, confirmed }, value))!.status, 403);
   assert.equal(kit.acts.calls.length, 1);
+});
+
+test("the minutes after a proof never cover a working session without an end, however it is asked for", async t => {
+  const kit = await windowKit(t), page = kit.at(1), value = await kit.opened(page), none = { ...costly.later_end, confirmed: true, durationMs: null };
+  for (const end of [0, kit.of.clock.now + 1e9, Infinity]) {
+    kit.known.facts = { agentOf: () => ({ role: "builder", tier: "C" }), endOf: () => end };
+    for (const [body, move] of [[none, "no_end"], [{ ...none, noEndConfirmed: true }, "no_end"], [{ ...costly.later_end, noEndConfirmed: true }, "no_end_mixed"],
+      [{ kind: "tier", agentId: "a", tier: "A", confirmed: false, noEndConfirmed: true }, "tier_higher"]] as [Body, Move][]) {
+      assert.deepEqual(await kit.cover(page, body, value), refusal(remoteRefusalOf(move)!), `${end} ${JSON.stringify(body)}`);
+    }
+  }
+  assert.equal(kit.acts.calls.length, 1);
+  assert.equal(kit.list()[0]!.count, 0);
 });
 
 test("a page that is gone before its covered action runs takes it along, and the others keep the time", async t => {

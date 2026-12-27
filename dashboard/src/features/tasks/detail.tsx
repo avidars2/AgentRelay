@@ -5,6 +5,7 @@ import type { TaskView } from "../../contracts";
 import { askedBefore } from "../../shared/asks";
 import { ago, isOpen, span, type Tone } from "../../shared/format";
 import { elsewhere, filesApart, ownerChecks, taskBar } from "../../shared/elsewhere";
+import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { TaskActions } from "./actions";
 import { checkText, findAgent, findTask, pendingText, waitingOn } from "./model";
@@ -51,7 +52,7 @@ function Pending({ task }: { task: TaskView }) {
   const approval = view.approvals.find(item => item.taskId === task.id);
   const before = askedBefore(view, task);
   const stopped = [task.origin, task.owner].map(id => findAgent(view, id))
-    .find(agent => agent && (!agent.session || agent.session.expires <= view.now));
+    .find(agent => agent && (!agent.session || !runs(agent.session.expires, view.now)));
   return <div className="callout" data-tone="warn">
     <strong>{pendingText[task.pending]}.</strong>{" "}
     {task.pending === "profile_required" ? "No spending or upload profile is set up, so this work cannot start."

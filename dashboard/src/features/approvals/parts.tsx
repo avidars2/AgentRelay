@@ -23,10 +23,11 @@ export function Outdated({ seen, taskId }: { seen: WorkspaceView; taskId?: strin
 export function TierChoice({ label, current, gate, onPick }: {
   label: string; current: Tier | null; gate: (tier: Tier) => Capability; onPick: (tier: Tier) => void;
 }) {
+  const off = tiers.filter(tier => isAtMachine(gate(tier)));
   return <span role="group" aria-label={label} className="ap-tiers">
     {tiers.map(tier => <Button key={tier} gate={gate(tier)} told="group" aria-pressed={tier === current} aria-label={`Tier ${tier}`}
       title={tierText[tier]} onClick={() => { if (tier !== current) onPick(tier); }}>{tier}</Button>)}
-    {tiers.some(tier => isAtMachine(gate(tier))) && <span aria-hidden="true" className="btn-why">Looser only at the machine</span>}
+    {off.length > 0 && <span aria-hidden="true" className="btn-why">{off.length === 1 ? `Tier ${off[0]}` : "Looser"} only at the machine</span>}
   </span>;
 }
 

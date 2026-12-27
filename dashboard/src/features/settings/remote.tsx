@@ -63,7 +63,7 @@ const price = (minutes: number) => minutes === 0
   ? "Somebody with your unlocked phone needs a new touch for every action that costs a proof."
   : `After one touch, somebody with your unlocked phone has up to ${minutesOf(minutes)} for every covered action. Approving a push or a merge is one of them.`;
 const neverCovered = "Some actions ask for a proof of their own every time: approving a deploy, destructive work, spending or an upload, confirming " +
-  "its result, setting a later end of a working session, letting agents go on that a limit has stopped, and sending a message that looks like a secret. " +
+  "its result, setting a later end of a working session or none, raising an agent to tier B, letting agents go on that a limit has stopped, and sending a message that looks like a secret. " +
   "Ending a freeze and resuming a paused agent are covered.";
 const changedPage = "A page that somebody changed on the server of the relay would have the same time.";
 

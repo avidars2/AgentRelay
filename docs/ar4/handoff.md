@@ -170,7 +170,7 @@ file permissions and the credential store.
 | Your sign-in to the dashboard | 8 hours, or until the service restarts | Print a new link and open it |
 | Text session of a guest (`coordinate.js join`) | two hours, also when its working session is longer | Start the guest again |
 | Trust between two machines | until you remove it or a key changes | Reconnects by itself, also after a restart |
-| Working session of an agent | 30 minutes, 2, 8 or 24 hours, or 7 days, as you choose | Extend it, or start a new one |
+| Working session of an agent | 30 minutes, 2, 8 or 24 hours, or 7 days, as you choose, or [no end](../ar12/guide.md#a-working-session-without-an-end) | Extend it, or start a new one |
 | A client process | until it ends, the service stops or its session is revoked | A new process has a new key and needs a new working session |
 
 Trusting a machine never gives an agent a working session. The reconnection of
@@ -277,6 +277,8 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
     2026.** The cap is 7 days for every tier, in the dashboard and in the terminal
     of the AR3 service. The limit of two hours for tier C in that terminal is gone.
     The change was reviewed at `2e77837`. Only documents changed after that review.
+    **Since 26 December 2026** the dashboard can also start one [without an end](../ar12/guide.md#a-working-session-without-an-end),
+    for chats of the operator's own computers.
 11. At most 200 open tasks, for you and the agents together.
 12. Revoking an agent makes the outcome of its running work unknown. An agent
     whose session has expired cannot report either.

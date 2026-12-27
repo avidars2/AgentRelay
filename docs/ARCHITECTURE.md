@@ -199,7 +199,8 @@ before transfer or cleanup. Drive, Wormhole and Blip remain optional.
 
 ## Remote access for the operator
 
-Planned for [AR11](milestones/AR11.md), not built. The
+Part of [AR11](milestones/AR11.md). It is joined into the program on the branch `epic/ar11`
+and not switched on: no start that is shipped turns it on. The
 [decision record](adr/0003-remote-operator-access.md) has the reasons.
 
 LAN, WireGuard and a self-hosted coordinator connect machines with each other. A
@@ -226,8 +227,8 @@ That key then works from elsewhere, until the browser is removed at the machine.
 | Apart, the page on a static host | All of the above | By design, to be shown in 11.3: nothing that it could read or alter. It sees sizes, times, network addresses and the workspace id, and can delay frames or drop the connection. So it can keep an action from arriving, also a freeze or "Revoke all remote access" |
 
 What holds in each way is the remote role, because the service at home enforces
-it. Revoking at the machine holds as long as the password was not taken, because
-the password brings access back in a browser that was enrolled before. A revoke
+it. Revoking at the machine holds too, also when a password was taken, because no
+password brings access back. A revoke
 from a remote browser is not sure to arrive.
 
 In each way the page and the relay have a hostname of their own. By design the

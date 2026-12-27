@@ -132,7 +132,7 @@ export const AgentClients = standalone(function AgentClients() {
     {view.clients.length > 0 && <AtMachine what="Starting a working session" gates={[can("grant")]} />}
     {view.clients.length
       ? <><p className="agent-hint">These clients are connected but have no role, tier or work until
-          you start a working session for them.</p>
+          you start a working session for them. A client leaves this list when its chat closes.</p>
           <ul className="agent-list">{view.clients.map(client => <Waiting key={client.id} client={client} />)}</ul></>
       : <Empty>No connected client waits for a working session.</Empty>}
   </section>;

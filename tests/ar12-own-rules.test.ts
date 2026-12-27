@@ -930,7 +930,7 @@ test("a higher tier and an earlier end that find no room are said to wait, and a
   await raised();
   assert.ok(mirrored().every(agent => agent.tier === "B"));
   // Twelve of the twenty were used for that. Eight are left, and sixteen for ends.
-  const soon = () => mirrored().filter(agent => agent.session!.expires < f.time.clock() + 40 * minute).length;
+  const soon = () => mirrored().filter(agent => agent.session!.expires! < f.time.clock() + 40 * minute).length;
   await line.does({ grants: all({ left: 50 * minute }) });
   const sooner = await held(f, line, all({ left: 30 * minute }));
   assert.equal(soon(), 8);
