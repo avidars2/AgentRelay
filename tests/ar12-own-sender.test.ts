@@ -12,7 +12,7 @@ import { hour } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
 import { admits, becomes, joins, openRoutes, waits, write } from "./ar12-machines-kit.js";
-import { appears, mark, own, ownOf, unmark } from "./ar12-own-kit.js";
+import { appears, mark, markBoth, own, ownOf, unmark } from "./ar12-own-kit.js";
 import { grant, mallory, marked } from "./ar12-own-liar-kit.js";
 import { route, type Chat, type Service } from "./ar12-text-kit.js";
 
@@ -129,6 +129,42 @@ for (const first of ["here", "at home"]) test(`one mark alone, set ${first}, let
   confirmed(await marks[1]!());
   await until(() => ownOf(away, hostId).counts && ownOf(host, awayId).counts, "both marks");
   assert.deepEqual(await read(), ["own computer", true, supporting, limitB]);
+});
+
+// Home reports all three, and a session that the operator started here by hand follows none of them. He ends it here.
+for (const what of ["a pause", "a revoke", "another role"]) test(`a session that the operator started here by hand goes on directing after ${what} at home`, slow, async t => {
+  const pair = await twoMachines(t);
+  const { host, away } = pair;
+  type Told = { op?: string; grants: { name: string; role: string; left: number; paused: boolean }[] | null };
+  let told: Told["grants"] = null;
+  away.app.devices.onMessage((_, body) => { if ((body as Told).op === "own_state") told = (body as Told).grants; });
+  const fable = await joins(host, "Fable", "orchestrator");
+  const heron = await joins(away, "Heron", "builder");
+  const heronThere = await admits(host, "Heron", "builder");
+  const fableThere = await admits(away, "Fable", "orchestrator");
+  for (const f of [host, away]) await route(f, "orchestrator", "builder", "B");
+  await route(host, "builder", "builder", "B");
+  await markBoth(pair);
+  await write(fable, heronThere, "Please build the hall.");
+  await waits(away, "Please build the hall.");
+  await heron.call("inbox");
+  const read = () => again(heron, "Please build the hall.");
+  const directs = ["own computer", true, supporting, limitB];
+  assert.deepEqual(await read(), directs);
+  confirmed(await host.submit(what === "a pause" ? { kind: "pause", agentId: fable.id, paused: true } : what === "a revoke" ? { kind: "revoke", agentId: fable.id }
+    : { kind: "role", agentId: fable.id, role: "builder", primary: false }));
+  const heard = () => { const now = told?.find(item => item.name === "Fable"); return what === "a pause" ? now?.paused : what === "a revoke" ? told && !now : now?.role === "builder"; };
+  await until(heard, `${what} in the state of home`);
+  assert.deepEqual(await read(), directs);
+  if (what === "another role") {
+    // A builder at home, by the limit between builders there, and still an orchestrator here.
+    await write(fable, heronThere, "Please build the tower.");
+    await waits(away, "Please build the tower.");
+    const { from } = (await heron.call("inbox")).texts![0]!;
+    assert.deepEqual([from.role, from.orchestrator, from.statement], ["orchestrator", true, supporting]);
+  }
+  confirmed(await away.submit({ kind: "revoke", agentId: fableThere }));
+  assert.equal((await read())[1], false);
 });
 
 test("a builder at tier A asks the operator before any work of an orchestrator there", slow, async t => {

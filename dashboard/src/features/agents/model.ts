@@ -13,7 +13,7 @@ export const capital = (text: string) => text.charAt(0).toUpperCase() + text.sli
 export const roleName = (agent: Pick<Agent, "role" | "primary">) => capital(position(agent.role, agent.primary));
 // Whose request in a message counts as one from an orchestrator. The rule of the service.
 export const whoDirects = "In messages every orchestrator on this computer directs work, a supporting one too, and no order between them is enforced. " +
-  "So does one on another computer that is marked as your own on both. One on any other computer does not direct work here.";
+  "So does one on another computer that is marked as your own on both computers. One on any other computer does not direct work here.";
 // Of the one that loses the primary place, or null where it directs nothing after that: another
 // role, no running session, a pause, or a chat of another computer, which never has that place.
 export const stillDirects = (view: WorkspaceView, agent: Agent, role: Role) =>

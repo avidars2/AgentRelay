@@ -1157,24 +1157,27 @@ A rehearsal with simulated chats had shown that a builder on the second computer
 - **The rule.** While both computers are marked as his own, an orchestrator of one directs on the other as a supporting orchestrator does.
   It needs a working session there that is running and not paused. One mark alone gives nothing, and a chat of any other paired machine stays data.
 - **The words.** Its statement is that of a supporting orchestrator, says that the chat is on another computer that the operator marked
-  as his own, and that it is not the primary one. The rule of the role prompts for two orchestrators that disagree so works for it too.
+  as his own, and that it is not the primary one. The rule of the role prompts for two orchestrators that disagree is about the primary one, so it works for it too.
 - **The limit** is as before: the lowest of the two tiers and the role communication limit of the reader's computer, and the limit of the other computer where that is
   stricter. When only the other computer has a limit, the message arrives and the chat is told to ask the operator before any work.
 - **The default role prompts** said that an orchestrator of another computer does not direct. They now say that an orchestrator of
-  this workspace can be on another computer of the operator, and leave out only one that the service does not name as one. A workspace with role prompts of its own
+  this workspace can be on another computer of the operator. Only an orchestrator that the service does not name as one of this workspace does not direct. A workspace with role prompts of its own
   keeps them, so the operator changes such a sentence there himself.
 - **Who assigns work.** A chat that is told that its sender does not direct also hears that "an orchestrator assigns work here" while the only one with a running
   session is on an own computer.
-- **The page** said the old rule on Agents in one sentence, which is changed.
+- **The page** said the old rule on Agents in one sentence, which is changed. The dialog that marks a computer as his own now says that orchestrators direct across the two.
 
 Unchanged: tasks, tiers, limits, wakes, chains, copies, and that no chat of another computer becomes the primary orchestrator.
 
 What this costs: somebody who takes over one of the two computers can direct the chats on the other.
 [frames.md](ar12/frames.md#what-an-own-computer-that-lies-can-do) says what bounds that.
 
-Known limits: for a working session that the operator started here by hand, this computer does not know of a pause at the chat's home. New messages wait there, but
-one that was read before still counts when it is read again. While the link is down, the removal of the mark at the other computer is not known here either.
+Known limits: a working session that the operator started here by hand follows only what he sets here. A pause, a revoke or another role at the chat's home does not
+change it, and he ends it here. After another role at home such a chat can still send a new message that counts here as one of a supporting orchestrator, when the limits at
+home let it through. While the link is down, the removal of the mark at the other computer is not known here, so a message that was read before still counts until the link is back.
+
+The review found no fault in the rule. It corrected what these documents said about a working session started by hand, and a test holds that now.
 
 Not run: a try with real chats or with two real computers.
 
-Next permitted step: one review, then the word of the owner about the new words of the role prompts and the merge.
+Next permitted step: the word of the owner about the new words of the role prompts and the merge.

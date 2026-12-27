@@ -410,9 +410,13 @@ script that writes its own frames. What it can still do is in
 
 The page and the service give no such chat the primary place here, so the tests that need it write it into the store.
 
-**Not covered.** A pause at home of a chat whose working session here the operator started by hand. Its new messages wait at home, but a message
-that a chat here has read still counts as a request when it is read again. While the link is down, this computer does not hear that the mark was
-removed there, so the same holds for a message that was read before. Nothing new arrives in that time.
+**Not covered.** A working session that the operator started here by hand follows only what he sets here. A pause, a revoke or another role at the chat's
+home does not change it, so a message that was read before still counts as a request when it is read again. After another role at home a new message can count
+too, when the limits there let it through. He ends such a working session here. Tests hold this:
+- own sender: "a session that the operator started here by hand goes on directing after a pause at home". The same after a revoke and after another role at home, there with a new message too
+
+While the link is down, this computer does not hear that the mark was removed there, so a message that was read before still counts until the link is back.
+Nothing new arrives in that time.
 
 **It works on tasks here.** What a lying computer can still do is to take what it is given and to report falsely.
 - own tasks liar: "it takes and reports as its own chat, false as that may be, and reaches no approval"
