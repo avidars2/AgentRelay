@@ -14,8 +14,8 @@
 // has to pass: a mapped network drive, a link to a network path, a drive letter for the folder
 // of all homes, an empty folder that becomes a junction in place, and with --cloud the file whose content is only in the cloud. Looking at one of the first two can send the sign-in of the user to another computer. Start it
 // once more as an administrator when a normal terminal cannot make the first three. It does not help with the last two. It ends with 4 when it did nothing because --work is missing, or it or --cloud
-// names no fitting folder, and with 2 on another system. Sending from Windows stays off until the
-// lines are looked at and passedOnWindows in reader.ts is changed.
+// names no fitting folder, and with 2 on another system. passedOnWindows in reader.ts is on since a
+// run that docs/ar7/checks.md records.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -470,5 +470,5 @@ try { await all(); } finally {
   for (const folder of [root, ...cloudFolders]) say(existsSync(folder) ? "fail" : "pass", "what this check made is gone");
 }
 console.log(`\n${failed ? `${failed} failed` : "None failed"}, ${skipped} skipped. Node ${process.version}, Windows ${execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), ["/d", "/c", "ver"], { encoding: "utf8" }).trim()}.`);
-if (missing.length) console.log(`Not proven, so sending has to stay off: ${missing.join(", ")}.`);
+if (missing.length) console.log(`Not proven on this computer: ${missing.join(", ")}.`);
 process.exitCode = failed ? 1 : missing.length ? 3 : 0;

@@ -179,7 +179,8 @@ because its name ends in `.key`.
   Node probably makes a whole path of that again. What helps is that Windows does not rename a folder that a process stands in, nor one above it.
   Windows also only repeats the text with which the child entered a folder, and that says nothing when the folder was moved away or became a
   link. So after each step the child asks the disk where the text leads, and the folder there has to be the one that it stands in. A moment is left
-  between this question and what comes next. Whether that is enough has to be shown on a real Windows computer. The
+  between this question and what comes next. Whether that is enough is only partly shown: in the check on one Windows
+  computer nothing from outside came through, but in 41 lines Windows did not allow the swap at all. The
   times of a file can be set back there, so a change can go unnoticed when its size stays the same.
 - A drive that gives every file the number 0 is refused on Windows, because the numbers tell one file from another.
 - On Windows a folder with a path of more than about 260 characters may be refused, because the
@@ -188,11 +189,14 @@ because its name ends in `.key`.
   as too slow. One that stays just below that in each piece makes a transfer very long.
 - A folder that this user may not enter is refused as changed. The true reason could tell what
   lies in a closed place.
+- On Windows it is not known what a look at a file whose content is only in the cloud does: whether it fetches the
+  file, whether the file is listed as a file and not left out as a link, and whether reading it ends in time. The
+  check skipped that line ([Windows](#windows)).
 
 ## Windows
 
-Sending from Windows is off, with a fixed reason. The rules for Windows were tested on a
-Mac as text only. `tests/ar7-windows-check.ts` tries them on a real computer:
+Sending and receiving are allowed on Windows since 27 December 2026. On a Mac the rules for Windows are tested as
+text only. `tests/ar7-windows-check.ts` tries them on a real computer:
 
     npm run build
     mkdir C:\agentrelay-check
@@ -222,7 +226,7 @@ Let it finish, and do not close its window. If it was stopped, this can stay beh
 - The folders named `agentrelay-paths-...` in the work folder and in the cloud folder. The one in the cloud folder holds a file of about 32 MB, and
   a copy can stay in the recycle bin of the cloud. Delete these folders by hand.
 
-**It has not passed yet.** The first run was on 27 December 2026 in a normal terminal, on Windows 10.0.26300 with Node 24.19.0, and it failed: 4 lines failed and
+**It passed on 27 December 2026, with one line skipped.** The first run was on 27 December 2026 in a normal terminal, on Windows 10.0.26300 with Node 24.19.0, and it failed: 4 lines failed and
 2 were skipped. The causes:
 
 1. A file in a folder that was typed in other capitals was refused as changed. That was a fault of AgentRelay, on the safe
@@ -232,7 +236,7 @@ Let it finish, and do not close its window. If it was stopped, this can stay beh
 4. The line about a junction that comes in before the opening expected "changed". Windows most likely did not let the check rename a folder that
    the child stands in, so there was no swap. The line now says when that is so, and then the right file has to be read whole.
 
-The first three failures also ended their groups, so some lines have never run. The check has new lines for folders in other
+The first three failures also ended their groups, so some lines did not run then. They ran and passed in the second run. The check has new lines for folders in other
 capitals. The two skipped lines were a short name, where the check may have asked Windows in a wrong way, and the file in the cloud, because the sync was paused.
 
 These lines may not be skipped: a mapped network drive, a link to a network path, a drive
@@ -246,5 +250,25 @@ swap also says whether Windows allowed it. Where Windows did not, the line shows
 `info` is no result. It says how this computer reads a name from the folder that a process stands in. The check does not try the real closed places of that
 computer, because it uses a made-up home folder, and it does not try the end of a hanging child.
 
-When it has passed, `passedOnWindows` in `src/dashboard/transfer/reader.ts` is changed to
-`true`, in the same change that records the result. Lines that say "skipped" have to be named there.
+The second run was on the same day, in a normal terminal, on Windows 10.0.26300.10251 with Node 24.19.0, on revision
+`64a9b0e02414aa6c05d79bf6484044ae3f1f7718`. It ended with 0: 158 lines passed, none failed, 1 was skipped, and 1 line
+was `info`. The first run ended with 1. No run as an administrator was needed, because the mapped drive, the link to a
+network path, the drive letters and the junction in place passed. In 41 lines Windows did not allow the swap, among
+them both lines about a junction that comes in before the opening. Those lines show only that the right file came
+through. Of the 47 lines that begin with "a swap", 8 had a real one, all at the first or the last look. So the comparisons after
+the opening and after the reading have not met a real swap on Windows, and "and it is noticed" passed without one. The `info`
+line said that "./name" goes by the text of the folder on this computer, as "What remains" expects.
+
+**The skipped line is "a file whose content is only in the cloud".** The second run was started without `--cloud`,
+because the sync of the cloud program is kept off on that computer. So this is not proven on Windows, and three things
+are not known there:
+
+- whether a look at such a file fetches it,
+- whether it is listed as a file and not left out as a link,
+- whether reading it ends in time.
+
+The owner accepted this on 27 December 2026 and allowed Windows with this gap. `passedOnWindows` in
+`src/dashboard/transfer/reader.ts` is `true` with this record.
+
+What ran was the check on one Windows computer. No transfer between two real computers was tried. On Windows the page
+proposes no received folder; the operator types one.

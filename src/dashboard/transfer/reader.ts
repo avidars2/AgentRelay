@@ -11,9 +11,9 @@ import type { Piece } from "./disk.js";
 import type { ReceivedAnswer, ReceivedAsk } from "./received-child.js";
 import { badPath, isClosed, type Places } from "./places.js";
 
-// Turn this on in the change that brings the result of tests/ar7-windows-check.ts from a
-// real Windows computer, and only then. Until then nothing can be sent from Windows.
-export const passedOnWindows = false;
+// On since a run of tests/ar7-windows-check.ts on a real Windows computer, which docs/ar7/checks.md
+// records with the line that it skipped. Off, nothing can be sent or received on Windows.
+export const passedOnWindows = true;
 
 // The longest time for one step, in milliseconds. read and check: for one piece.
 export const stepLimits = { start: 10_000, look: 10_000, list: 10_000, open: 10_000, read: 10_000, check: 10_000 };

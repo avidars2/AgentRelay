@@ -465,8 +465,8 @@ test("no file of the service loads the writing child, it is only started", () =>
   assert.deepEqual([loads, starts], [["dashboard/transfer/received-child-main.ts"], ["dashboard/transfer/received.ts"]]);
 });
 
-test("on Windows nothing is received until the check has passed there", async t => {
-  const { received } = service(t, { places: { system: "win32", home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] } });
+test("on Windows nothing is received without the check having passed there", async t => {
+  const { received } = service(t, { onWindows: false, places: { system: "win32", home: "C:\\Users\\me", homes: ["C:\\Users"], closed: [] } });
   assert.deepEqual(await received.look("D:\\AgentRelay"), receivedRefusal("unchecked"));
   assert.deepEqual(await received.choose("D:\\AgentRelay"), receivedRefusal("unchecked"));
 });

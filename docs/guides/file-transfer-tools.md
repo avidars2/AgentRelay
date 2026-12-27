@@ -1,9 +1,9 @@
 # Guide: moving files between two computers with an outside tool
 
-AgentRelay can move files between two computers of yours when a chat asks for it, but not to or from a Windows computer yet, and
-nobody has tried it between two real computers. For Windows, or when you want no chat in between, you can
-use one of two free programs: Syncthing or Magic Wormhole. This guide is for an operator who runs AgentRelay on two
-computers. The examples use a Mac and a Windows laptop.
+AgentRelay can move files between two computers of yours when a chat asks for it. Nobody has tried that between two
+real computers yet. On Windows only [the check of its paths and folders](../ar7/checks.md#windows) has run, on one
+computer. When you want no chat in between, you can use one of two free programs: Syncthing or Magic Wormhole. This
+guide is for an operator who runs AgentRelay on two computers. The examples use a Mac and a Windows laptop.
 
 Both programs come from other projects. AgentRelay does not contain, download or install them, and it does not know
 when you use them.

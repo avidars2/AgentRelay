@@ -114,7 +114,11 @@ What bounds it besides the switch:
 
 ## What remains
 
-- Whether macOS really asks for Downloads was not tried, and nothing of this ran on Windows, where receiving is refused.
+- Whether macOS really asks for Downloads was not tried.
+- Receiving is allowed on Windows, but the switch and a transfer were not tried there. The check of one Windows computer
+  tried the paths and the writing into the received folder ([the record](checks.md#windows)). It skipped the file whose
+  content is only in the cloud: whether a look fetches it, whether it is listed as a file and not left out as a link,
+  and whether reading it ends in time is not known on Windows.
 - A mark is taken back while the switch is being set: the step looks once more and refuses. The folder that was made stays, empty.
 - A folder on a drive that is slow for good can never be switched on, because each try ends after eight seconds.
 - If the operator deletes a transfer or gives it its name and that takes longer than eight seconds, the action
