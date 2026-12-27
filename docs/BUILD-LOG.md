@@ -1202,4 +1202,4 @@ and not how to name it.
 
 Not run: a try with real chats or two real computers. The words of the default role prompts wait for the owner's reading.
 
-Next permitted step: an independent review, then the word of the owner about the merge.
+An independent review found no fault in the code, and its points on the words are in. Next permitted step: the word of the owner about the merge, after he has read the new sentences of the default role prompts.
