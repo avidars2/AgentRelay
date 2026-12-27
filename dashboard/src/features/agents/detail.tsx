@@ -7,7 +7,7 @@ import { onOwn } from "../../shared/own";
 import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
 import { RemoveChat } from "../machines/remove";
-import { RevokeSession } from "../machines/sessions";
+import { reportsHereAlone, RevokeSession } from "../machines/sessions";
 import { whyListed } from "../machines/status";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
@@ -29,6 +29,8 @@ const stateNotes: Record<Agent["state"], string> = {
   expired: "It has no active working session. Its tasks stay assigned.",
   unknown: "It is not known whether its machine is connected."
 };
+// The same for a chat of this computer when the operator has another one.
+const pausedHere = "You paused it. It takes no new work. It can still report on tasks of this computer, but not on tasks of another computer of yours before you resume it.";
 // The same for a chat on another computer.
 const awayNotes: Partial<typeof stateNotes> = {
   waiting: "It is connected on its own computer.",
@@ -144,7 +146,7 @@ function Detail({ agent }: { agent: Agent }) {
     ["Provider", agent.provider ?? <Unknown />],
     ["Model", agent.model ?? <Unknown />],
     ["Availability", <span className="agent-stack">
-      <span>{agentStatus(agent).label}</span><span className="text-muted">{agent.unlisted ? "It is over on its own computer." : (agent.home && homeNotes[agent.state]) || (place !== null && awayNotes[agent.state]) || stateNotes[agent.state]}{place !== null && !agent.unlisted && agent.state === "waiting" && ` ${aboutTasks(view, agent)}`}</span></span>],
+      <span>{agentStatus(agent).label}</span><span className="text-muted">{agent.unlisted ? "It is over on its own computer." : (agent.home && homeNotes[agent.state]) || (place !== null && awayNotes[agent.state]) || (agent.state === "paused" && reportsHereAlone(view, agent) ? pausedHere : stateNotes[agent.state])}{place !== null && !agent.unlisted && agent.state === "waiting" && ` ${aboutTasks(view, agent)}`}</span></span>],
     ["Reported usage", <Usage agent={agent} />],
     ["Permission tier", <span className="agent-stack">
       <span><TierBadge tier={agent.tier} /> {tierText[agent.tier]}</span>

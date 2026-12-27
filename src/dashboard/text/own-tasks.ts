@@ -73,6 +73,10 @@ const reasons: Record<TaskRefusal, string> = {
   failed: "That computer met a problem."
 };
 const refusal = (error: TaskRefusal, reason = reasons[error]) => ({ error, reason });
+// not_builder for an orchestrator, which has tasks, only not there.
+const directsHere = "An orchestrator has its tasks on its own computer. Call task_list without computer to see them. " +
+  "A builder on that other computer can get one of them: an offered task when it is the primary builder on this computer, or one that the operator hands to it. " +
+  "It sees the task when it calls task_list with the id of this computer.";
 // The board may have done it, so for the chat this is no answer either.
 const stopped = () => refusal("no_answer", "While the command was on its way, this agent or one of the two computers was stopped, the two were no longer both marked, " +
   "its role or tier changed, or its usage was used up. Do no work because of it.");
@@ -191,6 +195,11 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     return there ?? (isFrozen(machine) ? "frozen_there" : null);
   }
 
+  // The words for it. A builder gets tasks only between two computers of the operator, so
+  // an orchestrator that names another machine, or none, does not read of one.
+  const reasonFor = ({ role }: Grant, machine: string, why: TaskRefusal) =>
+    why === "not_builder" && role === "orchestrator" && own.peers().some(({ id }) => id === machine) ? directsHere : reasons[why];
+
   // Whether its own computer would not let the command go any more. A freeze or a pause
   // here counts at once, also for what is on its way.
   function stoppedMeanwhile({ machine, session, command }: Open) {
@@ -226,14 +235,14 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     // For the connector: where this chat can ask for tasks besides here.
     computers: (self: Grant): Board[] => own.peers().map(({ id, name }) => {
       const why = whyNot(self, id, null), work = own.workThere(id, self.session);
-      return { id, name, ready: why === null, ...why !== null && { why: reasons[why] },
+      return { id, name, ready: why === null, ...why !== null && { why: reasonFor(self, id, why) },
         ...work && (work.tasks || work.primary) && { tasks: work.tasks, running: work.running, primary: work.primary } };
     }),
 
     // Passes one command on. Either answers at once why not, or calls done once later.
     ask(self: Grant, machine: string, command: BuilderCommand, done: (result: TaskResult) => void): TaskResult | null {
       const why = whyNot(self, machine, command);
-      if (why) return refusal(why);
+      if (why) return refusal(why, reasonFor(self, machine, why));
       if (textsIn(command).some(hasCredential)) return refusal("credential");
       if ([...open.values()].filter(call => call.session === self.session).length >= openPerChat) return refusal("busy");
       let admit = limits.get(machine);

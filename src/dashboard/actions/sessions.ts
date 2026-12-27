@@ -110,6 +110,8 @@ export function pause({ tx }: Step, intent: Body<"pause">, sessions: WorkingSess
   // The task service enforces a pause, so its own answer is the one that counts.
   if (intent.paused && tx.mayTakeWork(intent.agentId)) throw Error("The agent was not paused");
   return { target: intent.agentId, result: { policyVersion: tx.policy().version, paused: intent.paused },
-    summary: intent.paused ? "Paused the agent. It takes no new work, but it can report."
+    // Its own computer passes no report on to another one while it is paused.
+    summary: intent.paused ? "Paused the agent. It takes no new work. It can still report on tasks of the computer where its chat runs, " +
+      "but not on tasks of another computer before you resume it."
       : "The agent can take work again." };
 }

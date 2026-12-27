@@ -23,6 +23,11 @@ export function SessionClock({ agent }: { agent: Pick<Agent, "session"> }) {
   return <Chip tone={tone}>{label}</Chip>;
 }
 
+// A chat of this computer can also have tasks on another one of the operator. While it is
+// paused, its reports do not go there.
+export const reportsHereAlone = (view: WorkspaceView, agent: Agent) =>
+  elsewhere(view, agent) === null && view.machines.some(item => item.own?.agreed);
+
 // Connection and session are separate, so an ended session on a connected
 // machine and a running clock on an absent one both need a sentence.
 function sessionNote(view: WorkspaceView, agent: Agent) {
@@ -34,7 +39,10 @@ function sessionNote(view: WorkspaceView, agent: Agent) {
       return `${machine?.connected ? `${machine.name} is still connected, but no` : "No"} new work starts. ` +
         "Unfinished work is kept. Extend the working session to continue.";
     case "paused":
-      return onOwn(view, agent) ? "It takes no new work, and it cannot report before you resume it." : "It takes no new work. It can still report.";
+      if (onOwn(view, agent)) return "It takes no new work, and it cannot report before you resume it.";
+      return reportsHereAlone(view, agent)
+        ? "It takes no new work. It can still report on tasks of this computer, but not on tasks of another computer of yours before you resume it."
+        : "It takes no new work. It can still report.";
     default:
       if (machine && !machine.connected && agent.session?.expires === null) {
         return `${machine.connected === null ? `It is not known whether ${machine.name} is connected` : `${machine.name} is not connected`}. ${agent.home

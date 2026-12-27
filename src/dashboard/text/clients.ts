@@ -39,14 +39,17 @@ const reasons = {
   untrusted: "The machine of this agent is not trusted now.",
   busy: "This connection already has an open wait of this kind.",
   unknown_agent: "There is no such agent in this workspace, or its access was revoked.",
-  unknown_task: "There is no such task that this agent may read.",
+  unknown_task: "There is no such task on this computer that this agent may read. If the task is on another computer, " +
+    "send the message again without the field task, and write the id of the task in the text.",
   unknown_message: "No such message was handed over to this agent.",
   self: "The recipient is this agent itself. Choose somebody else.",
   credential: "This message looks like it holds a password or token. Remove it, then send again.",
   op_conflict: "This opId was already used for another message."
 } satisfies Partial<Record<RefusalCode, string>>;
 
-const taskElsewhere = "The reader is a chat on another machine, and the name of a task does not go there with a message. Send the message without the task.";
+// Said for any task, so that it tells nothing about whether there is one.
+const taskElsewhere = "The reader is a chat on another machine, and the field task does not go there. Nothing was sent. " +
+  "Send the message again without that field, and write the id of the task in the text.";
 
 class Refused extends Error {
   constructor(readonly code: RefusalCode, message: string) { super(message); }
@@ -423,8 +426,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const to: Address = "agent" in call.to ? { kind: "agent", id: call.to.agent } : { kind: "role", role: call.to.role };
     return write(self, call, { to, taskId: call.task ?? null, replyTo: null }, () => {
       const recipients = admit(self, to);
-      if (call.task !== undefined && !mayRead(caller.fingerprint, call.task)) refuse("unknown_task");
       if (call.task !== undefined && kinds.of(recipients[0]!) === "remote") throw new Refused("unknown_task", taskElsewhere);
+      if (call.task !== undefined && !mayRead(caller.fingerprint, call.task)) refuse("unknown_task");
       return recipients;
     });
   }

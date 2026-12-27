@@ -119,6 +119,44 @@ test("the home of a chat shows that it works for another computer", async () => 
   expect(agent(away, "flint").worksAt).toBeUndefined();
 });
 
+test("a pause says that a chat of this computer reports on tasks here alone, once there is another own computer", async () => {
+  const paused = (state: State, id: string) => done(state, { kind: "pause", agentId: id, paused: true, ...rules(state) });
+  const note = async (state: State, id: string) => {
+    await open(state.view, <SessionList agents={[agent(state, id)]} />);
+    const text = document.querySelector(".session-note")!.textContent;
+    cleanup();
+    return text;
+  };
+  const alone = "It can still report on tasks of this computer, but not on tasks of another computer of yours before you resume it.";
+  const both = `It takes no new work. ${alone}`;
+  const flint = paused(seed(own), "flint");
+  expect(await note(flint, "flint")).toContain(both);
+  // The view does not say what it has there while that computer is away. The words stay true.
+  setConnected(flint, "mobile", false);
+  expect(await note(flint, "flint")).toContain(both);
+  expect(await note(paused(marked(), "linden"), "linden")).toContain("It takes no new work, and it cannot report before you resume it.");
+  expect(await note(paused(seed("Normal day"), "flint"), "flint")).toContain("It takes no new work. It can still report. ");
+
+  // The same before he confirms, in the details and in the answer of the preview.
+  const user = userEvent.setup();
+  for (const [scenario, before, after, answer] of [
+    [own, `Flint takes no new work. ${alone}`, `You paused it. ${both}`, `Paused Flint. ${both}`],
+    ["Normal day", "Flint takes no new work. It can still report on the work it has.", "You paused it. It takes no new work but can still report.",
+      "Paused Flint. It takes no new work, but it can report."]
+  ] as const) {
+    await open(scenario, <Agents />);
+    await user.click(screen.getAllByRole("button", { name: /^Flint/ })[0]!);
+    const details = within(screen.getByRole("region", { name: "Details of Flint" }));
+    await user.click(details.getByRole("button", { name: "Pause Flint" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(before);
+    await user.click(dialog().getByRole("button", { name: "Pause Flint" }));
+    expect(await details.findByText(after)).toBeVisible();
+    const state = seed(scenario);
+    expect(run(state, { kind: "pause", agentId: "flint", paused: true, ...rules(state) }).outcome).toMatchObject({ status: "confirmed", summary: answer });
+    cleanup();
+  }
+});
+
 test("the mark names the risk with tasks, and its removal names what happens to them", async () => {
   const user = userEvent.setup();
   await open(own, <MachineDetail machineId="remote" />);

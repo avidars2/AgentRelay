@@ -263,8 +263,12 @@ export function changeRoute(state: State, { from, to, tier }: Body<"route">) {
 export function pause(state: State, { agentId, paused }: Body<"pause">) {
   const target = session(state, agentId);
   target.session.paused = paused;
+  const reports = elsewhere(state.view, target.agent) !== null ? "It takes no new work, and it cannot report before you resume it."
+    : state.view.machines.some(item => item.own?.agreed)
+      ? "It takes no new work. It can still report on tasks of this computer, but not on tasks of another computer of yours before you resume it."
+      : "It takes no new work, but it can report.";
   return authority(state, paused ? "pause" : "unpause", paused
-    ? `Paused ${target.agent.name}. It takes no new work, ${elsewhere(state.view, target.agent) === null ? "but it can report" : "and it cannot report before you resume it"}.` : `${target.agent.name} can take work again.`);
+    ? `Paused ${target.agent.name}. ${reports}` : `${target.agent.name} can take work again.`);
 }
 
 // No scenario has text between agents yet, so only the limit can change. Like

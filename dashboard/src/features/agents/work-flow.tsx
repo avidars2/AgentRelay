@@ -7,6 +7,7 @@ import { elsewhere, filesApart, leftOut } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
+import { reportsHereAlone } from "../machines/sessions";
 import type { FlowOf } from "./actions";
 import {
   count, findAgent, handoffCaution, handoffTargets, handoffTasks, offeredWork, ownedWork, position, takeoverGate
@@ -48,7 +49,9 @@ function PausePreview({ seen, agent, paused }: { seen: WorkspaceView; agent: Age
     </section>;
   }
   return <section className="agent-preview" aria-label="What changes">
-    <p><strong>{agent.name} takes no new work.</strong> {onOwn(seen, agent) ? "It cannot report either, because it is on another computer." : "It can still report on the work it has."}</p>
+    <p><strong>{agent.name} takes no new work.</strong> {onOwn(seen, agent) ? "It cannot report either, because it is on another computer."
+      : reportsHereAlone(seen, agent) ? "It can still report on tasks of this computer, but not on tasks of another computer of yours before you resume it."
+        : "It can still report on the work it has."}</p>
     <ul>
       <li>Work that has not started waits until you resume {agent.name}.</li>
       {agent.role === "orchestrator" && <li>It creates and sends no tasks meanwhile. You still can.</li>}
