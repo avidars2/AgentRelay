@@ -14,8 +14,7 @@ import {
 } from "./client-frames.js";
 import type { ClientTransport } from "./client-transport.js";
 import type { OwnTasks } from "./own-tasks.js";
-import type { Asked, Wish } from "../transfer/desk.js";
-import type { ChatLine } from "../transfer/record.js";
+import type { Asked, ChatLine, Wish } from "../transfer/desk.js";
 import type { Look } from "../wake/index.js";
 import { placeOf } from "../wake/programs.js";
 import type { RolePrompts } from "./role-prompts.js";

@@ -58,6 +58,8 @@ export type TransferPort = {
   chats?(): (TransferKey & { chats: string[] })[];
 };
 export type Refused = { ok: false; code: AskRefusalCode; words: string } | TransferRefusal;
+// What a chat may read of a line. The calls of chats take it from here, so they need nothing of the record itself.
+export type { ChatLine };
 // over: only for a repeated opId, when the transfer that it made has ended.
 export type Asked = { ok: true; id: string; state: Exclude<AskState, "looking"> } | Refused;
 // The wish of a chat. what comes from the chat and is checked here.
