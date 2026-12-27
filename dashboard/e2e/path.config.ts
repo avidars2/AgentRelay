@@ -9,7 +9,7 @@ import { defineConfig } from "@playwright/test";
 // Everything is on loopback with free ports, in a practice workspace of its own for each test.
 export default defineConfig({
   testDir: ".",
-  testMatch: "path.live.ts",
+  testMatch: ["path.live.ts", "path-designs.live.ts"],
   outputDir: "../../ignored/ar11/browser-path",
   forbidOnly: true,
   timeout: 120_000,

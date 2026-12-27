@@ -3866,3 +3866,30 @@ Not run: a real host, Linux, a container, a phone, and the shipped service as a 
 challenge is described from the code.
 
 Next permitted step: a review of this step, then the guide for the deployment. A deployment needs the word of the owner.
+
+## 2026-12-26 · AR11: more browser tests through the real relay
+
+Scope: step S3a, for [#52](https://github.com/avidars2/AgentRelay/issues/52). Tests only, no product code. Everything ran on one computer over
+loopback, with Chromium and its virtual passkey. The tests are `dashboard/e2e/path.live.ts` and `dashboard/e2e/path-designs.live.ts`.
+
+- **The four designs** at 390 by 844 and 1280 by 800: every section opens, fits, can be read and is reached with the keyboard. The checks are those of the
+  preview. "Command Center" also runs at 360 by 640 and 390 by 664, with the line about the last proof.
+- **"Revoke all" and "Freeze all" from the phone,** each three times: with the answer held back, with the request lost, and with the
+  answer lost. In the last two the relay is stopped after the press. The page never says that it is done before the machine has said so. A lost
+  "Revoke all" is sent again by itself. A lost "Freeze all" waits for "Retry same request".
+- **When the answer to "Revoke all" is lost,** the machine lets that browser in no more, so the page can never learn it and stays at "Not confirmed".
+- **A restart of the service.** The page connects again by itself and is still signed in. Only the minutes after a proof are over.
+- **What each move costs:** each one is tried with a wrong finger. The free ones and those inside the minutes work all the same, and the ones that
+  need a proof change nothing. A freeze ends the minutes, so a resume always costs a touch.
+- **The stricter view** takes a folder path and a likely secret off the phone's screen without a reload.
+- **A full workspace** of 200 open tasks and 100 long messages gives a view just under its limit of 983,040 bytes, and the phone gets it.
+
+Found, and not changed here: with the line about the last proof, "Freeze all" leaves the window partly at 360 by 640 in Overview, in "Workspace" and
+in "Catch-up", and completely at 390 by 664 in Agents in "Catch-up". Only the last one was known. No test for it is on the branch, because it would fail.
+
+22 planted faults, one at a time in a copy, were each caught by a failed assertion. One of them, pages that are not ended after another view was
+chosen, was caught only once the test kept an older list of History open.
+
+Not run: approving without a note, which is not on this branch, a real phone, Safari, a real passkey, the real credential store and a real host.
+
+Next permitted step: a review of these tests, then the merge into `epic/ar11`.

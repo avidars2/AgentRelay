@@ -1,11 +1,11 @@
-// #49, step 7d. The whole path of remote access in Chromium, by clicks: at the machine and on the phone. The
+// #49, step 7d, and #52. The whole path of remote access in Chromium, by clicks: at the machine and on the phone. The
 // one STAND-IN that stays is breakLink, for a computer whose cryptography fails. See path.config.ts for how
 // to run it.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { qrOf } from "../src/shared/qr";
-import { sections } from "../src/contracts";
+import { sections, type Agent, type IntentBody, type NewTask, type WorkspaceView } from "../src/contracts";
 import { notAddedTitle, signOutWords } from "../src/shell/remote-words";
-import { button, connection, expect, goTo, passkeyOf, test, through, type Kit, type Programs } from "./support/path-kit";
+import { add, addPhone, button, connection, expect, goTo, passkeyOf, signIn, signOut, test, through, type Kit, type Machine, type Programs } from "./support/path-kit";
 
 const link = (programs: Programs) => expect.poll(() => programs.tell("link"), { timeout: 30_000 });
 
@@ -110,44 +110,6 @@ test("after a restart of the service remote access is back by itself, and after 
   await machine.page.waitForTimeout(2_000);
   expect(await programs.tell("link")).toBe("none");
 });
-
-// From the link in the dialog to the browser that is in. Every step is a click or typed.
-async function add<Made>({ programs, machine, phone }: Pick<Kit, "programs" | "machine"> & { phone: Pick<Kit["phone"], "open"> }, name: string, prove: (page: Page) => Promise<Made>) {
-  const link = await machine.newLink(), dialog = machine.page.getByRole("dialog");
-  const page = await phone.open(new URL(link).hash);
-  const made = await prove(page);
-  const shown = page.getByRole("group", { name: "Five groups to compare" });
-  await expect(shown).toBeVisible();
-  const groups = (await shown.innerText()).trim().split(/\s+/);
-  expect(groups).toHaveLength(5);
-  // The machine shows three of them. The other two are only on the phone.
-  await expect(dialog.locator(".add-browser-groups")).toHaveText(groups.slice(0, 3).join(" "));
-  for (const group of groups.slice(3)) await expect(dialog).not.toContainText(group);
-  await dialog.getByLabel("The last 2 groups that the browser shows").fill(groups.slice(3).join(" "));
-  await dialog.getByLabel("Name").fill(name);
-  await button(dialog, "Add").click();
-  await expect(dialog.getByRole("alert")).toHaveText(`${name} is added.`);
-  await button(dialog, "Close").click();
-  expect(new URL(link).origin).toBe(programs.at.page);
-  return { page, link, made };
-}
-async function addPhone(kit: Parameters<typeof add>[0], name = "The phone") {
-  const { made: passkey, ...more } = await add(kit, name, async page => {
-    const passkey = await passkeyOf(page);
-    await button(page, "Add this browser").click();
-    await button(page, "Make a passkey for this browser").click();
-    await button(page, "Use it once to check").click();
-    return passkey;
-  });
-  // The passkey that was just used counts as the sign-in. A password is typed for the first time after this.
-  await expect(connection(more.page)).toHaveText("Connected");
-  return { ...more, passkey };
-}
-const signIn = (page: Page) => button(page, "Sign in with your passkey").click();
-async function signOut(page: Page) {
-  await button(page, "This browser").click();
-  await page.getByRole("menuitem", { name: /^Sign out/ }).click();
-}
 
 test("the QR code holds the link that stands beside it, and a wrong finger adds nobody", async ({ programs, machine, phone }) => {
   await machine.setUpAndTurnOn();
@@ -512,4 +474,483 @@ test("a new tab and a reload while remote access is switched off hear the same t
   await isTurnedAway(await phone.open());
   await page.reload();
   await isTurnedAway(page);
+});
+
+// ---- #52: what can go wrong between a press on the phone and the answer of the machine ----
+
+// Stands between the pages of the phone and the real relay. hold: what comes from the service, also the end of a
+// connection, waits here until release. drop: what the phone says is lost, and it cannot know that.
+async function gateOf({ programs, phone }: Pick<Kit, "programs" | "phone">) {
+  // Words, and the ends of connections. lost: nothing that the service said on the first so many connections arrives any more.
+  let words: (() => void)[] = [], ends: (() => void)[] = [], sockets = 0, lost = 0;
+  const gate = {
+    hold: false, drop: false, dropped: 0,
+    get held() { return words.length; },
+    release() {
+      const waiting = [...words, ...ends];
+      gate.hold = false;
+      words = [];
+      ends = [];
+      for (const pass of waiting) pass();
+    },
+    lose() {
+      lost = sockets;
+      gate.release();
+    }
+  };
+  await phone.context.routeWebSocket(url => url.host === new URL(programs.at.relayAddress).host, socket => {
+    const mine = ++sockets, real = socket.connectToServer();
+    socket.onMessage(word => { if (gate.drop) gate.dropped++; else real.send(word); });
+    real.onMessage(word => {
+      const pass = () => { if (mine > lost) socket.send(word); };
+      if (gate.hold) words.push(pass); else pass();
+    });
+    real.onClose((code, reason) => {
+      const pass = () => { void socket.close({ code: code ?? 1000, reason: reason ?? "" }); };
+      if (gate.hold) ends.push(pass); else pass();
+    });
+  });
+  return gate;
+}
+// What the page says in these places from now on, each text once, in the order in which it came. So a word that was
+// there for a moment counts too.
+async function wordsIn(page: Page, places: string) {
+  type Told = { told?: string[] };
+  await page.evaluate(places => {
+    const told: string[] = (window as unknown as Told).told = [];
+    const look = () => { for (const { textContent } of document.querySelectorAll(places)) if (textContent && !told.includes(textContent)) told.push(textContent); };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
+    look();
+  }, places);
+  return () => page.evaluate(() => (window as unknown as Told).told!);
+}
+const heading = (page: Page) => page.getByRole("heading", { level: 1 });
+const states = async (machine: Machine) => (await machine.read()).browsers.map(({ state }) => state);
+
+const revoking = { sent: "Sent, not confirmed yet", open: "Not confirmed", done: "Done. Remote access has ended" } as const;
+async function pressRevokeAll(page: Page) {
+  await button(page, "This browser").click();
+  await page.getByRole("menuitem", { name: /^Revoke all/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: /^End remote access only/ }).check();
+  const titles = await wordsIn(page, "h1");
+  await button(dialog, "Revoke all").click();
+  return async () => (await titles()).filter(title => Object.values<string>(revoking).includes(title));
+}
+
+test("“Revoke all” on the phone is done at the machine first, and the phone says so only with its answer", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const gate = await gateOf({ programs, phone });
+  const { page } = await addPhone({ programs, machine, phone });
+  gate.hold = true;
+  const titles = await pressRevokeAll(page);
+  await expect.poll(() => states(machine)).toEqual(["suspended"]);
+  await expect.poll(() => gate.held).toBeGreaterThan(0);
+  await expect(heading(page)).toHaveText(revoking.sent);
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+  expect(await titles()).toEqual([revoking.sent]);
+  gate.release();
+  await expect(heading(page)).toHaveText(revoking.done);
+  expect(await titles()).toEqual([revoking.sent, revoking.done]);
+  expect((await programs.tell("view")).frozen).toBe(false);
+});
+
+test("“Revoke all” that is lost with the relay is never shown as done, and is sent again and done once the relay is back", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  await machine.setUpAndTurnOn();
+  const gate = await gateOf({ programs, phone });
+  const { page } = await addPhone({ programs, machine, phone });
+  gate.drop = true;
+  const titles = await pressRevokeAll(page);
+  await expect.poll(() => gate.dropped).toBeGreaterThan(0);
+  await programs.tell("relayOff");
+  await expect(heading(page)).toHaveText(revoking.open, { timeout: 30_000 });
+  await expect(page.getByText(/^Remote access may still be open\./)).toBeVisible();
+  expect(await states(machine)).toEqual(["active"]);
+  expect(await titles()).not.toContain(revoking.done);
+  gate.drop = false;
+  await programs.tell("relayOn");
+  // Nobody presses anything.
+  await expect(heading(page)).toHaveText(revoking.done, { timeout: 60_000 });
+  expect(await states(machine)).toEqual(["suspended"]);
+  expect((await titles()).at(-1)).toBe(revoking.done);
+});
+
+test("“Revoke all” whose answer is lost with the relay is done at the machine, and the phone does not say so", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  await machine.setUpAndTurnOn();
+  const gate = await gateOf({ programs, phone });
+  const { page } = await addPhone({ programs, machine, phone });
+  gate.hold = true;
+  const titles = await pressRevokeAll(page);
+  await expect.poll(() => states(machine)).toEqual(["suspended"]);
+  await programs.tell("relayOff");
+  gate.lose();
+  await expect(heading(page)).toHaveText(revoking.open, { timeout: 30_000 });
+  let again = 0;
+  page.on("websocket", () => { again++; });
+  await programs.tell("relayOn");
+  // It is out, so nobody answers it any more. The page can only go on saying that it does not know.
+  await expect.poll(() => again, { timeout: 90_000 }).toBeGreaterThan(1);
+  await expect(heading(page)).toHaveText(revoking.open);
+  expect(await titles()).not.toContain(revoking.done);
+  await expect(page.getByText("Practice workspace")).toHaveCount(0);
+  expect(await states(machine)).toEqual(["suspended"]);
+});
+
+const frozen = (programs: Programs) => programs.tell("view").then(view => view.frozen);
+const flag = (page: Page) => page.locator(".ap-flag").first(), notices = (page: Page) => page.getByRole("region", { name: "Results of your actions" });
+async function pressFreezeAll(page: Page) {
+  await button(page, "Freeze all").first().click();
+  const words = await wordsIn(page, ".ap-flag, [aria-label='Results of your actions']");
+  await button(page.getByRole("dialog"), "Freeze all").click();
+  // Every word with which the page says that it is done.
+  return async () => (await words()).filter(text => /Frozen|Confirmed/.test(text));
+}
+
+test("“Freeze all” on the phone is done at the machine first, and the phone says so only with its answer", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const gate = await gateOf({ programs, phone });
+  const { page, passkey } = await addPhone({ programs, machine, phone }), dialog = page.getByRole("dialog"), touches = await passkey.touches();
+  gate.hold = true;
+  const done = await pressFreezeAll(page);
+  await expect.poll(() => frozen(programs)).toBe(true);
+  await expect.poll(() => gate.held).toBeGreaterThan(0);
+  await expect(button(dialog, "Waiting for confirmation")).toBeVisible();
+  await expect(flag(page)).toHaveCount(0);
+  expect(await done()).toEqual([]);
+  gate.release();
+  await expect(dialog).toHaveCount(0);
+  await expect(flag(page)).toBeVisible();
+  await expect(button(page, "Resume work").first()).toBeVisible();
+  expect(await passkey.touches()).toBe(touches);
+});
+
+test("“Freeze all” that is lost with the relay is never shown as done, and the same request freezes once the relay is back", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  await machine.setUpAndTurnOn();
+  const gate = await gateOf({ programs, phone });
+  const { page } = await addPhone({ programs, machine, phone }), dialog = page.getByRole("dialog");
+  gate.drop = true;
+  const done = await pressFreezeAll(page);
+  await expect.poll(() => gate.dropped).toBeGreaterThan(0);
+  await programs.tell("relayOff");
+  await expect(dialog.getByRole("alert")).toContainText("No answer. It may have happened.", { timeout: 60_000 });
+  expect([await done(), await frozen(programs)]).toEqual([[], false]);
+  await button(dialog, "Close").click();
+  gate.drop = false;
+  await programs.tell("relayOn");
+  await expect(connection(page)).toHaveText("Connected", { timeout: 60_000 });
+  await expect(button(page, "Freeze all").first()).toBeEnabled();
+  expect([await done(), await frozen(programs)]).toEqual([[], false]);
+  await button(notices(page), "Retry same request").click();
+  await expect(flag(page)).toBeVisible();
+  expect(await frozen(programs)).toBe(true);
+});
+
+test("“Freeze all” whose answer is lost with the relay shows as frozen only with the next view, and a retry does nothing twice", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  await machine.setUpAndTurnOn();
+  const gate = await gateOf({ programs, phone });
+  const { page } = await addPhone({ programs, machine, phone }), dialog = page.getByRole("dialog");
+  gate.hold = true;
+  const done = await pressFreezeAll(page);
+  await expect.poll(() => frozen(programs)).toBe(true);
+  const { policyVersion } = await programs.tell("view");
+  await programs.tell("relayOff");
+  gate.lose();
+  await expect(dialog.getByRole("alert")).toContainText("No answer. It may have happened.", { timeout: 60_000 });
+  await button(dialog, "Close").click();
+  await expect(flag(page)).toHaveCount(0);
+  expect(await done()).toEqual([]);
+  await programs.tell("relayOn");
+  await expect(flag(page)).toBeVisible({ timeout: 90_000 });
+  await button(notices(page), "Retry same request").click();
+  await expect(button(notices(page), "Retry same request")).toHaveCount(0);
+  const after = await programs.tell("view");
+  expect([after.frozen, after.policyVersion]).toEqual([true, policyVersion]);
+});
+
+// ---- #52: what each move costs on the phone ----
+
+type Passkey = Awaited<ReturnType<typeof passkeyOf>>;
+const ownProof = "This needs your passkey.", noTouch = /^No touch is needed\. Your last proof counts for this until /;
+// Goes through the dialog that is open now. fact: what the move changes, read at the machine.
+// free: nothing is asked. minutes: the last proof counts. proof: a touch of its own. Without the right finger the first
+// two have to work, and with the third nothing may change.
+async function costs(way: "free" | "minutes" | "proof", { programs, page, passkey }: { programs: Programs; page: Page; passkey: Passkey }, confirm: string, fact: (view: WorkspaceView) => unknown) {
+  const dialog = page.getByRole("dialog"), read = async () => fact(await programs.tell("view"));
+  const before = await read(), touches = await passkey.touches();
+  await expect(dialog.getByText(ownProof)).toHaveCount(way === "proof" ? 1 : 0);
+  await expect(dialog.getByText(noTouch)).toHaveCount(way === "minutes" ? 1 : 0);
+  await passkey.finger(false);
+  await button(dialog, confirm).click();
+  if (way === "proof") {
+    await expect(dialog.getByRole("alert")).toContainText("Nothing was done.");
+    expect(await read()).toEqual(before);
+    await passkey.finger(true);
+    await button(dialog, confirm).click();
+  }
+  await expect(dialog).toHaveCount(0);
+  await passkey.finger(true);
+  expect(await read()).not.toEqual(before);
+  expect(await passkey.touches()).toBe(touches + (way === "proof" ? 1 : 0));
+}
+const strip = (page: Page) => page.getByRole("group", { name: "Time of your last proof" });
+const isFrozen = (view: WorkspaceView) => view.frozen;
+type Hand = Parameters<typeof costs>[1];
+async function freezeAndResume(hand: Hand) {
+  await button(hand.page, "Freeze all").first().click();
+  await costs("free", hand, "Freeze all", isFrozen);
+  await expect(strip(hand.page)).toHaveCount(0);
+  await button(hand.page, "Resume work").first().click();
+  await costs("proof", hand, "Resume work", isFrozen);
+}
+const task = (title: string, instruction: string, more: Partial<NewTask> = {}): IntentBody => ({ kind: "create", task: { title, instruction, work: "documentation",
+  repository: null, milestone: null, priority: null, requires: [], resources: [], ...more } });
+const agentOf = (view: WorkspaceView, name: string): Agent => view.agents.find(agent => agent.name === name)!;
+// One more chat with a working session of eight hours. It says where it works, and only such a chat can work without an end.
+const hand = "Rope hand";
+async function takeOn({ programs, machine }: Pick<Kit, "programs" | "machine">, role: "builder" | "orchestrator" = "builder") {
+  const chat = await programs.tell("visit");
+  await expect.poll(async () => (await programs.tell("view")).clients.map(({ fingerprint }) => fingerprint)).toContain(chat.fingerprint);
+  await machine.act(({ clients, policyVersion }) => ({ kind: "grant", clientId: clients.find(({ fingerprint }) => fingerprint === chat.fingerprint)!.id,
+    name: hand, role, tier: "B", confirmed: false, durationMs: 28_800_000, policyVersion }));
+  return chat;
+}
+
+test("a resume needs the passkey, the minutes after it need no touch, and “End now” and each freeze end them", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at;
+  const approve = async (way: "minutes" | "proof", what: string) => {
+    await goTo(page, "Approvals");
+    await page.getByRole("button", { name: new RegExp(what) }).click();
+    await button(page, "Approve").click();
+    await page.getByRole("dialog").getByLabel("What you checked").fill("I looked at it.");
+    await costs(way, at, "Approve", ({ approvals }) => approvals.some(({ action }) => action === what));
+  };
+  await expect(strip(page)).toHaveCount(0);
+  await freezeAndResume(at);
+  await expect(strip(page)).toContainText("No touch for most actions until");
+  await approve("minutes", "Start push work for “Publish the harbour map”");
+  await button(strip(page), "End now").click();
+  await expect(strip(page)).toHaveCount(0);
+  await approve("proof", "Start merge work for “Open the old gate”");
+  // Inside the minutes of that approval. The freeze ends them, so the resume needs a touch again.
+  await expect(strip(page)).toBeVisible();
+  await freezeAndResume(at);
+});
+
+test("a later end and no end of a working session need a proof of their own, also inside the minutes, and an earlier end is free", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  await takeOn({ programs, machine });
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at;
+  const end = (view: WorkspaceView) => agentOf(view, hand).session!.expires, left = async () => {
+    const view = await programs.tell("view");
+    return Math.round((end(view)! - view.now) / 3_600_000);
+  };
+  const set = async (way: "free" | "proof", length: string) => {
+    await button(page, `Extend the working session of ${hand}`).click();
+    await page.getByRole("dialog").getByRole("radio", { name: length }).check();
+    await costs(way, at, `Set to ${length === "No end" ? "no end" : length}`, end);
+  };
+  await goTo(page, "Machines");
+  await set("proof", "24 hours");
+  expect(await left()).toBe(24);
+  await freezeAndResume(at);
+  await expect(strip(page)).toBeVisible();
+  await set("proof", "7 days");
+  await set("proof", "No end");
+  expect(end(await programs.tell("view"))).toBe(null);
+  await set("free", "2 hours");
+  expect(await left()).toBe(2);
+});
+
+test("after a restart the phone is back by itself and only its minutes are over, and a working session that is over starts again without an end only with a proof", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  await machine.setUpAndTurnOn();
+  await takeOn({ programs, machine });
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page, passkey } = at;
+  await freezeAndResume(at);
+  await expect(strip(page)).toBeVisible();
+  const before = await machine.read(), keys = async () => (await passkey.list()).map(({ credentialId, signCount }) => [credentialId, signCount]), had = await keys();
+  const titles = await wordsIn(page, "h1");
+  await programs.restart(async () => {
+    await expect(connection(page)).not.toHaveText("Connected");
+    await programs.tell("sessionsEnd");
+  });
+  // The sign-in is kept at the machine, so nobody presses anything and no passkey is asked for.
+  await expect(connection(page)).toHaveText("Connected", { timeout: 60_000 });
+  await expect(page.getByText("Old data.")).toHaveCount(0);
+  await expect(strip(page)).toHaveCount(0);
+  expect([await titles(), await keys()]).toEqual([["Overview"], had]);
+  // The one at the machine is over, as the older test says. Its list has the same browser, and no other.
+  await machine.signIn();
+  const ids = (now: typeof before) => now.browsers.map(({ id, state }) => [id, state]);
+  expect(ids(await machine.read())).toEqual(ids(before));
+
+  await programs.tell("visit");
+  await freezeAndResume(at);
+  await goTo(page, "Machines");
+  const row = page.getByRole("listitem").filter({ hasText: hand }).filter({ has: button(page, `Extend the working session of ${hand}`) });
+  await expect(row).toContainText("Extend the working session to continue.");
+  await button(row, `Extend the working session of ${hand}`).click();
+  await page.getByRole("dialog").getByRole("radio", { name: "No end" }).check();
+  await costs("proof", at, "Set to no end", view => agentOf(view, hand).session!.expires);
+  expect(agentOf(await programs.tell("view"), hand).session!.expires).toBe(null);
+});
+
+test("tier B to A is free, and A to B needs a proof of its own, also inside the minutes", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at;
+  const set = async (way: "free" | "proof", tier: "A" | "B") => {
+    await button(page.getByRole("group", { name: "Tier of Lamp keeper" }), `Tier ${tier}`).click();
+    await costs(way, at, `Set tier ${tier}`, view => agentOf(view, "Lamp keeper").tier);
+    expect(agentOf(await programs.tell("view"), "Lamp keeper").tier).toBe(tier);
+  };
+  await goTo(page, "Approvals");
+  await set("free", "A");
+  await set("proof", "B");
+  await freezeAndResume(at);
+  await expect(strip(page)).toBeVisible();
+  await set("free", "A");
+  await set("proof", "B");
+});
+
+test("an old chat leaves the list with a proof, and inside the minutes without another one", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at;
+  const lead = (name: string) => ({ agents, policyVersion }: WorkspaceView) => ({ kind: "role", agentId: agents.find(agent => agent.name === name)!.id, role: "orchestrator", primary: true, policyVersion } as const);
+  // It directs an open task, and that alone keeps it on the list once it has gone.
+  const old = async () => {
+    await takeOn({ programs, machine }, "orchestrator");
+    await machine.act(lead(hand), () => task("Coil the spare rope", "Left to right."), lead("Harbour lead"));
+    await programs.tell("leave");
+    await machine.act(({ agents, policyVersion }) => ({ kind: "revoke", agentId: agents.find(({ name }) => name === hand)!.id, policyVersion }));
+  };
+  const remove = async (way: "minutes" | "proof") => {
+    await button(page, `Remove ${hand} from the list`).click();
+    await expect(page.getByRole("list", { name: "Tasks that close" })).toContainText("Coil the spare rope");
+    await costs(way, at, "Remove from the list", ({ agents, tasks }) => [agents.some(({ name }) => name === hand), tasks.filter(({ title, phase }) => title === "Coil the spare rope" && phase === "created").length]);
+    expect(agentOf(await programs.tell("view"), hand)).toBeUndefined();
+  };
+  await old();
+  await goTo(page, "Machines");
+  await remove("proof");
+  await expect(strip(page)).toBeVisible();
+  await old();
+  await remove("minutes");
+});
+
+test("a message and the next step of a task go from the phone without a touch", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  await takeOn({ programs, machine });
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at;
+  await goTo(page, "Messages");
+  const text = "Please look at the third lamp.", composer = page.getByRole("region", { name: "Write a message" });
+  const agents = composer.getByRole("combobox", { name: "Agent", exact: true });
+  await agents.selectOption(await agents.getByRole("option", { name: new RegExp(`^${hand}, builder`) }).getAttribute("value"));
+  await composer.getByRole("textbox", { name: "Message", exact: true }).fill(text);
+  await button(composer, "Review and send").click();
+  await costs("free", at, `Send to ${hand}`, ({ messages }) => messages.filter(message => message.text === text).map(({ sender }) => sender));
+  const seen = (await programs.tell("view")).messages.filter(message => message.text === text);
+  expect(seen.map(({ sender }) => sender)).toEqual(["operator"]);
+
+  await goTo(page, "Tasks");
+  await page.getByRole("button", { name: /Tidy the rope store/ }).first().click();
+  await button(page, "Send to builder").first().click();
+  await costs("free", at, "Send to builder", ({ tasks }) => tasks.find(({ title }) => title === "Tidy the rope store")!.phase === "created");
+});
+
+// ---- #52: what the phone gets to see ----
+
+// Looks like a key and is none. In pieces, so that no check of this repository takes it for one.
+const madeUpKey = ["sk", "practiceonlypracticeonly"].join("-");
+// A list of History stays as it is once older entries were loaded, so there a new view alone would take nothing away.
+for (const [what, section, opener] of [["folder", "Agents", null], ["secret", "Tasks", /Oil the winch/], ["secret", "History", null]] as const) {
+  test(`the stricter view takes a ${what} in ${section} off the screen of the phone without a reload`, async ({ programs, machine, phone }) => {
+    await machine.setUpAndTurnOn();
+    const { folder } = await programs.tell("visit"), wide = what === "folder" ? folder : madeUpKey;
+    // One page of History is 20 entries.
+    if (section === "History") await machine.act(...Array.from({ length: 20 }, (_, count) => () => task(`Old note ${count + 1}`, "By year.")));
+    await machine.act(() => task("Oil the winch", `The old note says ${madeUpKey} and nothing else.`), () => task("Sort the old notes", "By year."),
+      ({ tasks }) => {
+        const { id, version } = tasks.find(({ title }) => title === "Sort the old notes")!;
+        return { kind: "retire", outcome: "superseded", evidence: `One of them says ${madeUpKey}.`, taskId: id, taskVersion: version };
+      });
+    const { page } = await addPhone({ programs, machine, phone });
+    let loads = 0;
+    page.on("load", () => { loads++; });
+    await goTo(page, "History");
+    await expect(page.getByRole("searchbox", { name: "Search activity" })).toBeVisible();
+    await goTo(page, section);
+    if (opener) await page.getByRole("button", { name: opener }).first().click();
+    if (section === "History") {
+      await button(page, "Load older activity").click();
+      await expect(page.getByText("This is the start of the recorded activity.")).toBeVisible();
+    }
+    await expect(page.getByText(wide).first()).toBeVisible();
+
+    await machine.settings();
+    await through(machine.page, "Change what they see", "Save", dialog => dialog.getByRole("radio", { name: /^Stricter view/ }).check());
+    // Nobody touches the phone.
+    await expect(page.getByText(wide)).toHaveCount(0);
+    const words = await wordsIn(page, "body");
+    await expect(connection(page)).toHaveText("Connected", { timeout: 30_000 });
+    for (const each of sections) {
+      await goTo(page, each);
+      await expect(page.getByRole("main", { name: each, exact: true })).toBeVisible();
+      if (each === "Tasks") {
+        await page.getByRole("button", { name: /Oil the winch/ }).first().click();
+        await expect(page.getByText("The old note says [redacted] and nothing else.").first()).toBeVisible();
+      }
+    }
+    await goTo(page, "History");
+    await expect(page.getByText("the history can be searched only at the machine")).toBeVisible();
+    await expect(page.getByRole("searchbox")).toHaveCount(0);
+    const all = (await words()).join("\n");
+    expect([folder, madeUpKey].filter(word => all.includes(word))).toEqual([]);
+    expect(loads).toBe(0);
+  });
+}
+
+test("a workspace near the largest message still reaches the phone, with its newest work and every open task", async ({ programs, machine, phone }) => {
+  test.setTimeout(240_000);
+  await machine.setUpAndTurnOn();
+  // Three bytes for each letter, as long as the fields allow, and as many as the workspace takes.
+  const long = (start: string, most: number) => start.padEnd(most, "灯"), most = 983_040;
+  const open = 200 - (await programs.tell("view")).tasks.length;
+  await machine.act(...Array.from({ length: open }, (_, count) => ({ tasks }: WorkspaceView) => task(long(`Lamp ${count + 1} `, 120), long("", 240),
+    { repository: long("", 80), milestone: long("", 80), requires: tasks.slice(0, 8).map(({ id }) => id), resources: Array.from({ length: 8 }, (_, part) => `lamp-${count + 1}-part-${part + 1}`) })));
+  await machine.act(...Array.from({ length: 100 }, (_, count) => ({ agents }: WorkspaceView) => ({ kind: "message", to: { kind: "agent", id: agentOf({ agents } as WorkspaceView, count % 2 ? "Lamp keeper" : "Harbour lead").id },
+    text: long(`Note ${count + 1} `, 1_600), taskId: null, replyTo: null, ackRequested: false } as const)));
+  const now = await programs.tell("view"), bytes = Buffer.byteLength(JSON.stringify(now));
+  // The service had to leave out the oldest messages, so more does not go into one view.
+  expect(now.omitted.messages).toBeGreaterThan(0);
+  expect(now.messages.length + now.omitted.messages).toBe(100);
+  expect(bytes).toBeLessThanOrEqual(most);
+  expect(bytes).toBeGreaterThan(most - 10_000);
+  // What the relay hands to the phone. It comes sealed and in pieces, and this is the most of one connection.
+  let taken = 0;
+  phone.context.on("page", page => page.on("websocket", socket => {
+    let got = 0;
+    socket.on("framereceived", ({ payload }) => { taken = Math.max(taken, got += payload.length); });
+  }));
+  const { page } = await addPhone({ programs, machine, phone });
+  const whole = async () => {
+    await goTo(page, "Tasks");
+    for (const count of [1, open]) await expect(page.getByRole("button", { name: new RegExp(`^Lamp ${count} `) }).first()).toBeAttached();
+    await goTo(page, "Messages");
+    await expect(page.getByRole("main")).toContainText("Note 100");
+  };
+  await whole();
+  expect(taken).toBeGreaterThan(bytes);
+  await test.step("a change after it arrives too, and so does the whole view after a reload", async () => {
+    await machine.act(({ agents }) => ({ kind: "message", to: { kind: "group", ids: agents.map(({ id }) => id) }, text: "The last one.", taskId: null, replyTo: null, ackRequested: false }));
+    await expect(page.getByRole("main")).toContainText("The last one.");
+    await page.reload();
+    await expect(connection(page)).toHaveText("Connected", { timeout: 30_000 });
+    await expect(page.getByRole("main")).toContainText("The last one.");
+    await whole();
+  });
 });
