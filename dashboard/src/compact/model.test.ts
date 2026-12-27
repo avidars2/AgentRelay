@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { scenarios, type Agent, type Message, type Scenario, type TaskView, type WorkspaceView } from "../contracts";
-import { fixture } from "../fixtures";
+import { fixture as seeded } from "../fixtures";
 import { deriveAlerts } from "../features/notifications/alerts";
 import { clock } from "../shared/format";
 import { plainSent, stricterSent } from "../shared/remote-view";
@@ -12,6 +12,8 @@ const old = (view: WorkspaceView, at: number | null) => compact(view, { online: 
 const listed = (view: WorkspaceView) => now(view).items.map(({ kind, alert }) => [kind, alert.key]);
 const task = (view: WorkspaceView, id: string) => view.tasks.find(item => item.id === id)!;
 const agent = (view: WorkspaceView, id: string) => view.agents.find(item => item.id === id)!;
+// The service always says which chains a limit has stopped. The scenarios without chats that joined do not.
+const fixture = (scenario: Scenario): WorkspaceView => ({ chains: { limit: 50, mostLimit: 200, ended: [] }, ...seeded(scenario) });
 // A day on which nothing waits.
 const quiet = () => fixture("Completed");
 const say = (view: WorkspaceView, sender: string, to: Message["to"], ago: number, extra: Partial<Message> = {}) => {
@@ -132,6 +134,28 @@ test("a failure folds once it is older than a day, and does not count any more",
   expect(now(view).olderFailures).toHaveLength(3);
 });
 
+test("a failure that folded stands in full again when the connection goes, as it was when the page last heard", () => {
+  const view = quiet(), heard = view.now;
+  Object.assign(task(view, "canyon-terrain"), { phase: "failed", changedAt: heard - day + 10 * minute });
+  view.now = heard + 20 * minute;
+  expect(now(view)).toMatchObject({ count: 0, heading: { text: "Nothing needs you now." }, olderFailures: [{ key: "failure:canyon-terrain" }] });
+  // It was less than a day old then, and the heading speaks of that time.
+  expect(old(view, heard)).toMatchObject({ count: 1, heading: { text: `One thing needed you at ${clock(heard)}` }, olderFailures: [] });
+  // One that was older than a day already stays folded.
+  Object.assign(task(view, "canyon-terrain"), { changedAt: heard - day - 1 });
+  expect(old(view, heard)).toMatchObject({ count: 0, olderFailures: [{ key: "failure:canyon-terrain" }] });
+});
+
+test("a clock that went back folds nothing, and a failure from later than now stands in full", () => {
+  const view = quiet();
+  Object.assign(task(view, "canyon-terrain"), { phase: "failed", changedAt: view.now - day - minute });
+  expect(now(view).olderFailures).toHaveLength(1);
+  view.now -= 2 * minute;
+  expect(now(view)).toMatchObject({ count: 1, olderFailures: [] });
+  view.now -= 9 * day;
+  expect(now(view)).toMatchObject({ count: 1, olderFailures: [] });
+});
+
 test("only failures fold: what waits for a decision stays, however old, and so does one without a time", () => {
   const view = fixture("Approvals pending");
   view.approvals[0]!.requestedAt = view.now - 9 * day;
@@ -154,7 +178,7 @@ test("a limit that stopped messages stands there without counting, and takes the
   const view = quiet();
   expect(now(view).limit).toBeNull();
   view.waitingFromAfar = 2;
-  expect(now(view)).toMatchObject({ limit: { ended: null, waiting: 2 }, heading: null, count: 0 });
+  expect(now(view)).toMatchObject({ limit: { ended: 0, waiting: 2 }, heading: null, count: 0 });
   view.waitingFromAfar = 0;
   view.chains = { limit: 50, mostLimit: 200, ended: [{ at: view.now, sender: "flint", to: { kind: "agent", id: "iris" }, replyTo: null }] };
   expect(now(view)).toMatchObject({ limit: { ended: 1, waiting: 0 }, heading: null, count: 0 });
@@ -167,8 +191,15 @@ test("a number that is missing is not known and never none", () => {
   for (const value of [undefined, null, -1, 1.5]) {
     if (value === undefined) delete view.waitingFromAfar;
     else view.waitingFromAfar = value;
-    expect([value, now(view)]).toMatchObject([value, { limit: { ended: null, waiting: null }, heading: null, count: 0 }]);
+    expect([value, now(view)]).toMatchObject([value, { limit: { ended: 0, waiting: null }, heading: null, count: 0 }]);
   }
+  // The same for what a limit has stopped, also when no message waits.
+  view.waitingFromAfar = 0;
+  expect(now(view)).toMatchObject({ limit: null, heading: { text: "Nothing needs you now." } });
+  delete view.chains;
+  expect(now(view)).toMatchObject({ limit: { ended: null, waiting: 0 }, heading: null, count: 0 });
+  view.waitingFromAfar = 3;
+  expect(now(view)).toMatchObject({ limit: { ended: null, waiting: 3 }, heading: null, count: 0 });
   // This scenario has a stopped chain, and its service does not say how many messages wait.
   expect(now(fixture("Paired computers")).limit).toEqual({ ended: 1, waiting: null });
 });
@@ -217,6 +248,18 @@ test("a message goes away once he has written to that agent, in whatever way it 
     say(view, "flint", you, 5);
     expect(senders(view)).toEqual(["flint"]);
   }
+});
+
+test("a message to a role that still waits answers the one who has the role now, and nobody who had it before", () => {
+  const view = quiet(), role: Message["to"] = { kind: "role", role: "builder" };
+  const former = view.agents.find(item => item.role === "builder" && !item.primary)!;
+  say(view, "flint", you, 30);
+  say(view, former.id, you, 20);
+  // It leaves for whoever is primary then, whatever agent it names meanwhile.
+  say(view, "operator", role, 10, { deliveries: [{ agent: former.id, state: "queued", reason: null }] });
+  expect(senders(view)).toEqual([former.id, "flint"]);
+  say(view, "operator", role, 5, { deliveries: [{ agent: "flint", state: "queued", reason: null }] });
+  expect(senders(view)).toEqual([former.id]);
 });
 
 test("messages between agents, of the service and his own are not written to him", () => {

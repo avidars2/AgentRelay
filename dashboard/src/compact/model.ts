@@ -9,6 +9,8 @@ import { recipientOf } from "../shared/recipient";
 import { runs } from "../shared/session-end";
 import { capital, count as inWords } from "../variants/b/model";
 
+export const compactTitle = "Needs you";
+
 // Each kind has its own buttons. "other" is a cause that is new to the list below.
 export type ItemKind = "approval" | "result check" | "hold" | "outcome" | "failed" | "session over" | "no session"
   | "not responding" | "machine away" | "quota" | "identity" | "not delivered" | "no profile" | "other";
@@ -60,7 +62,7 @@ export type Compact = {
   // Most pressing first, in the order of the alerts.
   items: Item[];
   // ended: how many chains a limit has stopped. waiting: how many messages from remote browsers wait.
-  // Null in either: not known, which is never none.
+  // Null in either: not known, which is never none, so the part is there then.
   limit: { ended: number | null; waiting: number | null } | null;
   messages: { shown: Message[]; more: number };
   olderFailures: Alert[];
@@ -72,14 +74,16 @@ export type Compact = {
 
 // asOf: up to when the view tells what happened. currentAt: null when no view has been current yet.
 export function compact(latest: WorkspaceView, { online, asOf, currentAt }: { online: boolean; asOf: number; currentAt: number | null }): Compact {
-  // The clock goes on without a connection. What it alone would change since then, nobody has seen.
+  // The clock goes on without a connection. What it alone would change since then, nobody has seen. So a failure
+  // that had folded can stand in full again, as it was when the page last heard: nothing folds by a clock that
+  // nobody confirms, and nothing by one that went back.
   const view = { ...latest, now: asOf };
   const alerts = deriveAlerts(view);
   const isOlder = (alert: Alert) => alert.kind === "failure" && alert.at !== null && asOf - alert.at > day;
   const items = alerts.filter(alert => !isOlder(alert)).map(alert => ({ kind: kindOf(view, alert), alert }));
   const count = items.length;
   const ended = view.chains?.ended.length ?? null, waiting = waitsFromAfar(view);
-  const limit = ended || waiting !== 0 ? { ended, waiting } : null;
+  const limit = ended !== 0 || waiting !== 0 ? { ended, waiting } : null;
   const messages = writtenToYou(view), { inFlight, held } = splitWork(view);
   return {
     frozen: view.frozen ? { inFlight: inFlight.length, held: held.length } : null,

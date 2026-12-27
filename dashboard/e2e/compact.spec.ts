@@ -2,7 +2,7 @@
 //
 //   npx playwright test -c e2e/full.config.ts e2e/compact.spec.ts
 import { expect, test, type Page } from "@playwright/test";
-import { covered, cut, dots, isFree, low, staysFree, wide } from "./support/audit";
+import { broken, contrast, covered, cut, dots, isFree, low, staysFree, walk, wide } from "./support/audit";
 import { sizeName, slug, watch, type Scenario, type Variation } from "./support/cells";
 
 const sizes = [{ width: 360, height: 560 }, { width: 360, height: 640 }, { width: 390, height: 844 }] as const;
@@ -67,4 +67,66 @@ test("at the machine a narrow window never has the view, also with its address t
   await expect(page).toHaveURL(/#\/B\/overview\/normal-day$/);
   await expect(view(page)).toHaveCount(0);
   await isFree(page.locator(".shell-bar").getByRole("button", { name: "Freeze all", exact: true }));
+});
+
+const fits = async (page: Page, what: string) => {
+  expect.soft(await wide(page), `${what}: something scrolls sideways`).toBeLessThanOrEqual(0);
+  expect.soft(await cut(page), `${what}: text is cut without a sign`).toEqual([]);
+  expect.soft(await dots(page), `${what}: something ends in dots`).toEqual([]);
+  expect.soft(await low(page), `${what}: too low for a finger`).toEqual([]);
+};
+for (const [design, scheme] of [["A", "dark"], ["B", "light"], ["C", "dark"], ["D", "light"]] as const) {
+  test(`design ${design}, ${scheme}: the view fits, is readable and is reached with the keyboard`, design === "B" ? { tag: "@smoke" } : {}, async ({ page }) => {
+    const seen = watch(page);
+    for (const { width, height } of sizes) for (const scenario of ["Conflicting instructions", "Approvals pending", "Overnight", "Completed", "Build failure"] as const) {
+      const what = `${width} x ${height}, ${scenario}`;
+      await page.setViewportSize({ width, height });
+      await show(page, design, scenario);
+      await fits(page, what);
+      expect.soft(await broken(page), `${what}: words are broken`).toEqual([]);
+      expect.soft((await contrast(page)).failing, `${what}: hard to read`).toEqual([]);
+      if (width === 360 && height === 560) {
+        const way = await walk(page);
+        expect.soft({ missed: way.missed, hidden: way.hidden, unmarked: way.unmarked }, `${what}: the keyboard`).toEqual({ missed: [], hidden: [], unmarked: [] });
+      }
+      await larger(page);
+      await fits(page, `${what}, letters twice as large`);
+    }
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+}
+
+test("rejecting straight from the list: the dialog fits, and no notice lies over the last button for good", { tag: "@smoke" }, async ({ page }) => {
+  const seen = watch(page), last = page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Settings" });
+  const reject = async (title: string) => {
+    await page.getByRole("button", { name: `Reject: ${title}` }).click();
+    const dialog = page.getByRole("dialog", { name: "Reject this request" });
+    await fits(page, "the dialog");
+    await dialog.getByRole("button", { name: "Reject", exact: true }).click();
+    return dialog;
+  };
+  const toTheEnd = () => view(page).evaluate(item => { item.scrollTop = item.scrollHeight; });
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await show(page, "B", "Approvals pending");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Five decisions wait for you");
+    if (size.height === 560) {
+      // A confirmation leaves by itself.
+      await expect(await reject("Start merge work for “Merge the seam fix”")).toBeHidden();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Five things need you");
+      await expect(page.locator(".notice")).toHaveCount(1);
+      await expect(page.locator(".notice")).toHaveCount(0, { timeout: 10_000 });
+    }
+    // One that stays gets its room below the last button.
+    await simulate(page, "Lose the reply to my next action");
+    await reject("Start build work for “Package the canyon map”");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.locator(".notice")).toContainText("No answer. It may have happened.");
+    await toTheEnd();
+    await isFree(last);
+    await expect(page.locator(".notice")).toHaveCount(1);
+    await fits(page, "with a notice");
+  }
+  expect(seen).toEqual({ problems: [], outside: [] });
 });

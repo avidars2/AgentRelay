@@ -38,8 +38,10 @@ export function previewSource(first: Scenario, remoteAtFirst: RemoteShow | null 
   const isStricter = () => remote === "stricter" || !!state.view.remoteView?.stricter;
   const sent = () => isStricter() ? stricterSent : plainSent;
   const counted = (view: WorkspaceView) => typeof view.waitingFromAfar === "number" ? { ...view, waitingFromAfar: countFromAfar(state) } : view;
+  // The service always says it to a remote browser, also when no chat has joined.
+  const noChains = { limit: 50, mostLimit: 500, ended: [] };
   const copyOf = (view: WorkspaceView) => structuredClone(remote === null ? counted(view)
-    : sent().view({ ...counted(view), remoteView: { ...view.remoteView, stricter: isStricter() } }));
+    : sent().view({ ...counted(view), chains: view.chains ?? noChains, remoteView: { ...view.remoteView, stricter: isStricter() } }));
   let shown = copyOf(state.view);
 
   function schedule() {
