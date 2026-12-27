@@ -6,7 +6,7 @@ import { ago, tierText } from "../../shared/format";
 import { askedBefore } from "../../shared/asks";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
-  count, kindText, otherDecisions, roleText, sameRequest, shownApproval, waitingApprovals, type Followed
+  count, kindText, otherDecisions, rejectedForNow, roleText, sameRequest, shownApproval, waitingApprovals, type Followed
 } from "./model";
 import { Outdated } from "./parts";
 
@@ -157,8 +157,10 @@ export function ApprovalDetail() {
       title={!deciding?.approved ? "Reject this request"
         : deciding.kind === "human_check" ? "Confirm this result" : "Approve this request"}
       confirm={label} tone={deciding?.approved ? "primary" : "danger"}
-      note={{ label: deciding?.approved ? "What you checked" : "Reason for the rejection", required: true,
-        hint: "Recorded with your decision." }}
+      note={!deciding?.approved
+        ? { label: "Reason for the rejection", required: true, initial: rejectedForNow, hint: "Recorded with your decision. The chat reads it on the task." }
+        : deciding.kind === "human_check" ? { label: "What you checked", required: true, hint: "Recorded with your decision." }
+        : { label: "What you checked", required: false, hint: "Optional. Recorded with your decision." }}
       impact={seen => {
         const current = pinned(seen);
         if (!current) return <p className="callout" data-tone="warn">
@@ -173,7 +175,7 @@ export function ApprovalDetail() {
       }}
       body={(seen, { note }) => {
         const current = pinned(seen);
-        return current && deciding ? { kind: "decide", approvalId: current.id, approved: deciding.approved, note,
+        return current && deciding ? { kind: "decide", approvalId: current.id, approved: deciding.approved, ...note && { note },
           taskId: current.taskId, taskVersion: current.taskVersion, policyVersion: seen.policyVersion } : null;
       }}
       onDone={outcome => setResult(outcome.status === "unknown" || !deciding ? undefined

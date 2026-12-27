@@ -44,7 +44,7 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
     const action = await asked.getByRole("heading").innerText();
     await asked.getByRole("button", { name: /^(Approve|Confirm result)$/ }).click();
     const confirm = dialog(page).getByRole("button", { name: /^(Approve|Confirm result)$/ });
-    await expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await expect(confirm).not.toHaveAttribute("aria-disabled");
     await dialog(page).getByRole("textbox").fill("Read the scope and the target.");
     await confirm.click();
     await expect(dialog(page)).toHaveCount(0);
