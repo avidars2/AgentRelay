@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { receivedRefusal } from "../dashboard/src/shared/received.js";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { cut, freeze, joins, openRoutes } from "./ar12-machines-kit.js";
 import { unmark } from "./ar12-own-kit.js";
 import { route } from "./ar12-text-kit.js";
-import { between, type Between } from "./ar7-assembled-kit.js";
+import { between, over, type Between } from "./ar7-assembled-kit.js";
 
 const long = { timeout: 180_000 };
 type Change = (f: Between) => Promise<unknown>;
@@ -68,6 +69,13 @@ test("the receiving computer: what each thing alone answers for a new transfer a
   const says = () => [rules.counts(hostId), rules.takes(hostId, false), rules.takes(hostId, true), rules.may(hostId, offered, chats), rules.may(hostId, { ...offered, asked: true }, chats)];
   const usual = [true, null, null, null, null];
   assert.deepEqual(says(), usual);
+  const homeSays = (tier: string) => f.until(() => away.agent("Sable").home?.tier === tier, `tier ${tier} at home`);
+  const raised = async () => {
+    await f.tier(host, f.sable.id, "B");
+    await homeSays("B");
+    assert.equal(rules.may(hostId, { ...offered, asked: true }, chats), "route", "only he takes his choice back");
+    await f.tier(away, f.sableThere, "B");
+  };
   const table: [string, Change, unknown[], Change][] = [
     ["switched off", () => f.receive(false), [true, "off", "off", null, null], () => f.receive(true)],
     ["everything here frozen", () => freeze(away, true), [true, "held", "held", "held", "held"], () => freeze(away, false)],
@@ -80,6 +88,9 @@ test("the receiving computer: what each thing alone answers for a new transfer a
     ["no role limit", none("host"), [true, null, null, "route", "route"], () => openRoutes(host)],
     // Nobody is asked here, and the other computer does not know of it.
     ["the writer lowered only here", () => f.tier(away, f.sableThere, "A"), [true, null, null, "route", "route"], () => f.tier(away, f.sableThere, "B")],
+    // His choice here stands also when the other computer says tier A too, whichever came first.
+    ["the writer lowered here and then at home", async () => { await f.tier(away, f.sableThere, "A"); await f.tier(host, f.sable.id, "A"); await homeSays("A"); }, [true, null, null, "route", "route"], raised],
+    ["the writer lowered at home and then here", async () => { await f.tier(host, f.sable.id, "A"); await homeSays("A"); await f.tier(away, f.sableThere, "A"); }, [true, null, null, "route", "route"], raised],
     // Both computers know of these, so the other one asked him. Without his yes it waits, and never goes.
     ["the reader lowered at home", () => f.tier(away, f.iris.id, "A"), [true, null, null, "held", null], () => f.tier(away, f.iris.id, "B")],
     ["the writer lowered at home", () => f.tier(host, f.sable.id, "A"), [true, null, null, "held", null], () => f.tier(host, f.sable.id, "B")],
@@ -226,7 +237,7 @@ test("an offer: the receiving computer asks its switch, both chats, the tier and
     f.sides.host.control.ready = true;
     host.app.files.goOn();
     await f.until(() => String(f.row(host, id)?.state) === "failed", what, id);
-    assert.deepEqual([f.said(id), away.app.parts.received.parts()], [[said, null], []], what);
+    assert.deepEqual([f.said(id), away.app.transferParts.received.parts()], [[said, null], []], what);
     // With the limit he sees who wanted to send. The offer names both chats. When that computer was only asked to make the connection, which
     // depends on who made the link, it knows no more than which computer it was.
     if (what === "the limit there") {
@@ -244,17 +255,17 @@ test("again before it is taken: what changed while the folders were made ends it
   await f.receive(true);
   for (const [what, change, said, back] of onlyThere) {
     const hang = made.put("hang-folders"), id = await f.send(path);
-    await f.until(() => away.app.parts.received.parts().length === 1, "the folders that are being made", id);
+    await f.until(() => away.app.transferParts.received.parts().length === 1, "the folders that are being made", id);
     await change(f);
     rmSync(hang);
     await f.until(() => String(f.row(host, id)?.state) === "failed", what, id);
-    await f.until(() => !away.app.parts.received.parts().length, "the end of the part");
+    await f.until(() => !away.app.transferParts.received.parts().length, "the end of the part");
     assert.deepEqual(f.said(id), [said, null], what);
     await back(f);
   }
   // A freeze only holds it. It is offered again by itself.
   const hang = made.put("hang-folders"), id = await f.send(path);
-  await f.until(() => away.app.parts.received.parts().length === 1, "the folders that are being made", id);
+  await f.until(() => away.app.transferParts.received.parts().length === 1, "the folders that are being made", id);
   await freeze(away, true);
   rmSync(hang);
   await f.until(() => String(f.row(host, id)?.reason) === "held", "held", id);
@@ -284,7 +295,7 @@ test("each piece: what ends a transfer that runs ends it on both sides, and noth
     f.before(1, async () => { changed = true; await change(f); });
     const id = await f.send(path);
     await f.ends(id);
-    await f.until(() => !f.away.app.parts.received.parts().length, "the end of the part", id);
+    await f.until(() => !f.away.app.transferParts.received.parts().length, "the end of the part", id);
     assert.deepEqual([changed, f.arrived()], [true, []]);
     // Both hear of a role limit, and either word can come first there.
     said[what] = what === "no role limit" ? [f.said(id)[0], f.row(f.away, id)!.state] : f.said(id);
@@ -324,7 +335,7 @@ test("each piece: a freeze, a pause and tier A hold a transfer that runs, and th
     await f.becomes(away, id, "paused");
     // Also after the time of some new tries.
     for (const one of f.both) one.time.advance(60_000);
-    assert.deepEqual([await quiet(), away.app.parts.received.parts().filter(part => part.state === "open").length, f.arrived().length], [true, 1, 0], what);
+    assert.deepEqual([await quiet(), away.app.transferParts.received.parts().filter(part => part.state === "open").length, f.arrived().length], [true, 1, 0], what);
     await back(f);
     await f.ends(id);
     assert.deepEqual([f.said(id), f.arrived().length], [arrives, 1], what);
@@ -343,7 +354,7 @@ test("each piece: a freeze, a pause and tier A hold a transfer that runs, and th
     assert.deepEqual([f.said(id), f.arrived().length], [arrives, 1], what);
     f.clear();
     await back(f);
-    await f.until(() => away.app.parts.rules.grantOf(f.sableThere)?.tier === "B" && host.app.parts.rules.grantOf(f.irisThere)?.tier === "B" && away.view().own!.routes.every(route => route.tier === "B"), "tier B on both");
+    await f.until(() => away.app.transferParts.rules.grantOf(f.sableThere)?.tier === "B" && host.app.transferParts.rules.grantOf(f.irisThere)?.tier === "B" && away.view().own!.routes.every(route => route.tier === "B"), "tier B on both");
   }
   const id = await (async () => {
     f.sides.host.control.before = () => {};
@@ -351,7 +362,166 @@ test("each piece: a freeze, a pause and tier A hold a transfer that runs, and th
     return f.send(path);
   })();
   await f.ends(id);
-  assert.deepEqual([f.said(id), f.both.map(one => one.app.parts.limit.isFull())], [arrives, [true, true]]);
+  assert.deepEqual([f.said(id), f.both.map(one => one.app.transferParts.limit.isFull())], [arrives, [true, true]]);
+});
+
+test("tier A that he set here refuses a chat also when its computer says tier A too, and over a new start and a new mark", long, async t => {
+  const f = await between(t), { host, away } = f, path = await f.folder(2);
+  await f.receive(true);
+  // At home first, so that nothing changes here when he sets it. The other computer asks him, and says that he was asked.
+  await f.tier(host, f.sable.id, "A");
+  await f.until(() => away.agent("Sable").tier === "A", "tier A from home");
+  await f.tier(away, f.sableThere, "A");
+  const sends = async () => { const id = await f.send(path); await f.allow(id); await f.until(() => over.includes(String(f.row(host, id)?.state)), "the end", id); return f.said(id); };
+  assert.deepEqual(await sends(), ["failed route", null]);
+  await f.restart(away);
+  await f.linked();
+  assert.deepEqual([await sends(), f.arrived()], [["failed route", null], []]);
+  // A new mark brings a new working session, and his choice goes with it.
+  confirmed(await unmark(away, f.hostId));
+  await f.markAgain();
+  await f.until(() => away.agent("Sable")?.tier === "A", "the chat again");
+  await f.tier(host, f.sable.id, "B");
+  await f.until(() => away.agent("Sable").home?.tier === "B", "tier B at home");
+  assert.equal(away.agent("Sable").tier, "A");
+});
+
+// What ends one is not hidden by what only holds it, and does not come back.
+const off: Change = async f => { await f.receive(false); await f.linked(); await f.receive(true); };
+const outage = (f: Between) => {
+  const { devices } = f.away.app, { capability } = devices;
+  devices.capability = () => ({ available: false, reason: "The credential store did not answer." });
+  f.away.app.files.review();
+  return () => { devices.capability = capability; f.away.app.files.review(); };
+};
+test("a freeze or a pairing that does not work hides no lasting end, and what is taken back before it is over brings nothing back", long, async t => {
+  for (const [held, hold] of [["a freeze", async f => { await freeze(f.away, true); return () => freeze(f.away, false); }], ["pairing", async f => outage(f)]] as [string, (f: Between) => Promise<() => unknown>][]) {
+    for (const [what, change, back] of [
+      ["the chat lowered", f => f.tier(f.away, f.sableThere, "A"), f => f.tier(f.away, f.sableThere, "B")],
+      ["no role limit", none("host"), f => openRoutes(f.host)]
+    ] as [string, Change, Change][]) await t.test(`${held}: ${what}`, async t => {
+      const f = await between(t), { away, host } = f;
+      await f.receive(true);
+      const path = await f.folder(3);
+      let go: (() => unknown) | undefined;
+      f.before(1, async () => { go = await hold(f); });
+      const id = await f.send(path);
+      await f.becomes(away, id, "paused");
+      await f.becomes(host, id, "paused");
+      // Nothing but the hold, so it waits.
+      for (const one of f.both) one.time.advance(60_000);
+      await new Promise(done => setTimeout(done, 200));
+      assert.deepEqual(f.both.map(one => f.row(one, id)!.state), ["paused", "paused"]);
+      await change(f);
+      await f.becomes(away, id, "cancelled");
+      await back(f);
+      await go!();
+      await f.ends(id);
+      assert.deepEqual([f.row(away, id)!.reason, String(f.row(host, id)!.state), f.arrived()], ["rules", "cancelled", []]);
+    });
+  }
+  // A new offer hears the end too, and does not wait.
+  const f = await between(t), { host, away } = f;
+  await f.receive(true);
+  f.sides.host.control.ready = false;
+  const id = await f.send(await f.folder(2));
+  await f.tier(away, f.sableThere, "A");
+  const go = outage(f);
+  f.sides.host.control.ready = true;
+  host.app.files.goOn();
+  await f.until(() => over.includes(String(f.row(host, id)?.state)) || f.row(host, id)?.reason === "held", "the answer", id);
+  // Asked only for the connection, the other computer knows no chats yet and says held.
+  if (f.row(host, id)!.reason === "held") { go(); await f.until(() => over.includes(String(f.row(host, id)?.state)), "the end", id); }
+  assert.deepEqual(f.said(id), ["failed route", null]);
+});
+
+let last = "";
+// All files came, and the received folder does not give the name. finish: what the disk says to that.
+async function whole(t: Parameters<typeof between>[0], finish: (real: () => Promise<unknown>) => Promise<unknown>) {
+  const f = await between(t), { received } = f.away.app.transferParts, real = received.finish;
+  await f.receive(true);
+  received.finish = ((...what: Parameters<typeof real>) => finish(() => real(...what))) as typeof real;
+  const id = await f.send(await f.folder(2));
+  await f.until(() => f.row(f.away, id)?.state === "checking", "all files", id);
+  return { ...f, id, usual() { received.finish = real; } };
+}
+test("all files came and it has no name yet: what ends it ends it at once, and switching on or allowing again brings nothing back", long, async t => {
+  const busy = async () => receivedRefusal("busy");
+  for (const [what, change, reason] of [
+    ["switched off and on", off, "here_off"], ["the role limit gone and back", async f => { await none("host")(f); await until(() => f.row(f.away, last)?.state === "cancelled", "the end without a clock"); await openRoutes(f.host); }, "rules"],
+    ["the chat lowered and raised", async f => { await f.tier(f.away, f.sableThere, "A"); await f.tier(f.away, f.sableThere, "B"); }, "rules"],
+    // A new link makes everything due too, so here there is none until it ended.
+    ["switched off while the other computer is away", async f => {
+      await cut(f.host, f.away, f.awayId);
+      await f.receive(false);
+      await until(() => f.row(f.away, last)?.state === "cancelled", "the end without a clock");
+      assert.equal(f.away.app.devices.filesRoute(f.hostId), null, "still away");
+      await f.linked();
+      await f.receive(true);
+    }, "here_off"]
+  ] as [string, Change, string][]) await t.test(what, async t => {
+    const f = await whole(t, busy);
+    last = f.id;
+    await f.until(() => f.row(f.away, f.id)?.reason === "here_busy", "the refusal", f.id);
+    f.usual();
+    // At once: neither computer has a try of its own for hours.
+    for (const one of f.both) f.store(one).prepare("UPDATE dash_transfer_running SET next_try=? WHERE id=?").run(one.time.clock() + 10 * 3_600_000, f.id);
+    await change(f);
+    await until(() => f.row(f.away, f.id)!.state === "cancelled", "the end without a clock");
+    await f.ends(f.id);
+    await f.until(() => !f.away.app.transferParts.received.parts().length, "the end of the part");
+    assert.deepEqual([f.row(f.away, f.id)!.state, f.row(f.away, f.id)!.reason, f.row(f.host, f.id)!.state, f.arrived()], ["cancelled", reason, "cancelled", []]);
+  });
+  for (const lost of [false, true]) await t.test(lost ? "while the disk is at work, and its answer is lost" : "while the disk is at work", async t => {
+    let answer = (_: unknown) => {}, tries = 0;
+    const said = new Promise<unknown>(done => { answer = done; });
+    const f = await whole(t, real => tries++ ? real() : said);
+    await until(() => tries === 1, "the disk at work");
+    await off(f);
+    assert.equal(f.row(f.away, f.id)!.state, "checking", "nobody knows yet whether it has its name");
+    // Without an answer nobody knows whether it has its name. The next try asks the disk, and it has none.
+    if (lost) f.store(f.away).exec("UPDATE dash_received_parts SET state='placing', folder='7 art'");
+    answer(lost ? receivedRefusal("slow") : await busy());
+    if (!lost) await until(() => f.row(f.away, f.id)!.state === "cancelled", "the end without a clock");
+    await f.ends(f.id);
+    assert.deepEqual([f.row(f.away, f.id)!.state, f.row(f.away, f.id)!.reason, f.arrived()], ["cancelled", "here_off", []]);
+  });
+});
+test("all files came and a tier falls to A: nobody can be asked any more, so it ends on both, and the chat can ask again", long, async t => {
+  for (const [what, change] of [
+    ["the writer", f => f.tier(f.host, f.sable.id, "A")], ["the reader", f => f.tier(f.away, f.iris.id, "A")], ["the role limit", f => openRoutes(f.host, "A")]
+  ] as [string, Change][]) await t.test(what, async t => {
+    const f = await whole(t, async () => receivedRefusal("busy"));
+    await f.until(() => f.row(f.away, f.id)?.reason === "here_busy", "the refusal", f.id);
+    await change(f);
+    await f.ends(f.id);
+    assert.deepEqual([f.row(f.away, f.id)!.state, f.row(f.away, f.id)!.reason, f.row(f.host, f.id)!.state, f.host.view().transferQuestions, f.arrived()], ["cancelled", "rules", "cancelled", [], []]);
+    f.usual();
+    // The next wish is a question, and his yes sends it.
+    const id = await f.send(join(f.sides.host.made.home, "work", "art"));
+    await f.allow(id);
+    await f.ends(id);
+    assert.deepEqual([f.said(id), f.arrived().length, f.line(f.away, id)!.askedThere], [arrives, 1, true]);
+  });
+});
+test("a freeze while the connection is made: the other computer hears nothing of the offer, and it goes after the freeze", long, async t => {
+  const f = await between(t), { host, away } = f, heard: string[] = [];
+  await f.receive(true);
+  const { may } = f.sides.away.rules.rules, path = await f.folder(2);
+  f.sides.away.rules.rules.may = (...what) => { heard.push(what[1].first); return may(...what); };
+  // Whichever of the two makes the connection, the sender is frozen before it is there.
+  let frozen = false;
+  for (const { app } of f.both) {
+    const { devices } = app, { openFiles } = devices;
+    devices.openFiles = async machine => { if (!frozen) { frozen = true; await freeze(host, true); } return openFiles.call(devices, machine); };
+  }
+  const id = await f.send(path);
+  await f.until(() => frozen && f.row(host, id)?.reason === "held", "the freeze", id);
+  await new Promise(done => setTimeout(done, 200));
+  assert.deepEqual([heard, f.row(away, id)], [[], null]);
+  await freeze(host, false);
+  await f.ends(id);
+  assert.deepEqual([f.said(id), heard.length > 0], [arrives, true]);
 });
 
 // Going on after a break ----------------------------------------------------------------------------------
@@ -384,7 +554,7 @@ test("after a break: what ended meanwhile ends it, what is held waits, and the l
     }
     await f.ends(id);
     said[what] = f.said(id);
-    if (!f.arrived().length) await f.until(() => !away.app.parts.received.parts().length, "the end of the part", id);
+    if (!f.arrived().length) await f.until(() => !away.app.transferParts.received.parts().length, "the end of the part", id);
   });
   assert.deepEqual(said, {
     "the limit on both": arrives, "a freeze there": arrives, "a freeze here": arrives, "the reader paused": arrives,
@@ -425,7 +595,7 @@ test("a yes that the limit of the other computer kept back goes by itself when t
   await f.receive(true);
   for (const room of [async () => confirmed(await away.submit({ kind: "chain_resume" })), () => f.setLimit(away, 3)]) {
     // Both computers can do one more. This one is taken there, and then another one uses the place.
-    away.app.parts.limit.reset();
+    away.app.transferParts.limit.reset();
     await f.setLimit(away, 1);
     const { ways } = away.app.files, { run } = ways;
     let full = false;
@@ -434,7 +604,7 @@ test("a yes that the limit of the other computer kept back goes by itself when t
     await f.until(() => f.row(away, id)?.reason === "limit_here", "the limit there", id);
     ways.run = run;
     await until(() => f.row(host, id)?.reason === "limit", "the word of the limit");
-    assert.deepEqual([f.arrived(), away.app.parts.limit.view().count], [[], 1]);
+    assert.deepEqual([f.arrived(), away.app.transferParts.limit.view().count], [[], 1]);
     await room();
     // No clock moves, so it is no later try.
     await until(() => f.row(host, id)?.state === "arrived" && f.row(away, id)?.state === "arrived", "the transfer after the room").catch(error => { throw new Error(`${String(error)} ${JSON.stringify(f.said(id))}`); });
@@ -453,32 +623,42 @@ test("switched off with one that runs and one that is paused: both end, their pa
   f.before(1, async () => { await f.receive(false); });
   const two = await f.send(other);
   for (const id of [one, two]) await f.ends(id);
-  await f.until(() => !away.app.parts.received.parts().length, "the end of both parts");
+  await f.until(() => !away.app.transferParts.received.parts().length, "the end of both parts");
   await f.receive(true);
   for (const service of f.both) service.time.advance(60_000);
   await new Promise(done => setTimeout(done, 300));
   assert.deepEqual([one, two].map(id => f.said(id)), Array(2).fill(["cancelled null", "cancelled here_off"]));
-  assert.deepEqual([f.arrived(), away.app.parts.received.parts()], [[], []]);
+  assert.deepEqual([f.arrived(), away.app.transferParts.received.parts()], [[], []]);
 });
 
 // Not connected yet ---------------------------------------------------------------------------------------
 
-// The assembly gives its parts to the tests and to the step that connects transfers. That step changes this test in plain sight.
+// The assembly gives some of its parts to the tests and to the step that connects transfers. That step changes this test in plain sight.
+// Each of the three has a name that nothing else has. Whoever takes one has to write that name, however it got hold of the assembly
+// or of the file. So the names are looked for everywhere, also in comments, and not the ways to get there.
+const unconnected = ["transferParts", "createTransferRules", "createRunning"];
+const usesOf = (texts: Iterable<[string, string]>) => [...texts].flatMap(([file, text]) =>
+  unconnected.flatMap(name => { const { length } = text.split(name); return length > 1 ? [`${file} ${name} ${length - 1}`] : []; })).sort();
+const shipped = (): [string, string][] => ["src", "dashboard/src", "scripts"].flatMap(folder => readdirSync(folder, { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile() && !/\.test\.tsx?$/.test(entry.name)).map((entry): [string, string] => {
+    const path = join(entry.parentPath, entry.name);
+    return [path.replaceAll("\\", "/"), readFileSync(path, "utf8")];
+  }));
 test("nothing that ships reads the parts of the assembly or calls the rules of a transfer", () => {
-  const found: string[] = [];
-  for (const name of readdirSync("src", { recursive: true, encoding: "utf8" })) {
-    if (!name.endsWith(".ts")) continue;
-    const text = readFileSync(join("src", name), "utf8").replace(/^\s*\/\/.*$/gm, ""), file = name.replaceAll("\\", "/");
-    // Whoever has an assembly got it from there. Many other things in transfer/ have parts of their own.
-    if (/from "[^"]*\/assembly\.js"/.test(text)) found.push(`${file} ${/\bparts\b/.test(text)}`);
-    if (/\bcreateTransferRules\b/.test(text)) found.push(`${file} rules`);
-    if (/\bcreateRunning\b/.test(text)) found.push(`${file} running`);
-    if (file === "dashboard/assembly.ts") found.push(`${file} ${[...text.matchAll(/\bparts\b/g)].length}`);
-  }
-  assert.deepEqual(found.sort(), ["dashboard.ts false", "dashboard/assembly.ts 1", "dashboard/transfer/rules.ts rules", "dashboard/transfer/running.ts running"]);
+  const known = ["src/dashboard/assembly.ts transferParts 1", "src/dashboard/transfer/rules.ts createTransferRules 1", "src/dashboard/transfer/running.ts createRunning 2"];
+  const all = shipped();
+  assert.deepEqual(usesOf(all), known);
+  // Each way to them that an earlier form of this test did not see.
+  for (const [what, text] of [
+    ["taken apart", "const { transferParts } = app;"], ["another name", "const { transferParts: some } = app;"], ["handed over", "export const some = (app: any) => app.transferParts;"],
+    ["by its name", "app['transferParts']"], ["loaded later", "const { createRunning } = await import('./dashboard/transfer/running.js');"], ["single quotes", "import { createTransferRules as rules } from './rules.js';"],
+    ["given on", "export { createRunning as go } from \"./transfer/running.js\";"]
+  ] as const) assert.equal(usesOf([...all, ["src/new.ts", text]]).length, known.length + 1, what);
+  // The whole of a file under another name gives the function without its name. Nobody takes these two files like that.
+  assert.deepEqual(all.filter(([, text]) => /import\s*(\*|\()[^;]*transfer\/(running|rules)\.js|export\s*\*[^;]*\/(running|rules|assembly)\.js/.test(text)).map(([file]) => file), []);
 });
 test("the parts are the very objects that the service works with, and nothing in them is a secret", long, async t => {
-  const f = await between(t), { app } = f.away, { parts } = app;
+  const f = await between(t), { app } = f.away, { transferParts: parts } = app;
   assert.deepEqual(Object.keys(parts).sort(), ["chats", "kinds", "limit", "own", "people", "received", "rules"]);
   await f.receive(true);
   // What the operator does on the page is there in the same moment.

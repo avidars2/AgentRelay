@@ -390,7 +390,7 @@ export async function assemble(options: AssemblyOptions) {
       attachText, files: desk, receives,
       // For the tests and for the step that connects transfers between computers. Nothing that ships reads it. The very objects
       // that are used here, and none of them holds a secret.
-      parts: { own, chats, kinds, rules, people, limit: transferLimit, received: folder },
+      transferParts: { own, chats, kinds, rules, people, limit: transferLimit, received: folder },
       // When a text waits for a client, and what that client said about itself.
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // Repeated calls share one stop.

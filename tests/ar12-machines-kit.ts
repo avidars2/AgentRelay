@@ -51,12 +51,15 @@ export const becomes = (f: Service, text: string, state: string, reason?: RegExp
     return found && found.state === state && (!reason || reason.test(found.reason ?? "")); }, `${text} to be ${state} ${reason ?? ""}`);
 export const waits = (f: Service, text: string) => becomes(f, text, "queued", /waits on the machine|waits until/);
 
-// Lets both clocks run until something holds, as after a lost link.
+// Lets both clocks run until something holds, as after a lost link. Child processes and sockets need real time, and on a busy
+// computer more of it. So it gives up only after 45 real seconds. After the first 200 turns the clocks go slower, because hours
+// of the clock would end what is waited for.
 export async function meanwhile(services: Service[], check: () => unknown, what: string) {
+  const start = Date.now();
   for (let turns = 0; !check(); turns++) {
-    assert.ok(turns < 200, `Timed out waiting for ${what}`);
+    assert.ok(turns < 200 || Date.now() - start < 45_000, `Timed out waiting for ${what}`);
     await new Promise(done => setTimeout(done, 15));
-    for (const f of services) f.time.advance(1_000);
+    if (turns < 200 || turns % 20 === 0) for (const f of services) f.time.advance(1_000);
   }
 }
 

@@ -1388,3 +1388,18 @@ On the branch `feat/ar7-5c-rules`, from `a2c5390`. This is the first half of par
 - **Not connected.** The program still sends and receives nothing. No chat is told or woken when something arrived.
 - **Not run.** Two real computers, a real other drive, and Windows.
 - **Next.** The news for the chats and the wakes. Connecting is a step of its own, after a security review.
+
+## 2026-12-26 · AR7, after the security review of the rules behind a transfer
+
+On the same branch. The program still does not connect any of it.
+
+- **Tier A that the operator set here** refuses a transfer whatever the other computer reports for its chat. His choice is stored also when the chat had
+  tier A from its home already.
+- **What ends a transfer is looked at first**, also during a freeze and while pairing does not work.
+- **A transfer whose files are all here** ends at once when receiving is switched off, or when a mark or the role communication limit goes. A change back does not save it. When
+  a tier falls to A then, it ends too, because a no could not keep any file here.
+- **The offer** asks the rules once more when the connection is there, so its first name does not go out after a freeze.
+- **The record and the page** say what the other computer claims about the yes of the operator, and that nothing here can check it.
+- **The parts of the assembly** have a name of their own, `transferParts`, so one search finds each use.
+- **Named, not solved.** If the credential store does not answer at a start, the switch for receiving goes off for good.
+- **Not run.** The same as above.

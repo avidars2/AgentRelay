@@ -52,7 +52,7 @@ function side(t: TestContext) {
   };
   const files: NonNullable<AssemblyOptions["files"]> = { places: made.places, port, received: { program } };
   async function connect(f: Service, more: Pick<RunningOptions, "limits" | "talk" | "pieces" | "wire"> = {}) {
-    const { app } = f, { devices, receives, files: desk, parts } = app, { own, chats, rules: grants, people, limit, received } = parts;
+    const { app } = f, { devices, receives, files: desk, transferParts } = app, { own, chats, rules: grants, people, limit, received } = transferParts;
     // The same store as that of the service, because one step writes for the desk and for the running part.
     const { db } = app.tasks as unknown as { db: DatabaseSync }, reader = createReader({ places: made.places }), { clock, timers } = f.time;
     rules = createTransferRules({ devices, own, chats, rules: grants, people, receives, limit, clock, frozen: () => db.prepare("SELECT frozen FROM task_policy").get()!.frozen !== 0 });
@@ -97,7 +97,7 @@ export async function between(t: TestContext, limits: { host?: Parameters<Return
     ...pair, sides, both, receive, store, row, line, said,
     // After he took a mark back. That ends both, and new ones are other ones.
     async markAgain() { await meanwhile(both, () => !ownOf(host, awayId).here && !ownOf(away, hostId).here, "the end of the old marks"); confirmed(await mark(host, awayId)); confirmed(await mark(away, hostId)); await it.linked(); },
-    linked: () => meanwhile(both, () => host.app.parts.own.counts(awayId) && away.app.parts.own.counts(hostId), "both marks over the link"),
+    linked: () => meanwhile(both, () => host.app.transferParts.own.counts(awayId) && away.app.transferParts.own.counts(hostId), "both marks over the link"),
     // A folder on Studio that every chat there may send, with so many small files.
     async folder(count: number, name = "art") {
       for (let at = 0; at < count; at++) sides.host.made.put(`users/me/work/${name}/f${at}`, `${name} ${at}`);
@@ -129,9 +129,9 @@ export async function between(t: TestContext, limits: { host?: Parameters<Return
     // The names in the received folder of Laptop that are no part.
     arrived() { const { path } = away.view().received!; return path && existsSync(path) ? readdirSync(path).filter(name => !name.startsWith(".")) : []; },
     clear() { for (const name of it.arrived()) rmSync(join(away.view().received!.path!, name), { recursive: true }); },
-    counts: () => both.map(f => f.app.parts.limit.view().count),
+    counts: () => both.map(f => f.app.transferParts.limit.view().count),
     // As many as the limit allows were counted before. In a step of the caller.
-    fill(f: Service) { const { limit } = f.app.parts; while (limit.count()); },
+    fill(f: Service) { const { limit } = f.app.transferParts; while (limit.count()); },
     setLimit: async (f: Service, limit: number) => { confirmed(await f.submit({ kind: "transfer_limit", limit })); },
     tier: async (f: Service, agentId: string, tier: "A" | "B" | "C") => { confirmed(await f.submit({ kind: "tier", agentId, tier, confirmed: tier === "C" })); },
     async restart(f: Service) {
