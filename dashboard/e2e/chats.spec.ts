@@ -550,8 +550,9 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await look(page, `${design}-paired-revoke`);
     await revoke.getByRole("button", { name: "Revoke working session" }).click();
     await expect(revoke).toHaveCount(0);
-    await expect(moss).toContainText("No working session");
-    await expect(moss.getByRole("button", { name: "Revoke the working session of Moss" })).toHaveCount(0);
+    // It has no open task, so it is not on the list any more.
+    await expect(moss).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Moss/ })).toHaveCount(0);
 
     // The service forgets what a computer said once it is away.
     await simulate(page, /^Disconnect Build laptop/);

@@ -1404,6 +1404,99 @@ On the same branch. The program still does not connect any of it.
 - **Named, not solved.** If the credential store does not answer at a start, the switch for receiving goes off for good.
 - **Not run.** The same as above.
 
+## 2026-12-26 · A working session without an end
+
+Scope: a step of its own that the owner decided today. A working session had one of five lengths, 7 days at most. For a chat on
+a computer that stands next to him he wants one that goes on until he ends it.
+
+- **The choice.** "No end" stands beside the five lengths, when a working session starts and when it is extended. Eight hours stay
+  the default. The pages show "No end" in place of a time.
+- **Who can have it.** Chats of this computer, and chats of a computer that both sides have marked as the operator's own. A
+  chat of any other paired computer never can. When it is not known where a chat joined, the answer is no.
+- **Tier C.** A working session at tier C without an end needs a confirmation of its own, `noEndConfirmed`, beside the one of
+  tier C. It is asked at the start, at an extension and at a raise to tier C. The terminal can neither create such a
+  working session nor raise one to tier C.
+- **What ends it.** Revoke, a length that is chosen later, and for a chat of an own computer the end of the mark, of the trust or
+  of the pairing on this computer. The service checks this again at each start. "Freeze all" stops it from sending, as before.
+- **Removing the mark** ends the working sessions of that computer at once, and its dialog says how many end and how many of them have no end.
+- **Between own computers** the message about a chat says `noEnd` beside a `left` of 7 days. A computer with an older AgentRelay
+  reads the 7 days, counted again from each message. Tier C falls back to B on the other computer until it is confirmed there.
+- **When home goes silent.** Home alone ends a copy, and after the trust was removed there it cannot say so. So a copy without an end
+  ends here when home was not heard for 7 days, the longest time that every copy had before. It comes back by itself when home is
+  heard again and still keeps it. A new table, `dash_own_heard`, holds the time. The security review found this, and the
+  orchestrator chose the strict way.
+- **The store.** `task_grants.expires` may now be empty. The table is rebuilt once at the start, in one transaction. If that
+  fails the old table stays, and the page says why "No end" is not offered.
+- **Words.** The entry "Working session" in [CONTEXT.md](../CONTEXT.md) names the bounded length as the default and this as the
+  exception, in the words of the owner.
+
+Unchanged: the five lengths, tiers, role communication limits, wakes and chains. A chat that returns or replaces
+another starts at 8 hours.
+
+Not run: a try with real chats or with two real computers.
+
+The security review found no fault that had to be fixed and four that should be. They are fixed, with a test each.
+
+Next permitted step: a short check of the fixes, then the owner decides about the merge.
+
+## 2026-12-26 · Remove an old chat from the list
+
+Scope: an action for the operator that takes a chat off the list of agents, and a page that says what keeps a chat there. The owner
+asked for it, because his old chats stay with "Working session expired".
+
+- **What keeps a chat on the list.** The rule is the old one: a running working session, a connection, the place of a primary, or an open
+  task that the chat owns or directs. The page counted only tasks that a chat owns. Machines and Agents now name every reason.
+- **What the action does.** In one transaction it closes every open task of the chat as replaced, ends the leftover working session and
+  so lets the rule drop the chat. There is no new table and no migration. The history, the messages and the closed tasks stay, and what
+  the chat left behind keeps its name, marked "no longer listed". A page of History brings the names of its agents, so
+  an entry keeps its name also after the view has no task or message of the chat any more.
+- **What refuses.** A running or paused working session, also one without an end, the place of a primary, a connected chat, a task that runs or has an unknown
+  outcome, a task shared with a chat whose working session runs, more than 50 open tasks, and anything that changed since the dialog
+  opened. The service checks each of them again. The page shows the reason as text beside the grey button.
+- **A chat that connects again** is a new client. It gets no role, task or approval back.
+- **A chat of another computer** is removed from this list only. The other computer is not told of the removal. It learns that
+  the chat has no work here any more. A chat of a
+  computer marked as his own comes back here with a new working session there. With the same one it stays out while the pairing
+  lasts, as after "Revoke".
+- **The preview** follows the listing rule of the service from now on. Eight expectations that an agent without work stays listed were
+  changed for that, with the agreement of the orchestrator.
+
+Not built: a block on the return of a chat, and removal from another computer or by an agent.
+
+Known limits: an old builder whose orchestrator still works cannot be removed before its shared task is closed, handed over or the
+builder is replaced. A task that starts to require a closing one after the dialog opened is not named, and the service does not check it.
+
+Not run: a try with real chats or with two real computers. No person looked at the page in a browser.
+
+The security review found nothing that had to be fixed and one point that should be: a removed chat of an own computer came back by
+itself when a second session of it, which was over and not listed, was extended at home. It stays out now, and "Revoke" follows the
+same rule. The dialog also names the other chat of each task, and the page names a replacement of the agent as a way out.
+
+Next permitted step: a short check of the fixes, then the word of the owner about the merge.
+
+## 2026-12-26 · Approve without a note
+
+Scope: what the operator has to type for a decision about a request. The owner asked for this after a first try of the pages, because
+every approval wanted a reason.
+
+- **Approving** an assignment or the start of work needs no note any more. "What you checked" is optional. Without one nothing is
+  stored, and the task and History show the decision alone.
+- **Rejecting** still needs a reason, because the chat reads it on the task. The field starts with "Rejected for now.", which can
+  be sent, changed or replaced. An empty reason is refused.
+- **Confirming a result** still needs what was checked, and nothing stands in the field. The note is the evidence for the result.
+- **The service decides this**, whatever a page sends. A note of spaces counts as none. The task service takes the command
+  `approve` without evidence now, so the operator's own console can leave it out too. No chat can approve.
+- **What a chat reads.** A task whose last change was such an approval has no evidence, as after an offer or an acceptance.
+
+"Latest evidence" on a task is the last note that somebody wrote there. After an approval without a note it can still show an
+older one. Agents calls the same text "Last note" now, where it said "Last decision or hold". What a chat reads has no older note.
+
+Unchanged: the checks for an old version, old rules and a freeze, the receipts, and the fields of the record. No migration.
+
+Not run: a try with real chats. No person looked at the page in a browser.
+
+Next permitted step: the word of the owner about the merge.
+
 ## 2026-12-26 · AR7, a change of the rules while a transfer gets its final name
 
 On the branch `feat/ar7-5c-naming`, from `a8ba264`. The program still does not connect any of it.
@@ -1414,3 +1507,29 @@ On the branch `feat/ar7-5c-naming`, from `a8ba264`. The program still does not c
 - **The test that nothing uses these parts yet** also finds a star import from inside `transfer/`.
 - **Open.** The page cannot set tier A for a chat that shows tier A from its home already.
 - **Not run.** Two real computers, a slow drive, and Windows.
+
+## 2026-12-26 · AR7, main joined: working sessions without an end, and chats off the list
+
+On the branch `feat/ar7-join-main`. It brings `main` into `epic/ar7`, which had grown beside it.
+
+- **Two readers took a missing end for an ended session.** The choice of chats for an approved folder, on the page and in the preview, compared the
+  end with the clock. Such a chat could not be named. Both ask `runs()` now. The service asks the condition of `main` everywhere, and tests
+  on two services show it for the wish, the names over the link, the rules and the approved folders.
+- **A name in the assembly** hid that condition behind a function of the branch. The function has another name now.
+- **A transfer that is not over keeps its chats on the list**, as an open task does. "Remove from the list" is refused as long, with a reason of
+  its own. The listing rule read tasks, places and connections only, so transfers were added to it.
+- **Names.** What belongs to a transfer names a removed chat by its last name, "no longer listed": the page Files, the record, the question, the
+  limit, the approved folders and the bell. Pages of the record bring the names, as pages of History do.
+- **No wait needs the end of a working session.** A question, a yes and a transfer that stands still each have a time of their own. A refusal lasts as long as the
+  working session, so without an end it lasts until the operator revokes it.
+- **The preview** ends what waits or runs when one of its two chats loses its working session, as the service does. Only a transfer that goes out and of
+  which everything went still waits. One that came in ends, also while it is checked.
+- **Approving without a note** came with `main` too. It is about tasks only. The questions of file sharing have no note, and nothing changed there.
+- **After the security review**, which found nothing that had to be fixed: tests hold that a working session that ended by its time takes part in nothing. A transfer that waits for a new yes
+  when its seven days end is cancelled as not answered in time. Before, it failed while its line in the record said "Waits for you" for good, and clearing
+  the record left that line. The bell quotes a name that borrows words of ours, as the page does. The box for "Refuse all further questions" says how
+  long that lasts for a chat without an end.
+- **Open.** Such a question names its own end, a day after it came up, also when the seven days of its transfer end earlier.
+- **Not connected.** The program still sends and receives nothing, so no chat is held for a transfer today.
+- **Not run.** A try with real chats, two real computers, and Windows.
+- **Next.** A short check of these fixes, before anything is connected.

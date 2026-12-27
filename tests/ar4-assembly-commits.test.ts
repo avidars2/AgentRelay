@@ -109,6 +109,8 @@ test("every action and every agent command reaches the view without being asked"
   f.time.advance(121 * minute);
   f.settled("a text that waited too long");
   assert.equal(f.view().messages.at(-1)!.deliveries[0]!.state, "failed");
+  // The builder that was revoked is on the list for the task that it still owns.
+  await agree({ kind: "remove", agentId: builderId, failing: 0, tasks: [{ taskId: risky, taskVersion: f.row(risky).version }] });
 
   // Only a chat on this computer can raise a question, for one on another computer of the operator.
   for (const kind of (await answers(t)).committed) if (kind.startsWith("transfer_")) f.committed.add(kind);

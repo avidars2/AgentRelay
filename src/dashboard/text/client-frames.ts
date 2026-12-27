@@ -99,7 +99,7 @@ export type RolePart = { name: Role; tier: Tier; tierMeans: string; standing: st
 // say otherwise that asking again does not help.
 type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged?: number };
 export type Result =
-  | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number } | null;
+  | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number | null } | null;
       limits: typeof callLimits; held: "frozen" | "held" | null; waiting: number }
   | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[]; role?: RolePart }
   | { role: RolePart }

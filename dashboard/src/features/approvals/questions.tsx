@@ -126,6 +126,8 @@ export function QuestionDetail({ id }: { id: string }) {
   const full = !view.frozen && limitReached(view.transferLimit);
   const gate = allow.available && bar ? { available: false as const, reason: bar } : allow;
   const refuse = can("transfer_refuse");
+  // Of the chat that the dialog is about. No time ends the refusal of one without an end.
+  const from = deciding && find(view, deciding.id)?.from, noEnd = view.agents.find(item => item.id === from)?.session?.expires === null;
   const start = (choice: Choice) => { setSilence(false); setDeciding({ id, choice }); };
   const choice = deciding?.choice ?? "refuse", isYes = choice === "once" || choice === "folder";
   return <div className="ap-detail">
@@ -176,7 +178,7 @@ export function QuestionDetail({ id }: { id: string }) {
       }}
       onDone={outcome => { if (deciding) setResult(outcome.status === "unknown" ? undefined : { id: deciding.id, label: labels[choice], outcome }); }}>
       {choice === "refuse" && <label className="check"><input type="checkbox" checked={silence} onChange={event => setSilence(event.target.checked)} />
-        Refuse all further questions about files from this chat in this working session</label>}
+        Refuse all further questions about files from this chat{noEnd ? ". Its working session has no end, so this lasts until you revoke it" : " in this working session"}</label>}
     </ActionDialog>
   </div>;
 }

@@ -3,7 +3,9 @@
 // in which the parts start and stop.
 import type { Machine, WorkspaceView } from "../../dashboard/src/contracts.js";
 import { rolePromptBounds } from "../../dashboard/src/shared/role-prompts.js";
+import type { End } from "../../dashboard/src/shared/session-end.js";
 import { Denied } from "../protocol.js";
+import { running } from "../task-authority.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
@@ -12,6 +14,7 @@ import { createDeviceProvider, removalStore, type CredentialStore, type DeviceLo
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider, type Barrier, type Route } from "./messages/index.js";
+import { placeOf, type PlaceOf } from "./sessions/no-end.js";
 import { createStateProvider, type SessionFacts } from "./state/index.js";
 import { createTextLinks } from "./text-links.js";
 import { createMachineChats, type MachineChats } from "./text/chats.js";
@@ -102,10 +105,12 @@ export async function assemble(options: AssemblyOptions) {
     // The private socket comes first. Whoever holds it owns the store.
     let self: string | null = null;
     let proven = (_machine: string) => false;
+    // Nobody can start a session before these are set.
+    let place: PlaceOf = () => "unknown";
     let channel: ReturnType<typeof createTextChannel> | undefined;
     let calls: ReturnType<typeof createClientCalls> | undefined;
     const service = await serveTasks(stateDirectory, {
-      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id),
+      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id), placeOf: (asked, machine) => place(asked, machine),
       // A guest that comes before everything is ready tries again.
       text: { receive: (client, frame) => channel ? channel.receive(client, frame) : client.end(), left: client => channel?.left(client) }
     }).catch(error => {
@@ -126,13 +131,13 @@ export async function assemble(options: AssemblyOptions) {
     started.push(() => devices.close());
     self = devices.list().find(machine => machine.host)!.id;
     proven = devices.proven.bind(devices);
-    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)),
+    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, [...new Set([...chats.sessionsOf(machine), ...sessions.withoutEndOn(machine)])]),
       (...approval) => own.approved(...approval));
     await devices.start();
 
     const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +
-      "WHERE p.role=? AND g.role=p.role AND g.expires>?");
-    const endOf = db.prepare("SELECT expires FROM task_grants WHERE session=? AND expires>?");
+      `WHERE p.role=? AND g.role=p.role AND ${running("g.expires")}`);
+    const endOf = db.prepare(`SELECT expires FROM task_grants WHERE session=? AND ${running()}`);
     const policy = db.prepare("SELECT frozen FROM task_policy");
     const isFrozen = () => policy.get()!.frozen !== 0;
     const isActive = (agent: string) => endOf.get(agent, clock()) !== undefined;
@@ -175,7 +180,7 @@ export async function assemble(options: AssemblyOptions) {
     // above holds for them, and those of their own machine hold too.
     const own = createOwnComputers({
       db, devices, tasks, sessions: sessions.mirrored, rules, clock, timers,
-      isOwnChat: session => kinds.of(session) === "client", joinedAs: key => calls?.shown().get(key)?.name, adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine),
+      isOwnChat: session => kinds.of(session) === "client", joinedAs: key => calls?.shown().get(key)?.name, adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine), withoutEndOn: sessions.withoutEndOn,
       chatOf: session => chats.chatOf(session), dropped: sessions.dropRevoked, changed: sessions.changed
     });
     const ownTasks = createOwnTasks({
@@ -195,10 +200,17 @@ export async function assemble(options: AssemblyOptions) {
       // Of a computer that is not paired any more nothing is kept.
       own.sync();
     }
+    // A client has no kind before its session. One of another machine that is no chat there
+    // is a guest, and one of this computer is known once it has said hello, which no guest can.
+    place = (asked, machine) => placeOf("agent" in asked ? kinds.of(asked.agent) : asked.remoteChat ? "remote"
+      : machine !== self ? "guest" : calls?.shown().has(asked.key) ? "client" : null, machine, self, own.agreed);
+    // The stored mark counts here and not agreed(): without pairing no mark counts, and the
+    // session still belongs to a computer of the operator. It can do nothing meanwhile.
+    sessions.endStrays(tasks, machine => machine === self || devices.marked(machine), (machine, session) => { own.leave(machine, [session]); });
     const clients = createClientTransport({ stopOf, barrierOf: route => standingOf(route) ?? chats.arrival(route) });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
-      endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
+      endOf(agent) { const row = endOf.get(agent, clock()); return row ? { expires: row.expires as End } : null; },
       holdOf(agent) { const code = holdOf(agent); return code && held[code]; }
     });
     const transferLimit = openTransferLimit(db);
@@ -225,9 +237,9 @@ export async function assemble(options: AssemblyOptions) {
     // Files for another computer. Until slice 7 nothing here calls ask(), so no chat can raise a question.
     const keyOf = db.prepare("SELECT fingerprint FROM task_grants WHERE session=?");
     const places = options.files?.places ?? placesHere();
-    const running = (session: string) => isActive(session) ? rules.grantOf(session) : null;
+    const runningGrant = (session: string) => isActive(session) ? rules.grantOf(session) : null;
     const people: DeskOptions["people"] = {
-      chat(session) { const grant = kinds.of(session) === "client" ? running(session) : null; return grant && { session, role: grant.role }; },
+      chat(session) { const grant = kinds.of(session) === "client" ? runningGrant(session) : null; return grant && { session, role: grant.role }; },
       held(session) {
         // First, because a pause ends a yes also during a freeze.
         if (sessions.facts([session]).get(session)?.session?.paused) return "paused";
@@ -236,12 +248,13 @@ export async function assemble(options: AssemblyOptions) {
       },
       reader(session) {
         const machine = kinds.of(session) === "remote" ? chats.machineOf(session) : null;
-        const grant = machine !== null && own.agreed(machine) ? running(session) : null;
+        const grant = machine !== null && own.agreed(machine) ? runningGrant(session) : null;
         return grant && { session, role: grant.role, machine: machine!, key: String(keyOf.get(session)!.fingerprint) };
       },
       holder: primary,
       limit(from, to) {
-        const [one, other] = [rules.grantOf(from), rules.grantOf(to)];
+        // chat() and reader() ask for running sessions too. This is a second look, for whoever asks only for the limit.
+        const [one, other] = [runningGrant(from), runningGrant(to)];
         return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
       }
     };
@@ -251,7 +264,7 @@ export async function assemble(options: AssemblyOptions) {
         // It comes from the chat. One that is no number of a message was handed to nobody.
         try { return messages.wasHanded(message, session) ? messages.read(message)?.sender ?? null : null; } catch { return null; }
       },
-      received: () => folder.setting().path,
+      received: () => folder.setting().path, names: ids => [...namesOf(ids)].map(([id, name]) => ({ id, name })),
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(() => desk.close());
@@ -278,6 +291,8 @@ export async function assemble(options: AssemblyOptions) {
         }
         return kinds.of(agent) === "remote";
       },
+      isConnected: agent => sessions.facts([agent]).get(agent)!.connected,
+      transfersOf: agent => desk.holding().get(agent) ?? 0,
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
@@ -300,7 +315,7 @@ export async function assemble(options: AssemblyOptions) {
       const past = revoked.length ? sessions.past(revoked) : new Map<string, never>();
       return new Map([...facts].map(([id, { name, machine, session, usage, state: held }]): [string, SessionFacts] => [id, {
         name, machine, usage, paused: session?.paused ?? null, limited: held === "usage limited",
-        expires: session?.expires ?? null, last: past.get(id) ?? null
+        ...session && { expires: session.expires }, last: past.get(id) ?? null
       }]));
     }
     const namesOf = (ids: readonly string[]) => new Map([...sessions.facts(ids)]
@@ -312,7 +327,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      wakes, own, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      noEnd: sessions.noEnd, wakes, own, holding: desk.holding, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
@@ -322,13 +337,15 @@ export async function assemble(options: AssemblyOptions) {
 
     function attachText(agent: string, send: (packet: object) => boolean, closed?: () => void) {
       // Asked first, so an agent without a session is refused as before.
-      if (isActive(agent) && !kinds.settle(agent, "guest")) throw Error("This agent takes text as a client");
+      // No guest has a session without an end, so this one began as a client.
+      const session = endOf.get(agent, clock());
+      if (session && (session.expires === null || !kinds.settle(agent, "guest"))) throw Error("This agent takes text as a client");
       const link = text.attach(agent, send, closed);
       // The agent can get text now, before its guest has said a word.
       state.invalidate();
       return link;
     }
-    const activeOf = db.prepare("SELECT fingerprint, session FROM task_grants WHERE expires>? AND " +
+    const activeOf = db.prepare(`SELECT fingerprint, session FROM task_grants WHERE ${running()} AND ` +
       "fingerprint IN (SELECT value FROM json_each(?))");
     calls = createClientCalls({
       messages, transport: clients, rules, kinds, stopOf, clock, timers,

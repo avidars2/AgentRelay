@@ -22,6 +22,9 @@ for one entry. It is off for a file only when every entry that this chat may use
 file has it off. For a sent folder, entries for folders inside it count too. An entry with the check on counts
 also when the name of its folder got another spelling. Closed places stay closed.
 
+A chat can be named only while its working session runs, with or without an end. A named chat that left [the list](transfer.md#a-chat-that-takes-part-stays-on-the-list)
+stays in the entry with its name, marked "no longer listed", and can send nothing. When the operator changes the entry, it is taken off.
+
 An entry holds the real path. When that path leads to another place later, the entry stops working
 and the page says so. AgentRelay does not follow it.
 
@@ -61,7 +64,7 @@ He has these answers:
   that is known by its name, the top of a drive, a folder with a closed place in it, or one that holds the received folder or lies in it. When the folder
   is in the list for this role already with its secret check off, this answer is refused, and only the transfer can be allowed.
 - **Refuse** holds for this place, everything in it and everything around it, and for a refused file also by its other names on the disk, as long as the working
-  session of the chat. It also holds when a tier is raised. He can also refuse all further questions about files from this chat. A yes
+  session of the chat. A working session without an end keeps it until the operator revokes it. It also holds when a tier is raised. He can also refuse all further questions about files from this chat. A yes
   that he gave to another transfer stands.
 
 A folder that he approves after a refusal lifts it for what lies in that folder, because that is his newer word. The other
@@ -122,4 +125,7 @@ afar, without the choice to refuse all further questions, because nothing takes 
 - The state of an entry is looked at when the service starts, when a chat uses it and when the operator asks for it (`folder_check`), not all the time.
 - When another folder takes the place of an approved one later, the entry goes on working for the new one.
 - A refusal ends with the working session of the chat or by approving the folder. The operator has no action that takes back only the refusal.
+  So a chat whose working session has no end keeps it until one of the two happens.
+- "Refuse all further questions" ends only with the working session. Approving a folder does not end it. For a chat without an end it lasts until the
+  operator revokes the session, and the box says so.
 - A chat whose working session does not run when he approves the folder keeps its refusal, also when the session goes on later.

@@ -187,7 +187,7 @@ test("full-length multi-byte text at the row limits still fits one frame", t => 
 test("transfer questions and approved folders stay whole, and only the look at a folder gets short", () => {
   const place = (at: number) => ({ path: `/work/${at}/${wide(30)}`, given: null, outside: "place" as const, bytes: 1, modifiedAt: 1 });
   const question = (id: string) => ({ id, places: Array.from({ length: 50 }, (_, at) => place(at)), more: 7, reason: wide(200) });
-  const files = { approvedFolders: Array.from({ length: 20 }, (_, at) => ({ id: `f${at}`, path: wide(100) })), folderLook: { id: "l", closed: Array(20).fill(wide(30)), moreClosed: 2 },
+  const files = { approvedFolders: Array.from({ length: 20 }, (_, at) => ({ id: `f${at}`, path: wide(100), users: { kind: "every" } })), folderLook: { id: "l", closed: Array(20).fill(wide(30)), moreClosed: 2 },
     transferQuestions: ["a", "b"].map(question) };
   const task = (id: string, phase: TaskView["phase"]) => ({ ...row(id, phase, 1), title: id, alternative: null, report: null, evidence: null, repository: null, milestone: null, requires: [], resources: [] }) as unknown as TaskView;
   const full = { ...view([task("open", "running"), task("closed", "failed")], [message("m", 1, wide(40))]), machines: [], clients: [], agents: [], approvals: [], ...files } as unknown as WorkspaceView;
@@ -204,4 +204,25 @@ test("transfer questions and approved folders stay whole, and only the look at a
   assert.deepEqual([least.tasks.map(task => task.id), least.transferQuestions!.length], [["open"], 2]);
   assert.deepEqual(least.transferQuestions, full.transferQuestions);
   assert.throws(() => fit(full, 1_000), /too large/);
+});
+
+test("names of chats that left count in the size, go with their last row and are cut like other names", () => {
+  const closed = { ...row("closed", "failed", 1), owner: "old", origin: "lead" };
+  const open = { ...row("open", "running", 2), owner: "lead", origin: "lead" };
+  const full = { ...view([closed, open], [message("m", 3)]),
+    past: [{ id: "old", name: wide(60) }, { id: "lead", name: "Lead" }] } as WorkspaceView;
+  assert.equal(fit(full, bytes(full)), full);
+  const fitted = fit(full, bytes(full) - 1);
+  assert.deepEqual([fitted.tasks.map(task => task.id), fitted.past], [["open"], [{ id: "lead", name: "Lead" }]]);
+  // A chat that only a transfer, a question, the limit or a folder names keeps its name when rows go.
+  const rest = { transfers: [{ from: { chat: "sent", machine: "a" }, to: { chat: "got", machine: "b" } }], transferQuestions: [{ from: "asks", to: "got", askedBy: null }],
+    transferLimit: { stopped: [{ from: "late", to: null }] }, approvedFolders: [{ users: { kind: "named", roles: [], agents: ["user"] } }] };
+  const names = ["sent", "got", "asks", "late", "user"], more = { ...full, ...rest, past: [...full.past!, ...names.map(id => ({ id, name: id }))] } as unknown as WorkspaceView;
+  assert.deepEqual(fit(more, bytes(more) - 1).past!.map(({ id }) => id), ["lead", ...names]);
+  const long = { ...full, machines: [], clients: [], agents: [], approvals: [], tasks: [], messages: [] as Message[],
+    past: Array.from({ length: 4 }, (_, index) => ({ id: "o" + index, name: "n".repeat(2_000) })) };
+  const task = { ...row("open", "running", 2), title: "Bake", alternative: null, report: null, evidence: null, repository: null, milestone: null };
+  const cut = fit({ ...long, tasks: long.past.map(({ id }, index) => ({ ...task, id: "t" + index, owner: id, origin: id })) } as WorkspaceView, 7_000);
+  assert.ok(bytes(cut) <= 7_000);
+  assert.deepEqual([cut.past!.length, cut.past!.every(({ name }) => /more characters are not shown\]$/.test(name))], [4, true]);
 });

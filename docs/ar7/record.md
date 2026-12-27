@@ -61,11 +61,14 @@ A refused call has no line. AgentRelay counts refused calls for each chat and ho
 of other computers for each computer and hour. The count of refused calls is written at most once in five seconds
 for each chat, and the calls in between are added with the next write. When the service ends, those not yet written are lost.
 
+A line keeps the numbers of its two chats. Each page of the record brings their names, so a chat that left the list is still named there,
+with "no longer listed" after its name. When the store has no name for a chat, the page says "a chat that is not listed any more".
+
 Clearing removes all lines that are over, and leaves one with the time and the number. What waits or
 runs stays. No limit starts again:
 refusals, the hourly counts of now and of the hour before, and the count of transfers all stay.
 Paths of refused questions stay in the list of questions as long as the working session of the chat,
-because a refusal could not hold without them. Those of other ended questions stay there for a day.
+because a refusal could not hold without them. Nothing ends a working session without an end by itself, so there they stay until the operator revokes it. Those of other ended questions stay there for a day.
 Clearing does not wipe the disk, so parts of old lines can remain in the file of the store or in a backup.
 
 ## The count for the limit

@@ -1,4 +1,5 @@
 import type { Intent, WorkspaceView } from "../contracts";
+import { chatIn } from "./names";
 import { plainLine, plainText } from "./plain-text";
 import { secretMessage, secretsIn } from "./secret";
 
@@ -6,7 +7,7 @@ const short = (text: string) => plainLine(text, 60);
 
 // The action and its target in a few words, to tell one request from another.
 export function describeIntent(view: WorkspaceView, intent: Intent): string {
-  const agent = (id: string) => view.agents.find(item => item.id === id)?.name ?? id;
+  const agent = (id: string) => chatIn(view, id) ?? id;
   const task = (id: string) => `“${short(view.tasks.find(item => item.id === id)?.title ?? id)}”`;
   switch (intent.kind) {
     case "freeze": return intent.enabled ? "Freeze all" : "Resume all";
@@ -22,6 +23,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "pause": return `${intent.paused ? "Pause" : "Resume"} ${agent(intent.agentId)}`;
     case "session": return `Extend the working session of ${agent(intent.agentId)}`;
     case "revoke": return `Revoke the working session of ${agent(intent.agentId)}`;
+    case "remove": return `Remove ${agent(intent.agentId)} from the list`;
     case "wake": return intent.enabled ? `Allow up to ${intent.perHour} wake-ups an hour for ${agent(intent.agentId)}`
       : `Turn waking off for ${agent(intent.agentId)}`;
     case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} in the whole workspace`;

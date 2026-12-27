@@ -115,7 +115,7 @@ each piece, going on after a break, and the final name. So two moments cannot ha
 | --- | --- |
 | Receiving is switched off, a mark or the approved key is gone or is another one | It ends |
 | No role communication limit for the two chats | It ends |
-| The working session of one of the two chats is over, or the operator keeps the reader on this computer | It ends |
+| The working session of one of the two chats is over or was revoked, or the operator keeps the reader on this computer | It ends |
 | Tier A that the operator set here himself, for the chat of the other computer | It ends, also when that computer says tier A too |
 | Everything is frozen here or there, or one of the two chats is paused or has used up its usage | It waits and goes on by itself |
 | Tier A that both computers know of, and the offer does not say that the operator was asked | It waits until the offer says so. When all files are here already, it ends |
@@ -146,6 +146,25 @@ without a question. There is one case in which the receiving computer knows bett
 on the receiving one. That choice is stored, and it does not matter which tier the other computer reports for the chat. No question can have come up for that, so the transfer is refused whatever the offer says. Whoever
 wants to be sure that nothing comes from a computer switches receiving from it off. What still bounds such a computer is
 in [a list of its own](receiving.md#what-a-taken-over-computer-could-do).
+
+A working session without an end never counts as over. No wait here needs the end of a working session: a question ends after a day, a yes after ten
+minutes, and a transfer without a new byte after seven days.
+
+## A chat that takes part stays on the list
+
+A chat stays on the list of agents as long as it takes part in a transfer that is not over, as the one that asks and sends or as the one that
+reads. This holds in both directions, and also for a wish that waits for the operator. The desk and the running part say which chats these are. The
+record is not asked, and clearing it changes nothing here.
+
+"Remove from the list" is refused for such a chat, and the reason says what to do: answer the question, cancel the transfer, or wait. Revoking always
+works. It ends almost every transfer of the chat at once, also one that came in and is still being checked. What can stay is a transfer
+that goes out and of which everything went, because only the other computer knows how it ended. While that computer is away this lasts up to
+seven days, and the chat is listed that long.
+
+A removed chat cannot be the reader of a new wish, and no approved folder can be given to it. Its name stays on the page Files, in the record, in the
+questions, in the list of the limit and in the approved folders. The other computer is told nothing about it that it was not told before.
+
+The program connects no transfers yet, so no chat is held for one today.
 
 ## Rules at each piece
 
@@ -193,7 +212,8 @@ complete. A file of 50 GB begins again from its start. Going on inside a file co
   then says that it is stopped, that is a try. So it cannot have the same file read every five minutes without an end. After the
   third such try the page says that the transfer goes on with the next link. Asking how a transfer ended goes on every five minutes.
 - Less than 64 MB in five minutes pauses a transfer and puts it behind the others that wait.
-- After seven days without a byte it ends on each computer by itself. A yes on which nothing went out ends after ten minutes.
+- After seven days without a byte it ends on each computer by itself. One that waits for a new yes then ends as not answered in time, also when its
+  question had time left, and the question goes with it. A yes on which nothing went out ends after ten minutes.
 - The store never says that something runs without work. After a crash every transfer without work is paused. When all files had gone,
   the sender asks how it ended. If the other computer does not know, the end is "outcome unknown".
 - If the received folder cannot give the final name, the files stay, the page shows why, and it is tried again

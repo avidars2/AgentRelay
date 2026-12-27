@@ -20,6 +20,23 @@ export const viewBytes = limits.frameBytes - 65_536;
 // The most bytes of one text that is cut, before its marker.
 const longestCut = 1_024, shortestCut = 64;
 
+// Every id that the tasks, the messages and what belongs to transfers name in a view.
+export function named({ tasks, messages, approvedFolders = [], transferQuestions = [], transferLimit, transfers = [] }: Pick<WorkspaceView,
+  "tasks" | "messages" | "approvedFolders" | "transferQuestions" | "transferLimit" | "transfers">) {
+  const ids = new Set<string>();
+  for (const { origin, owner } of tasks) for (const id of [origin, owner]) if (id) ids.add(id);
+  for (const { sender, to, deliveries } of messages) {
+    for (const id of [sender, ...to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids : [],
+      ...deliveries.map(row => row.agent)]) ids.add(id);
+  }
+  for (const { users } of approvedFolders) if (users.kind === "named") for (const id of users.agents) ids.add(id);
+  for (const { from, to, askedBy } of [...transferQuestions, ...transferLimit?.stopped ?? []] as { from: string | null; to: string | null; askedBy?: { sender: string } | null }[]) {
+    for (const id of [from, to, askedBy?.sender]) if (id) ids.add(id);
+  }
+  for (const { from, to } of transfers) ids.add(from.chat).add(to.chat);
+  return ids;
+}
+
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 export function fit(whole: WorkspaceView, budget: number): WorkspaceView {
@@ -56,8 +73,10 @@ function withoutOldRows(view: WorkspaceView, budget: number): WorkspaceView {
     }
     const tasks = view.tasks.filter(row => !left.has(row));
     const messages = view.messages.filter(row => !left.has(row));
+    // A name goes with the last row that needs it.
+    const needed = named({ ...view, tasks, messages });
     fitted = {
-      ...view, tasks, messages, omitted: {
+      ...view, tasks, messages, ...view.past && { past: view.past.filter(row => needed.has(row.id)) }, omitted: {
         tasks: view.omitted.tasks + view.tasks.length - tasks.length,
         messages: view.omitted.messages + view.messages.length - messages.length
       }
@@ -75,6 +94,7 @@ function shorten(view: WorkspaceView, most: number): WorkspaceView {
     ...view,
     machines: view.machines.map(row => ({ ...row, name: cut(row.name), route: maybe(row.route) })),
     clients: view.clients.map(row => ({ ...row, ...said(row) })),
+    ...view.past && { past: view.past.map(row => ({ ...row, name: cut(row.name) })) },
     agents: view.agents.map(row => ({
       ...row, ...said(row), name: cut(row.name), provider: maybe(row.provider), model: maybe(row.model),
       messaging: row.messaging.available ? row.messaging

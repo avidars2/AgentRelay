@@ -2,10 +2,12 @@ import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../con
 import { identity, identityCase } from "../machines/status";
 import { identityOpen } from "../../shared/attention";
 import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
+import { agentName, chatIn } from "../../shared/names";
 import { fileCount, givenName, openQuestions, questionTitle, sizeText, whyAsked } from "../../shared/questions";
 import { cannotReceive, receivedText, toReceived } from "../../shared/receiving";
 import { goThere } from "../../shared/transfer-limit";
 import { recipientOf } from "../../shared/recipient";
+import { runs } from "../../shared/session-end";
 import { keyOf, stateNotes, transferTitle } from "../../shared/transfers";
 import type { Selection } from "../../shared/workspace";
 
@@ -39,7 +41,7 @@ export type Completion = { key: string; title: string; given?: string; at: numbe
 
 const urgentKinds: AlertKind[] = ["conflict", "uncertain", "failure", "interrupted"];
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
-const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || agent.session.expires <= view.now;
+const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || !runs(agent.session.expires, view.now);
 
 function taskAlert(task: TaskView, held: boolean): Pick<Alert, "key" | "kind" | "tone" | "label" | "detail"> | null {
   const cause = (key: string, kind: AlertKind, tone: Tone, label: string, fallback: string | null) =>
@@ -81,7 +83,7 @@ function deliveryAlert(view: WorkspaceView, message: Message): Omit<Alert, "urge
   const names = lost.map(item => {
     const who = recipientOf(view, message.to, item);
     return message.to.kind === "role" && who !== "agent" ? `the ${who === "next" ? "next primary " : ""}${message.to.role}${
-      who === "role" ? " role" : ""}` : view.agents.find(agent => agent.id === item.agent)?.name ?? item.agent;
+      who === "role" ? " role" : ""}` : chatIn(view, item.agent) ?? item.agent;
   });
   return { key: `delivery:${message.id}`, kind: unknown ? "uncertain" : "failure", tone: unknown ? "unknown" : "danger",
     label: unknown ? "Delivery not known" : "Delivery failed",
@@ -91,8 +93,10 @@ function deliveryAlert(view: WorkspaceView, message: Message): Omit<Alert, "urge
     at: null, target: { section: "Messages", selection: { message: message.id } } };
 }
 
+// As nameOf() on the page.
+const nameIn = (view: WorkspaceView) => (id: string) => chatIn(view, id) ?? view.machines.find(item => item.id === id)?.name ?? id;
+
 // Everything comes from this one view. Nothing is remembered between views.
-const nameIn = (view: WorkspaceView) => (id: string) => [...view.agents, ...view.machines].find(item => item.id === id)?.name ?? id;
 export function deriveAlerts(view: WorkspaceView): Alert[] {
   const alerts: Alert[] = [];
   const add = (alert: Omit<Alert, "urgent">) => alerts.push({ ...alert, urgent: urgentKinds.includes(alert.kind) });
@@ -137,7 +141,7 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
       tone: machine.connected === null ? "unknown" : "warn",
       label: machine.connected === null ? "Connection not known" : "Offline",
       detail: `${many(waiting, "open task stays", "open tasks stay")} with ${
-        owners.map(agent => agent.name).join(", ")}. Nothing was moved.` });
+        owners.map(agent => agentName(agent.name)).join(", ")}. Nothing was moved.` });
   }
   for (const agent of view.agents) {
     const target: Alert["target"] = { section: "Agents", selection: { agent: agent.id } };
@@ -145,14 +149,14 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
     const directed = open.filter(task => task.origin === agent.id && task.owner !== agent.id);
     const directs = directed.length ? [`It directs ${many(directed.length, "open task", "open tasks")}.`] : [];
     if (sessionOver(view, agent) && (owned.length || directed.length)) {
-      add({ key: `session:${agent.id}`, kind: "interrupted", tone: "warn", target, title: agent.name,
+      add({ key: `session:${agent.id}`, kind: "interrupted", tone: "warn", target, title: agentName(agent.name),
         label: agent.session ? "Working session ended" : "No working session", at: agent.session?.expires ?? null,
         detail: [
           ...owned.length ? [`${many(owned.length, "open task waits", "open tasks wait")}. The work stays assigned.`] : [],
           ...directs, ...directed.length ? ["New work there waits."] : []
         ].join(" ") });
     } else if (agent.state === "unresponsive" && !unreachable.has(agent.id) && (owned.length || directed.length)) {
-      add({ key: `unresponsive:${agent.id}`, kind: "interrupted", tone: "danger", target, title: agent.name,
+      add({ key: `unresponsive:${agent.id}`, kind: "interrupted", tone: "danger", target, title: agentName(agent.name),
         label: "Not responding", at: null, detail: [
           ...owned.length ? [`${many(owned.length, "open task stays", "open tasks stay")} with it. Nothing was moved.`] : [],
           ...directs
@@ -160,7 +164,7 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
     }
     if (usedUp(agent)) {
       const held = owned.filter(task => task.hold === "blocked").length;
-      add({ key: `quota:${agent.id}`, kind: "quota", tone: "warn", label: "Quota used up", title: agent.name,
+      add({ key: `quota:${agent.id}`, kind: "quota", tone: "warn", label: "Quota used up", title: agentName(agent.name),
         at: null, target, detail: [
           `${usageText(agent)}.`,
           `${resetText(view, agent.usage?.resetsAt ?? null)}.`,

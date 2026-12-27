@@ -6,6 +6,7 @@ import type { LeftOut } from "../shared/transfer";
 import { recordPage as most, type TransferFile, type TransferFilePage, type TransferFileQuery, type TransferLine, type TransferLinePage, type TransferLineQuery } from "../shared/transfer-record";
 import { elsewhereOf, isOver, keyOf, shownLine } from "../shared/transfers";
 import { recordAuthority } from "./people";
+import { findAgent, isActive } from "./rules";
 import { need, type State } from "./types";
 
 const minute = 60_000, day = 1_440 * minute, GB = 1_000_000_000;
@@ -92,6 +93,18 @@ export function endTransfer(state: State, machine: string, id: string, arrives: 
   if (!found || isOver(found) || state.view.machines.find(item => item.id === elsewhereOf(found))?.connected === false) return;
   settle(state, found, arrives ? { state: "arrived", reason: null, saidBy: found.direction === "out" ? "other_computer" : "this_computer" } : { state: "failed", reason: "stalled", saidBy: "this_computer" });
 }
+// Without a working session of both chats nothing goes on, as in the service. Only one that goes out waits when everything
+// went, for the word of the other computer. What came in ends, also while it is checked. Returns whether anything ended.
+export function endWithoutSession(state: State) {
+  const { view } = state, works = (id: string) => isActive(view, findAgent(view, id));
+  const over = (view.transfers ?? []).filter(item => !isOver(item) && !(item.state === "checking" && item.direction === "out") && !(works(item.from.chat) && works(item.to.chat)));
+  for (const item of over) settle(state, item, { state: "cancelled", reason: item.direction === "out" ? "over" : "rules", saidBy: "this_computer" });
+  const asked = view.transferQuestions?.filter(item => works(item.from) && works(item.to)), fewer = asked?.length !== view.transferQuestions?.length;
+  if (!fewer) return over.length > 0;
+  view.transferQuestions = asked;
+  view.version++;
+  return true;
+}
 export function clearLines(state: State) {
   const { record, view } = state, before = record.lines.length;
   record.lines = record.lines.filter(item => !isOver(item));
@@ -102,9 +115,14 @@ export function clearLines(state: State) {
   return lines;
 }
 
-export function recordPage({ record }: State, { before, limit = most.lines }: TransferLineQuery): TransferLinePage {
+// As the service: what the chats of these lines are called, also those that left the list.
+function namesOf(view: WorkspaceView, lines: TransferLine[]) {
+  const ids = new Set(lines.flatMap(({ from, to }) => [from.chat, to.chat]));
+  return { names: [...view.past ?? [], ...view.agents].filter(item => ids.has(item.id)).map(({ id, name }) => ({ id, name })) };
+}
+export function recordPage({ record, view }: State, { before, limit = most.lines }: TransferLineQuery): TransferLinePage {
   const older = record.lines.filter(item => before === undefined || item.seq < before).sort((a, b) => b.seq - a.seq), lines = older.slice(0, limit);
-  return { lines, next: older.length > lines.length ? lines.at(-1)!.seq : null, cleared: record.cleared };
+  return { lines, next: older.length > lines.length ? lines.at(-1)!.seq : null, cleared: record.cleared, ...namesOf(view, lines) };
 }
 // Names in a folder begin below it, as in the service.
 function fileAt({ kind, name, path, bytes, files, rows, seq, factsFrom }: TransferLine, n: number): TransferFile {
@@ -113,9 +131,9 @@ function fileAt({ kind, name, path, bytes, files, rows, seq, factsFrom }: Transf
   return { n, kind: folder ? "folder" : "file", name: [own], bytes: folder ? 0 : each,
     path: kind === "folder" ? path && `${path}/${own}` : path ?? (factsFrom === "this_computer" ? `/work/notes/${own}` : null), digest: folder ? null : digest(seq + n) };
 }
-export function filesOf({ record }: State, { machine, id, from = 0 }: TransferFileQuery): TransferFilePage {
+export function filesOf({ record, view }: State, { machine, id, from = 0 }: TransferFileQuery): TransferFilePage {
   const found = record.lines.find(item => item.machine === machine && item.id === id) ?? null;
-  if (!found?.listKept) return { line: found, rows: [], next: null };
+  if (!found?.listKept) return { line: found, rows: [], next: null, ...found && namesOf(view, [found]) };
   const end = Math.min(found.rows, from + most.files), left = from ? undefined : record.left[keyOf(found)];
-  return { line: found, rows: Array.from({ length: Math.max(0, end - from) }, (_, at) => fileAt(found, from + at)), next: end < found.rows ? end : null, ...left && { left } };
+  return { line: found, rows: Array.from({ length: Math.max(0, end - from) }, (_, at) => fileAt(found, from + at)), next: end < found.rows ? end : null, ...left && { left }, ...namesOf(view, [found]) };
 }

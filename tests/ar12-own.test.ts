@@ -106,9 +106,9 @@ test("the mark names the approved fingerprint and needs trust", slow, async t =>
 
 test("home decides about the end, the role, a pause and a lower tier, and the clocks may differ", slow, async t => {
   const { host, away, iris, irisThere } = await own(t);
-  assert.ok(Math.abs(host.agent("Iris").session!.expires - away.agent("Iris").session!.expires) < 30_000);
+  assert.ok(Math.abs(host.agent("Iris").session!.expires! - away.agent("Iris").session!.expires!) < 30_000);
   confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
-  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 7 * hour, "the extension");
+  await until(() => host.agent("Iris").session!.expires! > host.time.clock() + 7 * hour, "the extension");
   confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
   await until(() => host.agent("Iris").home!.paused, "the pause");
   confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: false }));
@@ -149,11 +149,11 @@ test("with clocks that differ by hours the end of a session here is judged by th
   await meanwhile([host, away], () => ownOf(host, pair.awayId).counts && ownOf(away, pair.hostId).counts && host.agent("Iris"), "the chat");
   const { session } = host.agent("Iris");
   // Two hours from some moment of that wait. How long the wait took is up to the machine.
-  assert.ok(session!.expires > from + 2 * hour - minute, "two hours by the clock here");
-  assert.ok(session!.expires < host.time.clock() + 2 * hour + minute, "and no longer");
-  assert.ok(away.agent("Iris").session!.expires - session!.expires > 4 * hour, "another time of day there");
+  assert.ok(session!.expires! > from + 2 * hour - minute, "two hours by the clock here");
+  assert.ok(session!.expires! < host.time.clock() + 2 * hour + minute, "and no longer");
+  assert.ok(away.agent("Iris").session!.expires! - session!.expires! > 4 * hour, "another time of day there");
   host.time.advance(2 * hour + minute);
-  assert.ok(away.agent("Iris").session!.expires > away.time.clock() + hour);
+  assert.ok(away.agent("Iris").session!.expires! > away.time.clock() + hour);
   assert.ok(!host.agent("Iris") || host.agent("Iris").state === "expired", "it is over here");
 });
 
@@ -240,13 +240,13 @@ test("a session that seems longer than any, as after a crash and a clock set bac
   const { host, away, awayId, iris, irisThere } = await own(t);
   const longest = 604_800_000;
   confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: longest, confirmed: false }));
-  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 100 * hour, "the longest session");
+  await until(() => host.agent("Iris").session!.expires! > host.time.clock() + 100 * hour, "the longest session");
   await edited(away, `UPDATE task_grants SET expires = expires + ${hour} WHERE session = '${iris.id}'`);
   await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
   confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
   await meanwhile([host, away], () => host.agent("Iris").home!.paused, "the next state");
   assert.equal(host.agent("Iris").id, irisThere);
-  assert.ok(host.agent("Iris").session!.expires <= host.time.clock() + longest);
+  assert.ok(host.agent("Iris").session!.expires! <= host.time.clock() + longest);
 });
 
 test("a session that the task console took away while the service was stopped does not come back", slow, async t => {
@@ -605,7 +605,7 @@ test("a chat can answer his text also days later, and an answer without its text
   const { host, away, sable, iris, irisThere, awayId } = await own(t);
   confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 604_800_000, confirmed: false }));
   confirmed(await host.submit({ kind: "session", agentId: sable.id, durationMs: 604_800_000, confirmed: false }));
-  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 100 * hour, "the longer session");
+  await until(() => host.agent("Iris").session!.expires! > host.time.clock() + 100 * hour, "the longer session");
   for (const text of ["First", "Second"]) {
     await tell(host, irisThere, text);
     await waits(away, text);
@@ -637,7 +637,7 @@ test("his text waits as long as the computer of its reader allows, up to 48 hour
   const { host, away, sable, iris, irisThere, awayId } = await own(t);
   confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 604_800_000, confirmed: false }));
   confirmed(await host.submit({ kind: "session", agentId: sable.id, durationMs: 604_800_000, confirmed: false }));
-  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 100 * hour, "the longer session");
+  await until(() => host.agent("Iris").session!.expires! > host.time.clock() + 100 * hour, "the longer session");
   confirmed(await away.submit({ kind: "text_wait", hours: 48, failing: 0 }));
   await tell(host, irisThere, "For two days");
   await waits(away, "For two days");
@@ -658,7 +658,7 @@ test("his text that is too old for the computer of its reader is refused there, 
   const moss = await joins(away, "Moss", "builder");
   await openRoutes(away);
   confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
-  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 7 * hour, "the longer session");
+  await until(() => host.agent("Iris").session!.expires! > host.time.clock() + 7 * hour, "the longer session");
   confirmed(await away.submit({ kind: "text_wait", hours: 3, failing: 0 }));
   confirmed(await host.submit({ kind: "text_wait", hours: 48, failing: 0 }));
   confirmed(await away.submit({ kind: "chain", limit: 1 }));

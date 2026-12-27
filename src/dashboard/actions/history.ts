@@ -3,7 +3,7 @@ import type { AuditEntry, Ledger } from "./ledger.js";
 
 // Actions on access and machines. The task journal and the message record
 // tell all others themselves.
-const kinds = ["freeze", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "wake", "wake_all",
+const kinds = ["freeze", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "remove", "wake", "wake_all",
   "wake_total", "inbox_hold", "forget_folder", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder", "device",
   "folder_look", "folder_add", "folder_users", "folder_secrets", "folder_remove", "transfer_allow", "transfer_refuse", "record_clear",
   "receive_from", "received_look", "received_choose", "received_check", "received_reserve", "received_name", "received_delete", "folder_check", "transfer_limit"] as const satisfies

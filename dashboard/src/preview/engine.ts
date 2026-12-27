@@ -2,9 +2,11 @@ import { credentialRefusal, secretsIn } from "../shared/secret";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
+import { noteMissing } from "../shared/decision";
+import { mostClosed } from "../shared/removal";
 import * as chats from "./chats";
 import * as files from "./files";
-import { expireWaiting, moveMessage, send } from "./messages";
+import { expireWaiting, leaveList, moveMessage, send } from "./messages";
 import { setRestarts } from "./own";
 import * as people from "./people";
 import * as received from "./received";
@@ -34,7 +36,8 @@ function validate(body: IntentBody): IntentBody {
   const tierOk = (tier: unknown) => need(tiers.some(item => item === tier), "invalid", "Choose tier A, B or C.");
   switch (body.kind) {
     case "decide":
-      return { ...body, note: note(body.note, body.approved ? "what you checked" : "a reason for the rejection") };
+      // decide() says which decision needs a note.
+      return body.note?.trim() ? { ...body, note: note(body.note, "your note") } : { ...body, note: "" };
     case "message":
       if (body.to.kind === "role") roleOk(body.to.role);
       return { ...body, text: note(body.text, "a message", messageLimit) };
@@ -60,6 +63,10 @@ function validate(body: IntentBody): IntentBody {
     case "replace":
       need(body.tasks.length <= 50, "invalid", "Move up to 50 tasks at once.");
       return { ...body, evidence: note(body.evidence, "why you replace this agent") };
+    case "remove":
+      need(body.tasks.length <= mostClosed, "invalid", "Close up to 50 tasks at once.");
+      need(new Set(body.tasks.map(item => item.taskId)).size === body.tasks.length, "invalid", "A task is listed twice.");
+      return body;
     case "grant":
       roleOk(body.role);
       tierOk(body.tier);
@@ -86,8 +93,10 @@ function decide(state: State, body: Extract<IntentBody, { kind: "decide" }>) {
   checkPolicy(state, body.policyVersion);
   const approval = state.view.approvals.find(item => item.id === body.approvalId && item.taskId === task.id);
   need(approval, "unknown_target", "That approval is not waiting any more.");
-  const op = !body.approved ? "block" : approval.kind === "human_check" ? "verify" : "approve";
-  const summary = advance(state, "operator", op, task.id, task.version, { text: body.note });
+  const check = approval.kind === "human_check", text = body.note ?? "";
+  need(text || (body.approved && !check), "invalid", body.approved ? noteMissing.check : noteMissing.rejection);
+  const op = !body.approved ? "block" : check ? "verify" : "approve";
+  const summary = advance(state, "operator", op, task.id, task.version, { text });
   // The record is a block with the note. Only the answer calls it a rejection.
   return body.approved ? summary : `Rejected “${task.title}”. It is on hold until you resolve it.`;
 }
@@ -141,6 +150,7 @@ function perform(state: State, body: IntentBody): string {
     }
     case "session": return people.extend(state, body);
     case "revoke": return people.revoke(state, body);
+    case "remove": return people.remove(state, body);
     case "wake": return chats.setWake(state, body);
     case "wake_all": return chats.setWakeAll(state, body);
     case "wake_total": return chats.setWakeTotal(state, body);
@@ -214,6 +224,7 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
     const answers = body.kind === "device" && (["disown", "revoke", "forget"].includes(body.action) || (body.action === "accept_change" && !!body.warning));
     need(able.available || answers, "unavailable", able.available ? "" : able.reason);
     const summary = perform(state, validate(body as IntentBody));
+    leaveList(state);
     // Closing a task can also trim it out of the view. Then nothing is left to follow.
     for (const id of touched(body as IntentBody)) {
       if (!state.following.includes(id) && state.view.tasks.some(task => task.id === id)) state.following.push(id);
@@ -269,6 +280,7 @@ export function step(before: State): { state: State; kind: "message" | "work" } 
   const state = structuredClone(before);
   state.view.now += stepTime;
   chats.closeWindow(state);
+  leaveList(state);
   if (moveMessage(state)) return { state, kind: "message" };
   for (const id of state.following) {
     const [actor, op, text] = nextMove(state, id) ?? [];
@@ -276,6 +288,7 @@ export function step(before: State): { state: State; kind: "message" | "work" } 
     if (!op || !agent?.session || !isReachable(state.view, agent)) continue;
     try {
       advance(state, agent.id, op, id, findTask(state, id).version, { text, progress: 50 });
+      leaveList(state);
       return { state, kind: "work" };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;

@@ -1,7 +1,8 @@
 // Who may send from an approved folder. Every chat is a choice of its own, never what is left
 // when nothing is chosen.
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { roles, type FolderUsers } from "../../contracts";
+import { chatName } from "../../shared/transfers";
 import { useWorkspace } from "../../shared/workspace";
 import { canBeNamed, list, mostChats } from "./model";
 
@@ -15,8 +16,11 @@ export const usersOf = (choice: Choice): FolderUsers | null => choice.every ? { 
 // The service refuses the whole action when one named chat has no running session. So a chat whose
 // session ends is taken out, and it stays out when it comes back.
 export function useRunning(chosen: Choice, onChange: (next: Choice) => void) {
-  const { view } = useWorkspace();
+  const { view, nameOf } = useWorkspace();
   const [ended, setEnded] = useState<string[]>([]);
+  // A chat can leave the list with its session, and then no view names it any more.
+  const names = useRef(new Map<string, string>());
+  for (const agent of view.agents) names.current.set(agent.id, nameOf(agent.id));
   const over = chosen.agents.filter(id => !view.agents.some(agent => agent.id === id && canBeNamed(view, agent)));
   const choice = over.length ? { ...chosen, agents: chosen.agents.filter(id => !over.includes(id)) } : chosen;
   useEffect(() => {
@@ -24,12 +28,11 @@ export function useRunning(chosen: Choice, onChange: (next: Choice) => void) {
     onChange(choice);
     setEnded(all => [...new Set([...all, ...over])]);
   });
-  return { choice, ended: choice.every ? [] : [...new Set([...ended, ...over])].filter(id => !choice.agents.includes(id)), forget: () => setEnded([]) };
+  return { choice, ended: choice.every ? [] : [...new Set([...ended, ...over])].filter(id => !choice.agents.includes(id)).map(id => ({ id, name: names.current.get(id) ?? chatName(view, id, nameOf) })), forget: () => setEnded([]) };
 }
-export function Ended({ ids }: { ids: string[] }) {
-  const { nameOf } = useWorkspace();
-  return ids.length ? <p className="callout" data-tone="warn">The working {ids.length === 1 ? "session" : "sessions"} of <bdi>{list(ids.map(nameOf))}</bdi> ended,
-    so {ids.length === 1 ? "it is" : "they are"} not chosen any more.</p> : null;
+export function Ended({ chats }: { chats: { id: string; name: string }[] }) {
+  return chats.length ? <p className="callout" data-tone="warn">The working {chats.length === 1 ? "session" : "sessions"} of <bdi>{list(chats.map(chat => chat.name))}</bdi> ended,
+    so {chats.length === 1 ? "it is" : "they are"} not chosen any more.</p> : null;
 }
 
 const flip = <T,>(all: T[], one: T) => all.includes(one) ? all.filter(item => item !== one) : [...all, one];

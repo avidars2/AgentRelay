@@ -666,9 +666,10 @@ test("an agent whose machine is not reported is counted as unknown, never as no 
     machineId: "mobile", action, fingerprint: null, operationId: action, expectedVersion: 1 }); });
   await device("revoke");
   await device("forget");
-  expect(screen.getByText(/^7 agents on 2 machines, machine not reported for 2/)).toBeVisible();
+  // Heron had no work and left the list. Flint stays for its tasks.
+  expect(screen.getByText(/^6 agents on 2 machines, machine not reported for 1/)).toBeVisible();
   await userEvent.setup().click(screen.getByRole("radio", { name: "List" }));
-  expect(screen.getAllByText(/^Machine not reported · /)).toHaveLength(2);
+  expect(screen.getAllByText(/^Machine not reported · /)).toHaveLength(1);
 });
 
 test("replacing an orchestrator passes on only the listed work it directs, and a lost reply marks both agents", async () => {

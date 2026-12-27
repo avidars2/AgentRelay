@@ -48,7 +48,7 @@ function side(t: TestContext) {
   // The desk of the service gets this before there is anything behind it.
   const port: Required<TransferPort> = {
     offer: async (...what) => running ? running.port.offer(...what) : false, ready: to => control.ready && (running?.port.ready(to) ?? false),
-    make: what => running!.port.make(what), going: () => running?.port.going() ?? []
+    make: what => running!.port.make(what), going: () => running?.port.going() ?? [], chats: () => running?.port.chats() ?? []
   };
   const files: NonNullable<AssemblyOptions["files"]> = { places: made.places, port, received: { program } };
   async function connect(f: Service, more: Pick<RunningOptions, "limits" | "talk" | "pieces" | "wire"> = {}) {

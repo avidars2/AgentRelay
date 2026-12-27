@@ -1,4 +1,5 @@
 import type { Agent, Hold, Phase, TaskView, Tier, WorkspaceView } from "../contracts";
+import type { End } from "./session-end";
 
 export type Tone = "neutral" | "active" | "ok" | "warn" | "danger" | "unknown";
 
@@ -18,6 +19,8 @@ export function left(view: WorkspaceView, at: number) {
   const hours = Math.floor(Math.round((at - view.now) / 60_000) / 60);
   return (hours >= 48 && hours % 24 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : span(at - view.now)) + " left";
 }
+// The same for a working session, which may have no end.
+export const sessionLeft = (view: WorkspaceView, end: End) => end === null ? "No end" : left(view, end);
 // How long a text may wait here. Two hours where the service does not say it,
 // because no other time was possible before it did.
 export const waitLimit = ({ textWait }: WorkspaceView) => {
