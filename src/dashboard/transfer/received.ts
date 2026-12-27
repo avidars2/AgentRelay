@@ -65,6 +65,22 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
     };
   }
 
+  // The wait for a turn ends at the signal, and its work then never begins. What has begun is not left alone.
+  function inTurnUntil<T>(signal: AbortSignal, work: () => Answer<T>): Answer<T> {
+    let begun = false;
+    const turn = inTurn(async (): Answer<T> => {
+      if (signal.aborted) return receivedRefusal("stopped");
+      begun = true;
+      return work();
+    })();
+    return new Promise((done, fail) => {
+      const stop = () => { if (!begun) done(receivedRefusal("stopped")); };
+      signal.addEventListener("abort", stop, { once: true });
+      if (signal.aborted) stop();
+      turn.then(done, fail).finally(() => signal.removeEventListener("abort", stop));
+    });
+  }
+
   // Transfers that write, are marked or get their folders now. got: with the bytes of the file that is coming.
   // moving: another place is being chosen, so nothing may begin to write.
   let moving = false;
@@ -301,7 +317,8 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
       }, both, true).catch(() => receivedRefusal("stopped")));
     }),
     // Gives a transfer that came whole its final name, in one step. rows has to be the accepted list. What
-    // lies there is compared with it just before.
+    // lies there is compared with it just before. The signal ends each step at once. Before the last one the transfer
+    // then has no name and is whole as before. In the last one only the disk knows, so it stays "placing" until a cleaning looks.
     finish: answered(async (id: string, rows: TransferRow[], signal?: AbortSignal): Answer<{ ok: true; path: string; folder: string }> => {
       const part = store.part(id), place = chosen();
       if (part?.state !== "full" || !part.mark || active.has(id) || dropping.has(id) || part.place !== place) return receivedRefusal("unknown");
@@ -318,8 +335,7 @@ export function createReceived({ db, places, limits, clock = Date.now, nearby, c
         }
         const until = Date.now() + most.held;
         let folder = "";
-        const named = inTurn(async (): Answer<{ ok: true; path: string; folder: string }> => {
-          if (both.aborted) return receivedRefusal("stopped");
+        const named = () => inTurnUntil(both, async (): Answer<{ ok: true; path: string; folder: string }> => {
           folder ||= finalName(store.nextNumber(), part.kind, part.first, part.files);
           store.setState(id, "placing", folder, clock());
           // A drop waits for this step. Only the caller can end it.

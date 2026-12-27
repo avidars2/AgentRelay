@@ -581,6 +581,45 @@ test("marking keeps no other transfer waiting, and a drop ends it before the nam
   assert.deepEqual([names(place), parts(place)], [[], [other.id]]);
 });
 
+test("the signal ends each step before the name at once, and the transfer stays whole", slow, async t => {
+  if (!mac) return;
+  const tool = receiver(t), begun = tool.at("begun"), go = tool.at("go"), markTool = tool.put(tool.at("tool"), `#!/bin/sh\n: > "${begun}"\nwhile [ ! -e "${go}" ]; do /bin/sleep 0.05; done\nexec /bin/sh "$@"\n`);
+  chmodSync(markTool, 0o700);
+  const { received, place, at, put } = await ready(t, { markTool }), rows = [file(1, "a")], { id } = need(await received.accept(offer(rows))), wait = at("wait");
+  t.after(() => rmSync(wait, { force: true }));
+  need(await received.write(id, rows, honest));
+  const pause = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const stops = async (what: string, reach: () => Promise<unknown>) => {
+    const stop = new AbortController(), naming = received.finish(id, rows, stop.signal);
+    await reach();
+    stop.abort();
+    // What holds the step is still there.
+    assert.equal(code(await Promise.race([naming, pause(5_000).then(() => ({ ok: false, code: "still at work" }))])), "stopped", what);
+    assert.deepEqual([names(place), received.parts().map(({ id, state }) => [id, state])], [[], [[id, "full"]]], what);
+  };
+  put(wait);
+  await stops("the comparing", () => pause(300));
+  rmSync(wait);
+  const marking = async () => { while (!existsSync(begun)) await pause(20); };
+  await stops("the marking", marking);
+  rmSync(begun);
+  let check: Promise<unknown> | undefined;
+  await stops("the wait for its turn", async () => {
+    await marking();
+    put(wait);
+    check = received.check();
+    put(go);
+    await pause(1_000);
+  });
+  rmSync(wait);
+  await check;
+  // The turn that nobody waited for any more did nothing. This one comes after it.
+  await received.check();
+  assert.deepEqual([names(place), received.parts().map(({ state }) => state)], [[], ["full"]]);
+  need(await received.finish(id, rows));
+  assert.equal(names(place).length, 1);
+});
+
 test("a large part is removed in several turns", slow, async t => {
   const { received, place, put } = await ready(t, { limits: { erase: 1 } }), old = crypto.randomUUID();
   for (let at = 0; at < 300; at++) put(inPart(place, old, "sub", `f${at}`));

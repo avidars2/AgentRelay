@@ -92,6 +92,8 @@ The other computer never learns the path, and it is not told that the switch is 
 Tier A means that every transfer is asked. The question comes up on the computer that sends. If that
 one was taken over, it can leave the question out and claim that the operator said yes. This computer refuses only when it
 knows better: when he lowered a chat of that computer to A here. [The rules](transfer.md#the-rules-of-the-receiving-computer) say it in full.
+Today the page cannot set tier A for a chat that shows tier A from its home already. So he can make that choice only while the chat stands at tier B or C at its home.
+A way to do it on the page is still to be built.
 The details of a transfer that came in say what the other computer claims about his yes, and that nothing here can check it.
 
 **The switch is what really stops such a computer.** It is off until he switches it on for exactly this computer. While it is on, a
