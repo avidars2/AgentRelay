@@ -1,11 +1,11 @@
-// What the chats of this computer are to hear of their transfers (AR7, part B1). One line for each chat and transfer: a newer one
-// takes the place of the older, and nothing takes the place of an end. No chat gets these lines yet, and nothing is woken for them.
+// What the chats of this computer are to hear of their transfers (AR7). One line for each chat and transfer: a newer one
+// takes the place of the older, and nothing takes the place of an end. The inbox call of the chat hands them over, see text/clients.ts.
 //
 // Written by running.ts in the step that ends a transfer, and by desk.ts for the answers of the operator. Whoever is loud, and who hears
 // nothing, is decided in loudOf() alone. The facts are copied, so clearing the record takes no news away. They hold fixed words and
 // numbers, the path of what arrived here, and names of the other computer only in holds.data.
 //
-// For whoever hands them over:
+// For the call that hands them over:
 // - untold(chat, limit): the oldest lines that this chat has not heard, how many are left after these, and in missing the ids of
 //   those that gave way because more than 50 waited. Only the number of the missing ones can be told.
 // - told(chat, ids, at): call it once the answer has left, with the ids of the lines and of the missing ones that were in it. An answer that
@@ -18,6 +18,7 @@ import { endForChat, endWordsForChat, isTransferEnd, type TransferEnd } from "..
 import {
   endedTransfer, holdsWords, instructionFiles, newsLimits, newsWords, shownPath, transferNotices, type NameParts, type TransferNews, type TransferNewsState
 } from "../../../dashboard/src/shared/transfer.js";
+import { memoryOfNone } from "./none.js";
 import { hidden, loose } from "./places.js";
 
 // machine and id: of the transfer. chat: the working session on this computer that asked for it (out) or that gets it (in).
@@ -63,20 +64,8 @@ function factsOf(event: NewsEvent, at: number): TransferNews {
     ...state === "arrived" && files !== undefined && bytes !== undefined && { files, bytes }, ...here && names && holdsOf(names()) };
 }
 
-// Whether a database is known to have no line, so that a commit without news asks it nothing. The same form and the same care as in
-// running-store.ts: it begins only with a query at the opening, add() alone begins a row and turns it off before it writes, and it never
-// comes back. Every opening of the same file in this process shares it.
-type Known = { none: boolean };
-const inMemory = new WeakMap<DatabaseSync, Known>(), inFile = new Map<string, Known>();
-function knownOf(db: DatabaseSync): Known {
-  const file = db.location(), before = file === null ? inMemory.get(db) : inFile.get(file);
-  let none = false;
-  try { none = !db.isTransaction && db.prepare("SELECT COUNT(*) AS rows FROM dash_transfer_news").get()?.rows === 0; } catch { /* Then each question is asked. */ }
-  const known = before ?? { none };
-  known.none &&= none;
-  if (file === null) inMemory.set(db, known); else inFile.set(file, known);
-  return known;
-}
+// Without a line no commit and no look at the inbox asks for one. add() alone begins a row, and turns this off before it writes.
+const knownOf = memoryOfNone("SELECT COUNT(*) AS rows FROM dash_transfer_news");
 
 const idOf = (seq: unknown) => `t-${String(seq)}`;
 const seqsOf = (ids: readonly string[]) => JSON.stringify(ids.flatMap(id => /^t-\d{1,15}$/.test(id) ? [Number(id.slice(2))] : []));
