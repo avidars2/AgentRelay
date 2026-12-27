@@ -11,7 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ApprovedFolder, DenialCode, FolderLook, FolderUsers, PastName, Role, Tier, TransferQuestion } from "../../../dashboard/src/contracts.js";
 import {
   askLimits, askRefusals, endedTransfer, shownPath, transferNotices, type AddBar, type AskRefusalCode, type AskState, type LeftOut, type TransferAsk, type TransferNotice,
-  transferLimitWords, type TransferKind, type TransferRefusal, type TransferSize
+  noRoomWords, transferLimitWords, type TransferKind, type TransferRefusal, type TransferSize
 } from "../../../dashboard/src/shared/transfer.js";
 import type { TaskService } from "../../task-service.js";
 import { redact } from "../messages/redact.js";
@@ -106,6 +106,8 @@ const groupTime = 3_000;
 const groupQuiet = 90_000;
 // When the disk did not answer at a start. The yes holds for longer.
 const diskAgain = 15_000;
+// These say nothing about the place, only that nobody could look now.
+const unseen = (code: string) => ["slow", "busy", "stopped", "failed"].includes(code);
 
 export function createDesk({ db, tasks, clock, machine, places, disk, people, port, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, names, changed: announce, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
@@ -128,14 +130,14 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   let look: (FolderLook & { typed: string; mark: string }) | null = null;
   let timer: unknown, closed = false, swept = -Infinity;
 
-  // Whether the stored path of an entry still leads to itself (M22). It is never followed.
-  async function works(path: string): Promise<bigint | null> {
+  // Whether the stored path of an entry still leads to itself (M22). It is never followed. A refusal when nobody could look now.
+  async function works(path: string): Promise<bigint | null | TransferRefusal> {
     const seen = await disk.look({ kind: "folder", path });
-    if (closed || !db.isOpen) return null;
+    if (closed || !db.isOpen) return refusal("stopped");
     const found = seen.ok ? seen.seen[0]! : null, itself = found?.real === path && !found.volume;
     for (const entry of folders.all()) if (entry.path === path) looks.set(entry.id, { state: itself ? "works" : found ? "moved" : "away", at: clock() });
     changed();
-    return itself ? found!.print.device : null;
+    return itself ? found!.print.device : !seen.ok && unseen(seen.code) ? refusal(seen.code) : null;
   }
 
   // What the disk shows of a request, and which approved folders of this chat cover it. It
@@ -159,6 +161,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     for (const path of new Set([...near.flat(), ...typed].map(entry => entry.path))) {
       step();
       const drive = await works(path);
+      // Without this look the folder would count as one that does not work, and a wish that waits would end.
+      if (drive !== null && typeof drive === "object") return drive;
       if (drive !== null) device.set(path, drive);
     }
     const stands: Standing<{ real: string; device: bigint; entry: FolderEntry }>[] = seen.map((one, at) =>
@@ -290,11 +294,13 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   const questions = () => requests.live().filter(row => row.asked !== null && row.state !== "clear");
   // He sees each file that he says yes to, so nothing of a question is cut. One chat has a third of
   // the room, so it takes none from the others.
-  function fits(row: StoredRequest) {
-    const all = [...questions(), { ...row, asked: row.asked ?? 0 }];
+  function fits(row: StoredRequest, beside: readonly StoredRequest[] = questions()) {
+    const all = [...beside, { ...row, asked: row.asked ?? 0 }];
     return row.places.length <= askLimits.shown && questionBytes(all) <= askLimits.questionBytes &&
       questionBytes(all.filter(one => one.session === row.session)) <= askLimits.chatBytes;
   }
+
+  const tooLarge = (row: StoredRequest): Refused | null => fits(row) ? null : fits(row, []) ? { ...no("too_large"), words: noRoomWords } : no("too_large");
 
   function follow() {
     if (closed || !db.isOpen) return;
@@ -363,7 +369,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {},
       row.places.map(place => place.secrets));
     // A place that did not answer in time, or no free child process, can be better later, while the yes holds.
-    if (!result.ok && ["slow", "busy", "stopped", "failed"].includes(result.code)) return later.set(id, clock() + diskAgain), follow(), "waiting";
+    if (!result.ok && unseen(result.code)) return later.set(id, clock() + diskAgain), follow(), "waiting";
     const answer = tasks.batch(tx => {
       judge(tx.now);
       const now = requests.get(id);
@@ -476,16 +482,16 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       // The question that is there already. It gets this opId too, or a repeat after the operator answered would be a second transfer.
       const joined = (old: StoredRequest): Asked => op && !requests.addOp(old, op) ? no("busy") : { ok: true, id: old.id, state: old.state === "allowed" ? "waiting" : "asked" };
       // Whether the paths alone, as the chat wrote them, need more room than a question has. Known here, it tells nothing about them.
-      const tooLong = () => !fits({ id: randomUUID(), session, version: 1, state: "open", under: "B", asked: 0, ends: 0, to, role: chat.role, kind: what.data.kind, print: "", files: 0, bytes: 0, modified: null, leftOut: 0,
+      const tooLong = () => tooLarge({ id: randomUUID(), session, version: 1, state: "open", under: "B", asked: 0, ends: 0, to, role: chat.role, kind: what.data.kind, print: "", files: 0, bytes: 0, modified: null, leftOut: 0,
         reason: null, add: null, noAdd: null, places: paths.map(path => ({ given: path, real: path, file: "", outside: null, bytes: 0, modified: 0, secrets: true })) });
       // Before the disk is asked. What the disk shows of a place outside is told only to a chat that may still
       // ask about it, so one that may not gets the same answer whatever lies there.
       // linked: a link in an approved folder leads out. Then it is a place outside too, which the text did not show.
       const usual = (linked: boolean): Asked | null => {
         const now = clock(), full = requests.full(session, now);
-        const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : !linked && (paths.length > askLimits.shown || tooLong()) ? no("too_large")
-          : full ? no(full) : !linked && strays > 0 && requests.outsideLeft(session, now) === 0 ? no("too_many_asked")
-          : requests.tooMany(session, now) ? no("too_many_transfers") : null;
+        const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : (linked ? null : tooLong())
+          ?? (full ? no(full) : !linked && strays > 0 && requests.outsideLeft(session, now) === 0 ? no("too_many_asked")
+          : requests.tooMany(session, now) ? no("too_many_transfers") : null);
         // The same wish once more is the same question, also when no new one may be asked.
         const known = bar && questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.kind === what.data.kind &&
           old.places.length === paths.length && old.places.every((place, at) => place.given === paths[at]));
@@ -562,7 +568,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         if (now!.role !== chat.role || reader!.key !== key) return no("busy");
         const under = people.limit(session, id!)!, question = asks();
         const next = { ...row({ ...offered, under, state: question ? "open" : "clear", asked: question ? tx.now : null, ends: tx.now + askLimits.waits }), places: withChecks(now!, named) };
-        if (question && !fits(next)) return no("too_large");
+        const large = question ? tooLarge(next) : null;
+        if (large) return large;
         requests.add(next, tx.now, op);
         if (question) looked.giveBack?.();
         const rows = sentRows(found.rows), line = { machine: machine(), id: next.id };

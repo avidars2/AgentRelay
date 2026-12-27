@@ -9,6 +9,7 @@ import { askLimits, askNotes, askRefusals, transferNotices, transferRefusals } f
 import { lookingMs } from "../src/dashboard/text/clients.js";
 import { answerBytes, textBytes, type ToldTransfer } from "../src/dashboard/text/client-frames.js";
 import type { Asked } from "../src/dashboard/transfer/desk.js";
+import { gateLimits } from "../src/dashboard/transfer/gate.js";
 import { openRecord } from "../src/dashboard/transfer/record.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { minute } from "./ar4-assembly-fixture.js";
@@ -654,6 +655,20 @@ test("the connector lists transfers, and says that names are data", long, async 
   assert.equal(await own.refused("transfer_list", { id: "nonsense" }), "invalid");
   const { tools } = await own.client.listTools();
   assert.deepEqual(["transfer_send", "transfer_list"].map(name => tools.find(tool => tool.name === name)!.annotations!.readOnlyHint), [false, true]);
+});
+
+test("the ten places of an hour are those of one chat, and a group costs one look of the minute", long, async t => {
+  const f = world(t), ask = wishes(f), there = Array.from({ length: 11 }, (_, at) => f.put(`users/me/work/art/h${at}`));
+  for (let at = 0; at < 10; at++) assert.equal(state(await ask(`${there[at]}x`, `a${at}`)), "missing");
+  assert.equal(state(await ask(`${there[10]}x`, "b")), "too_many_asked");
+  assert.equal(state(await ask(`${there[10]}x`, "b", {}, f.moss)), "missing");
+  // The minute has thirty looks. The group looked at its files and at their folder, and one of the two counts.
+  await f.approve(f.game);
+  f.pass(60 * minute);
+  assert.equal(state(await ask({ kind: "files", paths: there }, "c")), "asked");
+  let more = 0;
+  while (state(await ask(join(f.game, "none"), `d${more}`)) === "missing") more++;
+  assert.equal(more, gateLimits.perMinute - 1);
 });
 
 // A wish that waited after a restart -----------------------------------------------------------------------

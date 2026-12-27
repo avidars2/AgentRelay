@@ -129,7 +129,7 @@ export const askRefusals = {
   receiver: "Files go only to a chat with a working session on the other computer of the operator.",
   route: "No role communication limit lets this chat send to that one. The operator can add one under Approvals.",
   invalid: "This request is not valid. A reason can have at most 240 characters.",
-  busy: "This chat asks too often. Wait a minute, and ask for one transfer after another.",
+  busy: "This chat asks too often. Wait two minutes, and ask for one transfer after another.",
   too_many_open: "Too many transfers wait already. Wait until the operator answered or one ended.",
   too_many_asked: "This chat asked too many times in the last hour, or not all files that it named outside its approved folders could be asked about. Nothing was sent. " +
     "Send the folder, or name fewer files, and not before an hour has passed.",
@@ -144,6 +144,8 @@ export const askRefusals = {
   too_many_transfers: "This chat started too many transfers in the last hour. Wait, or send one folder instead of many files."
 } as const;
 export type AskRefusalCode = keyof typeof askRefusals;
+// For too_large, when the question alone would fit and those that are open leave no room for it.
+export const noRoomWords = "The open questions leave no room for this list of files. Nothing was sent. Wait until the operator answered one, or send the folder or fewer files.";
 // What a chat is told beside the state of the transfer that it asked for. looking: AgentRelay is not done with its look, so
 // nothing is decided. over: an earlier call with this opId made the transfer, and it has ended since.
 export const askNotes = {

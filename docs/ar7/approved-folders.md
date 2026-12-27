@@ -90,7 +90,8 @@ A repeat with [the same `opId`](transfer.md#how-a-chat-asks) counts nowhere and 
 A chat that asked too much, or was told to stop, gets that answer before AgentRelay looks at the disk. So the answer does not
 tell whether anything is at a place outside its approved folders.
 
-**A chat that may still ask can learn something about places outside, and that has a limit.** In an hour it learns about at most ten of them without a question to the operator:
+**A chat that may still ask can learn something about places outside, and that has a limit.** Without the operator being asked, a chat can find out for at most ten files or folders outside its approved folders in an hour whether they are there.
+It can use the last of those ten for one list of up to 50 files, and then it learns only that the operator was not asked about all of them, or, if the other computer answers slowly, probably also whether all of them are there. It works like this:
 
 - Each named place outside counts when the look begins, whatever the answer is. `unavailable` counts too, because the chat gets it only for a file that is there.
 - Only a question to him gives the places back, also one that is open already for the same paths. A call that is refused before the look counts nothing.
@@ -98,14 +99,13 @@ tell whether anything is at a place outside its approved folders.
 - After ten a call with a place outside is refused with `too_many_asked` before the look. So while the other computer takes no files, a chat has to wait after ten places.
 
 A call can name more places outside than are left of the ten, up to 50, because he can be asked about 50 files at once. Then he is asked about all of them, or the chat gets
-`too_many_asked`, which is the same for every cause, and has no place left in this hour. What stays is this: ten places an hour one by one, or once an hour one answer about a group, which says only that not all of it
-could be asked. That answer comes after three seconds at the earliest, and for 90 seconds from the beginning of the look the chat gets `busy` for every other one. When a look or the other computer takes longer than that, the time can still tell something about the cause.
+`too_many_asked`, which is the same for every cause, and has no place left in this hour. So the most in an hour is ten places one by one, or nine and then one such list. That answer comes after three seconds at the earliest, and for 90 seconds from the beginning of the look the chat gets `busy` for every other one. When a look or the other computer takes longer than that, the time can still tell something about the cause.
 
 When several refusals apply, the first of this list is the answer:
 
 1. `silenced`: the chat was told to stop.
 2. `refused_before`: he refused this place.
-3. `too_large`: more than 50 named files, or paths that are too long together for a question, when one of the named paths is in no approved folder or tier A applies.
+3. `too_large`: more than 50 named files, or paths that are too long together for a question, alone or beside the open ones, when one of the named paths is in no approved folder or tier A applies.
 4. `too_many_open` or `too_many_asked`: the chat has no question left.
 5. `leads_out`: a path goes through a link out of its approved folder.
 

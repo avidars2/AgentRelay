@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { askLimits, askRefusals, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
+import { askLimits, askRefusals, noRoomWords, shortPath, shownPath, transferNotices, transferRefusals } from "../dashboard/src/shared/transfer.js";
 import { refusal } from "../src/dashboard/transfer/contract.js";
 import { createGate, gateLimits, tooFast } from "../src/dashboard/transfer/gate.js";
 import { broad, touches } from "../src/dashboard/transfer/places.js";
@@ -1546,4 +1546,54 @@ test("what lets a wish go while an earlier try to start it still ends is not los
   looks = f.looks;
   await settle();
   assert.deepEqual([state(last), f.looks, f.sent.length, tries], ["clear", looks, 3, 0]);
+});
+
+test("a wish that waits goes on waiting when the look at its approved folder was stopped, slow, busy or broken, and ends when that folder is gone", long, async t => {
+  const settle = () => new Promise(done => setTimeout(done, 300));
+  for (const code of ["stopped", "slow", "busy", "failed", "missing"] as const) {
+    const f = world(t);
+    await f.approve(f.game);
+    f.control.ready = false;
+    const asked = await f.ask(f.sable, join(f.game, "rock.txt"));
+    assert.ok(asked.ok && asked.state === "waiting", JSON.stringify(asked));
+    await settle();
+    f.control.ready = true;
+    // The file itself is there.
+    f.swapped.look = async (answer, what) => what.kind === "folder" ? refusal(code) : answer;
+    f.desk.goOn();
+    await settle();
+    const stands = () => Object.values(f.db.prepare("SELECT state, notice FROM dash_transfer_requests").get()!);
+    if (code === "missing") { assert.deepEqual([stands(), f.sent.length], [["ended", "rules"], 0]); continue; }
+    assert.deepEqual([stands(), f.sent.length], [["clear", null], 0], code);
+    f.swapped.look = null;
+    f.ring(15_000);
+    await until(() => f.sent.length === 1, `the start after ${code}`);
+  }
+  // A close in the middle of that look ends nothing either.
+  const f = world(t);
+  await f.approve(f.game);
+  f.control.ready = false;
+  await f.ask(f.sable, join(f.game, "rock.txt"));
+  await settle();
+  f.control.ready = true;
+  f.swapped.look = async (answer, what) => { if (what.kind === "folder") f.desk.close(); return answer; };
+  f.desk.goOn();
+  await settle();
+  f.swapped.look = null;
+  f.restart();
+  f.desk.goOn();
+  await until(() => f.sent.length === 1, "the start after the next start of the service");
+});
+
+test("a question that only the open ones leave no room for says so, and one that is too long alone says that", long, async t => {
+  const f = world(t), deep = Array(2).fill("d".repeat(200)).join("/"), most = Array(4).fill("e".repeat(200)).join("/");
+  const files = (count: number, name: string, folder = deep) => ({ kind: "files", paths: Array.from({ length: count }, (_, at) => f.put(`users/me/work/art/${folder}/${name}-${at}`)) });
+  assert.equal(state(await f.ask(f.sable, files(24, "a"))), "asked");
+  const { looks } = f, small = files(20, "b");
+  assert.deepEqual(await f.ask(f.sable, small), { ok: false, code: "too_large", words: noRoomWords });
+  assert.deepEqual(await f.ask(f.sable, files(50, "c", most.slice(0, 700))), { ok: false, code: "too_large", words: askRefusals.too_large });
+  // The text of the paths is enough for both.
+  assert.equal(f.looks, looks);
+  await f.refuse(f.questions()[0]!.id);
+  assert.equal(state(await f.ask(f.moss, small)), "asked");
 });

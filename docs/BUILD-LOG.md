@@ -1604,12 +1604,14 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
   computer that are not over stays. The receiving computer takes 100 new ones an hour too, from each other computer and for all its chats together.
 - **A look at a large folder** can outlast the client. After 20 seconds the chat hears that the work goes on, and the same call joins it.
 - **What a chat may not learn.** One that may not ask gets the same answer for a missing and an existing place outside its folders. The id of another chat's
-  transfer is answered like an unknown one. A chat that may still ask learns about at most ten places outside in an hour without a question to the operator, whatever the answer is. Or, once an hour,
-  it gets one answer about a group of up to 50, which says only that not all of it could be asked. Before the review an existing place outside did not count while the other computer took nothing.
+  transfer is answered like an unknown one. Without the operator being asked, a chat that may still ask can find out for at most ten files or folders outside in an hour whether they are there. It can use the last of those ten
+  for one list of up to 50 files. Then it learns only that the operator was not asked about all of them, or, if the other computer answers slowly, probably also whether all of them are there. Before the review an existing place outside did not count while the other computer took nothing.
 - **After the security review:** nothing goes to the other computer for a chat that was frozen, paused or cut off during the look. A chat that the operator keeps on this computer is refused
   before the look, and `takesFiles` is false for it. A guard names every use of the way in, so the calls of chats cannot ask under another name.
 - **A wish that waited after a restart.** When a transfer could start just while an earlier try to start it ended, that was lost. Without another event it waited until its time was over: at most a day
-  without a question, ten minutes after a yes. Now it is tried once more when the first try is over. A test of the connected transfers found it under load, and the fault was there before the tool.
+  without a question, ten minutes after a yes. Now it is tried once more when the first try is over. A test of the connected transfers found it under load, and the fault was there before the tool. The same wait came when
+  this computer refused an offer while the wish found no free connection. The end of that connection lets it start now.
+- **A wish that waits** no longer ends when the look at its approved folder was stopped or got no answer. It is tried again.
 - **Nothing new crosses the link,** and the role prompts did not change.
 - **One old test** put 80 requests of the same hour into the store, which the new limit counts. They are an hour older now.
 - **Open.** A chat is not told when its transfer ends or the operator answers. It has to look.
