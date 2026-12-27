@@ -4063,3 +4063,27 @@ Found, and not changed here: after an approval, "Dismiss" in the line "Confirmed
 Not run: a real phone, and Safari.
 
 Next permitted step: a review of this fix, then the merge into `epic/ar11`.
+
+## 2026-12-27 · AR11.8: the compact view "Needs you", the first two of six steps
+
+Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), the parts that the view for a phone stands on. The view itself is not there yet,
+and no page looks or works differently.
+
+The owner decided on 27 December: the view is one of its own beside the four designs, is called "Needs you" and is only for a remote browser. He
+approves straight from its list, with the same dialog and the same passkey as on the full page.
+
+- **One dialog for a decision.** It moved out of the Approvals page into `useDecision`, so the view can open the same one. It stays about the request
+  that the operator read when he opened it. When the request changes meanwhile, the page at the machine sends the version that he read, which the
+  service refuses. A remote browser sends nothing before he has looked at the latest state.
+- **"Let them go on" and "Extend"** can now be used by other pages too.
+- **What the view lists** is in `dashboard/src/compact/model.ts`. The items are the alerts that the bell has, in the same order. A failed task that is
+  older than a day folds away. Messages to the operator, a limit that stopped messages, paused agents and a freeze stand there too and do not count.
+- **What is not known is said.** When the service does not say how many messages from remote browsers wait, the view does not say that nothing
+  needs him. With old data the heading speaks of the time when the page last heard, and the clock alone adds no item after that.
+- **The view may not act by itself.** A test reads its files and fails when one of them builds or sends an action.
+
+14 planted faults, one at a time in a copy, were each caught by a failed assertion.
+
+Not run: a phone, Safari, a real passkey and real chats.
+
+Next permitted step: a review of these two steps, then the address and the frame of the view.

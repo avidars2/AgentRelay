@@ -1,21 +1,13 @@
-import { useEffect, useId, useState } from "react";
-import type { Approval, Outcome, WorkspaceView } from "../../contracts";
-import { ActionDialog } from "../../components/action-dialog";
+import { useEffect, useId } from "react";
 import { approvalRows } from "../../components/approval-facts";
 import { Button, Chip, Empty, Facts, TaskChip } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
-import {
-  count, kindText, otherDecisions, rejectedForNow, sameRequest, shownApproval, waitingApprovals, type Followed
-} from "./model";
-import { Outdated } from "./parts";
+import { useDecision, yesText, type DecisionResult } from "./decision";
+import { count, kindText, otherDecisions, sameRequest, shownApproval, waitingApprovals, type Followed } from "./model";
 
 const followKey = "approvals.followed";
 const resultKey = "approvals.result";
-// The last answer of the service. A lost answer is not kept here, because
-// the notice that can retry it says when it is settled.
-type Deciding = Pick<Approval, "taskId" | "kind" | "action"> & { approved: boolean };
-type Result = Deciding & { label: string; outcome: Exclude<Outcome, { status: "unknown" }> };
 
 // The decision inbox. Selecting a request shows it in ApprovalDetail. With
 // link it also opens the Approvals section, for use outside that section.
@@ -56,12 +48,10 @@ export function OtherDecisions() {
 
 // The selected request with everything to check, then Approve and Reject.
 export function ApprovalDetail() {
-  const { view, selection, select, notices, can, may, go } = useWorkspace();
+  const { view, selection, select, notices, go } = useWorkspace();
   const [followed, setFollowed] = useDraft<Followed | null>(followKey, null);
-  const [result, setResult] = useDraft<Result | null>(resultKey, null);
-  // Set when the dialog opens. The dialog stays about that request, also
-  // when the request leaves the list while the answer is on its way.
-  const [deciding, setDeciding] = useState<Deciding | null>(null);
+  const [result, setResult] = useDraft<DecisionResult | null>(resultKey, null);
+  const { gates, open, dialog } = useDecision(setResult);
   const heading = useId();
   const shown = shownApproval(view, selection.approval, followed);
   const approval = shown === "gone" ? null : shown;
@@ -85,19 +75,7 @@ export function ApprovalDetail() {
   // A confirmed decision whose request waits again no longer describes the state.
   const answer = result && !(result.outcome.status === "confirmed" && sameRequest(view, result)) ? result : null;
   const next = waitingApprovals(view)[0];
-  const able = can("decide");
-  const check = approval?.kind === "human_check";
-  const decision = (seen: WorkspaceView, approval: Approval, approved: boolean, note: string) => ({ kind: "decide", approvalId: approval.id, approved, ...note && { note },
-    taskId: approval.taskId, taskVersion: approval.taskVersion, policyVersion: seen.policyVersion }) as const;
-  // Approving an assignment or a start is new dispatch. Confirming a result is a report.
-  const approveGate = able.available && view.frozen && !check
-    ? { available: false as const, reason: "Everything is frozen. Resume before you approve new work." }
-    : approval ? may(decision(view, approval, true, "")) : able;
-  const yes = (kind: Approval["kind"]) => kind === "human_check" ? "Confirm result" : "Approve";
-  const label = !deciding ? "" : deciding.approved ? yes(deciding.kind) : "Reject";
-  const open = (approved: boolean) => approval &&
-    setDeciding({ taskId: approval.taskId, kind: approval.kind, action: approval.action, approved });
-  const pinned = (seen: WorkspaceView) => deciding ? sameRequest(seen, deciding) : undefined;
+  const gate = approval && gates(approval);
 
   if (!approval && shown !== "gone" && !answer && !lost.length) return null;
   return <div className="ap-detail">
@@ -118,47 +96,22 @@ export function ApprovalDetail() {
           Show the next of {count(view.approvals.length, "request")}</Button></div>
         : <p className="text-muted">Nothing else waits for your decision.</p>}
     </div>}
-    {approval && <article className="ap-panel ap-request" aria-labelledby={heading}>
+    {approval && gate && <article className="ap-panel ap-request" aria-labelledby={heading}>
       <div className="ap-request-head"><Chip>{kindText[approval.kind]}</Chip>
         <h3 id={heading} className="ap-heading">{approval.action}</h3></div>
       {followed?.id === approval.id && followed.changed && <p className="callout" data-tone="warn">
         This request changed while it was open here. These are its current details.</p>}
       <Facts rows={[...approvalRows(view, approval), ["Asked", ago(view, approval.requestedAt)]]} />
       <p className="text-muted">The tier is the narrowest of the sender, the recipient and any limit
-        between their roles. A stricter one that applied to this task before still counts.{view.frozen && !check
+        between their roles. A stricter one that applied to this task before still counts.{view.frozen && approval.kind !== "human_check"
           && " Everything is frozen. You can reject this now, or approve it after you resume."}</p>
       <div className="ap-actions">
-        <Button tone="primary" gate={approveGate} aria-haspopup="dialog" onClick={() => open(true)}>
-          {yes(approval.kind)}</Button>
-        <Button tone="danger" gate={can("decide", false, decision(view, approval, false, ""))} aria-haspopup="dialog" onClick={() => open(false)}>Reject</Button>
+        <Button tone="primary" gate={gate.approve} aria-haspopup="dialog" onClick={() => open(approval, true)}>
+          {yesText(approval.kind)}</Button>
+        <Button tone="danger" gate={gate.reject} aria-haspopup="dialog" onClick={() => open(approval, false)}>Reject</Button>
         <Button tone="quiet" onClick={() => go("Tasks", { task: approval.taskId })}>Open the task</Button>
       </div>
     </article>}
-    <ActionDialog kind="decide" open={deciding !== null} onOpenChange={open => { if (!open) setDeciding(null); }}
-      title={!deciding?.approved ? "Reject this request"
-        : deciding.kind === "human_check" ? "Confirm this result" : "Approve this request"}
-      confirm={label} tone={deciding?.approved ? "primary" : "danger"}
-      note={!deciding?.approved
-        ? { label: "Reason for the rejection", required: true, initial: rejectedForNow, hint: "Recorded with your decision. The chat reads it on the task." }
-        : deciding.kind === "human_check" ? { label: "What you checked", required: true, hint: "Recorded with your decision." }
-        : { label: "What you checked", required: false, hint: "Optional. Recorded with your decision." }}
-      impact={seen => {
-        const current = pinned(seen);
-        if (!current) return <p className="callout" data-tone="warn">
-          This request is no longer waiting. There is nothing to decide.</p>;
-        return <>
-          <Facts rows={[["Action", current.action], ...approvalRows(seen, current)]} />
-          <p>{deciding?.approved ? `Your decision covers revision ${current.revision} as shown here.`
-            : "Rejecting puts the task on hold until the hold is resolved. It does not undo anything that already happened."}
-            {" "}If the task or the access rules change first, the service refuses the decision.</p>
-          <Outdated seen={seen} taskId={current.taskId} />
-        </>;
-      }}
-      body={(seen, { note }) => {
-        const current = pinned(seen);
-        return current && deciding ? decision(seen, current, deciding.approved, note) : null;
-      }}
-      onDone={outcome => setResult(outcome.status === "unknown" || !deciding ? undefined
-        : { ...deciding, label: `${label}: ${deciding.action}`, outcome })} />
+    {dialog}
   </div>;
 }

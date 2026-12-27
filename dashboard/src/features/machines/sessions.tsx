@@ -65,7 +65,7 @@ export function EndedWork({ seen, agents }: { seen: WorkspaceView; agents: Agent
   </>;
 }
 
-function ExtendSession({ agent }: { agent: Agent }) {
+export function ExtendSession({ agent }: { agent: Agent }) {
   const { view } = useWorkspace();
   const [duration, setDuration] = useState<SessionLength>(defaultSession);
   const group = useId();
