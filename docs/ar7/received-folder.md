@@ -152,5 +152,5 @@ transfer is removed only when it is empty. **A finished file is never removed.**
   removing 20,000 folders took about half a minute on a busy Mac.
 - A look for a project reads the names in each folder from the place up to the top of the drive.
 - A test file, `.incoming-test-<id>`, can stay in the received folder if the service is killed at that moment. The next cleaning removes it. Something else with such a name, or a larger file, is reported and stays.
-- Receiving is off on Windows, like sending. The code for Windows is there and has not been run.
-  `tests/ar7-windows-check.ts` has lines for it.
+- Receiving is off on Windows, like sending. The lines for it in `tests/ar7-windows-check.ts` passed once on a real Windows computer, on
+  27 December 2026, in a run that failed in other lines. They have to pass again with the whole check.

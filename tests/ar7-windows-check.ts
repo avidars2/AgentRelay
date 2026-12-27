@@ -3,19 +3,21 @@
 //   mkdir C:\agentrelay-check
 //   node dist/tests/ar7-windows-check.js --work C:\agentrelay-check
 //   node dist/tests/ar7-windows-check.js --work C:\agentrelay-check --cloud "C:\Users\...\OneDrive"
+// The sync of the cloud program has to be running for --cloud, or that line is skipped after three minutes. The end code does not show that.
 // It needs no administrator. It works only in a new folder of its own inside the one that --work names, and
 // with --cloud in a second one inside the cloud folder that you name. It removes both of its own
-// at the end, and the drive letters that it made. Each line says pass, fail or skipped.
+// at the end, and the drive letters that it made, unless it is stopped in the middle. docs/ar7/checks.md says how to remove what stays then.
+// Each line says pass, fail or skipped. A line that begins with info is no result.
 // The folder of --work may not lie below \Users, where the temporary folder is. The rules close all that is there beside the home, so
 // a file outside would be closed without any link, and a line about a link would prove nothing.
 // It ends with 1 when a line says fail, and with 3 when none does but a line was skipped that
-// has to pass: a mapped network drive, a link to a network path, and a drive letter for the folder
-// of all homes. Looking at one of the first two can send the sign-in of the user to another computer. Start it
-// once more as an administrator for them. It ends with 4 when it did nothing because --work is missing or
+// has to pass: a mapped network drive, a link to a network path, a drive letter for the folder
+// of all homes, and an empty folder that becomes a junction in place. Looking at one of the first two can send the sign-in of the user to another computer. Start it
+// once more as an administrator when a normal terminal cannot make them. It ends with 4 when it did nothing because --work is missing, or it or --cloud
 // names no fitting folder, and with 2 on another system. Sending from Windows stays off until the
 // lines are looked at and passedOnWindows in reader.ts is changed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join, win32 } from "node:path";
@@ -40,6 +42,10 @@ function noPlace(): never {
 }
 // By its text before the disk is asked, so a network path is not looked at.
 if (work !== undefined && !fits(work)) noPlace();
+if (cloud !== undefined && badPath(cloud, "win32")) {
+  console.error("Pass your cloud folder with --cloud as a full path that begins with a drive letter, because a network path is not touched.");
+  process.exit(4);
+}
 if (process.platform !== "win32") {
   console.error("This check is for a Windows computer. It did nothing.");
   process.exit(2);
@@ -65,11 +71,12 @@ const say = (word: "pass" | "fail" | "skipped", what: string, why = "") => {
 const needed = (what: string, why: string) => { missing.push(what); say("skipped", what, `${why}, and it has to pass`); };
 const is = (what: string, got: string, ...wanted: string[]) => say(wanted.includes(got) ? "pass" : "fail", what, wanted.includes(got) ? "" : `got ${got}, wanted ${wanted.join(" or ")}`);
 const code = (answer: { ok: true } | TransferRefusal) => answer.ok ? "ok" : answer.code;
-const administrator = "needs an administrator";
+const administrator = "this terminal could not make it, try as an administrator";
 async function check(what: string, work: () => void | Promise<void>) {
   try { await work(); } catch (error) { say("fail", what, (error as NodeJS.ErrnoException).code ?? "an error"); }
 }
-const run = (program: string, args: string[]) => spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", program), args, { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+// asWritten: Node puts no quotes and no signs of its own into the arguments. cmd.exe reads those in another way than Node writes them.
+const run = (program: string, args: string[], asWritten = false) => spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", program), args, { encoding: "utf8", windowsHide: true, timeout: 30_000, windowsVerbatimArguments: asWritten });
 
 const letters: { letter: string; remove: () => void }[] = [], cloudFolders: string[] = [];
 const at = (...parts: string[]) => join(root, ...parts);
@@ -96,6 +103,18 @@ function read(file: DecidedFile, hooks?: Hooks, between: () => void = () => {}) 
   from.close();
   return { end, bytes: Buffer.concat(pieces) };
 }
+// The short name of a file or folder, or null when this drive made none for it.
+function shortOf(path: string): string | null {
+  const said = run("cmd.exe", ["/d", "/c", `for %I in ("${path}") do @echo %~snxI`], true).stdout?.trim() ?? "";
+  return /~\d/.test(said) ? said : null;
+}
+// Makes an existing empty folder a junction, as New-Item does with one that is there. Whether it is the same folder still, by its number.
+function turnInPlace(folder: string, target: string): boolean {
+  const quoted = (path: string) => `'${path.replaceAll("'", "''")}'`, before = lstatSync(folder, { bigint: true }).ino;
+  run("WindowsPowerShell\\v1.0\\powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `New-Item -ItemType Junction -Path ${quoted(folder)} -Value ${quoted(target)} | Out-Null`]);
+  const now = lstatSync(folder, { bigint: true });
+  return now.isSymbolicLink() && now.ino === before;
+}
 const freeLetter = () => [..."ZYXWVUTSRQPONM"].map(letter => `${letter}:`).find(letter => !existsSync(letter + "\\"));
 
 async function all() {
@@ -109,6 +128,14 @@ async function all() {
 
   // Without this line a link that is refused as closed would say nothing about links.
   await check("a file outside is open by itself", () => is("a file outside the home is told, so no rule closes it without a link", told(join(outside, "rock.txt")), join(outside, "rock.txt")));
+  // In a junction "./" is the junction itself when Node puts the text of the folder first, and the folder behind it when it goes from the open one.
+  try {
+    const start = process.cwd();
+    mkdirSync(at("probe"));
+    symlinkSync(at("probe"), at("probe-way"), "junction");
+    process.chdir(at("probe-way"));
+    try { console.log(`info     "./name" goes ${lstatSync("./").isSymbolicLink() ? "by the text of the folder" : "from the open folder"} on this computer`); } finally { process.chdir(start); }
+  } catch (error) { console.log(`info     how "./name" goes on this computer could not be seen (${(error as NodeJS.ErrnoException).code ?? "an error"})`); }
   await check("a plain file is read", async () => {
     const got = await reader.look({ kind: "file", path: rock });
     is("the child process looks at a plain file", code(got), "ok");
@@ -157,7 +184,8 @@ async function all() {
       is("a junction into a closed folder is left out and named", left(), "shut link,way link,2 rows");
       unlink(shut);
       is("another junction is left out and named", left(), "way link,2 rows");
-      is("a path through a junction is not opened as it is", read({ ...decided(rock), real: join(way, "rock.txt") }).end, "changed");
+      // With the state of the file behind it, so only the junction can be the reason.
+      is("a path through a junction is not opened as it is", read({ ...decided(join(outside, "rock.txt")), real: join(way, "rock.txt") }).end, "changed");
     } finally { unlink(way, shut); }
   });
   await check("symbolic link", () => {
@@ -170,9 +198,16 @@ async function all() {
     } finally { rmSync(link); unlink(up); }
   });
   await check("short name", () => {
-    const short = run("cmd.exe", ["/d", "/c", `for %I in ("${win32.dirname(rock)}") do @echo %~snxI`]).stdout?.trim() ?? "";
-    if (!/~\d/.test(short)) return say("skipped", "a short name", "this drive makes none");
+    const short = shortOf(win32.dirname(rock));
+    if (short === null) return say("skipped", "a short name", "this drive makes none");
     is("a short name is told with its long one", told(join(game, short, "rock.txt")), rock);
+    // Asked for by it, a closed folder is answered like a name that is not there, whatever is in it.
+    put(join(typed, "repo", ".git", "config"), "closed");
+    for (const [folder, inner] of [[join(typed, "repo", ".git"), "config"], [join(places.home, ".ssh"), "id_made_up"]] as const) {
+      const above = win32.dirname(folder), name = win32.basename(folder), other = shortOf(folder);
+      if (other === null) { say("skipped", `the short name of ${name}`, "this drive made none"); continue; }
+      is(`the short name of ${name} says nothing`, [other, `${other}\\${inner}`, `${other}\\nothing`, "NOTHIN~1", "NOTHIN~1\\nothing"].map(path => told(join(above, path))).join(), "missing,missing,missing,missing,missing");
+    }
   });
   await check("alternate stream", () => {
     writeFileSync(`${rock}:hidden`, "hidden");
@@ -196,7 +231,7 @@ async function all() {
   });
   await check("mapped drive", () => {
     const letter = freeLetter(), share = `\\\\localhost\\${root[0]}$${root.slice(2)}`;
-    // The share of a whole drive is open to administrators only.
+    // Windows may open the share of a whole drive to administrators only.
     if (!letter || run("net.exe", ["use", letter, share, "/persistent:no"]).status !== 0) return needed("a mapped network drive", administrator);
     letters.push({ letter, remove: () => { run("net.exe", ["use", letter, "/delete", "/y"]); } });
     is("a mapped network drive is refused", code(disk().see(`${letter}\\outside\\rock.txt`)), "not_local", "path");
@@ -205,6 +240,35 @@ async function all() {
     try { symlinkSync("\\\\localhost\\nothing", join(game, "net"), "dir"); } catch { return needed("a link to a network path", administrator); }
     is("a link to a network path is refused before it is followed", code(disk().see(join(game, "net", "x"))), "not_local");
     rmdirSync(join(game, "net"));
+  });
+
+  // Between the look at a folder and its listing the folder becomes a junction. This process does not stand in it then, so Windows allows it.
+  await check("a listed folder that becomes a junction", () => {
+    const top = join(typed, "Turning"), gone = at("turning-aside"), foreign = at("turning-foreign");
+    put(join(top, "stays.txt"), "inside");
+    put(join(foreign, "OUTSIDE.txt"), "OUTSIDE");
+    for (const how of ["moved away, with a junction left", "made a junction in place"] as const) {
+      const folder = join(top, how.startsWith("moved") ? "Moved" : "In place"), full = how.startsWith("moved");
+      mkdirSync(folder);
+      if (full) put(join(folder, "inside.txt"), "inside");
+      const back = () => { unlink(folder); if (existsSync(gone)) renameSync(gone, folder); else if (!existsSync(folder)) mkdirSync(folder); };
+      for (const what of ["listed", "counted"] as const) {
+        let done = false, turned = false;
+        const hooks: Hooks = { folder(path) {
+          if (path !== folder || done) return;
+          done = true;
+          if (full) { renameSync(folder, gone); symlinkSync(gone, folder, "junction"); turned = true; } else turned = turnInPlace(folder, foreign);
+        } };
+        let got;
+        try {
+          if (what === "listed") got = code(disk(hooks).list(top, false));
+          else { const survey = disk(hooks).survey(top, 60_000); got = survey.ok ? `${survey.files} files, ${survey.whole ? "whole" : "not whole"}` : survey.code; }
+        } finally { back(); }
+        if (done && !turned && !full) needed(`a folder that is ${what} and ${how}`, "it could not be made one");
+        else say(turned && got === (what === "listed" ? "changed" : "1 files, not whole") ? "pass" : "fail", `a folder that is ${what} and ${how} brings in nothing`, `${got}${turned ? "" : ", the junction could not be made"}`);
+      }
+      rmSync(folder, { recursive: true });
+    }
   });
 
   const sub = join(game, "sub"), content = Buffer.alloc(3 * piece, "inside ");
@@ -251,7 +315,7 @@ async function all() {
       if (there === "with the file there") put(join(closed, "deep", "note.txt"), "OUTSIDE, and longer"); else mkdirSync(join(closed, "deep"), { recursive: true });
       put(join(closed, "deep", "OUTSIDE.txt"), "OUTSIDE");
       let away = false, allowed = true, tried = false, broken = false;
-      const swap = () => { if (tried) return; tried = true; try { renameSync(above, kept); } catch { allowed = false; return; } broken = away = true; symlinkSync(closed, above, "junction"); broken = false; };
+      const swap = () => { if (tried) return; tried = true; broken = true; try { renameSync(above, kept); } catch (error) { if (!notAllowed(error)) throw error; broken = allowed = false; return; } away = true; symlinkSync(closed, above, "junction"); broken = false; };
       const back = () => { if (existsSync(kept)) { if (existsSync(above)) rmdirSync(above); renameSync(kept, above); } away = false; };
       const looks = (moment: number): Hooks => { let count = 0; return { stat(stats, seenPath) { if (seenPath?.startsWith(above) && ++count === moment) swap(); else if (away && seenPath === path) back(); return stats; } }; };
       const file = decided(path), tries: [string, () => string][] = [
@@ -274,8 +338,9 @@ async function all() {
         try { got = work(); } finally { back(); }
         // Refused, or the right file. The numbers, names and bytes of the closed one never come out.
         // Where nothing was swapped, a refusal would be wrong and would hide what the line is for.
-        const fine = !broken && (tried && allowed ? ["inside", "changed", "closed", "unreadable", "link"] : ["inside"]).includes(got);
-        say(fine ? "pass" : "fail", `a swap ${moment}, ${there}`, `${got}${allowed ? "" : ", Windows did not allow the swap"}${tried ? "" : ", this moment did not come"}${broken ? ", the junction could not be made" : ""}`);
+        // A moment that did not come shows nothing, so it fails too.
+        const fine = tried && !broken && (allowed ? ["inside", "changed", "closed", "unreadable", "link"] : ["inside"]).includes(got);
+        say(fine ? "pass" : "fail", `a swap ${moment}, ${there}`, `${got}${allowed ? "" : ", Windows did not allow the swap"}${tried ? "" : ", this moment did not come"}${broken ? ", the swap broke off" : ""}`);
       }
     }
   });
@@ -336,13 +401,26 @@ async function all() {
     symlinkSync(at("foreign"), join(place, `.incoming-${old}`, "way"), "junction");
     is("an unknown part is cleaned", said(into.tidy(place, [], [])), "ok");
     is("and only that", `${readdirSync(place).filter(name => name.startsWith(".incoming")).length}, ${existsSync(foreign)}`, "0, true");
-    const next = randomUUID(), again = into.begin(place, next);
-    if (!again.ok) return is("a second part is begun", again.code, "ok");
-    renameSync(join(place, `.incoming-${next}`), at("carried"));
-    symlinkSync(at("carried"), join(place, `.incoming-${next}`), "junction");
-    is("a part that was carried away gets no file", said(into.create(place, next, again.mark, ["a.txt"], 1, false)), "link", "changed");
-    is("and nothing is in it", String(readdirSync(at("carried")).length), "0");
-    rmdirSync(join(place, `.incoming-${next}`));
+    // The part was used before, so the child goes to it at once and does not walk the way again. A new child walks.
+    for (const how of ["carried away, with a junction left", "made a junction in place"] as const) {
+      const next = randomUUID(), again = into.begin(place, next), part = join(place, `.incoming-${next}`), full = how.startsWith("carried"), there = full ? at("carried") : at("instead");
+      if (!again.ok) { is(`a part to be ${how} is begun`, again.code, "ok"); continue; }
+      is(`a part to be ${how} is used once`, said(into.folders(place, next, again.mark, [])), "ok");
+      let turned = true;
+      if (full) { renameSync(part, there); symlinkSync(there, part, "junction"); } else { mkdirSync(there); turned = turnInPlace(part, there); }
+      if (!turned) { needed(`a part that was ${how}`, "it could not be made one"); unlink(part); continue; }
+      writeFileSync(join(there, "old.txt"), "old");
+      const fresh = openReceived({ places, mounts: [] }, { top: root });
+      for (const [who, one] of [["", into], [", for a new child", fresh]] as const) {
+        is(`a part that was ${how} gets no folder${who}`, said(one.folders(place, next, again.mark, [[1, "made", null]])), "link", "changed");
+        is(`and no file${who}`, said(one.create(place, next, again.mark, ["new.txt"], 1, false)), "link", "changed");
+        is(`and loses none${who}`, said(one.create(place, next, again.mark, ["old.txt"], 1, true)), "link", "changed");
+      }
+      into.close();
+      fresh.close();
+      is("what lies there is as it was", `${readdirSync(there).join()}, ${readFileSync(join(there, "old.txt"), "utf8")}`, "old.txt, old");
+      unlink(part);
+    }
     symlinkSync(at("foreign"), at("users", "me", "Linked"), "junction");
     is("a junction as the received folder is refused", said(into.judge(at("users", "me", "Linked"), { approved: [], chats: [] })), "link");
     rmdirSync(at("users", "me", "Linked"));
@@ -362,18 +440,21 @@ async function all() {
     const inCloud: Places = { system: "win32", home: top, homes: [], closed: [] };
     const file = put(join(folder, "rock.bin"), Buffer.alloc(8 * piece, "cloud "));
     console.log("         Waiting up to three minutes for the cloud program to take the file ...");
+    // O: the content is not here. The name and the size still are.
+    const isAway = () => /^[A-Z ]*O(?!:)/.test(run("attrib.exe", [file]).stdout?.slice(0, 20) ?? "");
     let away = false;
     for (const end = Date.now() + 180_000; !away && Date.now() < end; await pause(5_000)) {
       run("attrib.exe", ["-P", "+U", file]);
-      // O: the content is not here. The name and the size still are.
-      away = /^[A-Z ]*O/.test(run("attrib.exe", [file]).stdout?.slice(0, 20) ?? "");
+      away = isAway();
     }
-    if (!away) return say("skipped", "a file whose content is only in the cloud", "the cloud program did not free its space");
+    if (!away) return say("skipped", "a file whose content is only in the cloud", "the cloud program did not free its space, is its sync running?");
     const here = createReader({ places: inCloud, onWindows: true, limits: { read: 5_000, open: 5_000 } }), look = await here.look({ kind: "file", path: file });
-    is("a look at it does not fetch it", code(look), "ok");
+    const still = () => isAway() ? "still away" : "fetched";
+    is("a look at it does not fetch it", `${code(look)}, ${still()}`, "ok, still away");
     // Such a file is a reparse point for some cloud programs. It is no link, and may not be left out as one.
     const list = await here.list(folder, false);
     is("in its folder it is a file and not left out", list.ok ? `${list.rows.length} rows, ${list.left.length} left out` : list.code, "1 rows, 0 left out");
+    is("and listing the folder does not fetch it", still(), "still away");
     if (!look.ok) return;
     const [{ real, print }] = look.seen as [Seen], started = Date.now();
     const got = await here.read([{ real, print, within: folder, secrets: true }], () => {});
@@ -384,7 +465,7 @@ async function all() {
 
 try { await all(); } finally {
   for (const { remove } of letters) remove();
-  for (const folder of [root, ...cloudFolders]) rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  for (const folder of [root, ...cloudFolders]) try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* The next line says that it is still there. */ }
   for (const folder of [root, ...cloudFolders]) say(existsSync(folder) ? "fail" : "pass", "what this check made is gone");
 }
 console.log(`\n${failed ? `${failed} failed` : "None failed"}, ${skipped} skipped. Node ${process.version}, Windows ${execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), ["/d", "/c", "ver"], { encoding: "utf8" }).trim()}.`);
