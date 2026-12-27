@@ -194,6 +194,17 @@ test("the check for a real Windows computer does nothing anywhere else", slow, (
   assert.deepEqual([status, stdout, stderr], [2, "", "This check is for a Windows computer. It did nothing.\n"]);
 });
 
+test("the check for Windows takes no folder in which its outside files would be closed without a link", slow, () => {
+  const run = (work: string) => spawnSync(process.execPath, ["dist/tests/ar7-windows-check.js", "--work", work], { encoding: "utf8", env: {} });
+  for (const work of ["C:\\Users\\me\\AppData\\Local\\Temp", "c:\\USERS\\me", "D:\\Users\\Public", "C:\\Windows\\Temp", "C:\\ProgramData\\x", "\\\\localhost\\c$\\x", "C:check", "check", "/work"]) {
+    const { status, stdout, stderr } = run(work);
+    assert.deepEqual([status, stdout], [4, ""], work);
+    assert.match(stderr, /^Make an empty folder .* pass it as --work .* because .*\n$/, work);
+  }
+  // A fitting one gets as far as the next question, which is the system.
+  if (process.platform !== "win32") for (const work of ["C:\\agentrelay-check", "D:\\"]) assert.equal(run(work).status, 2, work);
+});
+
 test("a drive that the system does not call local is refused, also when it cannot be asked", slow, async t => {
   const { reader, game, places } = setup(t);
   assert.ok((await reader.look({ kind: "file", path: join(game, "rock.txt") })).ok);

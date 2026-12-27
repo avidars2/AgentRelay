@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { transferLimits } from "../dashboard/src/shared/transfer.js";
 import { holdsGit, refusal, type SeenFile } from "../src/dashboard/transfer/contract.js";
-import { keyLimits, noLinkAnywhere, openDisk, provesNoLinks, type Disk } from "../src/dashboard/transfer/disk.js";
+import { endOf, keyLimits, noLinkAnywhere, openDisk, provesNoLinks, type Disk } from "../src/dashboard/transfer/disk.js";
 import { isGit } from "../src/dashboard/transfer/places.js";
 import { overlap, secretCheck } from "../src/dashboard/transfer/secrets.js";
 import { code, computer, decided, inode, mac, madeUpToken, readAll, seen, system, tokenKind } from "./ar7-kit.js";
@@ -41,6 +41,33 @@ test("a path is told as the disk writes it, whatever was given", t => {
   assert.equal(code(disk().see(at("caf\u00e9", "Rock.txt", "x"))), "missing");
   assert.equal(code(disk().see("rock.txt")), "path");
   assert.equal(code(disk().see(`${game}/../game/rock.txt`)), "path");
+});
+
+// The rule alone, with made-up answers of a disk. That Windows gives such answers only the check on a real one shows.
+test("on Windows the end of a way is compared with the folder as the disk writes it, and a swap still shows", () => {
+  const mark = "1:7", typed = "c:\\Work\\GAME", game = "C:\\work\\game", rock = `${game}\\rock.txt`;
+  const end = (folder: string, file: string, number = mark, name: string | null = "ROCK.txt") => endOf("win32", typed, mark, name, {
+    real: path => path === typed ? folder : path === "./ROCK.txt" ? file : assert.fail(path), number: path => path === folder ? number : assert.fail(path) });
+  assert.equal(end(game, rock), rock);
+  assert.equal(end(game, "", mark, null), game);
+  assert.equal(end("C:\\", "C:\\rock.txt"), "C:\\rock.txt");
+  // Another folder is at that path now. Both answers of the disk agree, and only its number tells.
+  assert.equal(end("C:\\outside", "C:\\outside\\rock.txt", "1:9"), null);
+  assert.equal(end("C:\\outside", "", "1:9", null), null);
+  // It came between the two questions, or for the file only.
+  assert.equal(end(game, "C:\\outside\\rock.txt"), null);
+  assert.equal(end(game, `${game}\\in\\rock.txt`), null);
+  // Windows can hold two folders that differ in capitals only.
+  assert.equal(end(game, "C:\\work\\Game\\rock.txt"), null);
+  // The folder itself moved. It is told where it is, and is judged there.
+  assert.equal(end("C:\\moved", "C:\\moved\\rock.txt"), "C:\\moved\\rock.txt");
+});
+
+test("elsewhere the end of a way is compared with what the system says, and nothing more is asked", () => {
+  const end = (at: string, name: string | null) => endOf("darwin", at, "1:7", name, { real: path => { assert.equal(path, "./rock.txt"); return "/work/game/rock.txt"; }, number: () => assert.fail("asked") });
+  assert.equal(end("/work/game", "rock.txt"), "/work/game/rock.txt");
+  assert.equal(end("/work/Game", "rock.txt"), null);
+  assert.equal(end("/work/Game", null), "/work/Game");
 });
 
 test("a closed place gives one answer, whether something is there or not, also through a link", t => {

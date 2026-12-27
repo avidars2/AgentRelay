@@ -1640,3 +1640,18 @@ On the branch `feat/ar7-news`, from `aa9c03e`. A chat is now told what became of
 - **Open.** A chat whose transfers fail before they run can wake itself again and again within its wake limit.
 - **Not run.** The whole root suite, two real computers, a try with real chats, and Windows.
 - **Next.** The check of these fixes, before both parts join `epic/ar7`.
+
+## 2026-12-27 · AR7, what the first run of the Windows check found
+
+On the branch `fix/ar7-windows-paths`, from `26eb36f`. The check of the paths ran on a real Windows computer for the first time, at `a6e660d`. Four lines failed and two were skipped.
+The causes are in [checks.md](ar7/checks.md#windows). Sending from Windows stays off.
+
+- **One fault of AgentRelay.** On Windows a process hears its own folder in the capitals that were typed, and that text was compared with the path as the disk writes it. So a file in a folder typed in other
+  capitals was refused as changed. Now the disk is asked for the folder too, and the folder there has to have the number of the one that was entered. The comparison stays exact. Nothing changes on macOS and Linux.
+- **The other comparisons with the own folder** were read and left as they are. They get real paths only, so they refuse nothing wrongly. On Windows they compare a text with itself, and
+  the number of the folder is what tells a swap there.
+- **The layout of the check.** It worked in the temporary folder, where a file outside the home is closed without any link. It needs `--work` with a folder elsewhere now, and ends with 4 without a fitting one.
+  The rule about `\Users` did not change. The file in the cloud would have been closed for the same reason, so that line has a home of its own.
+- **Lines that could pass for a wrong reason** are stricter: a drive letter for a folder has to lead to its real place, and where Windows does not allow a swap the right file has to be read whole.
+- **Not run.** Nothing of this on Windows. The new rule was tested on a Mac with made-up answers of a disk.
+- **Next.** A security review, and then a second run on the Windows computer.

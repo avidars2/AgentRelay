@@ -172,7 +172,8 @@ because its name ends in `.key`.
   name. The bytes that go are those that the secret check saw.
 - On Windows Node has no way to refuse a link while it opens a file. There the child opens the
   file from the folder that it stands in, and compares the path again after the opening and
-  after the reading. Whether that is enough has to be shown on a real Windows computer. The
+  after the reading. Windows repeats a folder in the capitals that were typed. So at the end of a way the child asks the disk for the
+  real path of the folder that it stands in, and the folder there has to have the number of the one that it entered. Whether that is enough has to be shown on a real Windows computer. The
   times of a file can be set back there, so a change can go unnoticed when its size stays the same.
 - On Windows a folder with a path of more than about 260 characters may be refused, because the
   child cannot step into it.
@@ -187,17 +188,36 @@ Sending from Windows is off, with a fixed reason. The rules for Windows were tes
 Mac as text only. `tests/ar7-windows-check.ts` tries them on a real computer:
 
     npm run build
-    node dist/tests/ar7-windows-check.js --cloud "<your cloud folder>"
+    mkdir C:\agentrelay-check
+    node dist/tests/ar7-windows-check.js --work C:\agentrelay-check --cloud "<your cloud folder>"
 
-Start it in a normal terminal, without administrator rights. It works in a new folder in
-the temporary folder and in one inside the cloud folder, and removes both. Without
-`--cloud` it skips the file whose content is only in the cloud. It has not been run yet.
+Start it in a normal terminal, without administrator rights. It works in a new folder of its own inside the
+one that `--work` names and in one inside the cloud folder, and removes both. The folder of `--work` itself
+stays. Without `--cloud` it skips the file whose content is only in the cloud.
+
+`--work` has to name a folder that is there, on a local drive, not below `\Users` and not in a folder of Windows. The temporary
+folder lies below `C:\Users`, and there everything outside the home is closed. A file outside would then be
+refused without any link, and the lines about links would prove nothing. Without a fitting folder the check does nothing, says so and
+ends with 4.
+
+**It has not passed yet.** The first run was on 27 December 2026 on Windows 10.0.26300 with Node 24.19.0, and it failed: 4 lines failed and
+2 were skipped. The causes:
+
+1. A file in a folder that was typed in other capitals was refused as changed. That was a fault of AgentRelay, on the safe
+   side. The end of the way is now compared as described under "What remains".
+2. A junction to a folder outside was refused as closed, because the check worked in the temporary folder. The fault was in the check.
+3. A symbolic link to a file outside failed for the same reason. A drive letter for a folder passed for this wrong reason.
+4. The line about a junction that comes in before the opening expected "changed". Windows most likely did not let the check rename a folder that
+   the child stands in, so there was no swap. The line now says when that is so, and then the right file has to be read whole.
+
+The first three failures also ended their groups, so some lines have never run. The check has new lines for folders in other
+capitals. The two skipped lines were a short name, which that drive did not make, and the file in the cloud, whose space was not freed within three minutes.
 
 These lines may not be skipped: a mapped network drive, a link to a network path, and a drive
 letter for the home and for the folder of all homes, which `subst` makes. Looking at one of the
 first two can send the sign-in of the user to another computer. A normal terminal can usually
 not make them, so start the check a second time as an administrator. It ends with 3 while one
-of these lines is skipped, with 1 when a line failed, and with 0 otherwise. Each line about a
+of these lines is skipped, with 1 when a line failed, with 4 when it did nothing because of `--work`, and with 0 otherwise. Each line about a
 swap also says whether Windows allowed it. The check does not try the real closed places of that
 computer, because it uses a made-up home folder, and it does not try the end of a hanging child.
 
