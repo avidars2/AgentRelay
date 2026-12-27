@@ -278,6 +278,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         // Asking how it ended costs little, so that goes on.
         nextTry: tries >= most.tries && !stored.checking ? null : now + Math.min(most.again * 2 ** Math.min(waits, 10), most.longest) });
     });
+    // It is stored now, and the work ends only a moment later. Until then the page would count these bytes twice.
+    const mine = working.get(nameOf(row));
+    if (mine) Object.assign(mine, { base: bytesOf(row, mine.done), bytes: 0 });
     changed();
     plan();
   }
@@ -783,7 +786,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     view(): TransferProgress[] {
       const now = clock();
       return [...store.live(), ...store.since(now - most.shown, most.mostShown)].map(row => {
-        const mine = working.get(nameOf(row)), done = doneOf(row, mine), whole = row.state === "arrived";
+        // Of one that is over everything is stored, also while its work still ends.
+        const mine = row.over === null ? working.get(nameOf(row)) : undefined, done = doneOf(row, mine), whole = row.state === "arrived";
         return {
           machine: row.machine, id: row.id, direction: row.out ? "out" : "in", from: { chat: row.from, machine: row.machine }, to: { chat: row.to, machine: row.out ? row.other : machine() },
           kind: row.offered.kind, name: shownPath(row.offered.first), state: row.state, files: { done: whole ? row.offered.files : done.files, all: row.offered.files },

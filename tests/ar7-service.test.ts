@@ -101,15 +101,15 @@ test("neither the audit list nor the history nor a message holds a path or a nam
   assert.ok(!JSON.stringify(f.away.view()).includes("zebra"));
 });
 
-// Nothing sends files yet, so the action exists and is always refused. The next slice fills it in.
-test("cancelling a transfer is refused, changes nothing and leaves no row, like every refused action", long, async t => {
-  const f = await sending(t), { host } = f, words = "Sending files is not connected to this workspace service.";
+// ar7-connected.test.ts cancels one that goes on.
+test("cancelling a transfer that is only a question, or that nobody knows, is refused, changes nothing and leaves no row", long, async t => {
+  const f = await sending(t), { host } = f, words = "This transfer is over or is not known here.";
   const asked = await f.question(f.put("users/me/work/art/river.png")), machine = host.view().machines.find(item => item.host)!.id;
-  assert.deepEqual(host.view().capabilities.transfer_cancel, { available: false, reason: words });
+  assert.deepEqual(host.view().capabilities.transfer_cancel, { available: true });
   const state = () => { const { now: _, ...view } = host.view(); return JSON.stringify([view, host.app.actions.audit(null, 50)]); }, before = state();
   // One that the record knows, by its id and its computer, and one that nobody knows.
   for (const body of [{ machine, transferId: asked.id }, { machine: f.awayId, transferId: "6f8d2c1e-4b3a-4d5e-8f70-1a2b3c4d5e6f" }]) {
-    assert.equal(refused(await host.submit({ kind: "transfer_cancel", ...body }), "unavailable").message, words);
+    assert.equal(refused(await host.submit({ kind: "transfer_cancel", ...body }), "unknown_target").message, words);
   }
   // Only the two ids, in the forms of the record.
   const good = { kind: "transfer_cancel", machine, transferId: asked.id } as const;

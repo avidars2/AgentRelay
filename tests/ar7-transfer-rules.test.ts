@@ -707,21 +707,22 @@ test("switched off with one that runs and one that is paused: both end, their pa
   assert.deepEqual([f.arrived(), away.app.transferParts.received.parts()], [[], []]);
 });
 
-// Not connected yet ---------------------------------------------------------------------------------------
+// Who may reach the parts ---------------------------------------------------------------------------------------
 
-// The assembly gives some of its parts to the tests and to the step that connects transfers. That step changes this test in plain sight.
-// Each of the three has a name that nothing else has. Whoever takes one has to write that name, however it got hold of the assembly
+// The assembly alone makes the parts that move files, once each, and gives some of its own parts to the tests. Each of the three has a
+// name that nothing else has. Whoever takes one has to write that name, however it got hold of the assembly
 // or of the file. So the names are looked for everywhere, also in comments, and not the ways to get there.
-const unconnected = ["transferParts", "createTransferRules", "createRunning"];
+const guarded = ["transferParts", "createTransferRules", "createRunning"];
 const usesOf = (texts: Iterable<[string, string]>) => [...texts].flatMap(([file, text]) =>
-  unconnected.flatMap(name => { const { length } = text.split(name); return length > 1 ? [`${file} ${name} ${length - 1}`] : []; })).sort();
+  guarded.flatMap(name => { const { length } = text.split(name); return length > 1 ? [`${file} ${name} ${length - 1}`] : []; })).sort();
 const shipped = (): [string, string][] => ["src", "dashboard/src", "scripts"].flatMap(folder => readdirSync(folder, { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile() && !/\.test\.tsx?$/.test(entry.name)).map((entry): [string, string] => {
     const path = join(entry.parentPath, entry.name);
     return [path.replaceAll("\\", "/"), readFileSync(path, "utf8")];
   }));
-test("nothing that ships reads the parts of the assembly or calls the rules of a transfer", () => {
-  const known = ["src/dashboard/assembly.ts transferParts 1", "src/dashboard/transfer/rules.ts createTransferRules 1", "src/dashboard/transfer/running.ts createRunning 2"];
+test("only the assembly makes the rules and the running part, once each, and nothing that ships reads its parts", () => {
+  // The import and the one call.
+  const known = ["src/dashboard/assembly.ts createRunning 2", "src/dashboard/assembly.ts createTransferRules 2", "src/dashboard/assembly.ts transferParts 1", "src/dashboard/transfer/rules.ts createTransferRules 1", "src/dashboard/transfer/running.ts createRunning 2"];
   const all = shipped();
   assert.deepEqual(usesOf(all), known);
   // Each way to them that an earlier form of this test did not see.
@@ -740,9 +741,19 @@ test("nothing that ships reads the parts of the assembly or calls the rules of a
     ["src/dashboard/new.ts", "import * as some from './transfer/running.js';"], ["src/dashboard/new.ts", "export * as some from \"./assembly.js\";"], ["src/new.ts", "import * as some from './dashboard/transfer/rules.js';"]
   ] as [string, string][]) assert.deepEqual(wholes([[file, text]]), [file], text);
 });
+// The two ways in which a transfer could begin: the wish of a chat, and the port behind it. The tool for chats changes this test in plain sight.
+test("nothing that ships starts a transfer: nobody calls ask() of the desk or takes the port, and no frame or route leads there", () => {
+  const starts = (texts: Iterable<[string, string]>) => [...texts].flatMap(([file, text]) =>
+    (text.replace(/\/\/.*$/gm, "").match(/\b(?:desk|files|app)\s*(?:\?\.|!?\.)\s*(?:files\s*(?:\?\.|!?\.)\s*)?ask\b|\b(?:desk|files)\s*\[|\{[^{}]*\bask\b[^{}]*\}\s*=\s*(?:desk|\w+\.files|files)\b|\bport\.make\b|\b(?:transfers|running)\.port\b/g) ?? []).map(found => `${file} ${found}`));
+  const all = shipped().filter(([file]) => file.startsWith("src/"));
+  assert.deepEqual(starts(all), ["src/dashboard/assembly.ts transfers.port", "src/dashboard/transfer/desk.ts port.make"]);
+  for (const text of ["app.files.ask(session, wish)", "desk.ask(session, wish)", "files?.ask(a, b)", "const { ask } = app.files;", "desk['ask'](a, b)", "transfers.port.make(it)"]) assert.equal(starts([["src/new.ts", text]]).length > 0, true, text);
+  // What the desk gives to the actions of the page can only answer a question that is there.
+  assert.ok(!shipped().some(([file, text]) => file === "src/dashboard/transfer/desk.ts" && /const actions = \{[^]*?\n  \};/.exec(text)![0].match(/\bask\(|asking\(/)));
+});
 test("the parts are the very objects that the service works with, and nothing in them is a secret", long, async t => {
   const f = await between(t), { app } = f.away, { transferParts: parts } = app;
-  assert.deepEqual(Object.keys(parts).sort(), ["chats", "kinds", "limit", "own", "people", "received", "rules"]);
+  assert.deepEqual(Object.keys(parts).sort(), ["chats", "kinds", "limit", "own", "people", "received", "rules", "running", "transferRules"]);
   await f.receive(true);
   // What the operator does on the page is there in the same moment.
   assert.equal(parts.received.setting().path, f.away.view().received!.path);

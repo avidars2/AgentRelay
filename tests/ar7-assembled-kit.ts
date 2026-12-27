@@ -22,14 +22,14 @@ type Limits = NonNullable<NonNullable<AssemblyOptions["files"]>["running"]>;
 function side(t: TestContext, limits: Limits = {}) {
   const made = computer(t, ownFolder(t));
   made.put("users/me/Downloads/note.txt", "his own");
-  // before: each piece that is sent. ready: whether something may start from here now, besides everything else.
-  const control = { before: (_piece: Buffer, _at: number): void | Promise<void> => {}, ready: true };
+  // before: each piece that is sent. looks: how often this computer looked at files for a wish. ready: whether something may start from here now, besides everything else.
+  const control = { before: (_piece: Buffer, _at: number): void | Promise<void> => {}, ready: true, looks: 0 };
   let parts: Service["app"]["transferParts"];
   const files: NonNullable<AssemblyOptions["files"]> = {
     places: made.places, received: { program },
     // The tests ask more often in a minute than chats may.
     running: { ...limits, talk: { sizesOfChat: 1_000, sizes: 1_000, opens: 1_000, ...limits.talk } },
-    reader: real => ({ ...real, read: (what, take, signal, ended) => real.read(what, async (piece, at) => {
+    reader: real => ({ ...real, look: (...what) => { control.looks++; return real.look(...what); }, read: (what, take, signal, ended) => real.read(what, async (piece, at) => {
       await control.before(piece, at);
       if (!signal?.aborted) await take(piece, at);
     }, signal, ended) })
