@@ -272,7 +272,8 @@ test("again before it is taken: what changed while the folders were made ends it
   assert.equal(f.row(away, id), null);
   await freeze(away, false);
   await f.ends(id);
-  assert.deepEqual([f.said(id), f.counts()], [["arrived null", "arrived null"], [1, 1]]);
+  // The ones that failed before they ran took a place where they came from, and nothing was stored of them there.
+  assert.deepEqual([f.said(id), f.counts()], [["arrived null", "arrived null"], [onlyThere.length + 1, 1]]);
 });
 
 // Each piece ----------------------------------------------------------------------------------------------
