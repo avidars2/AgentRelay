@@ -1473,3 +1473,22 @@ itself when a second session of it, which was over and not listed, was extended 
 same rule. The dialog also names the other chat of each task, and the page names a replacement of the agent as a way out.
 
 Next permitted step: a short check of the fixes, then the word of the owner about the merge.
+
+## 2026-12-26 · AR7, main joined: working sessions without an end, and chats off the list
+
+On the branch `feat/ar7-join-main`. It brings `a84902c` of `main` into `epic/ar7`, which had grown beside it.
+
+- **Two readers took a missing end for an ended session.** The choice of chats for an approved folder, on the page and in the preview, compared the
+  end with the clock. Such a chat could not be named. Both ask `runs()` now. The service asks the condition of `main` everywhere, and tests
+  on two services show it for the wish, the names over the link, the rules and the approved folders.
+- **A name in the assembly** hid that condition behind a function of the branch. The function has another name now.
+- **A transfer that is not over keeps its chats on the list**, as an open task does. "Remove from the list" is refused as long, with a reason of
+  its own. The listing rule read tasks, places and connections only, so transfers were added to it.
+- **Names.** What belongs to a transfer names a removed chat by its last name, "no longer listed": the page Files, the record, the question, the
+  limit, the approved folders and the bell. Pages of the record bring the names, as pages of History do.
+- **No wait needs the end of a working session.** A question, a yes and a transfer that stands still each have a time of their own. A refusal lasts as long as the
+  working session, so without an end it lasts until the operator revokes it.
+- **The preview** ends what waits or runs when one of its two chats loses its working session, as the service does.
+- **Not connected.** The program still sends and receives nothing, so no chat is held for a transfer today.
+- **Not run.** A try with real chats, two real computers, and Windows.
+- **Next.** The security review of this join, before anything is connected.
