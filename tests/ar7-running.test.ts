@@ -1199,9 +1199,24 @@ test("room at a limit is told at once: here to what waits, and over the link to 
   a.limit.reset();
   await done(a, id);
   assert.equal(a.stored(id)!.state, "arrived");
-  // The service there ends, and has room after its start. It is told at the new link.
+  // A higher number is room too.
+  a.limit.reset();
+  a.running.port.make = transfer => { make(transfer); a.limit.set(1); a.limit.count(); };
+  const { id: other } = await folderOf(a, 2, "sounds").then(it => it.ask());
+  await waits(a, other, () => a.stored(other)?.reason === "limit_here", "the limit here again");
+  a.running.port.make = make;
   a.limit.set(9);
+  await done(a, other);
+  assert.equal(a.stored(other)!.state, "arrived");
+  // The other computer hears it now, and once more five minutes later, and then no more.
   b.limit.set(1);
+  await done(a, (await folderOf(a, 2, "voices").then(it => it.ask())).id);
+  rooms.length = 0;
+  b.limit.reset();
+  await until(() => rooms.length === 1, "the first word");
+  for (const count of [2, 2]) { b.pass(5 * minute); await until(() => rooms.length === count, "the second word"); }
+  // The service there ends, and has room after its start. It is told at the new link.
+  b.fill();
   const refused = await folderOf(a, 2, "songs").then(it => it.ask());
   await done(a, refused.id);
   assert.deepEqual([a.stored(refused.id)!.reason, a.limit.view().stopped.length], ["limit", 1]);
@@ -1213,4 +1228,23 @@ test("room at a limit is told at once: here to what waits, and over the link to 
   b.review();
   b.pass(5 * minute);
   await until(() => !a.limit.view().stopped.length, "the word of the room");
+  // Each word can begin a try, so more than ten in a minute are passed over.
+  const { goesOn } = a.limit, heard = { count: 0 };
+  a.limit.goesOn = machine => { heard.count++; return goesOn(machine); };
+  for (let n = 0; n < 30; n++) b.devices.send(a.id, { op: "files_room" });
+  await until(() => heard.count > 0, "the words");
+  await new Promise(go => setTimeout(go, 200));
+  assert.ok(heard.count <= 10, String(heard.count));
+});
+
+test("the receiver asks its rules at each piece, also when nothing tells it that they changed", long, async t => {
+  for (const [rule, ends] of [["off", "cancelled"], ["held", "paused"]] as const) {
+    const { a, b } = await sites(t), { ask } = await folderOf(a, 6);
+    // Nobody calls review(), so only the piece itself can find out.
+    at(a, 1, () => id, () => { b.control.takes = rule; });
+    let id = "";
+    id = (await ask()).id;
+    await stands(b, id, ends);
+    assert.equal(b.stored(id)!.done_files, 1, rule);
+  }
 });

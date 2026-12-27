@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { cut, freeze, openRoutes } from "./ar12-machines-kit.js";
+import { cut, freeze, joins, openRoutes } from "./ar12-machines-kit.js";
 import { unmark } from "./ar12-own-kit.js";
 import { route } from "./ar12-text-kit.js";
 import { between, type Between } from "./ar7-assembled-kit.js";
@@ -100,6 +101,16 @@ test("the receiving computer: what each thing alone answers for a new transfer a
   assert.deepEqual([names.theirs(writer, hostId), names.mine(reader, hostId)], [f.sableThere, f.iris.id]);
   assert.deepEqual([names.theirs(reader, hostId), names.mine(writer, hostId), names.mine(reader, "nobody"), names.theirs(writer, "nobody"), names.theirs("", hostId), names.mine("", hostId)], Array(6).fill(null));
   assert.deepEqual([there.there(f.irisThere, "nobody"), there.there("nobody", f.awayId)], [null, null]);
+
+  // A chat that he keeps on this computer has no name for the other one, and nothing comes for it.
+  const wren = await joins(away, "Wren", "reviewer", { keepHere: true });
+  assert.deepEqual([away.agent("Wren").keptHere, names.there(wren.id, hostId), names.mine(chatName(wren.id, hostId), hostId)], [true, null, null]);
+  assert.equal(rules.may(hostId, { ...offered, asked: true }, { from: f.sableThere, to: wren.id }), "route");
+  // Nor has one whose working session is over.
+  const late = await joins(away, "Late", "reviewer");
+  assert.equal(names.mine(chatName(late.id, hostId), hostId), late.id);
+  confirmed(await away.submit({ kind: "revoke", agentId: late.id }));
+  assert.equal(names.mine(chatName(late.id, hostId), hostId), null);
 
   // The marks. Taken back on either side it counts at once, and nothing is only held.
   confirmed(await unmark(host, f.awayId));
