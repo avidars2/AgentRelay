@@ -253,7 +253,8 @@ export async function assemble(options: AssemblyOptions) {
       },
       holder: primary,
       limit(from, to) {
-        const [one, other] = [rules.grantOf(from), rules.grantOf(to)];
+        // chat() and reader() ask for running sessions too. This is a second look, for whoever asks only for the limit.
+        const [one, other] = [runningGrant(from), runningGrant(to)];
         return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
       }
     };

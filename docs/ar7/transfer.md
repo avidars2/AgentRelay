@@ -157,8 +157,9 @@ reads. This holds in both directions, and also for a wish that waits for the ope
 record is not asked, and clearing it changes nothing here.
 
 "Remove from the list" is refused for such a chat, and the reason says what to do: answer the question, cancel the transfer, or wait. Revoking always
-works. It ends almost every transfer of the chat at once. What can stay is a transfer of which everything went, because only the other
-computer knows how it ended. While that computer is away this lasts up to seven days, and the chat is listed that long.
+works. It ends almost every transfer of the chat at once, also one that came in and is still being checked. What can stay is a transfer
+that goes out and of which everything went, because only the other computer knows how it ended. While that computer is away this lasts up to
+seven days, and the chat is listed that long.
 
 A removed chat cannot be the reader of a new wish, and no approved folder can be given to it. Its name stays on the page Files, in the record, in the
 questions, in the list of the limit and in the approved folders. The other computer is told nothing about it that it was not told before.
@@ -211,7 +212,8 @@ complete. A file of 50 GB begins again from its start. Going on inside a file co
   then says that it is stopped, that is a try. So it cannot have the same file read every five minutes without an end. After the
   third such try the page says that the transfer goes on with the next link. Asking how a transfer ended goes on every five minutes.
 - Less than 64 MB in five minutes pauses a transfer and puts it behind the others that wait.
-- After seven days without a byte it ends on each computer by itself. A yes on which nothing went out ends after ten minutes.
+- After seven days without a byte it ends on each computer by itself. One that waits for a new yes then ends as not answered in time, also when its
+  question had time left, and the question goes with it. A yes on which nothing went out ends after ten minutes.
 - The store never says that something runs without work. After a crash every transfer without work is paused. When all files had gone,
   the sender asks how it ended. If the other computer does not know, the end is "outcome unknown".
 - If the received folder cannot give the final name, the files stay, the page shows why, and it is tried again

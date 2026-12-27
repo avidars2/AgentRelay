@@ -681,9 +681,9 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         return move(row, { state: "open", at: now, under: "A", ends: now + askLimits.waits, places: withChecks(chat, row.places) });
       },
       // The transfer ended while it waited for a new yes. So nobody is asked any more, and a yes that is there starts nothing.
-      over(id: string, now: number) {
+      over(id: string, now: number, notice: "over" | "late") {
         const row = requests.get(id);
-        if (row?.state === "open" || row?.state === "allowed") requests.move(row, { state: "ended", at: now, notice: "over" });
+        if (row?.state === "open" || row?.state === "allowed") requests.move(row, { state: "ended", at: now, notice });
       },
       // After the step of ask() or over(), so that the question ends in time and the chat hears of it.
       asked: follow

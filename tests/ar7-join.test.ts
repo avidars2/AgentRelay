@@ -71,6 +71,25 @@ test("without an end a chat can be named for an approved folder, and it sends fr
   assert.equal(asked.ok && asked.state, "asked", JSON.stringify(asked));
 });
 
+for (const who of ["asker", "reader"] as const) test(`a session of the ${who} that ends by its time stops a transfer that runs, and nothing new begins`, long, async t => {
+  const f = await between(t), { host, away, sable, iris, irisThere, sableThere } = f;
+  await f.receive(true);
+  const path = await f.folder(3), [home, id] = who === "asker" ? [host, sable.id] : [away, iris.id];
+  confirmed(await home.submit({ kind: "session", agentId: id, confirmed: false, durationMs: 30 * minute }));
+  await meanwhile(f.both, () => (who === "asker" ? away.agent("Sable") : host.agent("Iris")).session!.expires! - home.time.clock() < 31 * minute, "the short end on both computers");
+  const here = host.app.transferParts, there = away.app.transferParts, reads = () => who === "asker" ? [here.people.chat(sable.id), there.people.reader(sableThere)] : [here.people.reader(irisThere), there.people.chat(iris.id)];
+  assert.deepEqual([reads().map(Boolean), here.people.limit(sable.id, irisThere) !== null], [[true, true], true]);
+  f.before(1, async () => { for (const one of f.both) one.time.advance(31 * minute); });
+  const sent = await f.send(path);
+  await f.ends(sent);
+  assert.deepEqual([f.arrived(), f.said(sent).some(said => said!.startsWith("arrived"))], [[], false]);
+  // The row of the session is still there, so only the time says that it is over. The limit says it by itself as well.
+  assert.ok(here.rules.grantOf(who === "asker" ? sable.id : irisThere) && there.rules.grantOf(who === "asker" ? sableThere : iris.id));
+  assert.deepEqual([reads(), here.people.limit(sable.id, irisThere), there.people.limit(sableThere, iris.id)], [[null, null], null, null]);
+  const again = await f.wish(path);
+  assert.equal(again.ok ? "ok" : again.code, who === "asker" ? "session" : "receiver");
+});
+
 test("no wait of a transfer needs the end of a session: question, yes and rest have times of their own, and a refusal stays", async t => {
   const f = world(t);
   f.db.exec("UPDATE task_grants SET expires=NULL");

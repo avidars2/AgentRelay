@@ -1,4 +1,5 @@
 import type { Intent, WorkspaceView } from "../contracts";
+import { chatIn } from "./names";
 import { plainLine, plainText } from "./plain-text";
 import { secretMessage, secretsIn } from "./secret";
 
@@ -6,7 +7,7 @@ const short = (text: string) => plainLine(text, 60);
 
 // The action and its target in a few words, to tell one request from another.
 export function describeIntent(view: WorkspaceView, intent: Intent): string {
-  const agent = (id: string) => view.agents.find(item => item.id === id)?.name ?? view.past?.find(item => item.id === id)?.name ?? id;
+  const agent = (id: string) => chatIn(view, id) ?? id;
   const task = (id: string) => `“${short(view.tasks.find(item => item.id === id)?.title ?? id)}”`;
   switch (intent.kind) {
     case "freeze": return intent.enabled ? "Freeze all" : "Resume all";

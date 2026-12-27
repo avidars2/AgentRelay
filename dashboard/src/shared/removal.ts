@@ -12,7 +12,7 @@ export const removal = {
   primary: (role: Role) => `It holds the place of primary ${role}. Revoke its working session first, or make another chat the primary ${role}.`,
   connected: "This chat is connected now. Close it first, or revoke its working session.",
   transfers: (count: number) => `It takes part in ${several(count, "transfer")} of files that ${count === 1 ? "is" : "are"} not over, and stays on the list as long. ` +
-    `Answer ${count === 1 ? "it" : "them"} in Approvals or cancel ${count === 1 ? "it" : "them"} in Files, or wait. A transfer without progress ends by itself after 7 days.`,
+    `Answer ${count === 1 ? "it" : "them"} in Approvals or cancel ${count === 1 ? "it" : "them"} in Files. If everything was sent already, you can only wait. A transfer without progress ends by itself after 7 days.`,
   none: "Nothing holds this chat on the list any more. There is nothing to remove.",
   many: (count: number) => `It has ${count} open tasks, and at most ${mostClosed} close at once. Close or move some in Tasks first.`,
   unsettled: "One of its tasks runs, waits for a check or has an unknown outcome. Settle that in Tasks first.",

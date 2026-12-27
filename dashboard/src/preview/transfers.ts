@@ -93,11 +93,11 @@ export function endTransfer(state: State, machine: string, id: string, arrives: 
   if (!found || isOver(found) || state.view.machines.find(item => item.id === elsewhereOf(found))?.connected === false) return;
   settle(state, found, arrives ? { state: "arrived", reason: null, saidBy: found.direction === "out" ? "other_computer" : "this_computer" } : { state: "failed", reason: "stalled", saidBy: "this_computer" });
 }
-// Without a working session of both chats nothing goes on, as in the service. Only one of which everything went waits for the
-// word of the other computer. Returns whether anything ended.
+// Without a working session of both chats nothing goes on, as in the service. Only one that goes out waits when everything
+// went, for the word of the other computer. What came in ends, also while it is checked. Returns whether anything ended.
 export function endWithoutSession(state: State) {
   const { view } = state, works = (id: string) => isActive(view, findAgent(view, id));
-  const over = (view.transfers ?? []).filter(item => !isOver(item) && item.state !== "checking" && !(works(item.from.chat) && works(item.to.chat)));
+  const over = (view.transfers ?? []).filter(item => !isOver(item) && !(item.state === "checking" && item.direction === "out") && !(works(item.from.chat) && works(item.to.chat)));
   for (const item of over) settle(state, item, { state: "cancelled", reason: item.direction === "out" ? "over" : "rules", saidBy: "this_computer" });
   const asked = view.transferQuestions?.filter(item => works(item.from) && works(item.to)), fewer = asked?.length !== view.transferQuestions?.length;
   if (!fewer) return over.length > 0;

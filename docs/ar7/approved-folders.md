@@ -125,5 +125,7 @@ afar, without the choice to refuse all further questions, because nothing takes 
 - The state of an entry is looked at when the service starts, when a chat uses it and when the operator asks for it (`folder_check`), not all the time.
 - When another folder takes the place of an approved one later, the entry goes on working for the new one.
 - A refusal ends with the working session of the chat or by approving the folder. The operator has no action that takes back only the refusal.
-  So a chat whose working session has no end keeps it until one of the two happens, and the same holds for "refuse all further questions".
+  So a chat whose working session has no end keeps it until one of the two happens.
+- "Refuse all further questions" ends only with the working session. Approving a folder does not end it. For a chat without an end it lasts until the
+  operator revokes the session, and the box says so.
 - A chat whose working session does not run when he approves the folder keeps its refusal, also when the session goes on later.

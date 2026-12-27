@@ -214,6 +214,11 @@ test("names of chats that left count in the size, go with their last row and are
   assert.equal(fit(full, bytes(full)), full);
   const fitted = fit(full, bytes(full) - 1);
   assert.deepEqual([fitted.tasks.map(task => task.id), fitted.past], [["open"], [{ id: "lead", name: "Lead" }]]);
+  // A chat that only a transfer, a question, the limit or a folder names keeps its name when rows go.
+  const rest = { transfers: [{ from: { chat: "sent", machine: "a" }, to: { chat: "got", machine: "b" } }], transferQuestions: [{ from: "asks", to: "got", askedBy: null }],
+    transferLimit: { stopped: [{ from: "late", to: null }] }, approvedFolders: [{ users: { kind: "named", roles: [], agents: ["user"] } }] };
+  const names = ["sent", "got", "asks", "late", "user"], more = { ...full, ...rest, past: [...full.past!, ...names.map(id => ({ id, name: id }))] } as unknown as WorkspaceView;
+  assert.deepEqual(fit(more, bytes(more) - 1).past!.map(({ id }) => id), ["lead", ...names]);
   const long = { ...full, machines: [], clients: [], agents: [], approvals: [], tasks: [], messages: [] as Message[],
     past: Array.from({ length: 4 }, (_, index) => ({ id: "o" + index, name: "n".repeat(2_000) })) };
   const task = { ...row("open", "running", 2), title: "Bake", alternative: null, report: null, evidence: null, repository: null, milestone: null };

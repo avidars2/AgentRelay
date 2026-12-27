@@ -72,7 +72,7 @@ test("a transfer that is not over is a reason on the list, and it bars a removal
   view.tasks = [];
   expect(whyListed(view, moss)).toBe("It is on the list because it takes part in 1 transfer of files that is not over.");
   expect(removalBar(view, moss)).toEqual(["conflict", removal.transfers(1)]);
-  expect(removal.transfers(1)).toBe("It takes part in 1 transfer of files that is not over, and stays on the list as long. Answer it in Approvals or cancel it in Files, or wait. A transfer without progress ends by itself after 7 days.");
+  expect(removal.transfers(1)).toBe("It takes part in 1 transfer of files that is not over, and stays on the list as long. Answer it in Approvals or cancel it in Files. If everything was sent already, you can only wait. A transfer without progress ends by itself after 7 days.");
   moss.transfersOpen = 2;
   expect(whyListed(view, moss)).toBe("It is on the list because it takes part in 2 transfers of files that are not over.");
   expect(removal.transfers(2)).toMatch(/2 transfers of files that are not over.+Answer them in Approvals or cancel them in Files/);
@@ -80,20 +80,25 @@ test("a transfer that is not over is a reason on the list, and it bars a removal
   expect(removalBar(view, moss)).toEqual(["unknown_target", removal.none]);
 });
 
-test("in the preview a revoke ends what waits or runs, and only a transfer that is being checked keeps the chat", () => {
+test("in the preview a revoke ends what waits or runs, and only one that went out whole keeps the chat", () => {
   let state = seed(scenario);
   const own = (id: string) => (state.view.transfers ?? []).filter(item => !isOver(item) && [item.from.chat, item.to.chat].includes(id));
-  // Without tasks, so only the transfers can hold it. way-sheet goes from Flint to Iris and is being checked.
+  // Without tasks, so only the transfers can hold it. way-sheet goes from Flint to Iris and is being checked. The other two go out.
+  const { transfers } = state.view, plans = transfers!.find(item => item.id === "way-plans")!;
+  transfers!.push({ ...plans, id: "way-whole", state: "checking" });
+  state.record.lines.push({ ...state.record.lines.find(item => item.id === "way-plans")!, seq: 90, id: "way-whole", state: "checking" });
   state.view.tasks = [];
   state.view.approvals = [];
-  expect(own("iris").map(item => item.id)).toEqual(["way-sheet", "way-plans"]);
+  expect(own("iris").map(item => item.id)).toEqual(["way-sheet", "way-plans", "way-whole"]);
   ({ next: state } = sends(state, { kind: "revoke", agentId: "iris" }));
-  expect(own("iris").map(item => item.id)).toEqual(["way-sheet"]);
+  expect(own("iris").map(item => item.id)).toEqual(["way-whole"]);
   expect(state.record.lines.find(item => item.id === "way-plans")).toMatchObject({ state: "cancelled", reason: "over" });
+  // What came in ends at once, as when he takes the limit or the mark away.
+  expect(state.record.lines.find(item => item.id === "way-sheet")).toMatchObject({ state: "cancelled", reason: "rules" });
   expect(agent(state.view, "iris")).toMatchObject({ session: null, transfersOpen: 1 });
   expect(sends(state, { kind: "remove", agentId: "iris", tasks: [], failing: 0 }).outcome).toMatchObject({ status: "denied", code: "conflict", message: removal.transfers(1) });
   // It is over, and the next step of the preview lets the chat go.
-  Object.assign(state.view.transfers!.find(item => item.id === "way-sheet")!, { state: "arrived" });
+  Object.assign(state.view.transfers!.find(item => item.id === "way-whole")!, { state: "arrived" });
   ({ next: state } = sends(state, { kind: "freeze", enabled: true }));
   expect(state.view.agents.some(item => item.id === "iris")).toBe(false);
   expect(state.view.past).toContainEqual({ id: "iris", name: "Iris" });
@@ -182,5 +187,50 @@ test("an approved folder names a chat that was removed, also when it leaves whil
 test("the words for an action name a chat that was removed", () => {
   const { view } = seed(scenario);
   gone(view, "sable");
-  expect(describeIntent(view, { kind: "remove", agentId: "sable", tasks: [], failing: 0, policyVersion: 1, operationId: "o", expectedVersion: 1 })).toBe("Remove Sable from the list");
+  expect(describeIntent(view, { kind: "remove", agentId: "sable", tasks: [], failing: 0, policyVersion: 1, operationId: "o", expectedVersion: 1 })).toBe("Remove Sable (no longer listed) from the list");
+});
+
+test("the bell and the words for an action quote a name that borrows our words, as the page does", () => {
+  const { view } = seed(scenario), failed = () => deriveAlerts(view).find(item => item.key.endsWith("way-failed"))!.title;
+  const revoke = (agentId: string) => describeIntent(view, { kind: "revoke", agentId, policyVersion: 1, operationId: "o", expectedVersion: 1 });
+  agent(view, "sable").name = "Reed (no longer listed)";
+  Object.assign(agent(view, "sable"), { session: null });
+  expect(failed()).toBe("From Heron on Build laptop to Agent “Reed (no longer listed)”");
+  expect(revoke("sable")).toBe("Revoke the working session of Agent “Reed (no longer listed)”");
+  // Also where it is the whole title.
+  expect(deriveAlerts(view).find(item => item.key === "session:sable")!.title).toBe("Agent “Reed (no longer listed)”");
+  gone(view, "sable");
+  view.past = [{ id: "sable", name: "You" }];
+  expect(failed()).toBe("From Heron on Build laptop to Agent “You” (no longer listed)");
+  expect(revoke("sable")).toBe("Revoke the working session of Agent “You” (no longer listed)");
+});
+
+test("an older page of the record brings the names of its chats too", async () => {
+  const state = seed(scenario);
+  gone(state.view, "sable", false);
+  state.view.transfers = [];
+  // Only the older page knows it.
+  const first = { ...recordPage(state, { limit: 1 }), names: [] }, before = first.next!;
+  const older = { ...recordPage(state, { before, limit: 5 }), names: [{ id: "sable", name: "Sable" }], next: null };
+  let asked = 0;
+  await open(state.view, "#/A/files", () => asked++ ? older : first);
+  const list = await screen.findByRole("list", { name: "Record of transfers, newest first" });
+  expect(list).toHaveTextContent("a chat that is not listed any more");
+  await userEvent.click(screen.getByRole("button", { name: "Load older lines" }));
+  await screen.findAllByText(/From Sable \(no longer listed\)/);
+  expect(list).not.toHaveTextContent("a chat that is not listed any more");
+});
+
+test("the box says how long the refusal lasts for a chat without an end", async () => {
+  for (const [expires, words] of [[null, "Refuse all further questions about files from this chat. Its working session has no end, so this lasts until you revoke it"],
+    [undefined, "Refuse all further questions about files from this chat in this working session"]] as const) {
+    const { view } = seed("Your own computers"), sable = agent(view, "sable");
+    view.transferQuestions = view.transferQuestions!.filter(item => item.from === "sable" && item.state === "asked");
+    if (expires === null) sable.session = { ...sable.session!, expires };
+    const { user } = await open(view, "#/A/approvals");
+    await user.click(screen.getAllByRole("button", { name: /Sable wants to send/ })[0]!);
+    await user.click(screen.getByRole("button", { name: "Refuse" }));
+    expect(within(screen.getByRole("dialog")).getByRole("checkbox")).toHaveAccessibleName(words);
+    cleanup();
+  }
 });

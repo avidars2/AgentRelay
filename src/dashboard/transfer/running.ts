@@ -216,7 +216,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     store.end(line, { over: now, state, reason, space, saidBy: by, digest, doneFiles: done.files, doneBytes: done.bytes, carried: stored.carried + (mine?.bytes ?? 0), nextTry: null, checking: false, asking: false });
     // The other computer is told when it cannot know.
     if (stored.opened && by === "this_computer" && state !== "arrived") store.tell(row.other, row.id, now, state !== "cancelled");
-    if (stored.asking) ways().over(row.id, now);
+    if (stored.asking) ways().over(row.id, now, reason === "late" ? "late" : "over");
     ruled.delete(nameOf(row));
     return true;
   }
@@ -669,7 +669,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     }
     for (const row of store.live()) {
       const mine = working.get(nameOf(row));
-      if (!mine && row.moved + runningLimits.kept <= now) stop(row, row.checking ? "outcome_unknown" : "failed", { reason: row.checking ? null : "lost" });
+      // One that waits for a new yes ends as a question that nobody answered in time. The record has no way from there to "failed".
+      if (!mine && row.asking && row.moved + runningLimits.kept <= now) stop(row, "cancelled", { reason: "late" });
+      else if (!mine && row.moved + runningLimits.kept <= now) stop(row, row.checking ? "outcome_unknown" : "failed", { reason: row.checking ? null : "lost" });
       else if (!mine && row.out && !row.opened && row.made + most.start <= now) stop(row, "cancelled", { reason: "late" });
       // What runs stops at once, and not only at its next piece.
       else if (row.out && !row.asking) { const why = barOf(row); if (why !== null && why !== "held" && why !== "ask") stop(row, "cancelled", { reason: why }); }

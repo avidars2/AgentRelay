@@ -1510,7 +1510,7 @@ On the branch `feat/ar7-5c-naming`, from `a8ba264`. The program still does not c
 
 ## 2026-12-26 · AR7, main joined: working sessions without an end, and chats off the list
 
-On the branch `feat/ar7-join-main`. It brings `a84902c` of `main` into `epic/ar7`, which had grown beside it.
+On the branch `feat/ar7-join-main`. It brings `main` into `epic/ar7`, which had grown beside it.
 
 - **Two readers took a missing end for an ended session.** The choice of chats for an approved folder, on the page and in the preview, compared the
   end with the clock. Such a chat could not be named. Both ask `runs()` now. The service asks the condition of `main` everywhere, and tests
@@ -1522,7 +1522,14 @@ On the branch `feat/ar7-join-main`. It brings `a84902c` of `main` into `epic/ar7
   limit, the approved folders and the bell. Pages of the record bring the names, as pages of History do.
 - **No wait needs the end of a working session.** A question, a yes and a transfer that stands still each have a time of their own. A refusal lasts as long as the
   working session, so without an end it lasts until the operator revokes it.
-- **The preview** ends what waits or runs when one of its two chats loses its working session, as the service does.
+- **The preview** ends what waits or runs when one of its two chats loses its working session, as the service does. Only a transfer that goes out and of
+  which everything went still waits. One that came in ends, also while it is checked.
+- **Approving without a note** came with `main` too. It is about tasks only. The questions of file sharing have no note, and nothing changed there.
+- **After the security review**, which found nothing that had to be fixed: tests hold that a working session that ended by its time takes part in nothing. A transfer that waits for a new yes
+  when its seven days end is cancelled as not answered in time. Before, it failed while its line in the record said "Waits for you" for good, and clearing
+  the record left that line. The bell quotes a name that borrows words of ours, as the page does. The box for "Refuse all further questions" says how
+  long that lasts for a chat without an end.
+- **Open.** Such a question names its own end, a day after it came up, also when the seven days of its transfer end earlier.
 - **Not connected.** The program still sends and receives nothing, so no chat is held for a transfer today.
 - **Not run.** A try with real chats, two real computers, and Windows.
-- **Next.** The security review of this join, before anything is connected.
+- **Next.** A short check of these fixes, before anything is connected.

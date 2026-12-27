@@ -2,12 +2,13 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode
 } from "react";
 import {
-  capability, readsAsOperator, scenarios, sections, variations,
+  capability, scenarios, sections, variations,
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView, type PastName
 } from "../contracts";
 import { elsewhere } from "./elsewhere";
 import { clock } from "./format";
+import { agentName, pastName } from "./names";
 import { operatorAt } from "./own";
 import { plainText, readable, readableOutcome } from "./plain-text";
 import { settleDrafts } from "./role-prompt-drafts";
@@ -123,16 +124,7 @@ export function writeHash(variation: Variation, section: Section, scenario: Scen
   return "#/" + [variation, slug(section), ...scenario ? [slug(scenario)] : []].join("/");
 }
 
-// A session from before the rule for names can still have one that reads like him.
-// And a name can hold the words that mark one that left.
-const agentName = (name: string | undefined) => name !== undefined && (readsAsOperator(name) || /no longer listed/i.test(name)) ? `Agent “${name}”` : name;
-
-// One that left the list. It says so, because another chat can have the same name now.
-function pastName(view: WorkspaceView, learned: PastName[], id: string | null, withPlace = false) {
-  const of = (item: PastName) => item.id === id, past = view.past?.find(of) ?? learned.find(of);
-  const place = withPlace && past?.machine && view.machines.find(item => item.id === past.machine)?.name;
-  return past && `${agentName(past.name)}${place ? ` on ${place}` : ""} (no longer listed)`;
-}
+const listedName = (view: WorkspaceView, id: string) => { const agent = view.agents.find(item => item.id === id); return agent && agentName(agent.name); };
 
 export function WorkspaceProvider({ source, view, connection, children }: {
   source: WorkspaceSource; view: WorkspaceView; connection: Connection; children: ReactNode;
@@ -276,13 +268,13 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     ownerOf: id => {
       const agent = view.agents.find(item => item.id === id);
       const place = agent ? elsewhere(view, agent) : null;
-      return plainText((agentName(agent?.name) ?? pastName(view, learned, id, true) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`));
+      return plainText(((agent && agentName(agent.name)) ?? pastName(view, learned, id, true) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`));
     },
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
       // Himself, at another computer of his.
       : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
-      : agentName(view.agents.find(item => item.id === id)?.name)
+      : listedName(view, id)
         ?? view.machines.find(item => item.id === id)?.name ?? pastName(view, learned, id) ?? id)
   }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, learned, place, send, restart, dismiss, tell, learnNames]);
   return <Context value={value}>{children}</Context>;
