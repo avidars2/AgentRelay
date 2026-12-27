@@ -3812,6 +3812,35 @@ Not run: a phone, Safari, a real passkey, the real credential store, Windows, th
 
 Next permitted step: a short check of the second guard, then the merge into `epic/ar11`.
 
+## 2026-12-26 · AR11.7: the practice starter without a relay of its own
+
+Scope: a second way to start the practice workspace of `try/`, for stage 2. The owner reaches it from his phone through a relay that
+runs somewhere else.
+
+- **`node dist/try/main.js own-relay`** starts the service on the practice workspace and no relay. The operator types the addresses of
+  the page and the relay in Settings, as in the program later. Nothing about the relay stands on the command line or in the environment.
+- **Addresses.** `localPage` is off, so the rule of the shipped program decides, and it was not changed. It refuses `localhost`, names that end in
+  it and loopback numbers. The two sentences in Settings for a refused address now name localhost and numbers
+  such as 127.0.0.1, but not in the usual way, where localhost can be used.
+- **The same practice.** The folder, its checks and the store label `practice` are those of the usual way. The port of the practice relay does not
+  have to be free. Addresses at `localhost` from an earlier try open nothing, until "Change addresses" replaces them. The command says so.
+- **One way at a time.** The usual start refuses a practice whose stored page or relay is somewhere else, before anything of it runs, and names
+  the word. The security review found that such a practice connected by itself, while the screen spoke only of localhost and `relay off` did not cut it.
+- **Words of the command.** `link` stays. `relay off` and `relay on` answer that the relay is not a part of the program.
+- **`remove`** clears a practice of either way. Before it asks, it names what it cannot remove: the passkey for a page somewhere else, and
+  what runs at the hosts of the page and the relay, which still knows the id of the workspace.
+
+But for that refusal the command works without a word as before, and its tests are unchanged. The shipped program still cannot turn remote access on.
+
+Known limits: a name that leads to this computer through the name service is not noticed. In the usual way the settings still take addresses
+somewhere else. Whoever changes to them while it runs is connected there, and `relay off` does not cut that. The command says so with the host
+when the service first turns to that relay. After `relay off` it says so again, with the two ways to end it: "Turn off" in the
+settings, or a stop of the command. The next usual start is refused.
+
+Not run: the starter with the real credential store, a connection to a relay on a real host, TLS, a phone.
+
+Next permitted step: a short check of the changes after the security review, then the merge into `epic/ar11`.
+
 ## 2026-12-26 · AR11: the relay is measured and tried behind a router that ends TLS
 
 Scope: step S2 of the way to stage 2, for [#52](https://github.com/avidars2/AgentRelay/issues/52). The relay's product code is unchanged.

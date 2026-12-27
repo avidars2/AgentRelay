@@ -121,7 +121,7 @@ export function AddressDialog({ remote, now, gate, trigger }: { remote: Remote; 
       if (old && told.kind === "answer" && !told.answer.ok && told.answer.why === "not_set_up") {
         told = await remote.ask({ do: wanted = "set_up", addresses: given! });
       }
-      return saidOf(wanted, told);
+      return saidOf(wanted, told, undefined, now.localAddresses === true);
     }}>
     {old && <><Going now={now} /><p>Access ends. Afterwards only “Let back in” opens it again.</p></>}
     <AddressFields text={text} setText={setText} />
@@ -149,9 +149,9 @@ export function StartOverDialog({ remote, now, gate, onUnfinished }: {
       if (failed && after && !after.damaged && !after.open && ["store_locked", "no_store", "changed", "database"].includes(failed) &&
         after.browsers.every(row => row.state === "removed")) {
         onUnfinished(true);
-        return { tone: "danger", text: `${saidOf("start_over", told)!.text} ${unfinished}` };
+        return { tone: "danger", text: `${saidOf("start_over", told, undefined, now.localAddresses === true)!.text} ${unfinished}` };
       }
-      return saidOf("start_over", told);
+      return saidOf("start_over", told, undefined, now.localAddresses === true);
     }}>
     <Going now={now} />
     <p>The keys of this computer are made anew, and access is off afterwards.{now.damaged === "numbers" && " The password is removed too."}</p>

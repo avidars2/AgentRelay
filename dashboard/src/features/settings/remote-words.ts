@@ -66,6 +66,8 @@ const weak: Record<WeakPassword, string> = {
 };
 const noneSet = "No password is set.";
 export const full = "There are as many remote browsers as there can be. Remove one first.";
+// Left out in a practice try, where localhost can be used.
+const noNumbers = " Neither localhost nor a number such as 127.0.0.1 can be used.";
 const whys: Record<RemoteWhy, string> = {
   stopped: "The service is stopping, so nothing was done.",
   not_now: "That does not fit how things stand now, so nothing was done.",
@@ -77,8 +79,8 @@ const whys: Record<RemoteWhy, string> = {
   database: "It could not be saved. Access may have ended all the same, so check what the page says now.",
   removal: "The credential store still has the key of a browser that was removed or never fully added. The machine cannot be sure that this browser stays out after a restart or a power cut, so access stays closed. The store may be locked, or a question of the system is still open. See to that, then try again.",
   permit: "The file that allows access could not be written, so access is off.",
-  address: "The address of the page cannot be used. It needs https:// and a name, and nothing after the name. Nothing was changed.",
-  relay: "The address of the relay cannot be used. It needs wss:// and a name, and nothing after the name. Nothing was changed.",
+  address: `The address of the page cannot be used. It needs https:// and a name, and nothing after the name.${noNumbers} Nothing was changed.`,
+  relay: `The address of the relay cannot be used. It needs wss:// and a name, and nothing after the name.${noNumbers} Nothing was changed.`,
   revoked: "Something that access needs was missing, so every remote browser was suspended.",
   no_password: noneSet,
   no_pin: "The key of this browser is missing from the credential store. Remove it and add it again.",
@@ -114,7 +116,8 @@ export function removedText({ database, store, permit }: Extract<RemoteAnswer<"r
 }
 // Null when all of it was done.
 // now: for the name of the browser that an answer is about.
-export function saidOf(wanted: RemoteDo, told: Told, now?: Known): Said | null {
+// isPractice: addresses at localhost can be used here.
+export function saidOf(wanted: RemoteDo, told: Told, now?: Known, isPractice = false): Said | null {
   if (told.kind === "unknown") return { tone: "unknown", text: told.unread ? unread : unknown };
   if (told.kind === "nothing") return { tone: "warn", text: "The service did not take this, so nothing was done." };
   const answer: RemoteAnswer = told.answer;
@@ -122,6 +125,7 @@ export function saidOf(wanted: RemoteDo, told: Told, now?: Known): Said | null {
     // Only a "Start over" that was not finished leaves addresses without keys.
     if (wanted === "let_back_in" && answer.why === "not_set_up") return { tone: "danger", text: "“Start over” was not finished, so there are no keys yet. Nobody was let in. Start over again." };
     const text = answer.why === "weak" && answer.weak ? weak[answer.weak] : whys[answer.why] ?? "This was refused.";
+    if (isPractice && (answer.why === "address" || answer.why === "relay")) return { tone: "danger", text: text.replace(noNumbers, "") };
     const about = now?.browsers.find(row => row.id === answer.browser);
     return { tone: "danger", text: about ? `${isolated(about.name)}: ${text} Nobody was let in.` : text };
   }
