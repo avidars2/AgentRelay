@@ -1,6 +1,6 @@
 # Diagrams
 
-Seven drawings of how AgentRelay works. Each one stands alone and follows the light or dark setting of your system. The first four show what is in `main`. The last three show work that is on its own branch and not in `main` yet.
+Nine drawings of how AgentRelay works. Each one stands alone and follows the light or dark setting of your system. Three show work that is on its own branch and not in `main` yet: the two about a remote browser and the one about file sharing. The drawing of the whole system marks that work with dashed boxes.
 
 ## Why AgentRelay keeps a task list
 
@@ -43,3 +43,15 @@ The service checks every action again, so a changed page cannot allow itself mor
 <img src="file-sharing.svg" width="600" alt="You approve a folder on the computer that sends and switch receiving on at the other. A chat asks to send a file or a folder, and it is checked. You are asked at tier A or when a file is outside an approved folder. The files go in pieces into a small folder of their own inside the received folder. When everything is there and was compared, the transfer gets its final name in one step. A freeze or a pause holds a transfer. Cancelling it, revoking a chat or switching receiving off ends it. After 100 transfers in a row no new one starts until you let the chats go on.">
 
 This is how file sharing is being built, on its own branch. The parts and their rules are there, but the program does not connect them yet, so no chat can send a file. Two real computers were not tried, and Windows was not either.
+
+## An example: an instruction that has to be corrected
+
+<img src="worked-example.svg" width="600" alt="Four steps. First, a builder reports revision A for the task Update the user guide. Second, the change is merged as revision B, which contains A, and the orchestrator has not read the report yet. Third, the orchestrator tells a second builder to work only if it has exactly revision A. That builder has B, so it would stop although its files are right. Fourth, the instruction is corrected to revision B. AgentRelay stores the correction as a new version of the task. If the second builder had not accepted the task, it is offered again. If it had accepted, it cannot start before it has acknowledged the change. If it had started, you settle what the old work did before it can start again.">
+
+This is an example, and there is no record of AgentRelay handling such a case with real chats. The rules for a corrected task are tested with made-up tasks. AgentRelay does not compare the revisions in your repository, so a chat or you must notice that the instruction is wrong.
+
+## AgentRelay in one drawing
+
+<img src="the-whole-system.svg" width="600" alt="On your computer, Claude Code, Codex and Antigravity each hold a chat with a role and a tier in a working session. Each client starts a connector for its chat, and the connector connects to the AgentRelay service. The service keeps the task list and the messages. You use the dashboard in your browser. A link goes from the service to the service of a paired machine, which has its own chats and connectors. Dashed, because they are not in main yet: a remote browser that reaches the service through a relay, and file sharing between your computers.">
+
+Everything here except the dashed boxes is in main. The roles and tiers are examples, and a chat in any of the three clients can have any role. The link is there only when the operators of both computers trust the other one, and its automated tests run two services on one computer. With two real computers it was tried once by hand, a Mac and a Windows laptop.

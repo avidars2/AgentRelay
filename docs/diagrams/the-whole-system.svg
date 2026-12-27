@@ -1,0 +1,124 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1190" width="720" height="1190" role="img" aria-labelledby="the-whole-system-t the-whole-system-d">
+  <title id="the-whole-system-t">AgentRelay in one drawing</title>
+  <desc id="the-whole-system-d">On one computer, three clients each hold a chat with a role and a tier in a working session. Each client starts a connector, which connects its chat to the AgentRelay service. The service keeps the task list and the messages. You use the dashboard in a browser. A link connects the service to the service of a paired machine, which has its own chats. Dashed, not in main yet: a remote browser that reaches the service through a relay, and file sharing.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="the-whole-system-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="the-whole-system-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="the-whole-system-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1188" rx="8"/>
+  <text class="dg-title" x="20" y="42">AgentRelay in one drawing</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="594" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">Your computer</tspan><tspan class="dg-s" dx="12">clients, chats and the service</tspan></text>
+  <rect class="dg-box" x="36" y="106" width="204" height="186" rx="7"/>
+  <text class="dg-h" x="48" y="134">Claude Code</text>
+  <rect class="dg-page" x="48" y="146" width="180" height="70" rx="7"/>
+  <rect class="dg-line-accent" x="48" y="146" width="180" height="70" rx="7"/>
+  <text class="dg-h" x="60" y="174">Orchestrator</text>
+  <text class="dg-s" x="60" y="200">chat, tier B</text>
+  <rect class="dg-box" x="48" y="232" width="180" height="44" rx="7"/>
+  <text class="dg-h" x="60" y="260">Connector</text>
+  <polyline class="dg-line" points="138,276 138,330" marker-start="url(#the-whole-system-arrow)" marker-end="url(#the-whole-system-arrow)"/>
+  <rect class="dg-box" x="258" y="106" width="204" height="186" rx="7"/>
+  <text class="dg-h" x="270" y="134">Codex</text>
+  <rect class="dg-page" x="270" y="146" width="180" height="70" rx="7"/>
+  <rect class="dg-line-accent" x="270" y="146" width="180" height="70" rx="7"/>
+  <text class="dg-h" x="282" y="174">Builder</text>
+  <text class="dg-s" x="282" y="200">chat, tier B</text>
+  <rect class="dg-box" x="270" y="232" width="180" height="44" rx="7"/>
+  <text class="dg-h" x="282" y="260">Connector</text>
+  <polyline class="dg-line" points="360,276 360,330" marker-start="url(#the-whole-system-arrow)" marker-end="url(#the-whole-system-arrow)"/>
+  <rect class="dg-box" x="480" y="106" width="204" height="186" rx="7"/>
+  <text class="dg-h" x="492" y="134">Antigravity</text>
+  <rect class="dg-page" x="492" y="146" width="180" height="70" rx="7"/>
+  <rect class="dg-line-accent" x="492" y="146" width="180" height="70" rx="7"/>
+  <text class="dg-h" x="504" y="174">Reviewer</text>
+  <text class="dg-s" x="504" y="200">chat, tier A</text>
+  <rect class="dg-box" x="492" y="232" width="180" height="44" rx="7"/>
+  <text class="dg-h" x="504" y="260">Connector</text>
+  <polyline class="dg-line" points="582,276 582,330" marker-start="url(#the-whole-system-arrow)" marker-end="url(#the-whole-system-arrow)"/>
+  <rect class="dg-box" x="36" y="330" width="648" height="184" rx="7"/>
+  <text class="dg-h" x="48" y="358">The service</text>
+  <text class="dg-s" x="48" y="384">checks every step and stores it on this computer</text>
+  <rect class="dg-box" x="48" y="400" width="304" height="96" rx="7"/>
+  <text class="dg-h" x="60" y="428">Task list</text>
+  <text class="dg-s" x="60" y="454">who does what, and how</text>
+  <text class="dg-s" x="60" y="480">far it is</text>
+  <rect class="dg-box" x="368" y="400" width="304" height="96" rx="7"/>
+  <text class="dg-h" x="380" y="428">Messages</text>
+  <text class="dg-s" x="380" y="454">stored here, then</text>
+  <text class="dg-s" x="380" y="480">handed to a chat</text>
+  <rect class="dg-you" x="36" y="568" width="160" height="70" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="596">You</text>
+  <text class="dg-s" x="48" y="622">the operator</text>
+  <polyline class="dg-line-you" points="196,603 236,603" marker-end="url(#the-whole-system-arrow-you)"/>
+  <rect class="dg-box" x="236" y="568" width="236" height="70" rx="7"/>
+  <text class="dg-h" x="248" y="596">Dashboard</text>
+  <text class="dg-s" x="248" y="622">in your browser</text>
+  <polyline class="dg-line" points="354,568 354,514" marker-start="url(#the-whole-system-arrow)" marker-end="url(#the-whole-system-arrow)"/>
+  <rect class="dg-zone" x="20" y="738" width="680" height="160" rx="8"/>
+  <text x="36" y="768"><tspan class="dg-h">A paired machine</tspan><tspan class="dg-s" dx="12">with a dashboard of its own</tspan></text>
+  <polyline class="dg-line" points="590,514 590,782" marker-start="url(#the-whole-system-arrow)" marker-end="url(#the-whole-system-arrow)"/>
+  <text class="dg-s" x="576" y="690" text-anchor="end">the link: messages, and tasks if</text>
+  <text class="dg-s" x="576" y="716" text-anchor="end">both computers are your own</text>
+  <rect class="dg-box" x="36" y="782" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="810">Its chats</text>
+  <text class="dg-s" x="48" y="836">join there, with a</text>
+  <text class="dg-s" x="48" y="862">connector for each</text>
+  <rect class="dg-box" x="376" y="782" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="810">Its service</text>
+  <text class="dg-s" x="388" y="836">with a task list and</text>
+  <text class="dg-s" x="388" y="862">messages of its own</text>
+  <polyline class="dg-line" points="336,830 376,830" marker-start="url(#the-whole-system-arrow)" marker-end="url(#the-whole-system-arrow)"/>
+  <rect class="dg-zone" x="20" y="914" width="680" height="212" rx="8"/>
+  <text x="36" y="944"><tspan class="dg-h">Not in main yet</tspan><tspan class="dg-s" dx="12">being built on other branches</tspan></text>
+  <rect class="dg-box" stroke-dasharray="7 5" x="36" y="958" width="300" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="986">Remote browser</text>
+  <text class="dg-s" x="48" y="1012">for example on a phone</text>
+  <polyline class="dg-line" points="336,993 376,993" marker-start="url(#the-whole-system-arrow)" marker-end="url(#the-whole-system-arrow)"/>
+  <rect class="dg-box" stroke-dasharray="7 5" x="376" y="958" width="308" height="70" rx="7"/>
+  <text class="dg-h" x="388" y="986">Relay</text>
+  <text class="dg-s" x="388" y="1012">connects it to the service</text>
+  <rect class="dg-box" stroke-dasharray="7 5" x="36" y="1042" width="648" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="1070">File sharing</text>
+  <text class="dg-s" x="48" y="1096">from a chat on one of your computers to a chat on the other</text>
+  <rect class="dg-box" x="20" y="1144" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1160">A part</text>
+  <rect class="dg-you" x="160" y="1144" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="200" y="1160">You</text>
+  <rect class="dg-line-accent" x="280" y="1144" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="320" y="1160">A chat in its working session</text>
+</svg>

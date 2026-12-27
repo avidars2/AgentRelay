@@ -1,0 +1,153 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1528" width="720" height="1528" role="img" aria-labelledby="worked-example-t worked-example-d">
+  <title id="worked-example-t">An example: the change that was merged</title>
+  <desc id="worked-example-d">Four steps. The first builder reports revision A. The change is merged as revision B before the orchestrator has read the report. The orchestrator tells a second builder to work only with exactly revision A, which would stop a correct checkout at B. The instruction is corrected. Below: what AgentRelay does with a corrected task that was not accepted, accepted or started.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="worked-example-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="worked-example-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="worked-example-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1526" rx="8"/>
+  <text class="dg-title" x="20" y="42">An example: the change that was merged</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="192" rx="8"/>
+  <circle class="dg-dot" cx="48" cy="88" r="14"/>
+  <text class="dg-n" x="48" y="95">1</text>
+  <text class="dg-h" x="72" y="96">The first builder reports</text>
+  <text class="dg-s" x="72" y="122">The task was "Update the user guide".</text>
+  <rect class="dg-box" x="36" y="142" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="170">Orchestrator</text>
+  <text class="dg-s" x="48" y="196">gave the task</text>
+  <rect class="dg-box" x="264" y="142" width="204" height="96" rx="7"/>
+  <text class="dg-h" x="276" y="170">First builder</text>
+  <text class="dg-s" x="276" y="196">did it, reports</text>
+  <text class="dg-s" x="276" y="222">revision A</text>
+  <rect class="dg-box" x="496" y="142" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="508" y="170">Repository</text>
+  <text class="dg-s" x="508" y="196">A is not</text>
+  <text class="dg-s" x="508" y="222">merged yet</text>
+  <polyline class="dg-line" points="264,190 224,190" marker-end="url(#worked-example-arrow)"/>
+  <rect class="dg-zone" x="20" y="268" width="680" height="192" rx="8"/>
+  <circle class="dg-dot" cx="48" cy="294" r="14"/>
+  <text class="dg-n" x="48" y="301">2</text>
+  <text class="dg-h" x="72" y="302">The change is merged</text>
+  <text class="dg-s" x="72" y="328">The orchestrator has not read the report yet.</text>
+  <rect class="dg-box" x="36" y="348" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="376">Orchestrator</text>
+  <text class="dg-s" x="48" y="402">does not know</text>
+  <text class="dg-s" x="48" y="428">about A or B</text>
+  <rect class="dg-box" x="264" y="348" width="204" height="96" rx="7"/>
+  <text class="dg-h" x="276" y="376">First builder</text>
+  <text class="dg-s" x="276" y="402">reported A</text>
+  <rect class="dg-box" x="496" y="348" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="508" y="376">Repository</text>
+  <text class="dg-s" x="508" y="402">is at B, and</text>
+  <text class="dg-s" x="508" y="428">B contains A</text>
+  <rect class="dg-zone" x="20" y="474" width="680" height="192" rx="8"/>
+  <circle class="dg-dot" cx="48" cy="500" r="14"/>
+  <text class="dg-n" x="48" y="507">3</text>
+  <text class="dg-h" x="72" y="508">The second builder gets a task</text>
+  <text class="dg-s" x="72" y="534">"Work only if you have exactly revision A."</text>
+  <rect class="dg-box" x="36" y="554" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="582">Orchestrator</text>
+  <text class="dg-s" x="48" y="608">has read the</text>
+  <text class="dg-s" x="48" y="634">report, knows A</text>
+  <rect class="dg-page" x="264" y="554" width="204" height="96" rx="7"/>
+  <rect class="dg-line-accent" x="264" y="554" width="204" height="96" rx="7"/>
+  <text class="dg-h" x="276" y="582">Second builder</text>
+  <text class="dg-s" x="276" y="608">has B, is told A:</text>
+  <text class="dg-s" x="276" y="634">it would stop</text>
+  <rect class="dg-box" x="496" y="554" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="508" y="582">Repository</text>
+  <text class="dg-s" x="508" y="608">is at B, and</text>
+  <text class="dg-s" x="508" y="634">B contains A</text>
+  <polyline class="dg-line" points="224,602 264,602" marker-end="url(#worked-example-arrow)"/>
+  <rect class="dg-zone" x="20" y="680" width="680" height="192" rx="8"/>
+  <circle class="dg-dot" cx="48" cy="706" r="14"/>
+  <text class="dg-n" x="48" y="713">4</text>
+  <text class="dg-h" x="72" y="714">The instruction is corrected</text>
+  <text class="dg-s" x="72" y="740">"Work on revision B. It contains A."</text>
+  <rect class="dg-box" x="36" y="760" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="788">Orchestrator</text>
+  <text class="dg-s" x="48" y="814">knows about B</text>
+  <rect class="dg-box" x="264" y="760" width="204" height="96" rx="7"/>
+  <text class="dg-h" x="276" y="788">Second builder</text>
+  <text class="dg-s" x="276" y="814">has B, and can</text>
+  <text class="dg-s" x="276" y="840">work on it</text>
+  <rect class="dg-box" x="496" y="760" width="188" height="96" rx="7"/>
+  <text class="dg-h" x="508" y="788">Repository</text>
+  <text class="dg-s" x="508" y="814">is at B, and</text>
+  <text class="dg-s" x="508" y="840">B contains A</text>
+  <polyline class="dg-line" points="224,808 264,808" marker-end="url(#worked-example-arrow)"/>
+  <rect class="dg-zone" x="20" y="886" width="680" height="464" rx="8"/>
+  <text x="36" y="916"><tspan class="dg-h">What AgentRelay does</tspan><tspan class="dg-s" dx="12">with the corrected task</tspan></text>
+  <rect class="dg-box" x="36" y="930" width="648" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="958">The correction is a new version of the task</text>
+  <text class="dg-s" x="48" y="984">The old one stays in History. What happens next depends on</text>
+  <text class="dg-s" x="48" y="1010">how far the second builder was.</text>
+  <rect class="dg-box" x="36" y="1044" width="300" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="1072">Not accepted yet</text>
+  <text class="dg-s" x="48" y="1098">by the second builder</text>
+  <rect class="dg-box" x="376" y="1044" width="308" height="70" rx="7"/>
+  <text class="dg-h" x="388" y="1072">It is offered again</text>
+  <text class="dg-s" x="388" y="1098">with the new instruction</text>
+  <polyline class="dg-line" points="336,1079 376,1079" marker-end="url(#worked-example-arrow)"/>
+  <rect class="dg-box" x="36" y="1128" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="1156">Accepted, not started</text>
+  <text class="dg-s" x="48" y="1182">by the second builder</text>
+  <rect class="dg-box" x="376" y="1128" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="1156">Start is refused</text>
+  <text class="dg-s" x="388" y="1182">until that builder has</text>
+  <text class="dg-s" x="388" y="1208">acknowledged the change</text>
+  <polyline class="dg-line" points="336,1176 376,1176" marker-end="url(#worked-example-arrow)"/>
+  <rect class="dg-box" x="36" y="1238" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="1266">Already started</text>
+  <text class="dg-s" x="48" y="1292">The builder's report on the</text>
+  <text class="dg-s" x="48" y="1318">old version is refused.</text>
+  <rect class="dg-you" x="376" y="1238" width="308" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="388" y="1266">You settle it</text>
+  <text class="dg-s" x="388" y="1292">say what the old work did,</text>
+  <text class="dg-s" x="388" y="1318">before it can start again</text>
+  <polyline class="dg-line" points="336,1286 376,1286" marker-end="url(#worked-example-arrow)"/>
+  <rect class="dg-box" x="20" y="1366" width="680" height="96" rx="7"/>
+  <text class="dg-h" x="32" y="1394">A corrected task wakes no chat</text>
+  <text class="dg-s" x="32" y="1420">The builder sees it when it reads its tasks. The orchestrator can</text>
+  <text class="dg-s" x="32" y="1446">also send it a message, and a message can wake it.</text>
+  <rect class="dg-box" x="20" y="1484" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1500">Who knows what</text>
+  <rect class="dg-you" x="262" y="1484" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="302" y="1500">What you do</text>
+  <rect class="dg-line-accent" x="456" y="1484" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="496" y="1500">The mismatch</text>
+</svg>
