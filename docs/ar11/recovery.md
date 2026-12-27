@@ -7,9 +7,10 @@ up, as there. "Settings" means Settings, remote access, on the page at the machi
 has to be there. Until one-time keys are built, there is no way back from afar. The buttons at the machine do not go
 through the relay, so they work also when the relay is down or in other hands.
 
-A statement about the host that nobody has tried has the mark **[not tried]** and the number of the
-[list](deploy.md#what-nobody-has-tried) in the deploy guide. Those with an R are only in the list
-[below](#what-nobody-has-tried).
+What is to do at the host is said in general words, with a link to the command in the
+[Heroku guide](hosts/heroku.md#in-an-emergency). A statement with the mark **[not tried]** is about Heroku, and nobody
+has tried it. Its number is that of the [list](hosts/heroku.md#what-nobody-has-tried) there. Another host may do it
+differently.
 
 | What happened | Do this first |
 | --- | --- |
@@ -40,12 +41,8 @@ the enrolled browser keeps, and the removal makes both worthless. Still delete t
 you keep your passkeys.
 
 **When you are not at the machine.** Another remote browser that is signed in can press "Revoke all". That needs no
-proof and ends access for every browser. Without one, stop the relay from any computer that is signed in to the host, or
-on the Resources tab of the app on the host's website. **[not tried]** R3 The command is:
-
-```
-heroku ps:scale web=0 -a my-relay-app
-```
+proof and ends access for every browser. Without one, stop the relay at the host, from any computer that is signed in
+there: [Stop the relay](hosts/heroku.md#stop-the-relay). The host's website may do it too. **[not tried]** R3
 
 No remote browser reaches the workspace then. **[not tried]** 17 It removes nobody, so remove the browser at the machine
 before you start the relay again. The agents go on working.
@@ -93,13 +90,9 @@ History that you did not do, or a browser in Settings that you did not add.
    settings of the account. **[not tried]** R2 Do the same for the provider of your domain.
 2. Delete the `CNAME` record of the relay's name, before the app. It can take from minutes to days until nobody is led
    there any more. **[not tried]** 5
-3. Stop the app at once, if you can reach it: `heroku ps:scale web=0 -a my-relay-app`. **[not tried]** 17 Delete it only
-   when the record has expired, as in [the deploy guide](deploy.md#remove-everything). While the name points to a
-   deleted app, somebody else can take it over. **[not tried]** 18 Deleting cannot be undone:
-
-   ```
-   heroku apps:destroy -a my-relay-app --confirm my-relay-app
-   ```
+3. Stop the app at once, if you can reach it: [Stop the relay](hosts/heroku.md#stop-the-relay). **[not tried]** 17
+   Delete it only when the record has expired: [Remove the app](hosts/heroku.md#remove-the-app). While the name points
+   to a deleted app, somebody else can take it over. **[not tried]** 18 Deleting cannot be undone.
 
 If you cannot get into the host account, the steps at the machine and the `CNAME` record are enough to keep the other
 side away from your workspace. Write to the host.
@@ -157,9 +150,9 @@ browser again for this.
 | The host restarts the relay, about once a day and after each push or changed setting **[not tried]** 14 | Some seconds. On one computer the service was back after 1.3 seconds and the last of 8 pages after 4 seconds |
 | The relay was asleep **[not tried]** 11 | The same and the time that the host needs to start it. When that was 30 seconds, the service was back after 36 seconds and the last page after 44 |
 | The host was away for longer | At most a minute and a half after it is there again. Each failed try doubles the wait, up to 60 to 90 seconds |
-| The relay ended again and again, for example with a wrong setting **[not tried]** 15 | The host waits up to 320 minutes before it tries again. Correct the setting, then `heroku ps:restart -a my-relay-app` |
+| The relay ended again and again, for example with a wrong setting **[not tried]** 15 | The host waits up to 320 minutes before it tries again. Correct the setting, then [start the relay again](hosts/heroku.md#start-the-relay-again) |
 | The Eco hours of the account are used up **[not tried]** 16 | On the first of the next month, or with a paid Basic dyno |
-| It was stopped with `ps:scale web=0` | Only when you start it with `heroku ps:scale web=1:eco -a my-relay-app` |
+| It was stopped at the host | Only when you [start it again](hosts/heroku.md#start-the-relay-again) |
 
 On the phone "Try now" tries at once.
 
@@ -180,15 +173,8 @@ you can. "Freeze all" without an answer may not have frozen anything. The machin
 **At the machine.** Nothing. If Settings says "On, but closed", choose "Try again". If it says that the connection has
 stopped because of a fault, start the service again.
 
-**At the host**, if it does not come back within some minutes:
-
-```
-heroku ps -a my-relay-app
-heroku logs -n 1500 -a my-relay-app
-```
-
-The first shows whether the dyno runs and how many Eco hours are left. **[not tried]** 1 In the log, "The relay did not
-start." is followed by the reason.
+**At the host**, if it does not come back within some minutes, look whether the relay runs and what its log says:
+[Look at the log](hosts/heroku.md#look-at-the-log). In the log, "The relay did not start." is followed by the reason.
 
 **What cannot be undone.** Nothing is lost at the machine. A message that you had typed on the phone and not sent may be
 gone after a reload.
@@ -203,8 +189,8 @@ Never click past the warning. A page behind it can be somebody else's.
 
 | Cause | Do this |
 | --- | --- |
-| The certificate has not come or was not renewed **[not tried]** 5 | `heroku certs:auto -a my-relay-app` says what is missing. Look at the `CNAME` record and at `AAAA` and `CAA` records |
-| The `CNAME` record is gone or leads elsewhere | Compare it with `heroku domains -a my-relay-app`. If you did not change it, read [the part about the page](#somebody-else-may-control-the-page) first |
+| The certificate has not come or was not renewed **[not tried]** 5 | [Ask the host](hosts/heroku.md#look-at-the-name-and-the-certificate) what is missing. Look at the `CNAME` record and at `AAAA` and `CAA` records |
+| The `CNAME` record is gone or leads elsewhere | Compare it with [the target that the host names](hosts/heroku.md#look-at-the-name-and-the-certificate). If you did not change it, read [the part about the page](#somebody-else-may-control-the-page) first |
 | 421 under the right name | `AGENTRELAY_RELAY_NAME` is another name. Set it again |
 | The addresses in Settings have a typing error | "Change addresses" at the machine. It removes every remote browser and ends access. Then "Let back in" with "Nobody yet" opens it again, and each phone has to be added anew |
 
@@ -258,20 +244,5 @@ closed. Nothing else is lost.
 ## What nobody has tried
 
 No part of this page was done with a real phone and a real host. The buttons in Settings and the ways back after a
-restart have tests on one computer. These are the statements about the host. The numbers without an R are explained in
-the [deploy guide](deploy.md#what-nobody-has-tried).
-
-| # | Statement about the host | What settles it |
-| --- | --- | --- |
-| 1 | `heroku ps` shows the state and the Eco hours that are left | Run it |
-| 5 | A deleted or changed DNS record counts after minutes to days. The certificate is renewed by itself | Delete the record when the app is taken down, and look from a phone on mobile data |
-| 10 | Any request keeps the relay awake or wakes it | The log after a request to a relay that sleeps |
-| 11 | The host starts a sleeping relay within a time that is **not known** | The times of `stopped`, `listening` and `roomTaken` in the log |
-| 14 | The host restarts the relay about once a day, and after a push or a changed setting | The same lines after `heroku ps:restart` |
-| 15 | After repeated exits it waits up to 320 minutes | Only seen when it happens |
-| 16 | When the pool of hours is empty, the relay sleeps until the first of the month | Nobody should bring it about |
-| 17 | `ps:scale web=0` ends all connections, and nothing wakes the relay. The 30 seconds for it are inferred | Run it with a phone connected, then look at the phone and at Settings |
-| 18 | A name that still points to a deleted app can be taken over by somebody else | Nothing to try. Keep the order |
-| R1 | While the relay starts, the router holds a request for up to 75 seconds. When the relay is stopped or out of hours, it answers 503 with a page of its own | Open the page after `ps:scale web=0`, and once after a sleep |
-| R2 | The settings of the account can end other sign-ins and tokens. This was not looked up. It is only known that a sign-in of the command line lasts 30 days by default | Look for it in the account before stage 2, so that you know the place |
-| R3 | The website of the host can stop the dyno on the Resources tab. This was not looked up | Look for it before stage 2 |
+restart have tests on one computer. The statements about Heroku are listed with what settles them in the
+[Heroku guide](hosts/heroku.md#for-the-recovery).
