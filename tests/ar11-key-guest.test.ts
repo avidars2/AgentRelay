@@ -376,6 +376,8 @@ test("the shipped command refuses --name before it asks for a store, a service o
 test("a stop while the store is slow starts no provider and keeps no name", slow, async t => {
   const { f, box } = await home(t);
   const { binary, starts } = fakeProvider(t);
+  let connections = 0;
+  f.app.sessions.onChange(() => { connections += f.app.sessions.connected().length; });
   box.is("held");
   const typed = join(t, f, box, binary, "--name", keyName);
   await until(() => box.calls().includes("get"), "the store to be asked", 20_000);
@@ -398,4 +400,6 @@ test("a stop while the store is slow starts no provider and keeps no name", slow
   await settle(200);
   assert.deepEqual(late.events.map(item => item.event), ["time_over"]);
   assert.deepEqual([starts(), box.names()], [[], []]);
+  // Neither of the two came to the service any more.
+  assert.equal(connections, 0);
 });
