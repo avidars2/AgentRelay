@@ -196,7 +196,12 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
         return role(step, intent, taskBar, isRemoteChat);
       }
       case "replace": return replace(step, intent, taskBar, isRemoteChat);
-      case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent);
+      case "tier": {
+        checkHome(own, intent.agentId, { tier: intent.tier });
+        const done = tier(step, intent);
+        own?.chose(intent.agentId, intent.tier);
+        return done;
+      }
       case "route": return route(step, intent);
       // In the same transaction, so a revoke never happened without being remembered.
       case "revoke": own?.refuse(intent.agentId); return revoke(step, intent);

@@ -9,7 +9,7 @@ import { receivedRefusal, receivedRefusals, receivedTold, stateOfRefusal, type R
 import { endWords, isTransferEnd } from "../dashboard/src/shared/progress.js";
 import type { TransferRow } from "../dashboard/src/shared/transfer.js";
 import { deviceIdentity, newIdentitySecret, protocol } from "../src/dashboard/devices/identity.js";
-import { endOf, talkLimits, type FailCode } from "../src/dashboard/transfer/talk.js";
+import { endOf, talkLimits, type FailCode, type Host } from "../src/dashboard/transfer/talk.js";
 import { noCodes, type Named, type NoCode } from "../src/dashboard/transfer/wire.js";
 import { decision, loopback, pause, scripted, station } from "./ar4-devices-kit.js";
 import { file, folder, need } from "./ar7-received-kit.js";
@@ -927,6 +927,16 @@ test("the rules see the first name as it can be read, and a name that no list co
   assert.deepEqual([[...new Set(seen)], a.begun[0]!.offered.first], [["Rock\\u{2044}art"], odd]);
 });
 
+test("what ends an offer is said before what only holds it", long, async t => {
+  const rule = { takes: null as ReturnType<Host["takes"]>, may: null as ReturnType<Host["may"]> };
+  const a = await computer(t, "Studio", { host: { takes: () => rule.takes, may: () => rule.may } }), peer = await stranger(a);
+  for (const [takes, may, said] of [["held", "route", "route"], ["held", null, "held"], ["held", "limit", "held"], ["limit", "route", "route"], ["limit", "held", "held"], ["limit", null, "limit"],
+    ["off", "held", "off"], [null, "held", "held"], [null, "route", "route"]] as const) {
+    Object.assign(rule, { takes, may });
+    assert.deepEqual(await (await offers(peer, offerOf())).answer(), no(said), `${takes} ${may}`);
+  }
+});
+
 test("whether a transfer may leave is asked before anything goes, when it goes on, and when it was taken", long, async t => {
   const calls: [string, boolean][] = [];
   let bad = 0, code: "rules" | "held" = "rules";
@@ -935,13 +945,19 @@ test("whether a transfer may leave is asked before anything goes, when it goes o
   const what = a.allow(out(b.id)), before = { sent: 0, there: 0 };
   bad = 1;
   assert.deepEqual([await a.talk.open(what), b.asked.length, calls.splice(0)], [fails("rules"), 0, [[what.id, false]]]);
-  // After the word that the list may come, and before a name leaves.
+  // The connection is there, and the offer with its first name has not gone. The other computer learns nothing of it.
   bad = 2;
   assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), [[what.id, false], [what.id, false]]]);
+  await pause(100);
+  assert.deepEqual([b.asked, b.begun.length], [[], 0]);
+  // After the word that the list may come, and before a name leaves.
+  bad = 3;
+  assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), Array(3).fill([what.id, false])]);
   await until(() => !b.talk.channels().length, "the end there");
   assert.deepEqual([b.begun.length, b.came.size, b.received.parts()], [0, 0, []]);
-  bad = 3;
-  assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), [[what.id, false], [what.id, false], [what.id, false]]]);
+  assert.equal(b.asked.length, 1);
+  bad = 4;
+  assert.deepEqual([await a.talk.open(what), calls.splice(0)], [fails("rules"), Array(4).fill([what.id, false])]);
   // The other end reads that it was stopped, and lets go.
   assert.deepEqual(await b.begun[0]!.channel.next(["stop"]), { op: "stop", code: "stopped" });
   b.begun[0]!.channel.close();
@@ -950,8 +966,7 @@ test("whether a transfer may leave is asked before anything goes, when it goes o
   bad = 1;
   const visits = b.handed.length;
   assert.deepEqual([await a.talk.again(what, before), calls.splice(0), b.handed.length, b.begun.length], [fails("held"), [[what.id, true]], visits, 1]);
-  bad = 2;
-  assert.deepEqual([await a.talk.again(what, before), calls.splice(0)], [fails("held"), [[what.id, true], [what.id, true]]]);
+  for (bad = 2; bad <= 3; bad++) assert.deepEqual([await a.talk.again(what, before), calls.splice(0)], [fails("held"), Array(bad).fill([what.id, true])]);
 });
 
 test("first words are counted, a last word gives the place back, and a wish ends with the mark", long, async t => {

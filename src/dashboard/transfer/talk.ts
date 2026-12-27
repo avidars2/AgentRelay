@@ -70,6 +70,15 @@ export function endOf(code: FailCode, again = false): TransferEnd | null {
   if (told) return `there_${told}`;
   return passing.some(other => other === code) || again && (code === "crowded" || code === "limit") ? null : code as Exclude<FailCode, ToldState | typeof passing[number]>;
 }
+// Whether a word of the rules ends a transfer for good. The others keep it waiting.
+export const isLasting = (code: NoCode) => code !== "held" && code !== "crowded" && code !== "limit";
+// What takes() and may() say together. What ends it for good is said first, also when something else only holds it. Otherwise a
+// rule that is taken back before a freeze is over would leave no trace, and to let the chats go on would not help either.
+export function together(barred: NoCode | null, may: () => NoCode | null): NoCode | null {
+  if (barred !== null && isLasting(barred)) return barred;
+  const why = may();
+  return why !== null && isLasting(why) || barred !== "held" ? why ?? barred : barred;
+}
 // What the other computer is told when the received folder refuses. Never the code itself.
 export const toldOf = ({ code }: ReceivedRefusal): NoCode => {
   const state = stateOfRefusal(code);
@@ -197,11 +206,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
 
   // Asked again at each frame. The key is that of the connection, so one from before a new key counts no more.
   const stands = (machine: string, key: string) => !over && devices.keyOf(machine) === key && devices.filesRoute(machine) !== null && host.counts(machine);
-  // What ends an offer for good is said before the limit, because letting the chats go on would not help.
-  const may = (machine: string, offered: Offered, again: boolean) => {
-    const barred = host.takes(machine, again);
-    return barred !== null && barred !== "limit" ? barred : host.may(machine, { ...offered, first: shownPath(offered.first) }) ?? barred;
-  };
+  const may = (machine: string, offered: Offered, again: boolean) => together(host.takes(machine, again), () => host.may(machine, { ...offered, first: shownPath(offered.first) }));
   // again: a transfer that came in and goes on. Its older connection is closed for the new one, so it does not count.
   const openWith = (machine: string, again?: string) =>
     [...channels].filter(channel => channel.machine === machine && !(channel.id === again && channel.direction === "in")).length + (coming.get(machine) ?? 0);
@@ -519,6 +524,9 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       return code;
     };
     try {
+      // The connection can have taken long too, and the first word names the first file, the number, the size and the digest.
+      const barred = barredNow();
+      if (barred) return failed(barred);
       const take = await within(again ? most.back : most.all, wire, async () => {
         await channel.send({ op: again ? "again" : "open", ...offered });
         if (!again) {

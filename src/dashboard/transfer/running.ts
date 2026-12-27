@@ -18,7 +18,7 @@ import type { Reader } from "./reader.js";
 import type { Received } from "./received.js";
 import type { UnnamedTransfers } from "./received-desk.js";
 import { openRunning, runningLimits, type Running, type RunningKey } from "./running-store.js";
-import { createTalk, endOf, toldOf, type Channel, type FailCode, type Host, type Out, type TalkOptions } from "./talk.js";
+import { createTalk, endOf, isLasting, together, toldOf, type Channel, type FailCode, type Host, type Out, type TalkOptions } from "./talk.js";
 import type { NoCode, Offered } from "./wire.js";
 
 const minute = 60_000;
@@ -41,8 +41,8 @@ export type RunningOptions = {
   devices: TalkOptions["devices"]; received: Received; disk: Pick<Reader, "read" | "list">;
   // The desk is made with the port of this, so it is asked for later.
   ways: () => TransferWays;
-  // may gets the two chats by their working sessions here, because the names count only on the link.
-  rules: Pick<Host, "counts" | "takes"> & { may(from: string, offered: Offered, chats: { from: string; to: string }): NoCode | null };
+  // may gets the two chats by their working sessions here, because the names count only on the link. whole: all files came already.
+  rules: Pick<Host, "counts" | "takes"> & { may(from: string, offered: Offered, chats: { from: string; to: string; whole?: boolean }): NoCode | null };
   // The one limit of this computer, the same as that of the desk.
   limit: Pick<TransferLimits, "isFull" | "stop" | "stoppedHere" | "goesOn" | "onRoom">;
   // How the two computers name a chat to each other, because a working session is known only where it is. there: the name
@@ -78,6 +78,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   // The received folder at the last look, and the transfers that were coming in when he chose another one.
   let place = received.setting().path;
   const moved = new Set<string>();
+  // Those that came whole and that the rules ended before they had their name. The disk is asked first, and a rule that is taken
+  // back meanwhile changes nothing.
+  const ruled = new Map<string, NoCode>();
   let closed = false, opened = false, timer: unknown, telling: NodeJS.Timeout | undefined, swept = -Infinity;
   const isOpen = () => !closed && db.isOpen;
   const key = ({ machine, id }: RunningKey): RunningKey => ({ machine, id });
@@ -189,17 +192,18 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     return row.checking ? why === "held" ? why : away : why ?? away;
   }
   // Before anything goes, so that no piece is sent again and again for one that may not begin here.
-  const mayCome = (from: string, offered: Offered, both: { from: string; to: string }): NoCode | null =>
+  const mayCome = (from: string, offered: Offered, both: { from: string; to: string; whole?: boolean }): NoCode | null =>
     rules.may(from, offered, both) ?? (ways().limited({ machine: from, id: offered.id }) ? "limit" : null);
   // For one that comes in. The codes of the other computer.
-  const ruledOut = (row: Running): NoCode | null => rules.takes(row.other, true) ?? mayCome(row.other, { ...row.offered, first: shownPath(row.offered.first) }, row);
+  const ruledOut = (row: Running): NoCode | null => together(rules.takes(row.other, true),
+    () => mayCome(row.other, { ...row.offered, first: shownPath(row.offered.first) }, { from: row.from, to: row.to, whole: row.checking }));
   // What ends it for good ends it also while the other computer is away or is not his any more.
   function closedFor(row: Running): NoCode | null {
     const why = ruledOut(row);
     return why !== null && endHere(why) !== null || counts(row.other) ? why : "held";
   }
   // Why it ends here, when this computer does not take it any more. Null: it only waits.
-  const endHere = (code: NoCode): TransferEnd | null => code === "held" || code === "crowded" || code === "limit" ? null : code === "off" || code === "missing" || code === "space" ? `here_${code}` : "rules";
+  const endHere = (code: NoCode): TransferEnd | null => !isLasting(code) ? null : code === "off" || code === "missing" || code === "space" ? `here_${code}` : "rules";
 
   // The end of a transfer. In one step with its line, and what follows outside is done after it.
   function finish(row: Running, state: Running["state"], { reason = null, space = null, by = "this_computer", path, digest = null }: How & { by?: Running["saidBy"]; path?: string; digest?: string | null } = {}, now = clock()) {
@@ -213,6 +217,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     // The other computer is told when it cannot know.
     if (stored.opened && by === "this_computer" && state !== "arrived") store.tell(row.other, row.id, now, state !== "cancelled");
     if (stored.asking) ways().over(row.id, now);
+    ruled.delete(nameOf(row));
     return true;
   }
   // over: the connection on which the other computer was told how it ended. The word over the link comes after that.
@@ -357,6 +362,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     if (!row || !lists) return;
     const out = outOf(row, lists), fails = (row: Running, code: FailCode, space: SpaceTold | null, again: boolean) => {
       if (code === "rules") return barred(row, barOf(row) ?? "rules");
+      // Everything went, a tier fell to A after that, and the other computer does not have it all or does not take it. No file is
+      // left that a no could keep here, so nobody is asked and it ends. The chat can ask again.
+      if (code === "held" && row.checking && ways().leaves(row.id) === "ask") return stop(row, "cancelled", { reason: "rules" });
       // Two computers can begin at the same moment. Only after some tries it is an end.
       if (code === "limit") tasks.batch(tx => ways().stopped(key(row), "there", tx.now));
       const end = code === "crowded" && !again && row.tries + 1 < most.tries ? null : endOf(code, again);
@@ -536,8 +544,11 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const now = its();
       if (now?.state === "here") return { ok: true, path: placed(now.place, now.folder!) };
       // Once more before the name, also when the other computer is away. While nobody knows whether it has its name, nothing ends it.
-      const barred = now?.state === "full" ? ruledOut(row) : null;
-      return barred ? { ok: false, barred } : received.finish(part, lists.rows, signal);
+      const over = () => ruled.get(nameOf(row)) ?? null, barred = now?.state === "full" ? over() ?? ruledOut(row) : null;
+      if (barred) return { ok: false, barred };
+      const said = await received.finish(part, lists.rows, signal), since = over();
+      // The rules ended it while the disk was at work, and it got no name.
+      return !said.ok && since && its()?.state === "full" ? { ok: false, barred: since } : said;
     };
     const said = channel ? await busily(channel, pieces.working, finishing) : await finishing();
     if (said.ok) {
@@ -658,7 +669,13 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       // What runs stops at once, and not only at its next piece.
       else if (row.out && !row.asking) { const why = barOf(row); if (why !== null && why !== "held" && why !== "ask") stop(row, "cancelled", { reason: why }); }
       else if (row.out && row.asking) { const why = ways().leaves(row.id); if (why === "over" || why === "refused") stop(row, "cancelled", { reason: why === "over" ? "rules" : why }); }
-      else if (!row.out && !row.checking) { const code = closedFor(row), why = code && endHere(code); if (why) stop(row, "cancelled", { reason: why }); }
+      else if (!row.out) {
+        const code = closedFor(row), why = code && endHere(code);
+        if (!code || !why) continue;
+        if (!row.checking) stop(row, "cancelled", { reason: why });
+        // It can have its name on the disk already, so names() looks first, and at once.
+        else if (!ruled.has(nameOf(row))) { ruled.set(nameOf(row), code); if (!mine) store.set(row, { nextTry: 0 }); }
+      }
     }
     if (now - swept >= 3_600_000) { swept = now; store.sweep(now); }
     lookAtParts(store.live());

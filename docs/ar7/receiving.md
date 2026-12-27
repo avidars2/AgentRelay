@@ -29,7 +29,8 @@ start, and when the folder has a problem later. Then the folder stops the transf
 He can switch it off at any time, also from a page that is out of date. That waits for no folder and for no other action. It also
 wins over a try to switch it on that still waits for the folder. That try is then refused.
 
-While pairing is off, nothing is taken, and the page shows the switch as off. After that it is as it was before.
+While pairing is off, nothing is taken, and the page shows the switch as off. After that it is as it was before. There is one exception. When the credential store does
+not answer at a start of the service, no approved key is confirmed. Then the switch is off for good, and he switches it on again.
 
 ## The folder on the page
 
@@ -91,10 +92,18 @@ The other computer never learns the path, and it is not told that the switch is 
 Tier A means that every transfer is asked. The question comes up on the computer that sends. If that
 one was taken over, it can leave the question out and claim that the operator said yes. This computer refuses only when it
 knows better: when he lowered a chat of that computer to A here. [The rules](transfer.md#the-rules-of-the-receiving-computer) say it in full.
+The details of a transfer that came in say what the other computer claims about his yes, and that nothing here can check it.
 
-What bounds such a computer:
+**The switch is what really stops such a computer.** It is off until he switches it on for exactly this computer. While it is on, a
+computer that somebody else controls can do this:
 
-- the switch, which is off until he switches it on for exactly this computer,
+- It can name a new chat, which starts here at tier B. If a role communication limit lets that chat write to the reader, no question is due at all.
+  Lowering one chat to A does not hold back the next one.
+- It can use up the limit of transfers in a row with transfers that it breaks off before a byte comes. At 20 new ones an hour, the first limit of 100 takes five
+  hours. After that no new transfer starts here until the operator lets the chats go on. Nothing leaks, and the record has a line for each one.
+
+What bounds it besides the switch:
+
 - the limit, which it cannot start again except by claiming to pass on a message of his, within the number for an hour,
 - four unfinished transfers for each computer, the size of one transfer, and the free space that has to stay,
 - the received folder: nothing lands elsewhere, nothing is opened, and no chat works there.

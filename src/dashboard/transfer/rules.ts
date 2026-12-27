@@ -29,8 +29,12 @@ export type RuleParts = {
 export function createTransferRules({ devices, own, chats, rules, people, receives, limit, frozen, clock }: RuleParts): Pick<RunningOptions, "rules" | "names"> {
   // A chat of exactly that computer with a running working session here. The marks of both computers are there.
   const comesFrom = (session: string, machine: string) => people.reader(session)?.machine === machine;
-  // Tier A that he set only here, for a chat of the other computer. That computer does not know of it, so nobody is asked there.
-  const isLoweredHere = (session: string) => rules.grantOf(session)?.tier === "A" && own.homeOf(session)?.tier !== "A";
+  // Tier A that he set here, for a chat of the other computer. That computer does not know of it, so nobody is asked there. It
+  // counts also when that computer says tier A too, or it could undo his choice by saying so.
+  function isLoweredHere(session: string) {
+    const home = own.homeOf(session);
+    return rules.grantOf(session)?.tier === "A" && (!home || home.lowered || home.tier !== "A");
+  }
 
   return {
     rules: {
@@ -45,18 +49,21 @@ export function createTransferRules({ devices, own, chats, rules, people, receiv
         return !again && limit.isFull() ? "limit" : null;
       },
 
-      may(machine, offered, { from, to }) {
+      may(machine, offered, { from, to, whole }) {
         // First what ends it for good.
         const writer = rules.grantOf(from), reader = rules.grantOf(to);
         // He can keep a chat on this computer also while something comes for it. Then the other computer knows it no more.
         if (!writer || !reader || !people.chat(to) || own.isKept(to) || !comesFrom(from, machine)) return "route";
         const denial = rules.denial(writer, reader.role, to);
         if (denial?.code === "no_route" || isLoweredHere(from)) return "route";
-        // The writer can also be paused at its home only, and this computer shows that too.
-        if ([from, to].some(session => people.held(session) !== null) || own.agent(from).home?.paused) return "held";
         // Tier A for a reason that both computers know, and the offer does not say that he was asked. The other computer can hear
         // of the change a moment later than this one. Then it asks him, and the transfer goes on after his yes.
-        return (denial !== null || reader.tier === "A") && !offered.asked ? "held" : null;
+        const waits = (denial !== null || reader.tier === "A") && !offered.asked;
+        // When everything is here already, nothing goes any more that a no could stop, so nobody is asked there.
+        if (waits && whole) return "route";
+        // The writer can also be paused at its home only, and this computer shows that too.
+        if ([from, to].some(session => people.held(session) !== null) || own.agent(from).home?.paused) return "held";
+        return waits ? "held" : null;
       }
     },
 

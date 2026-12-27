@@ -1220,6 +1220,8 @@ test("room at a limit is told at once: here to what waits, and over the link to 
   const refused = await folderOf(a, 2, "songs").then(it => it.ask());
   await done(a, refused.id);
   assert.deepEqual([a.stored(refused.id)!.reason, a.limit.view().stopped.length], ["limit", 1]);
+  // Another computer stopped something too. That there is room on this one says nothing about that.
+  a.tasks.batch(tx => a.limit.stop({ at: tx.now, where: "there", machine: "another", from: "x", to: "y", kind: "file" }));
   await b.stop();
   await b.begin();
   b.limit.reset();
@@ -1227,7 +1229,8 @@ test("room at a limit is told at once: here to what waits, and over the link to 
   // The first word can come before the other computer counts this one again. The second one comes five minutes later.
   b.review();
   b.pass(5 * minute);
-  await until(() => !a.limit.view().stopped.length, "the word of the room");
+  await until(() => !a.limit.view().stopped.some(({ machine }) => machine === b.id), "the word of the room");
+  assert.deepEqual(a.limit.view().stopped.map(({ machine }) => machine), ["another"]);
   // Each word can begin a try, so more than ten in a minute are passed over.
   const { goesOn } = a.limit, heard = { count: 0 };
   a.limit.goesOn = machine => { heard.count++; return goesOn(machine); };
@@ -1247,4 +1250,41 @@ test("the receiver asks its rules at each piece, also when nothing tells it that
     await stands(b, id, ends);
     assert.equal(b.stored(id)!.done_files, 1, rule);
   }
+});
+
+test("a wish to make the connection that the limit refuses is on the list of the receiver, with the computer and nothing else", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2), { make } = a.running.port;
+  // b makes the links, so a can only ask it to come. The last place there goes after the question about the size.
+  a.running.port.make = transfer => { make(transfer); b.control.takes = "limit"; };
+  const { id } = await ask();
+  await done(a, id);
+  assert.deepEqual([a.devices.filesRoute(b.id), a.stored(id)!.state, a.stored(id)!.reason, b.stored(id)], ["wait", "failed", "limit", null]);
+  assert.deepEqual(b.limit.view().stopped.map(({ where, machine, from, to, kind }) => [where, machine, from, to, kind]), [["here", a.id, null, null, null]]);
+});
+
+test("everything went, a tier falls to A, and the other computer does not take it: nobody is asked, and it ends", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 2);
+  let id = "";
+  // The last word of the sender finds the other computer held.
+  a.control.listing = async () => { await waits(b, id, () => b.parts()[0]?.state === "full", "all files"); b.control.may = "held"; };
+  id = (await ask()).id;
+  await waits(a, id, () => a.stored(id)!.state === "checking" && a.stored(id)!.reason === "held", "held after the last word");
+  a.control.tier = "A";
+  for (const one of [a, b]) one.pass(5 * minute);
+  await done(a, id);
+  assert.deepEqual([a.one().state, a.one().reason, a.one().saidBy, a.desk.view().transferQuestions], ["cancelled", "rules", "this_computer", []]);
+});
+
+test("the receiver keeps what the other computer says about his yes, also when that changes", long, async t => {
+  const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
+  at(a, 1, () => id, () => { a.control.tier = "A"; });
+  let id = "";
+  id = (await ask()).id;
+  await stands(a, id, "asked");
+  assert.deepEqual([b.line(id).askedThere, b.line(id).by], [false, null]);
+  await a.allow(id);
+  await through(a, b, id);
+  over(a, b, id, "arrived");
+  // His yes is in the record of the computer that asked him, and here only the claim.
+  assert.deepEqual([a.line(id).by, b.line(id).askedThere, b.line(id).by], ["once", true, null]);
 });

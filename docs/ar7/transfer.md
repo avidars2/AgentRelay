@@ -59,7 +59,7 @@ they use for messages, and each record has the sessions of its own computer. The
 offers, and the reader a chat of this one. A name on the wrong side or one that nobody knows gets the same answer as two chats that
 may not write to each other, and it gets it before the list is asked for.
 
-**An offer that nobody wants any more.** The sender asks its rules once more after `go`, so no name leaves when the yes ended while
+**An offer that nobody wants any more.** The sender asks its rules again when the connection is there, before the offer with its first name goes, and once more after `go`, so no name leaves when the yes ended while
 the other computer took its time. A cancel closes the connection at once, also while the other computer is still asked to come. If the
 word that it is over arrives before the other computer has stored the transfer, it is not stored any more, and its folder goes.
 
@@ -116,14 +116,22 @@ each piece, going on after a break, and the final name. So two moments cannot ha
 | Receiving is switched off, a mark or the approved key is gone or is another one | It ends |
 | No role communication limit for the two chats | It ends |
 | The working session of one of the two chats is over, or the operator keeps the reader on this computer | It ends |
-| Tier A that the operator set only here, for the chat of the other computer | It ends |
+| Tier A that the operator set here himself, for the chat of the other computer | It ends, also when that computer says tier A too |
 | Everything is frozen here or there, or one of the two chats is paused or has used up its usage | It waits and goes on by itself |
-| Tier A that both computers know of, and the offer does not say that the operator was asked | It waits until the offer says so |
-| Pairing does not work at the moment | It waits |
+| Tier A that both computers know of, and the offer does not say that the operator was asked | It waits until the offer says so. When all files are here already, it ends |
+| Pairing stops working while the service runs | It waits |
 | The limit of transfers in a row | It stops a new one, and never one that ran |
 
 What ends a transfer is looked at first. So a transfer that may not come any more is not kept because something is also frozen. An
 end deletes the part, and a new switch or a new mark does not bring the transfer back.
+
+**When all files are here and only the name is missing.** What ends a transfer ends this one at once too. AgentRelay first looks whether it has its
+name on the disk already, because then it has arrived. While the disk is at work on the name, nobody knows that, so the end waits for its
+answer. If there is no name after that, the transfer ends, also when the operator has taken the change back meanwhile. A stop of the service in that moment forgets
+the change, and the rules after the start decide.
+
+**When the service starts and the credential store does not answer.** Then no approved key is confirmed. That counts like a key that is gone: receiving is
+switched off, the transfers that were coming end, and the operator switches it on again.
 
 **What the receiving computer hears, and when.** The question about the size holds no chat and no kind. If the limit stops it, the page of the
 receiving computer says only which computer wanted to send files. The same holds for the wish that the receiving computer makes the connection. The offer names both chats and the kind, and it comes after the yes. If
@@ -133,8 +141,8 @@ has reached its limit. It never hears which chat was paused.
 **Tier A, and what this check cannot do.** Tier A means that the operator is asked about every transfer. The question comes up on the computer that sends, and
 only that computer knows his answer. The offer has a field that says he was asked. Nothing proves it. So the receiving computer can stop an honest
 mistake, and it cannot stop a computer that lies. A computer that somebody else controls can write "he was asked" into each offer, and then files arrive
-without a question. There is one case in which the receiving computer knows better: the operator lowered the chat of the other computer to A
-on the receiving one. No question can have come up for that, so the transfer is refused whatever the offer says. Whoever
+without a question. There is one case in which the receiving computer knows better: the operator himself lowered the chat of the other computer to A
+on the receiving one. That choice is stored, and it does not matter which tier the other computer reports for the chat. No question can have come up for that, so the transfer is refused whatever the offer says. Whoever
 wants to be sure that nothing comes from a computer switches receiving from it off. What still bounds such a computer is
 in [a list of its own](receiving.md#what-a-taken-over-computer-could-do).
 
@@ -152,6 +160,8 @@ before it gives the final name. When everything went, only a freeze still counts
 - **The tier falls to A.** A transfer that went without a question stops between two pieces and becomes one. A yes goes on with the
   same files, and it stays one transfer with one count. If the files changed, the yes comes to nothing. A no ends it. So does a chat
   that may not ask any more. When the operator had said yes before, nothing is asked again.
+- **The tier falls to A when everything went.** Then nobody is asked, because a no could not keep any file here. A transfer that has no name yet
+  ends on both computers. The chat can ask again, and that is a question.
 - **He refuses a file while a folder that holds it already runs.** The refusal does not stop that folder, because it was allowed before. He can cancel the transfer
   of the folder on the page Files.
 
