@@ -16,7 +16,7 @@ import { needsProof, tierAtTheMachine } from "../src/dashboard/actions/afar.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
-import type { Proof } from "../src/dashboard/host/requests.js";
+import { createRequests, type Proof } from "../src/dashboard/host/requests.js";
 import { redact } from "../src/dashboard/messages/redact.js";
 import { challengeOf, createProofs, type ProofChannel, type ProofOptions } from "../src/dashboard/remote/proofs.js";
 import { createRoleFacts } from "../src/dashboard/remote/role.js";
@@ -1697,4 +1697,30 @@ test("behind the door too, no end needs a proof of its own, and a removal needs 
   assert.equal(far.dump(), before);
   confirmed(await behind(f, far, remove(), backed.covered));
   assert.equal(f.agent("Sable"), undefined);
+});
+
+// The door judges before the transaction. Here the tier goes down between the two, in place of a wait that
+// nobody has put there, so no timing decides. The body names the version of the rules that will hold then.
+test("a tier from afar that the door took for the same or a lower one raises nothing when the agent stands at A by then", slow, async t => {
+  const f = await assembled(t);
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  const sable = (await joins(f, "Sable", "builder")).id, to = (tier: Tier): Body => ({ kind: "tier", agentId: sable, tier, confirmed: tier === "C" });
+  const far = await remote(t, f);
+  let between = () => Promise.resolve();
+  const door = createRequests({
+    holds: () => true, mayAct: far.proofs.allows, state: f.app.state, timers: f.time.timers, actionMs: 60_000,
+    actions: { capabilities: () => f.app.actions.capabilities(), submit: async (input, origin) => { await between(); return f.app.actions.submit(input, origin); } }
+  });
+  for (const [held, asked, message] of [["C", "B", needsProof], ["C", "C", tierAtTheMachine], ["B", "B", needsProof]] as const) {
+    confirmed(await f.submit(to(held)));
+    const text = far.text({ ...to(asked), policyVersion: f.view().policyVersion + 1 }), late = JSON.parse(text) as Body;
+    assert.equal(far.move(to(asked)), "tier_lower");
+    let before = "", passed = false;
+    between = async () => { passed = true; confirmed(await f.submit(to("A"))); before = far.dump(); };
+    const answer = await door.submit(far.session, { value: late }, () => {}, null);
+    assert.ok(passed, "the door let it pass");
+    assert.deepEqual(answer, { status: 200, body: { status: "denied", code: "forbidden", message } }, `${held}, asked ${asked}`);
+    assert.equal(f.agent("Sable").tier, "A");
+    assert.equal(far.dump(), before);
+  }
 });
