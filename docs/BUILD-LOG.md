@@ -1620,3 +1620,17 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
 - **Open.** A chat is not told when its transfer ends or the operator answers. It has to look.
 - **Not run.** Two real computers, a try with real chats, and Windows.
 - **Next.** The news of a transfer for chats.
+
+## 2026-12-27 · AR7, news of transfers for chats, first part
+
+On the branch `feat/ar7-news`, from `aa9c03e`. AgentRelay now stores what a chat has to hear of its transfers. Nothing is connected in the service yet, so no chat is told anything new.
+
+- **A store of news** with one line for each chat and transfer. The owner decided who hears what, and what may wake a chat. The table is in [transfer.md](ar7/transfer.md#news-for-the-chats).
+- **Written in the same database step as the end,** and for the answers of the operator by the part that already notices them. Words of the other computer never reach a line. Only
+  names that begin with a dot do, as data.
+- **The end counts more than its line.** A line that cannot be stored does not keep a transfer from its end. That line is lost, and `transfer_list` still shows the end.
+- **The joined source for wake-ups** puts news beside messages, under the same limits. Nothing in the wakes themselves changed.
+- **No old test changed.** Before the first line no commit asks the new table anything.
+- **Open.** The owner has not read the fixed words of the lines yet.
+- **Not run.** The whole root suite, two real computers, a try with real chats, and Windows.
+- **Next.** The second part: `inbox` hands the news over, and the wakes get the joined source.

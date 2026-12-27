@@ -43,9 +43,10 @@ function wordsOf({ direction, state, reason }: NewsEvent): string {
   if (state === "arrived") return direction === "out" ? newsWords.arrived_there : newsWords.arrived_here;
   const code = reason !== null && isTransferEnd(reason) ? reason : null, why = code === null ? null : code === "stopped" ? newsWords.stopped : endWordsForChat(endForChat(code));
   if (state === "refused") return why ?? transferNotices.refused;
-  // These are whole sentences about the end already.
-  if (why === null || state !== "outcome_unknown" && (code === "stopped" || Object.hasOwn(transferNotices, code!))) return why ?? newsWords[state];
-  return `${newsWords[state]} ${why}`;
+  if (why === null) return newsWords[state];
+  // These say already that the transfer is over. After "outcome unknown" the first sentence says what is unknown.
+  const whole = why === newsWords.stopped || (Object.values(transferNotices) as string[]).includes(why);
+  return whole && state !== "outcome_unknown" ? why : `${newsWords[state]} ${why}`;
 }
 function holdsOf(names: Iterable<NameParts>): Pick<TransferNews, "holds"> {
   const seen = new Set<string>(), dots = new Set<string>();

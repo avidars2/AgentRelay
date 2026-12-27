@@ -275,6 +275,35 @@ of its own with exactly that computer. It gives the same answer for a number tha
 way in, and the answer tells nothing. The other computer shows the transfer as "failed" or "cancelled", without a reason. One that
 waits for an answer there can only become "cancelled".
 
+## News for the chats
+
+AgentRelay stores what a chat has to hear of its transfers. **It is not handed to chats yet, and no chat is woken for it.** Both come with the next part. Until then a chat looks with `transfer_list`.
+
+| What happened | The chat that asked | The chat that gets the files |
+| --- | --- | --- |
+| The files arrived | loud | loud, with the path of their folder |
+| Refused, cancelled, failed or "outcome unknown" | loud | quiet, and only if the transfer had begun there |
+| It waits for the operator again, because the tier fell to A | loud | nothing |
+| The operator allowed it | quiet | nothing |
+| It waits for his first answer | nothing, the answer to its call said so | nothing |
+
+Loud news may wake the chat. Quiet news waits for its next look at the inbox. A chat hears only of its own transfers, and so does the primary orchestrator. Each computer
+stores news for its own chats only.
+
+- **One line for each chat and transfer.** Newer news takes the place of the older, and nothing takes the place of an end. A wish that waited for its turn and then has
+  to be asked about is loud too.
+- **What a line holds.** The number of the transfer, the time, what happened and fixed words of AgentRelay. When files arrived it also holds how many and how large they are. The chat that
+  gets them reads the path, and whether they hold AGENTS.md, CLAUDE.md, GEMINI.md or names that begin with a dot. Names with a dot are the only text of the other
+  computer in a line. At most ten are named, each cut to 60 characters, in a field for data.
+- **Stored with the end,** in the same database step. So a crash leaves both or none, and "Clear the record" takes no news away.
+- **The end counts more than its line.** If the line cannot be stored, the transfer ends all the same, the terminal of the service says so once, and the chat still finds the end with
+  `transfer_list`. An answer of the operator is noted again later, until its line is stored.
+- **At most 50 lines wait for one chat.** After that the oldest quiet one goes, then the oldest loud one, and the store knows how many are missing. Lines go after seven
+  days, and with a chat that is revoked. A new working session under the same name or in the same role gets none of the old ones.
+- **Wake-ups.** The part that joins news with messages is built, and only its tests use it. One wake-up covers all that waits, within the same limits as for messages. News never
+  counts as a message of the operator, so it passes no limit. While a chat is frozen, paused or over its usage its news is stored and wakes nobody, and afterwards it wakes the chat once.
+  News older than 48 hours wakes nobody and stays for the inbox.
+
 ## Limits for each other computer
 
 | What | Limit |
@@ -318,7 +347,7 @@ begin at the last try that brought a byte.
 
 - The operator cannot start a transfer from the page, and a chat cannot cancel one.
 - A chat names the receiver by its id only, and not by its role.
-- No chat is told that files arrived, and none is woken for it. That comes with the next part.
+- No chat is told that files arrived, and none is woken for it. The [news](#news-for-the-chats) is stored, and the next part hands it over.
 - Two AgentRelay services with different data folders on one computer can both choose the same received folder. Nothing stops that. Each one takes
   the unfinished parts of the other for something that a crash left, and deletes them when it cleans up. Files that have their final name stay. One service
   for each user, which is what the program sets up, cannot get into this.
