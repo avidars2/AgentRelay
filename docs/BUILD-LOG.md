@@ -1127,3 +1127,23 @@ Unchanged: the checks for an old version, old rules and a freeze, the receipts, 
 Not run: a try with real chats. No person looked at the page in a browser.
 
 Next permitted step: the word of the owner about the merge.
+
+## 2026-12-26 · AR12: messages between two real computers, tried by the owner
+
+Scope: a record of a try by hand, for [#64](https://github.com/avidars2/AgentRelay/issues/64). Documents only, no code. Written on 2026-12-27 from what the owner
+reported while he did it. No log and no picture of a screen was kept.
+
+- **Where:** a Mac and a laptop with Windows 11 in one home, on one network, both on main at `2976367`.
+- **Connecting:** each dashboard showed the other computer without an address being typed. He compared the fingerprints, trusted each and marked each as his own.
+- **Five checks, all passed by his report:** a chat joined on each computer and was listed on the other; a message each way to an idle chat, and the chat on the laptop
+  answered without a word from him; a message after the laptop had slept for a short time; a restart of each service; and "Freeze all" on the laptop.
+- **During the freeze** a message into the frozen computer was held and arrived after "Resume". The chat on the frozen computer was refused when it wrote. The list for
+  the try had said that both are refused, which was wrong.
+- **The pages that said nobody had tried two real computers** now say what was tried: the README, the roadmap, the milestone, the guide and the evidence, which has
+  [the table](ar12/evidence.md#the-owners-try-with-two-real-computers).
+
+Not written down: the client and version of each chat and how it was signed in, the roles and tiers, how long the laptop slept.
+
+Not tried there: tasks between the two computers, removing trust, a change of a computer's key, Antigravity, two networks, Linux.
+
+Next permitted step: none follows from this record. #64 stays open until the owner decides.

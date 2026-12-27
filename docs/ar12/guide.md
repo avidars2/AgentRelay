@@ -18,7 +18,7 @@ from tests with simulated clients. In the VS Code panel the owner [tried](eviden
 the setup prompt, a join, a working session and messages between a Claude Code chat and a Codex chat, first with an
 earlier state and again on 2026-12-25, when he also tried "Freeze all". The [build log](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos)
 names what was not run there. Nothing is recorded about the other steps in the panel, and Antigravity was not tried there.
-On Windows the owner tried [some of the steps](#on-windows). **Nobody has tried any step** on Linux or with two real computers.
+On Windows the owner tried [some of the steps](#on-windows). On 2026-12-26 he [tried messages between a Mac and a Windows laptop](evidence.md#the-owners-try-with-two-real-computers). **Nobody has tried any step** on Linux.
 
 ## Install
 
@@ -108,7 +108,7 @@ The owner tried this on one Windows 11 computer, with a list of steps in
 session, and a stop and restart of the service. A Claude Code chat and a Codex chat, both in VS Code, were each woken while idle.
 
 - The first join of the Codex chat failed until its window was restarted. If the chat says that the connector is not there, restart the window.
-- *Not tried on Windows:* two real computers, a checkout on a network share, a home folder that a client names in its short form such
+- *Not tried on Windows:* a checkout on a network share, a home folder that a client names in its short form such
   as `NAME~1`, and the root tests. By reading, the command of the setup prompt fails in Git Bash when the checkout is on a share.
 
 What to do differently there:
@@ -444,8 +444,9 @@ client can do about it.
 
 ## Chats on two computers
 
-A chat on one computer can write to a chat on another one. **Nobody has tried any step of this part
-with two real computers.** It was tested with two services on one Mac.
+A chat on one computer can write to a chat on another one. It was tested with two services on one Mac. On 2026-12-26 the owner
+[tried messages between a Mac and a Windows laptop](evidence.md#the-owners-try-with-two-real-computers): connecting them, a message each way to an idle chat, a
+laptop that slept, a restart of each service and "Freeze all". **Nobody has tried the other steps of this part with two real computers.**
 
 ### Connect them
 
