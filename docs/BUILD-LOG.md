@@ -1533,3 +1533,24 @@ On the branch `feat/ar7-join-main`. It brings `main` into `epic/ar7`, which had 
 - **Not connected.** The program still sends and receives nothing, so no chat is held for a transfer today.
 - **Not run.** A try with real chats, two real computers, and Windows.
 - **Next.** A short check of these fixes, before anything is connected.
+
+## 2026-12-27 · AR7, the transfers connected in the service
+
+On the branch `feat/ar7-connect`, from `a6e660d`. The service now makes the parts for transfers and starts and stops them. No chat can ask for a transfer yet,
+so nothing leaves a computer.
+
+- **One of each.** The desk, the rules and the running part share one limit, one received folder and one reader. Cancelling on the page works, and
+  so do the name and the delete for a transfer that came whole.
+- **What follows a commit.** After each change of a session, rule, mark or folder, what runs is looked at again and what waited may start.
+- **Receiving is off at first.** A computer that connects for files meanwhile gets the answer "off" before anything looks at the disk. One counter
+  in the record is written, a row for each hour.
+- **The start does not wait for the received folder.** Until that folder was looked at, another computer gets no answer about files.
+- **The stop** goes on after five seconds, whatever the work on a transfer does.
+- **At most 20 transfers to one computer that are not over.** A computer that says it has room and then takes back each yes could let them pile up.
+- **Two faults of the page,** found by the tests of the whole path. The bytes of a transfer that just ended or paused were counted twice for a moment. And a
+  transfer without a final name was offered for a name or a delete only at the next change of something else.
+- **Tests** send files both ways between two whole services on one computer. They cover the question, the switch, cancelling, a freeze, the limit, restarts of each side
+  and a broken link. Tests that expected "not connected" expect the connected program now.
+- **Open.** A child process that the system holds can keep the process of the service alive for about a minute after a stop.
+- **Not run.** Two real computers, a try with real chats, a slow drive, and Windows, where receiving stays refused.
+- **Next.** A security review and a second read by another model, then the tool for chats.
