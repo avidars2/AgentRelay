@@ -712,7 +712,11 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
     if (badName(parts) || closedText(full, top) || isGit(parts.at(-1)!)) throw new Stop("list");
     const { dev } = standPart(place, id, mark);
     parts.slice(0, -1).forEach((name, at) => into(name, join(top, ...parts.slice(0, at + 1)), dev));
-    if (again && there(parts.at(-1)!, full)?.isFile()) unlinkSync(name);
+    if (again && there(parts.at(-1)!, full)?.isFile()) {
+      // Like erase() below: a file of the same name elsewhere is not the half one.
+      if (asWindows) stay(dirname(full));
+      unlinkSync(name);
+    }
     hooks.between?.("open");
     const handle = openSync(name, writing, 0o600);
     const stats = fstatSync(handle, { bigint: true });

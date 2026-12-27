@@ -153,6 +153,43 @@ for (const reading of readings) {
     assert.equal(raw.readFileSync(join(at("aside"), "same.txt"), "utf8"), "a part");
   });
 
+  test(`a half file that is begun again is not removed in another folder, ${reading}`, { skip }, t => {
+    const { root, at, place, places } = receiver(t), id = randomUUID(), part = join(place, `.incoming-${id}`), file = join(part, "same.txt");
+    raw.mkdirSync(at("outside"));
+    raw.writeFileSync(join(at("outside"), "same.txt"), "kept");
+    likeWindows(t, reading, root);
+    let done = false;
+    // Between the look at the half file and its removal.
+    const disk = openReceived({ places, mounts: ["/"] }, { top, likeWindows: true, stat(stats, path) { if (path === file && !done) { done = true; raw.renameSync(part, at("aside")); raw.symlinkSync(at("outside"), part); } return stats; } });
+    need(disk.make(place));
+    const { mark } = need(disk.begin(place, id));
+    raw.writeFileSync(file, "half");
+    assert.equal(code(disk.create(place, id, mark, ["same.txt"], 1, true)), "changed");
+    assert.equal(done, true);
+    assert.equal(raw.readFileSync(join(at("outside"), "same.txt"), "utf8"), "kept");
+    assert.equal(raw.readFileSync(join(at("aside"), "same.txt"), "utf8"), "half");
+  });
+
+  test(`an ordinary part is cleaned whole, and a half file in one is begun again, ${reading}`, { skip }, t => {
+    const { root, at, place, places } = receiver(t), id = randomUUID(), kept = join(place, `.incoming-${id}`), part = join(place, `.incoming-${randomUUID()}`);
+    raw.mkdirSync(at("outside"));
+    raw.writeFileSync(join(at("outside"), "one.txt"), "kept");
+    likeWindows(t, reading, root);
+    const disk = openReceived({ places, mounts: ["/"] }, { top, likeWindows: true });
+    need(disk.make(place));
+    const { mark } = need(disk.begin(place, id));
+    raw.writeFileSync(join(kept, "half.txt"), "half");
+    need(disk.create(place, id, mark, ["half.txt"], 1, true));
+    disk.close();
+    assert.equal(raw.readFileSync(join(kept, "half.txt"), "utf8"), "");
+    raw.mkdirSync(join(part, "sub", "deep"), { recursive: true });
+    for (const file of ["one.txt", "sub/two.txt", "sub/deep/three.txt"]) raw.writeFileSync(join(part, file), "x");
+    raw.symlinkSync(at("outside"), join(part, "way"));
+    assert.deepEqual(need(disk.tidy(place, [id], [])).strange, []);
+    assert.deepEqual(raw.readdirSync(place), [basename(kept)]);
+    assert.deepEqual(raw.readdirSync(at("outside")), ["one.txt"]);
+  });
+
   // The way is followed first and walked once more. The folder is carried away in the second walk, right before the step into it.
   test(`a folder that is carried away while the real path is walked again is not told at its old place, ${reading}`, { skip }, t => {
     const { root, at, put, disk, game } = computer(t, ownFolder(t)), sub = join(game, "sub"), path = put("users/me/work/game/sub/x.txt"), { turn } = turning(at("aside"), at("outside"));
