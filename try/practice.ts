@@ -237,6 +237,15 @@ function elsewhereOf(stateDirectory: string): Elsewhere {
     return { ...page && { page }, ...relay && { relay } };
   } finally { db.close(); }
 }
+// The host of the stored relay, when it is not the practice relay of this port. It only reads, so it can also be asked while
+// the service of this process runs. Null: it is that one, or none is stored.
+export function otherRelay(stateDirectory: string, port: number): string | null {
+  const db = new DatabaseSync(join(stateDirectory, "tasks.sqlite"), { readOnly: true });
+  try {
+    const stored = db.prepare("SELECT relayAddress FROM dash_remote_self").get()?.relayAddress;
+    return typeof stored !== "string" || stored === `ws://localhost:${port}` ? null : new URL(stored).host;
+  } finally { db.close(); }
+}
 export const runsAlready = "This try is already running in another terminal. Use it there, or stop it there first.";
 // The service connects by itself to the relay that is stored. The usual start speaks only of the one on this
 // computer, and "relay off" ends only that one, so it takes no practice that has another one.

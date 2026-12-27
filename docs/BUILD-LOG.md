@@ -3833,7 +3833,9 @@ runs somewhere else.
 But for that refusal the command works without a word as before, and its tests are unchanged. The shipped program still cannot turn remote access on.
 
 Known limits: a name that leads to this computer through the name service is not noticed. In the usual way the settings still take addresses
-somewhere else. Whoever changes to them while it runs is connected there until the next start, and `relay off` does not cut that.
+somewhere else. Whoever changes to them while it runs is connected there, and `relay off` does not cut that. The command says so with the host
+when the service first turns to that relay. After `relay off` it says so again, with the two ways to end it: "Turn off" in the
+settings, or a stop of the command. The next usual start is refused.
 
 Not run: the starter with the real credential store, a connection to a relay on a real host, TLS, a phone.
 

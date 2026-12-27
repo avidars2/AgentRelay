@@ -102,7 +102,7 @@ async function obey(it: Try | TryWithoutRelay, word: string) {
   if (!("relayOn" in it)) {
     if (word === "relay off" || word === "relay on") return console.log("The relay is not a part of this program. Stop and start it where it runs. To end access here, use the settings for remote access.");
   }
-  else if (word === "relay off") { await it.relayOff(); return console.log("The practice relay is off."); }
+  else if (word === "relay off") return console.log(await it.relayOff());
   else if (word === "relay on") {
     const how = await it.relayOn();
     if (how !== "failed") console.log(how === "on" ? "The practice relay is on." : "The practice relay is not running. It starts once remote access was turned on.");

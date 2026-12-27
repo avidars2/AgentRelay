@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { assemble } from "../src/dashboard/assembly.js";
 import type { CredentialStore } from "../src/dashboard/devices/index.js";
 import type { JoinEvent } from "../src/dashboard/remote/index.js";
-import { openPractice, playPractice, runsAlready } from "./practice.js";
+import { openPractice, otherRelay, playPractice, runsAlready } from "./practice.js";
 import type { Said, Wanted } from "./relay.js";
 
 export type TryOptions = {
@@ -122,7 +122,18 @@ export async function startWithoutRelay({ ending, ...options }: Omit<TryOptions,
 }
 
 export async function startTry({ say, ending, ...options }: TryOptions) {
-  const { place, app, shown } = await startPractice(options, true), { assets } = options;
+  // Each relay somewhere else is told once, when the service first turns to it.
+  let other: string | null = null, notice = () => {};
+  const log = (event: JoinEvent) => {
+    options.log?.(event);
+    if (event.event === "connected" || event.event === "notConnected") notice();
+  };
+  const { place, app, shown } = await startPractice({ ...options, log }, true), { assets } = options;
+  notice = () => {
+    const host = otherRelay(place.stateDirectory, place.port);
+    if (host !== null && host !== other) say(`Remote access uses the relay at “${host}” now. "relay off" does not end that.`);
+    other = host;
+  };
   const name = `localhost:${place.port}`;
   const relay = createRelayProcess({ name, folder: assets, port: place.port }, say);
   let leave = async () => {}, timer: NodeJS.Timeout | undefined;
@@ -174,7 +185,18 @@ export async function startTry({ say, ending, ...options }: TryOptions) {
     page: `http://${name}`, relayAddress: `ws://${name}`,
     get relayRuns() { return relay.pid !== null; },
     // As when the network or the host of the relay is gone, and comes back.
-    async relayOff() { wanted = false; running = null; await relay.end(); },
+    // Gives what to tell. The settings may have been changed to a relay somewhere else, and this does not end that one.
+    async relayOff() {
+      wanted = false;
+      running = null;
+      await relay.end();
+      const off = "The practice relay is off.";
+      if (["none", "bad_address", "broken"].includes(app.remoteAccess!.link())) return off;
+      let host: string | null;
+      try { host = otherRelay(place.stateDirectory, place.port); } catch { return `${off} The stored address of the relay could not be read, so check the settings for remote access.`; }
+      return host === null ? off : `${off} But this workspace can still be reached through the relay at “${host}”.
+To end that, choose "Turn off" in the settings for remote access, or stop this with Ctrl+C.`;
+    },
     // "later": it starts once remote access was turned on. What failed was told.
     async relayOn(): Promise<"on" | "later" | "failed"> {
       if (stopped) return "failed";

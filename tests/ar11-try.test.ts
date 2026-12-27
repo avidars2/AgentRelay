@@ -652,6 +652,30 @@ test("the removal takes everything of a practice without a relay of its own, fro
   assert.ok(mine.every(name => said[0]!.includes(`  ${name}`)), said[0]);
 });
 
+test("relay off says that a relay somewhere else goes on, when the settings were changed to one", async t => {
+  const asked = noNames(t), said: string[] = [], it = await startTry({ folder: join(disposable(t), "practice"), assets: pageFolder(t), credentials: memoryCredentials().store, say: text => { said.push(text); } });
+  t.after(() => it.stop());
+  const page = await machine(it), off = "The practice relay is off.";
+  assert.equal(await it.relayOff(), off);
+  for (const body of [{ do: "set_up", addresses: { page: it.page, relayAddress: it.relayAddress, way: "alone" } }, { do: "on" }] as RemoteAsk<RemoteDo>[]) assert.ok((await page.ask(body)).ok, body.do);
+  await it.relayOn();
+  await until(() => it.link() === "connected", "the link");
+  assert.equal(await it.relayOff(), off);
+  await it.relayOn();
+  assert.ok((await page.ask({ do: "change_addresses", addresses: elsewhere })).ok);
+  // That ended access, so nobody gets in anywhere.
+  await until(() => it.link() === "none", "the end of access");
+  assert.deepEqual([await it.relayOff(), said], [off, []]);
+  assert.ok((await page.ask({ do: "let_back_in", epoch: (await page.read()).epoch, browsers: [] })).ok);
+  // Also without the word, once, although it is looked for again and again.
+  await until(() => asked.length > 1 && said.length, "the second search for the other relay");
+  assert.deepEqual(said, ['Remote access uses the relay at “agents.example.com” now. "relay off" does not end that.']);
+  assert.equal(await it.relayOff(), `${off} But this workspace can still be reached through the relay at “agents.example.com”.\nTo end that, choose "Turn off" in the settings for remote access, or stop this with Ctrl+C.`);
+  assert.ok((await page.ask({ do: "off" })).ok);
+  await until(() => it.link() === "none", "the end of access");
+  assert.equal(await it.relayOff(), off);
+});
+
 test("a practice with a page or a relay somewhere else gets no usual start, before anything of it runs, and can be removed", async t => {
   const asked = noNames(t), vault = memoryCredentials(), home = disposable(t), real = join(home, "AgentRelay"), folder = join(home, "practice"), assets = pageFolder(t), calls: string[] = [];
   const it = await startWithoutRelay({ folder, assets, credentials: vault.store });
