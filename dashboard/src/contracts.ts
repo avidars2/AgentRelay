@@ -510,7 +510,8 @@ export type NewTask = {
 };
 export type IntentBody =
   | ({ kind: "freeze"; enabled: boolean } & PolicyTarget)
-  | ({ kind: "decide"; approvalId: string; approved: boolean; note: string } & TaskTarget & PolicyTarget)
+  // note: optional for an approval. A rejection and a confirmed result are refused without one.
+  | ({ kind: "decide"; approvalId: string; approved: boolean; note?: string } & TaskTarget & PolicyTarget)
   | { kind: "message"; to: Address; text: string; taskId: string | null;
       replyTo: string | null; ackRequested: boolean;
       // The operator was warned that this text looks like it holds a secret, and wants

@@ -110,6 +110,17 @@ test("a directed rule narrows trusted grants and A needs assignment approval", t
   assert.equal(f.call(builder, "start", 3, {}, "later").execute, true);
 });
 
+test("only an approval may come without evidence, and never with a blank one", t => {
+  const f = fixture(t);
+  f.prepare("push");
+  assert.throws(() => f.call("", "approve", 3, { evidence: " " }), /invalid/);
+  assert.throws(() => f.call(builder, "approve", 3), /invalid/);
+  assert.equal(f.call("", "approve", 3).phase, "accepted");
+  assert.equal(f.call(builder, "start", 4).execute, true);
+  f.call(builder, "report", 5, receipt);
+  for (const op of ["verify", "block", "supersede"]) assert.throws(() => f.call("", op, 6), /invalid/, op);
+});
+
 test("merged revision requires a fresh owner acknowledgment and conflict resolution", t => {
   const f = fixture(t);
   f.prepare("build", { resources: ["laptop"] });

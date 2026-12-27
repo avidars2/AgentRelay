@@ -1104,3 +1104,26 @@ itself when a second session of it, which was over and not listed, was extended 
 same rule. The dialog also names the other chat of each task, and the page names a replacement of the agent as a way out.
 
 Next permitted step: a short check of the fixes, then the word of the owner about the merge.
+
+## 2026-12-26 · Approve without a note
+
+Scope: what the operator has to type when he decides about a request. After his first try of the pages he asked for this, because
+every approval wanted a reason.
+
+- **Approving** an assignment or the start of work needs no note any more. "What you checked" is optional. Without one nothing is
+  stored, and the task and History show the decision alone.
+- **Rejecting** still needs a reason, because the chat reads it on the task. The field starts with "Rejected for now.", which can
+  be sent, changed or replaced. An empty reason is refused.
+- **Confirming a result** still needs what was checked, and nothing stands in the field. The note is the evidence for the result.
+- **The service decides this**, whatever a page sends. A note of spaces counts as none. The task service takes the command
+  `approve` without evidence now, so the operator's own console can leave it out too. No chat can approve.
+- **What a chat reads.** A task whose last change was such an approval has no evidence, as after an offer or an acceptance.
+
+"Latest evidence" on a task is the last note that somebody wrote there. After an approval without a note it can still show an
+older one.
+
+Unchanged: the checks for an old version, old rules and a freeze, the receipts, and the fields of the record. No migration.
+
+Not run: a try with real chats. No person looked at the page in a browser.
+
+Next permitted step: the word of the owner about the merge.
