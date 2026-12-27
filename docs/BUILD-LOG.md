@@ -3918,6 +3918,24 @@ Not run: every step on the host, the script on Linux, and the recovery with a re
 Next permitted step: a text review of both guides and a security review of the recovery. A deployment needs the word of
 the owner.
 
+## 2026-12-26 · AR11.7: the guide for the relay is split by host
+
+Scope: [#52](https://github.com/avidars2/AgentRelay/issues/52). The owner keeps Heroku as the named host and wants room
+for guides for other hosts. Text was moved, and no statement changed its meaning. Nothing was deployed.
+
+- **[deploy.md](ar11/deploy.md)** has what holds for every host. New is a list of what a host has to offer, for a reader
+  whose host has no guide, and the steps of "Add a browser" as Settings shows them.
+- **[The Heroku guide](ar11/hosts/heroku.md)** has every `heroku` command, the costs, the certificate and the numbered
+  list of what nobody has tried, in the same order of steps. The numbers are the old ones. "In an emergency" comes first
+  and has the commands that recovery needs.
+- **[recovery.md](ar11/recovery.md)** keeps the steps at the machine and links to those commands. Its table of untried
+  statements is now in the Heroku guide too.
+- **[hosts/README.md](ar11/hosts/README.md)** says what the next guide has to contain.
+
+Not run: every step on the host.
+
+Next permitted step: a text review of the split. A deployment needs the word of the owner.
+
 ## 2026-12-26 · Approve without a note
 
 Scope: what the operator has to type for a decision about a request. The owner asked for this after a first try of the pages, because
