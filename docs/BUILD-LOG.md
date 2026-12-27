@@ -3917,3 +3917,26 @@ Not run: every step on the host, the script on Linux, and the recovery with a re
 
 Next permitted step: a text review of both guides and a security review of the recovery. A deployment needs the word of
 the owner.
+
+## 2026-12-26 · Approve without a note
+
+Scope: what the operator has to type for a decision about a request. The owner asked for this after a first try of the pages, because
+every approval wanted a reason.
+
+- **Approving** an assignment or the start of work needs no note any more. "What you checked" is optional. Without one nothing is
+  stored, and the task and History show the decision alone.
+- **Rejecting** still needs a reason, because the chat reads it on the task. The field starts with "Rejected for now.", which can
+  be sent, changed or replaced. An empty reason is refused.
+- **Confirming a result** still needs what was checked, and nothing stands in the field. The note is the evidence for the result.
+- **The service decides this**, whatever a page sends. A note of spaces counts as none. The task service takes the command
+  `approve` without evidence now, so the operator's own console can leave it out too. No chat can approve.
+- **What a chat reads.** A task whose last change was such an approval has no evidence, as after an offer or an acceptance.
+
+"Latest evidence" on a task is the last note that somebody wrote there. After an approval without a note it can still show an
+older one. Agents calls the same text "Last note" now, where it said "Last decision or hold". What a chat reads has no older note.
+
+Unchanged: the checks for an old version, old rules and a freeze, the receipts, and the fields of the record. No migration.
+
+Not run: a try with real chats. No person looked at the page in a browser.
+
+Next permitted step: the word of the owner about the merge.

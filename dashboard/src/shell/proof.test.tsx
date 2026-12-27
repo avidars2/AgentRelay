@@ -46,9 +46,10 @@ function byHand(proof: { prepare: unknown }) {
 }
 const write = (value: string) => fireEvent.change(within(dialog()).getByRole("textbox"), { target: { value } });
 async function press() {
+  // A result, because its confirmation needs a note. Without one there is nothing to prove yet.
+  await user.click(button(/Confirm the deploy result/));
   await user.click(button(yes));
   await screen.findByRole("dialog");
-  // Without a word of what he checked there is nothing to prove yet.
   write("Seen");
 }
 async function approving() {

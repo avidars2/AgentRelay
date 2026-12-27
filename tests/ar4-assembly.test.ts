@@ -2,6 +2,7 @@
 // socket and private agent socket.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { HistoryEntry } from "../dashboard/src/contracts.js";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { confirmed, refused, task } from "./ar4-actions-fixture.js";
@@ -91,6 +92,73 @@ test("work above the tier waits for the operator, who approves one and denies an
   // The decision was made for one version. It cannot be used again.
   assert.equal((await f.submit({ kind: "decide", taskId: no.id, taskVersion: no.approval.taskVersion,
     approvalId: no.approval.id, approved: true, note: "Again" })).status, "denied");
+});
+
+test("an approval may come without a note, and a rejection and a confirmed result may not", async t => {
+  const f = await assembled(t);
+  const { lead, builder } = await f.team();
+  const waits = (id: string) => f.view().approvals.find(item => item.taskId === id)!;
+  const decide = (id: string, approved: boolean, extra: object = {}) =>
+    f.operate("decide", id, { approvalId: waits(id).id, approved, ...extra });
+  const none = [{}, { note: "" }, { note: "  \n " }];
+  const last = async (id: string) => (await f.history(`?taskId=${id}&limit=1`)).entries[0] as unknown as HistoryEntry;
+  // What the chats read about the task. A missing note is no field at all.
+  const reads = async (id: string) => {
+    const [owner, director] = [await builder.call({ op: "read", id }), await lead.call({ op: "read", id })];
+    for (const answer of [owner, director]) assert.doesNotMatch(JSON.stringify(answer), /undefined|"evidence":(null|"")/);
+    return (owner.job as { evidence?: string }).evidence;
+  };
+  const asked = async (work = "push") => {
+    const id = await f.delivered({ work });
+    await f.step(builder, "accept", id);
+    return id;
+  };
+  for (const [index, extra] of [...none, { note: " Looks right " }].entries()) {
+    const id = await asked();
+    assert.match(confirmed(await decide(id, true, extra)).summary, /^Approved the work\./);
+    const note = index === 3 ? "Looks right" : null;
+    const { action, evidence, summary } = await last(id);
+    assert.deepEqual([action, evidence, f.row(id).evidence], ["approve", note, note]);
+    assert.match(summary, /^Approved the push work for /);
+    assert.equal(await reads(id), note ?? undefined);
+    assert.equal((await f.step(builder, "start", id)).execute, true);
+    await f.step(builder, "report", id, { evidence: f.evidence });
+    confirmed(await f.operate("verify", id, { evidence: "Looked at it" }));
+  }
+
+  const no = await asked();
+  for (const extra of none) {
+    const { version } = f.row(no);
+    assert.equal(refused(await decide(no, false, extra), "invalid").message, "Enter a reason for the rejection.");
+    assert.deepEqual([f.row(no).version, f.row(no).hold, waits(no).kind], [version, null, "work"]);
+  }
+  confirmed(await decide(no, false, { note: "Rejected for now." }));
+  assert.deepEqual([f.row(no).hold, f.row(no).evidence, await reads(no)], ["blocked", "Rejected for now.", "Rejected for now."]);
+
+  // Approved without a note after that, the task has an older note, and it is not that of the approval.
+  confirmed(await f.operate("resolve", no, { evidence: "Go on." }));
+  assert.equal(await reads(no), "Go on.");
+  confirmed(await decide(no, true));
+  const approval = await last(no);
+  assert.deepEqual([approval.action, approval.evidence, await reads(no)], ["approve", null, undefined]);
+  assert.equal(f.row(no).evidence, "Go on.");
+
+  // The human check. The note is the evidence, and a rejection of the result needs its reason too.
+  const result = await asked("deploy");
+  confirmed(await decide(result, true));
+  assert.equal((await f.step(builder, "start", result)).execute, true);
+  await f.step(builder, "report", result, { evidence: f.evidence });
+  assert.equal(waits(result).kind, "human_check");
+  for (const extra of none) {
+    assert.equal(refused(await decide(result, true, extra), "invalid").message, "Enter what you checked.");
+    assert.equal(refused(await decide(result, false, extra), "invalid").message, "Enter a reason for the rejection.");
+    assert.equal(f.row(result).phase, "verification");
+  }
+  confirmed(await decide(result, true, { note: "Opened the page" }));
+  assert.deepEqual([f.row(result).phase, f.row(result).evidence], ["completed", "Opened the page"]);
+  // Too long stays refused before anything else.
+  const long = await asked();
+  refused(await decide(long, true, { note: "x".repeat(241) }), "invalid");
 });
 
 test("freeze stops new work and still lets running work report", async t => {

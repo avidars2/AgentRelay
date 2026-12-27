@@ -3,6 +3,7 @@ import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../c
 import { held } from "../shared/held";
 import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
 import { seed } from "../fixtures";
+import { noteMissing } from "../shared/decision";
 import { heldTasks, removal } from "../shared/removal";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
@@ -207,10 +208,18 @@ test("one rejection holds the task with the note, and needs one", () => {
   refused(state, { kind: "handoff", target: "moss", evidence: "Move.", ...on(state, "demo-1") }, "held");
 });
 
-test("an approval needs a note of up to 240 characters", () => {
+test("an approval has a note of up to 240 characters or none, and only a confirmed result needs one", () => {
   const start = seed("Approvals pending");
+  for (const id of ["demo-1", "press-kit"]) for (const note of [" ", undefined]) {
+    const { evidence } = task(start, id);
+    const state = done(start, { ...decision(start, id, true), note } as IntentBody);
+    expect(state.history.at(-1)).toMatchObject({ action: "approve", taskId: id, evidence: null });
+    expect(task(state, id)).toMatchObject({ pending: null, evidence });
+  }
+  for (const [id, approved, message] of [["site-publish", true, noteMissing.check], ["site-publish", false, noteMissing.rejection], ["demo-1", false, noteMissing.rejection]] as const) {
+    for (const note of [" ", undefined]) expect(run(start, { ...decision(start, id, approved), note } as IntentBody).outcome).toMatchObject({ code: "invalid", message });
+  }
   for (const id of ["demo-1", "press-kit", "site-publish"]) {
-    refused(start, decision(start, id, true, " "), "invalid");
     refused(start, decision(start, id, true, "x".repeat(241)), "invalid");
     const state = done(start, decision(start, id, true, "x".repeat(240)));
     expect(state.history.at(-1)!.evidence).toHaveLength(240);

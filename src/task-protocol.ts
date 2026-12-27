@@ -44,7 +44,9 @@ export const operatorCommand = z.union([
   z.strictObject({ op: z.literal("revoke"), session: key }),
   z.strictObject({ op: z.literal("tier"), session: key, tier }),
   z.strictObject({ op: z.literal("route"), from: role, to: role, tier: tier.nullable() }),
-  z.strictObject({ op: z.enum(["approve", "resolve", "fail", "supersede"]), ...evidence }),
+  // Only the operator approves, and needs no reason for it.
+  z.strictObject({ op: z.literal("approve"), ...change, evidence: note.optional() }),
+  z.strictObject({ op: z.enum(["resolve", "fail", "supersede"]), ...evidence }),
   z.strictObject({ op: z.literal("handoff"), ...evidence, target: key }),
   z.strictObject({ op: z.literal("transferOrigin"), ...evidence, target: key }),
   z.strictObject({ op: z.literal("reconcile"), ...evidence,
