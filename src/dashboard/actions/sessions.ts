@@ -3,6 +3,7 @@ import { readsAsOperator, type Role, type Tier } from "../../../dashboard/src/co
 import { runs, timerEnd } from "../../../dashboard/src/shared/session-end.js";
 import type { OperatorConsole } from "../../task-service.js";
 import { checkOrigin, checkTierC } from "../sessions/no-end.js";
+import { needsProof, type Backing } from "./afar.js";
 import { activeSessions } from "./authority.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, need } from "./refusal.js";
@@ -88,11 +89,13 @@ export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSess
   };
 }
 
-// free: nobody gave a proof, because the rule for a remote browser took the new end for an
-// earlier one. It read the clock before this.
-export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingSessions, free = false): Committed {
+// free: nobody gave a proof for this very action, because the rule for a remote browser took the
+// new end for an earlier one. It read the clock before this. No end is never an earlier one.
+export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingSessions, backing: Backing): Committed {
+  const free = backing === "nothing" || backing === "covered";
   checkOrigin(intent, true);
   checkPolicy(tx, intent.policyVersion);
+  need(!free || intent.durationMs !== null, "forbidden", needsProof);
   const held = tx.session(intent.agentId);
   need(held, "unknown_target", "That agent has no working session in this workspace.");
   // An ended session gave its authority back. Tier C returns only when asked for.

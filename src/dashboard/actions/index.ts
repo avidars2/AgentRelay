@@ -9,6 +9,7 @@ import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
 import type { MessageService } from "../messages/index.js";
 import { chain, chainResume, textWait, unattended, writeLimit } from "./chains.js";
+import { backingOf, needsProof } from "./afar.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
@@ -193,7 +194,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   }
 
   function perform(tx: OperatorConsole, intent: Local, origin?: ActionOrigin): Done {
-    const step = { tx, name: commandIds(intent.operationId) };
+    const step = { tx, name: commandIds(intent.operationId) }, backing = backingOf(origin);
     switch (intent.kind) {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.
@@ -207,12 +208,14 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
         return role(step, intent, taskBar, isRemoteChat);
       }
       case "replace": return replace(step, intent, taskBar, isRemoteChat);
-      case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent);
+      case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent, backing);
       case "route": return route(step, intent, limitOf);
       // In the same transaction, so a revoke never happened without being remembered.
       case "revoke": own?.refuse(intent.agentId); return revoke(step, intent);
-      case "remove": return remove(step, intent, { isConnected: isConnected!, refuseReturn: agent => own?.refuse(agent),
-        failing: messages!.waitingTexts!().ending.get(intent.agentId) ?? 0 });
+      case "remove":
+        need(backing !== "nothing", "forbidden", needsProof);
+        return remove(step, intent, { isConnected: isConnected!, refuseReturn: agent => own?.refuse(agent),
+          failing: messages!.waitingTexts!().ending.get(intent.agentId) ?? 0 });
       // capabilities() refused these three already when nothing is injected.
       case "grant": {
         need(!intent.wake || waking, "unavailable", noWaking);
@@ -227,7 +230,7 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
         return done;
       }
       case "own_restarts": return ownRestarts(step, intent, own!);
-      case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!, origin?.transport === "relay" && !origin.proven);
+      case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!, backing);
       case "pause": {
         const done = pause(step, intent, sessions!);
         // Not isRemoteChat(), which refuses an agent whose kind is not known. A pause always works.

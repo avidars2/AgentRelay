@@ -12,6 +12,7 @@ import { roles, sessionPresets, type IntentBody, type Outcome, type Role, type T
 import { changedMeanwhile, factsOfView, moveOf, remoteRefusalOf, ruleOf, remoteNeeds, whyMachine, type Facts, type Move, type Need } from "../dashboard/src/shared/remote-role.js";
 import { plainSent, stricterSent } from "../dashboard/src/shared/remote-view.js";
 import { hasMark, masked, maskMark, secretShapes } from "../dashboard/src/shared/secret.js";
+import { needsProof, tierAtTheMachine } from "../src/dashboard/actions/afar.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createAccess } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
@@ -1639,4 +1640,61 @@ test("a remote browser removes an old chat from the list with a proof, by the ru
   ran(await far.act(action, given), "a removal");
   assert.deepEqual([...tasks.map(id => f.row(id).phase), f.agent("Sable")], ["superseded", "superseded", undefined]);
   assert.deepEqual(recorded(f), [JSON.parse(text).operationId, "remove", builderId, "relay", "passkey"]);
+});
+
+// Behind the door, as if it had let the action pass. For each kind of what can stand behind one.
+const method = { method: "passkey", at: 1 } as const, afar = { transport: "relay", session: "s" } as const;
+const backed = { nothing: afar, covered: { ...afar, covered: method }, proven: { ...afar, proven: method } };
+const behind = (f: Service, far: Remote, body: Body, origin: typeof backed[keyof typeof backed]) => f.app.actions.submit(JSON.parse(far.text(body)), origin);
+
+test("behind the door too, a tier goes up from afar only from A to B and only with a proof of its own", slow, async t => {
+  const f = await assembled(t);
+  await f.start(await f.peer(), "Fable", "orchestrator");
+  const sable = (await joins(f, "Sable", "builder")).id, to = (tier: Tier): Body => ({ kind: "tier", agentId: sable, tier, confirmed: tier === "C" });
+  const far = await remote(t, f), refused = { A: { B: needsProof, C: tierAtTheMachine }, B: { C: tierAtTheMachine } };
+  for (const [held, raises] of Object.entries(refused)) {
+    confirmed(await f.submit(to(held as Tier)));
+    const before = far.dump();
+    for (const [asked, message] of Object.entries(raises)) for (const [backing, origin] of Object.entries(backed)) {
+      if (asked === "B" && backing === "proven") continue;
+      assert.deepEqual(await behind(f, far, to(asked as Tier), origin), { status: "denied", code: "forbidden", message }, `${held} to ${asked}, ${backing}`);
+    }
+    assert.equal(far.dump(), before);
+  }
+  // One that is not known hears what it hears at the machine.
+  assert.deepEqual(await behind(f, far, { ...to("B"), agentId: "nobody" }, backed.proven), await f.submit({ ...to("B"), agentId: "nobody" }));
+  // The same tier and a lower one need nothing.
+  for (const tier of ["B", "A", "A"] as const) confirmed(await behind(f, far, to(tier), backed.nothing));
+  confirmed(await behind(f, far, to("B"), backed.proven));
+  assert.equal(f.agent("Sable").tier, "B");
+  confirmed(await f.submit(to("A")));
+  confirmed(await f.submit(to("C")));
+  assert.equal(f.agent("Sable").tier, "C");
+});
+
+test("behind the door too, no end needs a proof of its own, and a removal needs one or the minutes of another", slow, async t => {
+  const f = await assembled(t), { builder, builderId, leadId } = await f.team(), taskId = await f.delivered();
+  const teal = (await joins(f, "Teal", "reviewer")).id, far = await remote(t, f), no = { status: "denied", code: "forbidden", message: needsProof };
+  for (const over of [false, true]) {
+    if (over) ends(f, teal);
+    const before = far.dump();
+    for (const origin of [backed.nothing, backed.covered]) assert.deepEqual(await behind(f, far, endless(teal), origin), no, `over ${over}`);
+    assert.equal(far.dump(), before);
+  }
+  confirmed(await behind(f, far, endless(teal), backed.proven));
+  assert.equal(f.agent("Teal").session!.expires, null);
+  // An earlier end needs none, as before.
+  confirmed(await behind(f, far, { ...endless(teal), durationMs: sessionPresets[0] }, backed.nothing));
+  assert.equal(f.agent("Teal").session!.expires, f.time.clock() + sessionPresets[0]);
+
+  assert.equal((await f.step(builder, "accept", taskId)).phase, "accepted");
+  confirmed(await f.submit({ kind: "role", agentId: await f.start(await f.peer(), "Moss", "builder"), role: "builder", primary: true }));
+  builder.socket.destroy();
+  await until(() => !f.app.sessions.isConnected(builder.fingerprint), "the end of the connection");
+  ends(f, builderId, leadId);
+  const remove = (): Body => ({ kind: "remove", agentId: builderId, tasks: [{ taskId, taskVersion: f.row(taskId).version }], failing: 0 }), before = far.dump();
+  assert.deepEqual(await behind(f, far, remove(), backed.nothing), no);
+  assert.equal(far.dump(), before);
+  confirmed(await behind(f, far, remove(), backed.covered));
+  assert.equal(f.agent("Sable"), undefined);
 });

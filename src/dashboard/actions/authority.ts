@@ -2,6 +2,7 @@ import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import type { End } from "../../../dashboard/src/shared/session-end.js";
 import type { OperatorConsole } from "../../task-service.js";
 import { checkOrigin, checkTierC } from "../sessions/no-end.js";
+import { checkRaise, type Backing } from "./afar.js";
 import type { Committed } from "./ledger.js";
 import type { TaskBar } from "./own.js";
 import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
@@ -33,9 +34,13 @@ export function freeze({ tx }: Step, intent: Body<"freeze">): Committed {
 // A raise answers no question that is open or that an earlier tier asked.
 const stillAsks = " A task that waits for your approval, or needed it when it was sent, still asks.";
 
-export function tier({ tx }: Step, intent: Body<"tier">): Committed {
+export function tier({ tx }: Step, intent: Body<"tier">, backing: Backing): Committed {
   checkOrigin(intent);
   checkPolicy(tx, intent.policyVersion);
+  if (backing !== "here") {
+    const held = tx.session(intent.agentId);
+    if (held) checkRaise(backing, held.tier, intent.tier);
+  }
   if (intent.tier === "C" && !intent.confirmed) {
     // Confirming could not help an agent that has no session.
     need(tx.session(intent.agentId), "unknown_target", "That agent has no working session in this workspace.");
