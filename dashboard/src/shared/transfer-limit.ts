@@ -11,6 +11,8 @@ export const goThere = "Write to an agent there, or go there.";
 const kinds: Record<TransferKind, string> = { file: "A file", files: "Several files", folder: "A folder" };
 // No name and no size is known of it, because nobody looked at the disk.
 export function stoppedText(view: WorkspaceView, { from, to, kind, where, machine }: StoppedTransfer, nameOf: (id: string) => string) {
+  // It asked only whether there is room, so it named no chat.
+  if (where === "here" && from === null && to === null) return `${nameOf(machine)} wanted to send files here, stopped by the limit of this computer`;
   const chat = (id: string | null) => id === null ? "a chat" : view.agents.some(agent => agent.id === id) ? nameOf(id) : "a chat that is not listed any more";
   return `${kind ? kinds[kind] : "A transfer"} from ${chat(from)} to ${chat(to)}, stopped by the limit ${where === "here" ? "of this computer" : `on ${nameOf(machine)}`}`;
 }

@@ -1369,3 +1369,22 @@ On the same branch. Only the pages and four documents changed.
   the operator, and the record says that it is empty only when it is.
 - **Preview.** Names inside a sent folder begin below that folder, as in the service.
 - **Not run.** A real transfer, Safari, and Windows.
+
+## 2026-12-26 · AR7, the rules behind a transfer
+
+On the branch `feat/ar7-5c-rules`, from `a2c5390`. This is the first half of part c of the fifth piece.
+
+- **One place for the rules.** `transfer/rules.ts` answers at every moment of a transfer on the computer that receives: marks and key, the
+  switch, a freeze, both chats, the role communication limit, tier A and the limit. It replaces the stand-ins that the tests had until now.
+- **The table of moments** is tested on two assembled services with real sessions, marks, links and child processes. Every change in it is an action of the
+  operator on one of the two.
+- **Room at a limit.** The other computer hears when there is room again, and takes what was stopped off its list. A chat hears whether the limit was
+  reached here or there.
+- **The start of a yes** that a freeze, the turn of another transfer or a slow disk kept back now has one function that tries it again.
+- **The record** ends the lines of transfers that a new received folder ended, says why, and has the name of a folder that comes in.
+- **The assembly** gives its parts to the tests and to the next step. Nothing that ships reads them, and a test says so.
+- **Named, not solved.** A computer that lies about the yes of the operator, and two services with different data folders on one received
+  folder. Both are in [the page about transfers](ar7/transfer.md).
+- **Not connected.** The program still sends and receives nothing. No chat is told or woken when something arrived.
+- **Not run.** Two real computers, a real other drive, and Windows.
+- **Next.** The news for the chats and the wakes. Connecting is a step of its own, after a security review.

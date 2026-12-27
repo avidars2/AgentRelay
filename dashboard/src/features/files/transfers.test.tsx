@@ -613,18 +613,24 @@ test("a folder that was only asked about never had a list, and nothing says that
   expect(within(maps).queryByText(never)).toBeNull();
 });
 
-test("a folder that comes in is not given the name of the first thing in it", async () => {
+test("a folder that comes in has the name that the other computer gave it, and without one the page says so", async () => {
   const state = seed(scenario), words = "The name of this folder is not recorded.";
-  Object.assign(lineOf(state, "sent-plugin"), { state: "failed", reason: "digest", path: null, name: "README.md" });
+  Object.assign(lineOf(state, "sent-plugin"), { state: "failed", reason: "digest", path: null, name: null });
   // One that goes out has its own name without a path, and so has a file that comes in.
   Object.assign(lineOf(state, "question-maps"), { path: null });
   Object.assign(lineOf(state, "sent-video"), { path: null });
   await open(state);
   expect(within(past()).getAllByText(words)).toHaveLength(1);
   expect(within(past()).getByText(words).closest("li")).toHaveTextContent("Folder, 88 files");
-  expect(within(past()).queryByText("README.md")).toBeNull();
   expect(row(past(), "maps")).toBeVisible();
   expect(row(past(), "flight.mp4")).toBeVisible();
+  // Also before it has a place here, and when it never gets one.
+  const named = seed(scenario);
+  Object.assign(lineOf(named, "sent-plugin"), { state: "failed", reason: "digest", path: null, name: "plugin" });
+  cleanup();
+  await open(named);
+  expect(row(past(), "plugin")).toHaveTextContent("Folder, 88 files");
+  expect(within(past()).queryByText(words)).toBeNull();
 });
 
 test("a record with nothing in it is empty only while no transfer stands above it", async () => {

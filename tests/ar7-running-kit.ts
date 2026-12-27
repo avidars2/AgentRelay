@@ -1,6 +1,6 @@
 // Two whole computers of one operator on this one, as far as transfers need them: real keys and TLS on
 // loopback, the real desk, record, child processes and received folder, each with a store of its own. Doubles:
-// the clocks, who the chats are, and the rules of the receiving side, which slice 5c brings.
+// the clocks, who the chats are, and the rules of the receiving side. ar7-assembled-kit.ts has the real ones.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -63,8 +63,9 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
     self.create();
     const { db } = self, finish = received.finish;
     received.finish = (...what) => (control.finish ?? finish)(...what);
+    limit = openTransferLimit(db);
     running = createRunning({
-      db, tasks, clock: () => self.clock.now, machine: () => self.id, devices: self.devices, received, timers, ways: () => desk.ways,
+      limit, db, tasks, clock: () => self.clock.now, machine: () => self.id, devices: self.devices, received, timers, ways: () => desk.ways,
       disk: {
         list: async (...what) => { seen.lists++; await control.listing(); return reader.list(...what); },
         read: (files, take, signal, ended) => reader.read(files, async (piece, at) => {
@@ -82,7 +83,6 @@ export async function site(t: TestContext, name: string, more: SiteOptions = {})
       },
       changed() { seen.changed++; }, progress() { seen.progress++; }, free: machine => { control.free(machine); void startAll(); }, ...given
     });
-    limit = openTransferLimit(db);
     // The page of the received folder, as slice 5c will connect it.
     folderDesk = createReceivedDesk({ received, places: inbox.places, clock: () => self.clock.now, accepted: key => desk.accepted(key), transfers: running.unnamed, changed() {} });
     desk = createDesk({

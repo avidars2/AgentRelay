@@ -25,6 +25,8 @@ export const talkLimits = {
   visits: 400,
   // Words in a minute that a transfer is over, and answers to such.
   overs: 200,
+  // Words in a minute that there is room again. Each one can begin a try.
+  rooms: 10,
   // Questions about the size in a minute: of one computer, and of one chat here before the other one is asked.
   sizes: 30, sizesOfChat: 6,
   // Lists that are read at a time, of all computers together. Each computer has one at most, also while it
@@ -48,7 +50,9 @@ const said = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("files_not"), id: transferIdShape, code: z.enum(noCodes) }),
   // A transfer between these two is over for whoever says so. failed: nobody cancelled it. The answer is the same whether it was known or not.
   z.strictObject({ op: z.literal("files_over"), id: transferIdShape, failed: z.boolean() }),
-  z.strictObject({ op: z.literal("files_over_heard"), id: transferIdShape })
+  z.strictObject({ op: z.literal("files_over_heard"), id: transferIdShape }),
+  // The limit of transfers in a row had stopped something from there, and now there is room again.
+  z.strictObject({ op: z.literal("files_room") })
 ]);
 type Said = z.infer<typeof said>;
 
@@ -113,6 +117,11 @@ export type Host = {
   over(machine: string, id: string, failed: boolean): void;
   // It heard that one is over, so it does not have to be told again.
   overHeard(machine: string, id: string): void;
+  // This computer said no to a new offer, or that its limit is reached. offered is null when it was only asked about a size or for a
+  // connection, and then nobody knows the chats.
+  refused?(machine: string, code: NoCode, offered: Offered | null): void;
+  // The limit of the other computer does not keep new transfers back now.
+  room?(machine: string): void;
 };
 export type Out = { machine: string; id: string; from: string; to: string; kind: TransferKind; first: string; rows: TransferRow[]; left?: LeftOut[]; asked?: boolean };
 export type Begun = { ok: true; channel: Channel; done: number } | Failed;
@@ -172,7 +181,7 @@ export const offeredOf = ({ id, from, to, kind, first, rows, left = [], asked = 
 export function createTalk({ devices, received, host, limits, wire: wireLimits, now = () => performance.now() }: TalkOptions) {
   const most = { ...talkLimits, ...limits }, frameTime = (wireLimits ?? standardLimits).frame;
   const opens = pace(most.opens, hour, now), returns = pace(most.returns, hour, now), sizes = pace(most.sizes, minute, now), sizesOfChat = pace(most.sizesOfChat, minute, now);
-  const own = turns(Infinity), reading = turns(most.lists), making = turns(1), visits = pace(most.visits, hour, now), overs = pace(most.overs, minute, now);
+  const own = turns(Infinity), reading = turns(most.lists), making = turns(1), visits = pace(most.visits, hour, now), overs = pace(most.overs, minute, now), rooms = pace(most.rooms, minute, now);
   const channels = new Set<Channel>();
   // Connections of this side that are on their way.
   const coming = new Map<string, number>();
@@ -188,7 +197,11 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
 
   // Asked again at each frame. The key is that of the connection, so one from before a new key counts no more.
   const stands = (machine: string, key: string) => !over && devices.keyOf(machine) === key && devices.filesRoute(machine) !== null && host.counts(machine);
-  const may = (machine: string, offered: Offered, again: boolean) => host.takes(machine, again) ?? host.may(machine, { ...offered, first: shownPath(offered.first) });
+  // What ends an offer for good is said before the limit, because letting the chats go on would not help.
+  const may = (machine: string, offered: Offered, again: boolean) => {
+    const barred = host.takes(machine, again);
+    return barred !== null && barred !== "limit" ? barred : host.may(machine, { ...offered, first: shownPath(offered.first) }) ?? barred;
+  };
   // again: a transfer that came in and goes on. Its older connection is closed for the new one, so it does not count.
   const openWith = (machine: string, again?: string) =>
     [...channels].filter(channel => channel.machine === machine && !(channel.id === again && channel.direction === "in")).length + (coming.get(machine) ?? 0);
@@ -277,7 +290,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
 
   async function taken(channel: Channel, offered: Offered): Promise<void> {
     const { machine, key, id } = channel;
-    const no = (code: NoCode, more: ReturnType<typeof spaceOf> = {}) => channel.close({ op: "no", code, ...more });
+    const no = (code: NoCode, more: ReturnType<typeof spaceOf> = {}) => { channel.close({ op: "no", code, ...more }); host.refused?.(machine, code, offered); };
     if (host.came(machine, id)) return no("known");
     // It goes no further with a name that no list could have.
     if (badName([offered.first])) return no("list");
@@ -400,6 +413,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     const again = host.came(machine, id)?.key === devices.keyOf(machine);
     if (!(again ? returns : opens)(machine)) return no("crowded");
     const barred = host.takes(machine, again);
+    if (barred === "limit") host.refused?.(machine, barred, null);
     if (barred) return no(barred);
     if (called.has(machine) || openWith(machine, again ? id : undefined) >= most.open || devices.filesRoute(machine) !== "dial") return no("crowded");
     called.add(machine);
@@ -540,6 +554,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
   async function sizeOf(machine: string, bytes: number): Promise<Omit<Extract<Said, { op: "files_told" }>, "op" | "n">> {
     if (!sizes(machine)) return { state: "crowded" };
     const barred = host.takes(machine, false);
+    if (barred === "limit") host.refused?.(machine, barred, null);
     if (barred) return { state: barred };
     let timer: NodeJS.Timeout | undefined;
     const state = await Promise.race([look().catch(() => null), new Promise<"late">(done => { timer = setTimeout(() => done("late"), most.look); })]);
@@ -560,6 +575,7 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
       const wish = wishes.get(machine);
       return wish?.id === frame.id ? wish.done(frame.code) : undefined;
     }
+    if (frame.op === "files_room") return rooms(machine) ? host.room?.(machine) : undefined;
     if (frame.op === "files_over" || frame.op === "files_over_heard") {
       if (!overs(machine)) return;
       if (frame.op === "files_over_heard") return host.overHeard(machine, frame.id);
@@ -597,6 +613,8 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     if (told === null || !stands(machine, key)) return failed("away");
     if (told === "silent") { if (speaks.get(machine) !== true) speaks.set(machine, now()); return failed("silent"); }
     speaks.set(machine, true);
+    // That computer looks at its limit before its folder.
+    if (told.state === "ready" || toldStates.some(state => state === told.state && state !== "off")) host.room?.(machine);
     return told.state === "ready" ? { ok: true } : failed(told.state, told.state === "space" ? toldSpace(bytes, told.space) : null);
   }
 
@@ -626,6 +644,8 @@ export function createTalk({ devices, received, host, limits, wire: wireLimits, 
     },
     // Tells over the link that a transfer is over. False when there is no link.
     over: (machine: string, id: string, failed: boolean): boolean => devices.filesRoute(machine) !== null && host.counts(machine) && tell(machine, { op: "files_over", id, failed }),
+    // Tells over the link that new transfers can come again. False when there is no link.
+    room: (machine: string): boolean => devices.filesRoute(machine) !== null && host.counts(machine) && tell(machine, { op: "files_room" }),
     // Connections with it that are open or on their way.
     busy: openWith,
     review,

@@ -46,7 +46,8 @@ that page, like the history. An answer holds at most 50 lines or 500 files and s
 only a number, `recordVersion`. It changes with the record, so the page knows when to read it again.
 
 A line also says who said its state, this computer or the other one, and it has the name of what was sent. The name is
-taken from the path or the list of the line and is kept no longer than those. A chat gets neither.
+taken from the path or the list of the line and is kept no longer than those. A folder that comes in has the name that the other computer gave
+it, which stays as long as the line. A chat gets neither.
 
 ## How long it is kept
 

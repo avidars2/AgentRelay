@@ -604,3 +604,17 @@ test("the version of the record rises with what its page shows, and not with one
   rises("a refused call", it => it.refusedCall(f.chat, 4), false);
   rises("a cleared record", it => it.clear(5));
 });
+
+test("a folder that comes in has the name that the other computer gave it, and never that of the first thing in it", t => {
+  const f = store(t), more = { machine: there, from: "heron", to: { chat: f.chat, machine: here }, kind: "folder" as const, state: "offered" as const, path: null, words: null };
+  f.add(1, { ...more, name: "maps\u202e" });
+  f.add(2, more);
+  for (const n of [1, 2]) f.step(it => it.list(key(n, there), names(2)));
+  f.restart();
+  // It is a word of the other computer, so nothing in it is hidden.
+  assert.deepEqual(f.record.page().map(line => line.name).sort(), ["maps\\u{202e}", null].sort());
+  assert.equal(f.count("dash_transfer_record_names"), 1);
+  for (const n of [1, 2]) f.walk(n, ["cancelled"], 2_000, there);
+  f.step(it => it.clear(3_000));
+  assert.deepEqual([f.record.page(), f.count("dash_transfer_record_names")], [[], 0]);
+});

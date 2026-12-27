@@ -26,6 +26,9 @@ export function openTransferLimit(db: DatabaseSync) {
   });
   const change = (what: string, ...values: (string | number | null)[]) => { try { return Number(db.prepare(what).run(...values).changes); } finally { shown.drop(); } };
   const stopped = (place: string) => db.prepare("SELECT 1 FROM dash_transfer_stopped WHERE place LIKE ? LIMIT 1").get(place) !== undefined;
+  // Whoever waits for room hears that there is some again. It can be told inside a step that is still undone, so a listener
+  // looks again after it.
+  const listeners = new Set<() => void>(), told = () => { for (const listener of listeners) listener(); };
   // Two parts of one decision, so both belong to the step of whoever asks.
   const inStep = () => { if (!db.isTransaction) throw Error("Limit of transfers outside transaction"); };
   return {
@@ -42,12 +45,18 @@ export function openTransferLimit(db: DatabaseSync) {
       const was = now();
       if (most > was.most && most > was.count) change("DELETE FROM dash_transfer_stopped WHERE place='here'");
       change("UPDATE dash_transfer_limit SET most=?", most);
+      if (was.count >= was.most && most > was.count) told();
     },
     // Remembers whom the limit stopped, each pair once. True when that is news.
     stop({ at, where, machine, from, to, kind }: StoppedTransfer): boolean {
       return change(`INSERT OR IGNORE INTO dash_transfer_stopped SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM dash_transfer_stopped WHERE place=?)<${mostStopped}`,
         at, where, machine, from ?? "", to ?? "", kind, where) === 1;
     },
+    // The other computers on the list of those that this limit stopped. It lasts over a start of the service.
+    stoppedHere: (): string[] => [...new Set(shown.get().stopped.flatMap(({ where, machine }) => where === "here" ? [machine] : []))],
+    // The other computer takes new transfers again, so what its limit stopped is no news any more. False when nothing was there.
+    goesOn: (machine: string): boolean => change("DELETE FROM dash_transfer_stopped WHERE place='there' AND machine=?", machine) > 0,
+    onRoom(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     // The view freezes what it gets, so each time it is a new one.
     view: (): TransferLimit => structuredClone(shown.get()),
 
@@ -57,8 +66,9 @@ export function openTransferLimit(db: DatabaseSync) {
     isStopped: () => stopped("here"),
     // False when there was nothing to start again.
     reset(): boolean {
-      const counts = change("UPDATE dash_transfer_limit SET count=0 WHERE count>0");
-      return counts + change("DELETE FROM dash_transfer_stopped") > 0;
+      const was = now(), counts = change("UPDATE dash_transfer_limit SET count=0 WHERE count>0"), all = change("DELETE FROM dash_transfer_stopped");
+      if (was.count >= was.most) told();
+      return counts + all > 0;
     }
   };
 }

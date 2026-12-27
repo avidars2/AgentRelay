@@ -40,6 +40,8 @@ export function world(t: TestContext) {
   let limit = openTransferLimit(db);
   let looks = 0;
   const news = { count: 0 };
+  // The one timer of the desk. Only a test lets it ring.
+  let alarm: { run: () => void; at: number } | null = null;
   // Another answer than the disk gave, for what cannot be made in a folder of a test.
   type Look = Awaited<ReturnType<Reader["look"]>>;
   type List = Awaited<ReturnType<Reader["list"]>>;
@@ -63,7 +65,8 @@ export function world(t: TestContext) {
     port: { offer: async (_, size) => { offers.push(size); return control.takes; }, ready: () => control.ready, make(transfer) { assert.ok(db.isTransaction); sent.push(transfer); } },
     tell: (id, _, words) => { if (control.tells) told.push([id, words]); return control.tells; },
     limit, heard: (session, message) => handed.get(message)?.to === session ? handed.get(message)!.sender : null,
-    received: () => control.received, changed() { news.count++; }
+    received: () => control.received, changed() { news.count++; },
+    timers: { set(run, ms) { alarm = { run, at: now + ms }; return alarm; }, clear() { alarm = null; } }
   });
   let desk = createDesk(options());
   t.after(() => { desk.close(); db.close(); });
@@ -75,6 +78,8 @@ export function world(t: TestContext) {
     read: reader.read,
     get desk() { return desk; }, get db() { return db; }, get looks() { return looks; }, get now() { return now; },
     pass(ms: number) { now += ms; desk.review(); },
+    // Time passes and nothing happens but what the timer of the desk does when it is due.
+    ring(ms: number) { now += ms; if (alarm && alarm.at <= now) alarm.run(); },
     ask: (from: string, what: string | object, to = heron, reason: string | null = null, message: string | null = null) =>
       desk.ask(from, { what: typeof what === "string" ? file1(what) : what, to: { kind: "agent", id: to }, reason, message }),
     questions: () => desk.view().transferQuestions,

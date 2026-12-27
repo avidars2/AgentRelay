@@ -46,8 +46,8 @@ export type DecidedTransfer = { id: string; from: string; to: Reader; files: Dec
   asked: boolean; root: string | null };
 export type TransferPort = {
   // Whether the other computer can take so much. This is all that it learns before the yes (M27).
-  // chat: who asks, so that one does not use up the questions of all.
-  offer(to: Reader, size: TransferSize, chat: string): Promise<boolean>;
+  // chat: who asks, so that one does not use up the questions of all. limit: its limit of transfers in a row is reached.
+  offer(to: Reader, size: TransferSize, chat: string): Promise<boolean | "limit">;
   // Whether a transfer to it can start now.
   ready(to: Reader): boolean;
   // Runs in the database step that uses up the yes, so it writes to the database only.
@@ -88,6 +88,8 @@ const strictest = (one: Tier, other: Tier) => one < other ? one : other;
 // A place as the disk showed it now, with what holds it.
 type Found = { places: Place[]; print: string; size: TransferSize; modified: number | null; leftOut: number; left: LeftOut[]; git: boolean; rows: SeenRow[]; files: DecidedFile[]; used: FolderEntry[] };
 const lookHolds = 600_000;
+// When the disk did not answer at a start. The yes holds for longer.
+const diskAgain = 15_000;
 
 export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, changed: announce, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
@@ -285,8 +287,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     }
     if (timer !== undefined) timers!.clear(timer);
     timer = undefined;
-    const next = Math.min(...requests.live().map(row => row.ends));
-    if (timers && next !== Infinity) timer = timers.set(review, Math.max(0, next - clock()));
+    const rows = requests.live(), next = Math.min(...rows.map(row => Math.min(row.ends, later.get(row.id) ?? Infinity)));
+    if (timers && next !== Infinity) timer = timers.set(() => { review(); if (later.size) goOn(); }, Math.max(0, next - clock()));
   }
   // After each commit on sessions, rules, machines and folders.
   function review() {
@@ -302,6 +304,8 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   }
 
   const starting = new Map<string, Promise<"started" | "waiting" | "over">>();
+  // Those that only the disk kept back, and when each is tried again.
+  const later = new Map<string, number>();
   // Starts what may start: looks at the disk once more, and uses up the yes in the same step
   // that makes the transfer (M29). Call it again when the other computer comes back.
   function begin(id: string) {
@@ -312,6 +316,14 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     return work;
   }
   const inFolder = ({ files }: Found, kind: TransferAsk["kind"]) => kind === "folder" ? files.map(({ real, print }) => ({ real, file: String(print.file) })) : [];
+  // Everything that may start now. Call it when the other computer is there, a place is free, a freeze or a pause ended, or the limit has room again.
+  function goOn() {
+    if (closed || !db.isOpen || requests.empty) return;
+    if (db.isTransaction) return queueMicrotask(goOn);
+    const rows = requests.live(), now = clock();
+    for (const id of later.keys()) if (!rows.some(row => row.id === id)) later.delete(id);
+    for (const row of rows) if (isStarting(row) && (later.get(row.id) ?? 0) <= now) { later.delete(row.id); void begin(row.id); }
+  }
   const isStarting = (row: StoredRequest) => row.state === "allowed" || row.state === "clear";
   async function start(id: string, tries = 3): Promise<"started" | "waiting" | "over"> {
     review();
@@ -323,7 +335,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {},
       row.places.map(place => place.secrets));
     // A place that did not answer in time, or no free child process, can be better later, while the yes holds.
-    if (!result.ok && ["slow", "busy", "stopped", "failed"].includes(result.code)) return "waiting";
+    if (!result.ok && ["slow", "busy", "stopped", "failed"].includes(result.code)) return later.set(id, clock() + diskAgain), follow(), "waiting";
     const answer = tasks.batch(tx => {
       judge(tx.now);
       const now = requests.get(id);
@@ -384,6 +396,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       if (people.held(session)) return no("held");
       if (id === null || !people.reader(id)) return no("receiver");
       if (people.limit(session, id) === null) return no("route");
+      if (people.held(id)) return no("held");
       if (!limit.isFull()) return null;
       stopped(session, people.reader(id)!, what.data.kind, clock());
       return { ...no("transfer_limit"), words: transferLimitWords(limit.most()) };
@@ -445,7 +458,12 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         const bar = bars(clock());
         if (bar) return bar;
         const offered = asks() ? await offerFolder(what.data, found, step) : { add: null, noAdd: "tier" as const };
-        if (!await port.offer(to, size, session).catch(() => false)) return no("unavailable");
+        const room = await port.offer(to, size, session).catch(() => false);
+        if (room === "limit") {
+          news = limit.stop({ at: clock(), where: "there", machine: there, from: session, to: id!, kind: what.data.kind }) || news;
+          return no("transfer_limit_there");
+        }
+        if (!room) return no("unavailable");
         const made = tasks.batch((tx): Asked => {
           const late = early() ?? bars(tx.now), now = people.chat(session), reader = people.reader(id!);
           if (late) return late;
@@ -633,12 +651,12 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
   }
 
   return {
-    ask, begin, review, actions, run,
+    ask, begin, goOn, review, actions, run,
     // Only for reading: the page of the machine gets lines, and a chat its own ones.
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
     // For running.ts and nothing else: the lines of transfers that go on, and the rules at each piece.
     ways: {
-      move: record.move, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone, run, limited, stopped: stoppedNow,
+      move: record.move, add: record.add, list: record.list, claim: record.claim, fileDone: record.fileDone, run, limited, stopped: stoppedNow, refusedOffer: record.refusedOffer,
       // Whether a transfer that was started may still go, by the rules of now. It reads no disk. ask: it went without a
       // question, and the operator lowered a tier to A since. A yes names exactly this transfer, so nothing is asked then.
       leaves(id: string): "over" | "refused" | "rules" | "held" | "ask" | null {

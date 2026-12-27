@@ -1,7 +1,7 @@
 # AR7 · Receiving, and the limit of transfers
 
 This piece lets the operator choose from which of his computers this one takes files, and where they
-land. It also counts transfers. No transfer runs yet, and no chat can ask for one. The code is in
+land. It also counts transfers. No transfer runs in the program yet, and no chat can ask for one. The code is in
 `src/dashboard/transfer/`: `receives.ts`, `received-desk.ts` and `limit.ts`. The actions are in
 `src/dashboard/actions/receiving.ts`.
 
@@ -81,13 +81,16 @@ All actions of this piece are only for the operator at the machine. The fields `
 that would be made and of the one that he looked at. It has names of transfers without a final name, and no path to them.
 Today the view does not know from where it is asked. Leaving the fields out for a remote browser is part of AR11.
 
+When the other computer only asked whether there is room, the list of stopped transfers names that computer and no chat, because it had
+named none. The same holds when it only asked this computer to make the connection. After an offer that the limit stopped, the list has both chats and the kind.
+
 The other computer never learns the path, and it is not told that the switch is on or off before it wants to send.
 
 ## What a taken-over computer could do
 
 Tier A means that every transfer is asked. The question comes up on the computer that sends. If that
 one was taken over, it can leave the question out and claim that the operator said yes. This computer refuses only when it
-knows better: when he lowered a chat of that computer to A here. The next piece builds that check.
+knows better: when he lowered a chat of that computer to A here. [The rules](transfer.md#the-rules-of-the-receiving-computer) say it in full.
 
 What bounds such a computer:
 
@@ -105,5 +108,5 @@ What bounds such a computer:
   says that it goes on. The page shows the end of it. If it fails after that, the transfer stays on the page without a further word.
 - If the folder of a deleted transfer was swapped for something else, the action says that something is left. If it was only moved away, the action
   says that it was deleted.
-- This computer does not hear when the limit on another computer starts again. So it cannot keep what that one stopped on the list
-  until it can go on.
+- Just after a start or a new link, switching receiving on can be refused as "not connected". Both computers say over the link that their marks hold, and each
+  has to hear that the other one got it. That takes one round over the link. Until then the page gives the same reason beside the switch. A second try works.
