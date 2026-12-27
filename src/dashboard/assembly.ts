@@ -273,7 +273,7 @@ export async function assemble(options: AssemblyOptions) {
     const disk = createReader({ places }), reader = options.files?.reader?.(disk) ?? disk;
     const transferRules = createTransferRules({ devices, own, chats, rules, people, receives, limit: transferLimit, frozen: isFrozen, clock });
     const transfers = createRunning({
-      db, tasks, clock, timers, machine: () => self!, devices, received: folder, disk: reader, ways: () => desk.ways, ...transferRules, limit: transferLimit,
+      db, tasks, clock, timers, machine: () => self!, devices, received: folder, disk: reader, ways: () => desk.ways, ...transferRules, limit: transferLimit, isOwn: machine => devices.marked(machine),
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }, free: () => desk.goOn(), ...options.files?.running
     });
     const desk = createDesk({

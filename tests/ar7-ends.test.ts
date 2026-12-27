@@ -1,0 +1,287 @@
+// What the security review of the connected transfers asked for: a stop that leaves no child behind, an end for one that only waits for an
+// answer, and the rules in the moments in which nothing was asked before. Two whole services. No client, no model, no second computer.
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { readdirSync, rmSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { receivedRefusal } from "../dashboard/src/shared/received.js";
+import { refusal } from "../src/dashboard/transfer/contract.js";
+import { createReader } from "../src/dashboard/transfer/reader.js";
+import { confirmed, refused } from "./ar4-actions-fixture.js";
+import { station, until } from "./ar4-devices-kit.js";
+import { cut, freeze } from "./ar12-machines-kit.js";
+import { unmark } from "./ar12-own-kit.js";
+import type { Service } from "./ar12-text-kit.js";
+import { between, type Between } from "./ar7-assembled-kit.js";
+import { linkFrom } from "./ar7-talk-kit.js";
+
+const long = { timeout: 240_000 }, quick = { talk: { told: 1_000, silent: 500 } }, both = { host: quick, away: quick };
+const pause = (ms: number) => new Promise(done => setTimeout(done, ms));
+const store = (f: Service) => f.app.transferParts.received;
+const later = (f: Between, ms: number) => { for (const one of f.both) one.time.advance(ms); };
+const cancel = (f: Between, on: Service, id: string) => on.submit({ kind: "transfer_cancel", machine: f.hostId, transferId: id });
+// The process ids of all children of this process that still live.
+const held = () => (process as unknown as { _getActiveHandles(): Partial<ChildProcess>[] })._getActiveHandles().flatMap(({ pid, exitCode, signalCode }) => pid && exitCode === null && signalCode === null ? [pid] : []);
+// The system holds this one, as it does in a folder that does not answer.
+function hold(t: TestContext, pid: number) {
+  process.kill(pid, "SIGSTOP");
+  t.after(() => { try { process.kill(pid, "SIGKILL"); } catch { /* It is gone. */ } });
+}
+function quiet(t: TestContext) {
+  const problems: unknown[] = [], seen = (problem: unknown) => { problems.push(problem); };
+  process.on("unhandledRejection", seen);
+  t.after(() => { process.off("unhandledRejection", seen); });
+  return problems;
+}
+// All files went, and the other computer cannot give them their name.
+async function sent(f: Between, back = "busy" as const) {
+  const { finish } = store(f.away);
+  store(f.away).finish = async () => receivedRefusal(back);
+  const id = await f.send(await f.folder(2));
+  await f.until(() => f.row(f.host, id)?.checking === 1 && f.row(f.away, id)?.reason === "here_busy" && !f.sides.host.running.talk.channels().length, "all files", id);
+  return { id, finish };
+}
+
+test("a stop ends every child of the received folder, also one that the system holds and that no transfer waits for", long, async t => {
+  const f = await between(t, both), { away } = f, { made } = f.sides.away;
+  await f.receive(true);
+  await until(() => !held().length, "no child");
+  made.put("wait");
+  t.after(() => rmSync(made.at("wait"), { force: true }));
+  const cleaning = store(away).clean();
+  await until(() => held().length === 1, "the child");
+  const [pid] = held();
+  await pause(300);
+  hold(t, pid!);
+  const from = performance.now();
+  await away.app.stop();
+  assert.ok(performance.now() - from < 4_000, `${performance.now() - from}`);
+  assert.throws(() => process.kill(pid!, 0), { code: "ESRCH" });
+  assert.deepEqual(await cleaning, receivedRefusal("stopped"));
+  rmSync(made.at("wait"));
+  // Nothing begins any more after a stop.
+  assert.deepEqual(held(), []);
+
+  // What the next service receives stays there.
+  await f.restart(away);
+  let seen: string[] = [];
+  const place = away.view().received!.path!, path = await f.folder(4), incoming = () => readdirSync(place).filter(name => name.startsWith(".incoming-"));
+  f.before(2, async () => { await pause(500); seen = incoming(); });
+  const id = await f.send(path);
+  await f.ends(id);
+  assert.deepEqual([f.said(id), seen.length, f.arrived().length], [["arrived null", "arrived null"], 1, 1]);
+});
+
+test("the close ends a held look at a folder that is to be sent from, and after it no child starts", long, async t => {
+  const f = await between(t), { host } = f, { made } = f.sides.host, path = await f.folder(2);
+  await until(() => !held().length, "no child");
+  const looked = host.submit({ kind: "folder_look", path }).catch(() => null);
+  while (!held().length) await new Promise(done => setImmediate(done));
+  const [pid] = held();
+  hold(t, pid!);
+  // The part alone, because the page's server waits for its open requests, and this one would end by its own time limit.
+  await f.sides.host.running.close();
+  const left = held().includes(pid!);
+  if (left) process.kill(pid!, "SIGKILL");
+  assert.equal(left, false);
+  await looked;
+
+  const reader = createReader({ places: made.places });
+  assert.equal((await reader.available()).ok, true);
+  await reader.close();
+  assert.deepEqual(await reader.available(), refusal("stopped"));
+  await f.receive(true);
+  await f.sides.away.running.close();
+  assert.deepEqual([await store(f.away).clean(), held()], [receivedRefusal("stopped"), []]);
+});
+
+test("one that was sent in full can be ended by him where it came from. Its outcome stays unknown, and its place is free again", long, async t => {
+  const f = await between(t, { host: { ...quick, limits: { outgoing: 1 } }, away: quick }), { host, away } = f;
+  await f.receive(true);
+  const { id, finish } = await sent(f), next = await f.wish(join(f.sides.host.made.home, "work", "art", "f0"), "file");
+  assert.ok(next.ok);
+  // It takes the only place, and at the other computer it cannot be cancelled.
+  await pause(300);
+  assert.equal(f.row(host, next.id), null);
+  refused(await cancel(f, away, id), "held");
+  confirmed(await cancel(f, host, id));
+  assert.deepEqual([f.said(id)[0], f.line(host, id)!.state], ["outcome_unknown stopped", "outcome_unknown"]);
+  store(away).finish = finish;
+  await f.until(() => f.row(host, next.id)?.state === "arrived", "the next one", next.id);
+  // It came whole there, so it still gets its name, and that changes nothing here.
+  later(f, 20_000);
+  await f.until(() => f.row(away, id)?.state === "arrived", "the name there", id);
+  await pause(300);
+  assert.equal(f.row(host, id)!.state, "outcome_unknown");
+});
+
+test("one that was sent in full waits while the other computer is away, and ends when the mark or the pairing is taken back here or belongs to another key", long, async t => {
+  const gone: Record<string, (f: Between) => Promise<unknown>> = {
+    "the mark": async f => { confirmed(await unmark(f.host, f.awayId)); },
+    "the pairing": async f => { confirmed(await f.host.submit({ kind: "device", machineId: f.awayId, action: "revoke", fingerprint: null })); },
+    // As after both were taken back and given again for another key, without a look in between.
+    "the key": async f => { (f.host.app.tasks as unknown as { db: DatabaseSync }).db.exec("UPDATE dash_transfer_running SET peer_key='another'"); await f.linked(); f.sides.host.running.review(); }
+  };
+  for (const [what, take] of Object.entries(gone)) await t.test(what, async t => {
+    const f = await between(t, both), { host } = f;
+    await f.receive(true);
+    const { id } = await sent(f);
+    await f.restart(host);
+    assert.equal(f.row(host, id)!.state, "checking");
+    await f.linked();
+    await cut(host, f.away, f.awayId);
+    assert.equal(f.row(host, id)!.state, "checking");
+    await take(f);
+    await f.until(() => f.row(host, id)!.over !== null, "the end", id);
+    assert.deepEqual([f.said(id)[0], f.line(host, id)!.state, f.sides.host.running.port.going!()], ["outcome_unknown rules", "outcome_unknown", []]);
+  });
+});
+
+test("a freeze in the middle of the list of names lets no further part of it leave", long, async t => {
+  for (const side of ["host", "away"] as const) await t.test(side, async t => {
+    const f = await between(t), { host } = f, name = "n".repeat(180), { talk } = f.sides.host.running;
+    await f.receive(true);
+    for (let at = 0; at < 1_500; at++) f.sides.host.made.put(`users/me/work/art/${name}${at}`, "x");
+    const path = await f.folder(1), known = new WeakSet<object>();
+    let parts = 0, then = 0;
+    // Each connection for files of the sender, as soon as it is there.
+    const look = () => { for (const { wire, direction } of talk.channels()) if (direction === "out" && !known.has(wire)) {
+      known.add(wire);
+      const { send } = wire;
+      wire.send = async frame => {
+        if (frame.op === "list" && ++parts === 3) { await freeze(f[side], true); if (side === "away") await until(() => host.app.transferParts.people.held(f.irisThere) !== null, "the freeze there"); then = parts; }
+        return send(frame);
+      };
+    } };
+    let on = true;
+    t.after(() => { on = false; });
+    void (async () => { while (on) { look(); await new Promise(done => setImmediate(done)); } })();
+    const id = await f.send(path);
+    await until(() => then === 3 && !talk.channels().length, "the end of the connection", 20_000);
+    await pause(200);
+    on = false;
+    assert.deepEqual([parts, f.row(f.away, id), f.arrived()], [3, null, []]);
+    await freeze(f[side], false);
+    later(f, 30_000);
+    await f.ends(id);
+    assert.deepEqual(f.said(id), ["arrived null", "arrived null"]);
+  });
+});
+
+test("a freeze or a pause while the name is prepared holds the name back, and it gets it by itself after that", long, async t => {
+  const holds: Record<string, (f: Between, on: boolean) => Promise<unknown>> = {
+    "a freeze here": (f, on) => freeze(f.away, on),
+    "a freeze there": async (f, on) => { await freeze(f.host, on); await until(() => (f.away.app.transferParts.people.held(f.sableThere) !== null) === on, "the word of it"); },
+    "the reader is paused": async (f, on) => { confirmed(await f.away.submit({ kind: "pause", agentId: f.iris.id, paused: on })); },
+    "the writer is paused at its home": async (f, on) => { confirmed(await f.host.submit({ kind: "pause", agentId: f.sable.id, paused: on })); await until(() => !!f.away.agent("Sable").home?.paused === on, "the word of it"); }
+  };
+  for (const [what, hold] of Object.entries(holds)) await t.test(what, async t => {
+    const f = await between(t, both), { away } = f, { made } = f.sides.away, { finish } = store(away);
+    await f.receive(true);
+    // The files are being compared.
+    let begun = false;
+    store(away).finish = (...given) => { store(away).finish = finish; made.put("wait"); begun = true; return finish(...given); };
+    t.after(() => rmSync(made.at("wait"), { force: true }));
+    const id = await f.send(await f.folder(2));
+    await f.until(() => begun, "the name", id);
+    await pause(500);
+    await hold(f, true);
+    rmSync(made.at("wait"));
+    await until(() => f.row(away, id)?.reason, "the hold");
+    assert.equal(f.row(away, id)!.reason, "held");
+    later(f, 30_000);
+    await pause(700);
+    assert.deepEqual([f.arrived(), f.row(away, id)!.state, store(away).parts().map(({ state }) => state)], [[], "checking", ["full"]]);
+    await hold(f, false);
+    later(f, 400_000);
+    await f.ends(id);
+    assert.deepEqual([f.said(id), f.arrived().length], [["arrived null", "arrived null"], 1]);
+  });
+});
+
+test("after its close the part counts nobody, starts no look and writes no row", long, async t => {
+  const f = await between(t, both), { host } = f, { control } = f.sides.host;
+  await f.receive(true);
+  const path = await f.folder(2);
+  control.ready = false;
+  const id = await f.send(path);
+  control.ready = true;
+  const { running, transferRules } = host.app.transferParts, looks = control.looks, to = { session: f.irisThere, machine: f.awayId, key: "" };
+  assert.equal(running.port.ready(to), true);
+  await running.close();
+  assert.deepEqual([transferRules.rules.counts(f.awayId), running.port.ready(to), running.port.ready(to, id)], [true, false, false]);
+  host.app.files.goOn();
+  running.review();
+  await pause(700);
+  // The words over the link and the connections ask counts() as well.
+  assert.deepEqual([control.looks, f.row(host, id), f.line(host, id)!.state, running.talk.room(f.awayId), running.talk.over(f.awayId, id, false)], [looks, null, "allowed", false, false]);
+  await f.restart(host);
+  await f.ends(id);
+  assert.deepEqual([f.said(id), f.counts()], [["arrived null", "arrived null"], [1, 1]]);
+});
+
+test("a store that cannot be written for a while ends nothing: the transfer stands still, and goes on when the store works again", long, async t => {
+  for (const side of ["host", "away"] as const) await t.test(side, async t => {
+    const f = await between(t, both), one = f[side], problems = quiet(t), { tasks } = one.app, { batch } = tasks;
+    await f.receive(true);
+    const path = await f.folder(5);
+    let failed = 0;
+    f.before(2, () => { tasks.batch = () => { failed++; throw new Error("database is locked"); }; });
+    const id = await f.send(path);
+    await until(() => failed > 1 && !f.sides[side].running.talk.channels().length, "the end of the work");
+    await pause(300);
+    // The store still says that it runs, and nothing tries again and again.
+    const then = failed;
+    await pause(500);
+    assert.deepEqual([f.row(one, id)!.state, failed, problems], ["running", then, []]);
+    tasks.batch = batch;
+    later(f, 6_000);
+    await f.until(() => f.row(one, id)!.state !== "running" || f.row(one, id)!.tries === 0, "the pause", id);
+    later(f, 30_000);
+    await f.ends(id);
+    assert.deepEqual([f.said(id), f.counts(), f.arrived().length, problems], [["arrived null", "arrived null"], [1, 1], 1, []]);
+  });
+});
+
+test("a start finds a transfer that the store calls running, and says that it is paused", long, async t => {
+  for (const side of ["host", "away"] as const) await t.test(side, async t => {
+    const f = await between(t, both), one = f[side], other = side === "host" ? f.away : f.host;
+    await f.receive(true);
+    const path = await f.folder(5);
+    f.before(2, async () => { await freeze(other, true); });
+    const id = await f.send(path);
+    await f.until(() => f.both.every(one => f.row(one, id)?.state === "paused"), "both to stand still", id);
+    // As a crash in the middle leaves it.
+    const { db } = one.app.tasks as unknown as { db: DatabaseSync }, { close } = db;
+    db.close = () => { db.exec("UPDATE dash_transfer_running SET state='running'; UPDATE dash_transfer_record SET state='running'"); close.call(db); };
+    await f.restart(one);
+    await f.until(() => f.row(one, id)!.state === "paused", "the pause", id);
+    assert.deepEqual([f.line(one, id)!.state, one.view().transfers!.map(({ state }) => state)], ["paused", ["paused"]]);
+    await freeze(other, false);
+    later(f, 30_000);
+    await f.ends(id);
+    assert.deepEqual(f.said(id), ["arrived null", "arrived null"]);
+  });
+});
+
+test("a connection for files is closed as long as nobody takes them", long, async t => {
+  const a = station(t, "Studio", { files: true }), b = station(t, "Laptop", { files: true });
+  for (const one of [a, b]) { one.create(); await one.devices.start(); }
+  await linkFrom(b, a);
+  const opened = await b.devices.openFiles(a.id);
+  // Without a taker the limit for a connection that says nothing would close it too, but only after five seconds.
+  const from = performance.now();
+  if (opened) await until(() => opened.socket.destroyed, "its end");
+  assert.ok(performance.now() - from < 2_500, `${performance.now() - from}`);
+  let taken = 0;
+  a.devices.takeFiles(({ socket }) => { taken++; socket.on("error", () => {}); });
+  const second = await b.devices.openFiles(a.id);
+  assert.ok(second);
+  second.socket.on("error", () => {});
+  await until(() => taken === 1, "the second one");
+  await pause(200);
+  assert.equal(second.socket.destroyed, false);
+  assert.throws(() => a.devices.takeFiles(() => {}), /already/);
+});

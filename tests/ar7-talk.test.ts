@@ -319,7 +319,7 @@ test("the transfer that comes has to be the one that this side came for", long, 
 
 // Limits ------------------------------------------------------------------------------------------------
 
-test("of one computer 20 offers in an hour count, also refused ones, and going on has a limit of its own", long, async t => {
+test("of one computer 100 offers in an hour count, also refused ones, and going on has a limit of its own", long, async t => {
   let clock = 0;
   const a = await computer(t, "Studio", { now: () => clock, host: { may: () => "route" }, limits: { returns: 3 } }), peer = await stranger(a);
   for (let at = 0; at < talkLimits.opens; at++) assert.deepEqual(await (await offers(peer)).hear(), no("route"));

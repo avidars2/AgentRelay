@@ -1568,9 +1568,27 @@ so nothing leaves a computer.
   database nothing. After the first one, sending a message takes about three statements more, and six when the reader waits for it.
 - **Tests** send files both ways between two whole services on one computer. They cover the question, the switch, cancelling, a freeze, the limit, restarts of each side
   and a broken link. Tests that expected "not connected" expect the connected program now.
-- **Open.** A child process that the system holds can keep the process of the service alive for about a minute after a stop.
+- **Wrong until the fixes below.** The stop did not end the children that clean and test the received folder. One that hung kept the process alive for about a minute, and could then delete the
+  unfinished part of a transfer that the next service received.
 - **Not run.** Two real computers, a try with real chats, a slow drive, and Windows, where receiving stays refused.
 - **Next.** A security review and a second read by another model, then the tool for chats.
+
+## 2026-12-27 · AR7, fixes after the security review of the connected transfers
+
+On the branch `feat/ar7-connect`, after `52742f8`. The review found nothing that had to be fixed before the join. These points went in first, because the next piece starts real transfers.
+
+- **The stop** ends every child process of the transfers and of the received folder, and waits until they are gone, for at most five seconds. A test holds a cleaning child with a signal of the system.
+- **A transfer that was sent in full** and waits for the answer of the other computer can be cancelled where it came from. It ends as "outcome unknown", and its place among the 20 is free.
+  It ends the same way by itself when the mark "own computer" or the pairing is taken back there.
+- **A freeze** stops the list of names between two of its parts.
+- **A freeze or a pause while the final name is prepared** holds the name back. It is asked right before the last step.
+- **After the close** of the running part nothing is counted, no look at files starts and no transfer is added.
+- **A store that cannot be written** when the work on a transfer ends no longer ends the process. The pause is stored later.
+- **The page** showed a transfer as running after a start, until something else changed. The start tells it now.
+- **New transfers in an hour.** The owner raised how many this computer accepts from one other computer from 20 to 100 on 27 December 2026. A computer of his own that somebody else controls can now use up the limit
+  of 100 transfers in a row within one hour. Before, it took five. Nothing leaks. The number is still fixed in the program.
+- **Not run.** Two real computers, a slow drive, Windows, and the full root check, which runs once at the push.
+- **Next.** The tool for chats.
 
 ## 2026-12-27 · AR7, the tool for chats
 
@@ -1581,7 +1599,7 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
 - **Each wish has an `opId` that the chat chooses.** Within a day the same one with the same fields makes no second transfer, also after a lost answer, for two calls at once and over a
   restart. The names have a small table of their own, so finding one does not get slower with what is stored.
 - **100 new transfers an hour for each chat,** with a question or without one, as the owner decided. Until now only questions were counted. The bound of 20 transfers to one
-  computer that are not over stays. The receiving computer still takes only 20 new ones an hour from each other computer, so 100 are not reached with one.
+  computer that are not over stays. The receiving computer takes 100 new ones an hour too, from each other computer and for all its chats together.
 - **A look at a large folder** can outlast the client. After 20 seconds the chat hears that the work goes on, and the same call joins it.
 - **What a chat may not learn.** One that may not ask gets the same answer for a missing and an existing place outside its folders. The id of another chat's
   transfer is answered like an unknown one. A chat that may still ask learns about at most ten places outside in an hour without a question to the operator, whatever the answer is. Or, once an hour,
@@ -1592,4 +1610,4 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
 - **One old test** put 80 requests of the same hour into the store, which the new limit counts. They are an hour older now.
 - **Open.** A chat is not told when its transfer ends or the operator answers. It has to look.
 - **Not run.** Two real computers, a try with real chats, and Windows.
-- **Next.** A security review, then the news of a transfer for chats.
+- **Next.** The news of a transfer for chats.

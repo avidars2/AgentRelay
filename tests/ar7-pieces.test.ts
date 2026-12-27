@@ -78,7 +78,7 @@ const wrongs: [string, (Buffer | object)[], string][] = [
   ["a word of the receiver", [{ op: "got", n: 1 }], "protocol"]
 ];
 test("whatever is wrong with what comes, the transfer fails and nothing of it stays", { timeout: 240_000 }, async t => {
-  // Each one is an offer, and an hour has a place for twenty.
+  // Each one is an offer, and an hour has a place for a hundred.
   const { one, other } = await meet(t);
   for (const [what, sent, reason] of wrongs) {
     const { talking, id } = await offered(other);

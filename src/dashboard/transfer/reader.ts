@@ -79,6 +79,9 @@ const mounts = (program: string) => new Promise<string[]>(done => {
 export function createReader({ places, limits, onWindows = passedOnWindows, program = new URL("./child-main.js", import.meta.url), mount = "/sbin/mount", writes }: ReaderOptions) {
   const most = { ...stepLimits, ...limits }, { system } = places, looking = createLane(), reading = createLane(), making = createLane({ atOnce: 1, waiting: 16 });
 
+  // The children of this reader, each with the moment at which it is gone. After close() there are no new ones.
+  const mine = new Map<ChildProcess, Promise<void>>();
+  let closed = false;
   const off = system === "win32" && !onWindows ? refusal("unchecked") : null;
   async function job<T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>, lane = looking): Promise<T | TransferRefusal> {
     if (off) return off;
@@ -86,7 +89,7 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     return lane(signal, () => child(signal, work));
   }
   async function child<T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>): Promise<T | TransferRefusal> {
-    if (signal?.aborted) return refusal("stopped");
+    if (closed || signal?.aborted) return refusal("stopped");
     // It gets no environment, so no settings of Node reach it.
     const child = spawn(process.execPath, [...childMarks, ...writes === undefined ? [] : writeMarks(writes, system), fileURLToPath(program)], {
       stdio: ["ignore", "ignore", "ignore", "ipc"], serialization: "advanced", windowsHide: true, cwd: dirname(process.execPath),
@@ -94,6 +97,8 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     });
     const end = () => { child.kill("SIGKILL"); };
     running.add(child);
+    let gone = () => {};
+    mine.set(child, new Promise(done => { gone = () => { running.delete(child); mine.delete(child); done(); }; }));
     // How the child ended, and the step that waits for it. A step never waits on a promise that lives as long
     // as the job: that would keep each piece of a file in memory until the end.
     let ended: TransferRefusal | null = null, waits: ((said: TransferRefusal) => void) | null = null;
@@ -101,8 +106,8 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
     let stop = () => {};
     const stopped = new Promise<TransferRefusal>(done => { stop = () => { end(); over(refusal("stopped")); done(refusal("stopped")); }; });
     signal?.addEventListener("abort", stop, { once: true });
-    child.once("error", () => { running.delete(child); over(refusal("failed")); });
-    child.once("exit", () => { running.delete(child); over(refusal(signal?.aborted ? "stopped" : "failed")); });
+    child.once("error", () => { if (child.pid === undefined) gone(); over(refusal("failed")); });
+    child.once("exit", () => { gone(); over(refusal(closed || signal?.aborted ? "stopped" : "failed")); });
     const step: Step = <T extends Answer | ReceivedAnswer>(ask: Ask | ReceivedAsk, limit: number, late: TransferRefusalCode) => new Promise<T | TransferRefusal>(done => {
       if (ended) return done(ended);
       const settle = (said: T | TransferRefusal) => { clearTimeout(timer); child.off("message", settle); waits = null; done(said); };
@@ -125,6 +130,14 @@ export function createReader({ places, limits, onWindows = passedOnWindows, prog
   const early = (path: string, sent: string | null = null) => badPath(path, system) ? refusal("path") : isClosed(path, { ...places, homes: [], closed: [] }, sent) ? refusal("closed") : null;
 
   return {
+    // For the stop of the service. It ends every child, also one that the system holds in the middle of its work, and is done when they are
+    // gone. So no child of this service changes anything after the next one started.
+    async close(): Promise<void> {
+      closed = true;
+      const all = [...mine];
+      for (const [child] of all) child.kill("SIGKILL");
+      await Promise.all(all.map(([, gone]) => gone));
+    },
     // For received.ts, whose child is another program. long: it takes one of the places for reading, or the one for folders.
     job: <T extends { ok: true }>(signal: AbortSignal | undefined, work: (step: Step) => Promise<T | TransferRefusal>, long: boolean | "folders" = false) => job(signal, work, long === "folders" ? making : long ? reading : looking),
     // Whether anything can be sent from here. For the start of the service.
