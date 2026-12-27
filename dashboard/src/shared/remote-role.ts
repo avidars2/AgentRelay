@@ -1,5 +1,6 @@
 import type { Address, IntentBody, Role, Tier, WakeSetting, Work, WorkspaceView } from "../contracts.js";
 import { areReadersShown, partsOf, workOf } from "./remote-parts.js";
+import { runs, timerEnd } from "./session-end.js";
 
 // What a remote browser may do freely, with a proof, or only at the machine (#50). The service
 // asks this with its stored facts and decides. The page asks it with the facts of its view to
@@ -11,7 +12,7 @@ export type Need = "nothing" | "proof" | "machine";
 // What is stored now. A missing fact never makes a move free.
 export type Facts = {
   now: number;
-  // When its working session ends. 0 once it was closed. Null: none is stored.
+  // When its working session ends. Infinity: it has no end. 0 once it was closed. Null: none is stored.
   endOf(agentId: string): number | null;
   // Null once its access was revoked.
   agentOf(agentId: string): { role: Role; tier: Tier } | null;
@@ -47,6 +48,8 @@ export const remoteNeeds = {
   pause_on: "nothing", pause_off: "proof",
   deny: "nothing", approve: "proof", approve_hidden: "machine",
   later_end: "proof", earlier_end: "nothing", session_unknown: "machine",
+  // Whatever gives a working session no end, or says the word that confirms tier C for one.
+  no_end: "machine",
   revoke: "nothing", create: "nothing", cancel: "nothing",
   // looser: the agent that has the task, or gets it, does nearly all without asking, or is not known.
   // A new instruction is as good as a new task, so it costs the same.
@@ -136,6 +139,8 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
     case "verify": return isShown(body.taskId) ? "verify" : "verify_hidden";
     case "resolve": return isShown(body.taskId) ? "resolve" : "resolve_hidden";
     case "session": {
+      // Also for one that has no end already.
+      if (body.durationMs === null || body.noEndConfirmed !== undefined) return "no_end";
       const end = facts.agentOf(body.agentId) ? facts.endOf(body.agentId) : null;
       return end === null ? "session_unknown" : facts.now + body.durationMs > end ? "later_end" : "earlier_end";
     }
@@ -159,6 +164,8 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
       return task && (task.owner === null || asksFirst(task.owner)) ? "correct" : "correct_looser";
     }
     case "tier": {
+      // The word belongs to tier C without an end. With it, whatever it says, no change counts as a lower tier.
+      if (body.noEndConfirmed !== undefined) return "tier_higher";
       const held = facts.agentOf(body.agentId);
       return held && body.tier <= held.tier ? "tier_lower" : "tier_higher";
     }
@@ -214,16 +221,16 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
   };
   // Nobody holds a role once the working session of its primary is over, as in the service.
   const holderOf = (role: Role) => view.agents.find(item => item.primary && item.role === role);
-  const readerOf = (role: Role) => { const holder = holderOf(role); return holder?.session && holder.session.expires > now ? holder.id : undefined; };
+  const readerOf = (role: Role) => { const holder = holderOf(role); return holder?.session && runs(holder.session.expires, now) ? holder.id : undefined; };
   return {
     now,
-    endOf(id) { const end = agent(id)?.session?.expires; return end === undefined ? null : end <= now ? 0 : end; },
+    endOf(id) { const end = agent(id)?.session?.expires; return end === undefined ? null : runs(end, now) ? timerEnd(end) : 0; },
     agentOf(id) { const held = agent(id); return held ? { role: held.role, tier: held.tier } : null; },
     stoppedOf(id) {
       const held = agent(id);
       if (!held?.session) return null;
       const machine = view.machines.find(item => item.id === held.machine);
-      return held.session.expires <= now || held.session.paused || held.home?.paused === true ||
+      return !runs(held.session.expires, now) || held.session.paused || held.home?.paused === true ||
         // Of another computer only a plain "not frozen" counts. Until the view says it, that is not known.
         (held.machine !== null && !(machine && (machine.host ||
           (machine.trust === "paired" && machine.connected === true && machine.own?.frozen === false))));
@@ -259,6 +266,7 @@ export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   tier_higher: tier, route_looser: tier,
   role_primary: chat, role_other: chat, replace: chat,
   session_unknown: "This agent has no working session here. A new one starts only there.",
+  no_end: "A working session without an end is given and confirmed there. Here you can choose a length.",
   approve_hidden: "Part of this request is hidden from a remote browser. Read it there. You can still reject it here.",
   verify_hidden: "Part of this task is hidden from a remote browser. Read it there.",
   resolve_hidden: "Part of this task is hidden from a remote browser. Read both versions there.",

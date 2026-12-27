@@ -171,7 +171,7 @@ test("only a running session that is about to end counts as ending soon", () => 
   const view = fixture("Overnight");
   const iris = agent(view, "iris");
   expect(endsSoon(view, iris)).toBe(false);
-  expect(endsSoon({ ...view, now: iris.session!.expires - 60_000 }, iris)).toBe(true);
+  expect(endsSoon({ ...view, now: iris.session!.expires! - 60_000 }, iris)).toBe(true);
   expect(endsSoon(view, agent(view, "sable"))).toBe(false);
   expect(endsSoon(view, { ...iris, session: null })).toBe(false);
 });

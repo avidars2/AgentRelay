@@ -123,8 +123,8 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
     runsFrom: paths.runsFrom,
     remoteView: { fields: { stricter: "send", damaged: "send" } },
     remotePlaces: { fields: { places: "send", most: "send", damaged: "send" } }, remoteMinutes: { fields: { minutes: "send", most: "send", damaged: "send" } },
-    // Made anew in setOf().
-    capabilities: "leave out", remote: "leave out"
+    // Made anew in setOf(). noEnd: only the machine gives a working session without an end.
+    noEnd: "leave out", capabilities: "leave out", remote: "leave out"
   } as const satisfies Sent<WorkspaceView>;
 };
 export const sentView = listWith(shortPaths), sentPlainView = listWith(fullPaths);
@@ -176,7 +176,7 @@ export const movesOf = {
   create: ["create"], deliver: ["deliver", "deliver_looser"], correct: ["correct", "correct_looser"], cancel: ["cancel"], interrupt: ["interrupt"], verify: ["verify", "verify_hidden"],
   resolve: ["resolve", "resolve_hidden"], reconcile: ["reconcile"], handoff: ["handoff_same", "handoff_stopped", "handoff_looser", "handoff_unknown"], retire: ["retire"],
   grant: ["grant"], role: ["role_primary", "role_other"], replace: ["replace"], tier: ["tier_higher", "tier_lower"],
-  route: ["route_looser", "route_stricter"], pause: ["pause_on", "pause_off"], session: ["later_end", "earlier_end", "session_unknown"],
+  route: ["route_looser", "route_stricter"], pause: ["pause_on", "pause_off"], session: ["later_end", "earlier_end", "session_unknown", "no_end"],
   revoke: ["revoke"], wake: ["wake_less", "wake_more"], wake_all: ["wake_all_off", "wake_all_on"], wake_total: ["wake_total_less", "wake_total_more"],
   inbox_hold: ["inbox_hold"], forget_folder: ["forget_folder"], chain: ["chain_shorter", "chain_longer"], chain_resume: ["chain_resume"],
   own_restarts: ["own_restarts_less", "own_restarts_more"], unattended: ["unattended_off", "unattended_on"],
@@ -203,7 +203,8 @@ function capabilitiesOf(view: WorkspaceView, hide: Hide): WorkspaceView["capabil
 // set and the texts of the other.
 const setOf = (fields: typeof sentView | typeof sentPlainView, hide: Hide, search: boolean) => Object.freeze({
   view: (view: WorkspaceView): WorkspaceView =>
-    ({ ...copy(view, { fields }, hide) as WorkspaceView, capabilities: capabilitiesOf(view, hide), remote: remoteNeeds }),
+    ({ ...copy(view, { fields }, hide) as WorkspaceView, ...view.noEnd && { noEnd: { available: false, reason: machineOnly("no_end") } },
+      capabilities: capabilitiesOf(view, hide), remote: remoteNeeds }),
   page: (page: HistoryPage): HistoryPage =>
     ({ entries: page.entries.map(entry => copy(entry, { fields: sentEntry }, hide) as HistoryEntry), next: page.next }),
   answer: (outcome: Outcome): Outcome => copy(outcome, { fields: sentOutcome }, hide) as Outcome,

@@ -57,6 +57,7 @@ export function seed(scenario: Scenario): State {
       remoteView: { stricter: false }, remotePlaces: { places: 10, most: 50 }, remoteMinutes: { minutes: 5, most: 120 },
       // One scenario does not say it, so that the page can show that too.
       ...scenario !== "Paired computers" && { waitingFromAfar: 0 },
+      noEnd: { available: true },
       runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }

@@ -1,11 +1,13 @@
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import type { End } from "../../../dashboard/src/shared/session-end.js";
 import type { OperatorConsole } from "../../task-service.js";
+import { checkOrigin, checkTierC } from "../sessions/no-end.js";
 import type { Committed } from "./ledger.js";
 import type { TaskBar } from "./own.js";
 import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
 import { noTasks, seenTask, type Body, type Done, type Step } from "./tasks.js";
 
-export type ActiveSession = { session: string; role: Role; tier: Tier; expires: number; primary: boolean };
+export type ActiveSession = { session: string; role: Role; tier: Tier; expires: End; primary: boolean };
 
 // Sessions whose working time has not ended. Revoked and expired ones are absent.
 export function activeSessions(tx: OperatorConsole) {
@@ -32,6 +34,7 @@ export function freeze({ tx }: Step, intent: Body<"freeze">): Committed {
 const stillAsks = " A task that waits for your approval, or needed it when it was sent, still asks.";
 
 export function tier({ tx }: Step, intent: Body<"tier">): Committed {
+  checkOrigin(intent);
   checkPolicy(tx, intent.policyVersion);
   if (intent.tier === "C" && !intent.confirmed) {
     // Confirming could not help an agent that has no session.
@@ -42,6 +45,7 @@ export function tier({ tx }: Step, intent: Body<"tier">): Committed {
   if (isFromAfar(intent.operationId) && tx.session(intent.agentId)?.tier === intent.tier) {
     return { target: intent.agentId, result: { ...policyOf(tx.policy()), unchanged: true }, summary: `The agent works at tier ${intent.tier} already. Nothing changed.` };
   }
+  if (intent.tier === "C") checkTierC(intent.tier, tx.session(intent.agentId)?.expires === null, intent);
   const result = command(tx, { op: "tier", session: intent.agentId, tier: intent.tier });
   return { target: intent.agentId, result: policyOf(result),
     summary: `The agent now works at tier ${intent.tier}.${result.raised ? stillAsks : ""} Earlier approvals must be given again.` };

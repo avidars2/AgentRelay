@@ -70,7 +70,7 @@ function useRows(intent: Intent): Row[] {
   if (intent.kind === "session") {
     const end = view.agents.find(agent => agent.id === intent.agentId)?.session?.expires;
     return [
-      ["Ends now", end === undefined ? <Unknown /> : clockOn(view, end)], ["From now on", span(intent.durationMs)],
+      ["Ends now", end === undefined ? <Unknown /> : end === null ? "No end" : clockOn(view, end)], ["From now on", intent.durationMs === null ? "No end" : span(intent.durationMs)],
       ...intent.confirmed ? [["Tier C", "You confirmed that it may work at tier C again."] as Row] : []
     ];
   }

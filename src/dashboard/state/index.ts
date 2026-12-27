@@ -1,5 +1,6 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
+import { runs } from "../../../dashboard/src/shared/session-end.js";
 import type { TaskService } from "../../task-service.js";
 import type { Agent, Client, AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
@@ -62,6 +63,7 @@ export type StateOptions = {
   remoteView?(): NonNullable<WorkspaceView["remoteView"]>;
   // How long one proof counts there. See remote/minutes.ts.
   remoteMinutes?(): NonNullable<WorkspaceView["remoteMinutes"]>;
+  noEnd?(): NonNullable<WorkspaceView["noEnd"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -122,7 +124,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       agentId => structuredClone(messages.capability(agentId)), options.sessionFacts,
       { waiting: texts?.counts, fromOwn: texts?.fromOwn, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
         wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, lastTiers: options.lastTiers, ownClient: options.own?.client });
-    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
+    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && runs(grant.expires, now));
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
@@ -144,6 +146,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       ...options.remoteView && { remoteView: options.remoteView() }, ...options.remoteMinutes && { remoteMinutes: options.remoteMinutes() },
       ...texts?.fromAfar !== undefined && { waitingFromAfar: texts.fromAfar },
       ...messages.remotePlaces && { remotePlaces: messages.remotePlaces() },
+      ...options.noEnd && { noEnd: options.noEnd() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);

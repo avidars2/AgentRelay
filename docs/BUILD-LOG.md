@@ -3689,3 +3689,64 @@ Limits:
 - Not run: a real phone, Safari, Firefox and a screen reader. For a phone held sideways nothing was built.
 
 Next permitted step: the merge of this step into the epic branch.
+
+## 2026-12-26 · A working session without an end
+
+Scope: a step of its own that the owner decided today. A working session had one of five lengths, 7 days at most. For a chat on
+a computer that stands next to him he wants one that goes on until he ends it.
+
+- **The choice.** "No end" stands beside the five lengths, when a working session starts and when it is extended. Eight hours stay
+  the default. The pages show "No end" in place of a time.
+- **Who can have it.** Chats of this computer, and chats of a computer that both sides have marked as the operator's own. A
+  chat of any other paired computer never can. When it is not known where a chat joined, the answer is no.
+- **Tier C.** A working session at tier C without an end needs a confirmation of its own, `noEndConfirmed`, beside the one of
+  tier C. It is asked at the start, at an extension and at a raise to tier C. The terminal can neither create such a
+  working session nor raise one to tier C.
+- **What ends it.** Revoke, a length that is chosen later, and for a chat of an own computer the end of the mark, of the trust or
+  of the pairing on this computer. The service checks this again at each start. "Freeze all" stops it from sending, as before.
+- **Removing the mark** ends the working sessions of that computer at once, and its dialog says how many end and how many of them have no end.
+- **Between own computers** the message about a chat says `noEnd` beside a `left` of 7 days. A computer with an older AgentRelay
+  reads the 7 days, counted again from each message. Tier C falls back to B on the other computer until it is confirmed there.
+- **When home goes silent.** Home alone ends a copy, and after the trust was removed there it cannot say so. So a copy without an end
+  ends here when home was not heard for 7 days, the longest time that every copy had before. It comes back by itself when home is
+  heard again and still keeps it. A new table, `dash_own_heard`, holds the time. The security review found this, and the
+  orchestrator chose the strict way.
+- **The store.** `task_grants.expires` may now be empty. The table is rebuilt once at the start, in one transaction. If that
+  fails the old table stays, and the page says why "No end" is not offered.
+- **Words.** The entry "Working session" in [CONTEXT.md](../CONTEXT.md) names the bounded length as the default and this as the
+  exception, in the words of the owner.
+
+Unchanged: the five lengths, tiers, role communication limits, wakes and chains. A chat that returns or replaces
+another starts at 8 hours.
+
+Not run: a try with real chats or with two real computers.
+
+The security review found no fault that had to be fixed and four that should be. They are fixed, with a test each.
+
+Next permitted step: a short check of the fixes, then the owner decides about the merge.
+
+## 2026-12-26 · AR11: main with the working session without an end is merged in
+
+Scope: `main` at `8489488` is merged into the epic. Both sides had changed eleven files, and both meanings stay. The code of AR11 read an
+end as a number. In JavaScript `null` compares as 0, so a working session without an end counted there as one that was long over.
+
+- **What the rule reads.** The service and the page now ask the helpers of `session-end.ts`. A chat without an end runs, holds its role
+  and gets the messages for it. Any length is an earlier end for it, so to choose one from a remote browser is free, as every earlier end is.
+- **Only at the machine.** A remote browser cannot start a working session without an end, take the end of one away, or confirm tier C for one.
+  The rule at the door refuses it, no proof is given for it, and the action layer refuses it again. This is a ruling of the orchestrator.
+- **A new move.** `no_end` is the 72nd move of the rule. A session change that takes the end away has it, and so has one that carries
+  `noEndConfirmed`, also with a length. A change of tier that carries that word counts as a raise, also when the tier goes down.
+- **What the phone shows.** "No end" stands in place of a time. In "Extend" the choice is greyed out, with the reason below it. To end the working
+  session, to pause it and to give it a length work as before, and a later end still costs a proof.
+- **The view.** What the service says about offering "No end" never leaves. Both views get "only at the machine" in its place.
+- **Copies.** A copy from the operator's other computer arrives with no end and with what its home says. Its home alone gives it a length.
+  The 7 days without a word from home are unchanged.
+- **The practice.** The made-up agents of the starter in `try/` have eight hours, and nothing there reads an end.
+
+Five existing expectations changed, each asked before: the number of moves twice, the list of what does not leave in each of the two views,
+and the comparison of the full view with the one at the machine. The scan for comparisons without the helpers knows eight more lines by file
+and exact text. All of them are about a sign-in, a proof request or a one-time link.
+
+Not run: a phone, Safari, a real passkey, the real credential store, Windows, the starter, and real chats without an end.
+
+Next permitted step: the security review of this join, then the merge into `epic/ar11`.

@@ -6,6 +6,7 @@ import { elsewhere, notKnown, unlistedText, unsure } from "../../shared/elsewher
 import { ago, clockFrom, clockOn, waitLimit } from "../../shared/format";
 import { onOwn } from "../../shared/own";
 import { highest, untilYou, yourMessage } from "../../shared/from-afar";
+import { runs } from "../../shared/session-end";
 import { whyYoursWaits, yoursAtLimit } from "../../shared/own-text";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
@@ -291,7 +292,7 @@ function WakeAll() {
 
 // What the limits of the agents allow together. Above that a total stops nothing.
 function limitsOfAgents({ agents, now }: WorkspaceView) {
-  const rows = agents.filter(({ wake, session }) => wake?.enabled && session && session.expires > now);
+  const rows = agents.filter(({ wake, session }) => wake?.enabled && session && runs(session.expires, now));
   return { agents: rows.length, sum: rows.reduce((sum, { wake }) => sum + wake!.perHour, 0) };
 }
 function idleTotal(view: WorkspaceView, perHour: number) {

@@ -434,7 +434,7 @@ test("two agents that name one Codex thread are both not woken until one is revo
   for (const id of ["rowan", "moss"]) expect(agent(state, id)).toMatchObject({ wakeShared: true,
     reach: { way: "on request", reason: wakeReasons.shared } });
   // The session of Moss ends. Its key still has access, so the thread stays in doubt.
-  state.view.now = agent(state, "moss").session!.expires;
+  state.view.now = agent(state, "moss").session!.expires!;
   textBetween(state, "sable", "iris");
   expect(agent(state, "moss").reach!.reason).toBe(wakeReasons.expired);
   expect(agent(state, "rowan")).toMatchObject({ reach: { reason: wakeReasons.contested } });
