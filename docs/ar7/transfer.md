@@ -253,7 +253,7 @@ waits for an answer there can only become "cancelled".
 | Agreed connections, both directions together | 2 |
 | Connections that are not agreed | 4, for 5 seconds each. The link has other places |
 | Received transfers that are not finished | 4 |
-| New transfers in an hour, also refused ones and wishes | 20 |
+| New transfers in an hour, also refused ones and wishes | 100 |
 | Going on, and asking how one ended, in an hour | 120 |
 | Connections that say a first word, in an hour | 400 |
 | Questions about the size in a minute | 30, and 6 for each chat that asks |

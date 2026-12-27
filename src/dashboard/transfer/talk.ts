@@ -18,7 +18,7 @@ export const talkLimits = {
   // Connections that are agreed, in both directions. Received transfers that are not finished, running or paused.
   open: 2, unfinished: 4,
   // New transfers in an hour, also those that are refused. A wish to be dialed for one counts as the transfer.
-  opens: 20,
+  opens: 100,
   // Going on after a break and asking how something ended, in an hour.
   returns: 120,
   // Connections in an hour that say a first word, whatever it is.
