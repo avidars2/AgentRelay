@@ -339,17 +339,20 @@ test("a look that takes long: the chat hears that it goes on, and a repeat joins
   assert.equal(f.arrived().length, 1);
 });
 
-test("a chat that is revoked, frozen or away while its files are looked at: only the last one gets a transfer", long, async t => {
-  for (const what of ["revoked", "frozen", "away"] as const) await t.test(what, async t => {
+test("a chat that is revoked, frozen, at the end of its session or away while its files are looked at: only the last one gets a transfer", long, async t => {
+  for (const what of ["revoked", "frozen", "ended", "away"] as const) await t.test(what, async t => {
     const { f, sable, host, to } = mine(await between(t)), path = join(await f.folder(1), "f0"), opId = fresh(), gate = heldBack(f);
     await f.receive(true);
-    const asking = send(sable, to, path, { opId }).catch(() => ({ error: "connection" }) as Told);
+    const from = what === "ended" ? await joins(host, "Moss", "builder", { durationMs: 30 * minute }) : sable;
+    const asking = send(from, to, path, { opId }).catch(() => ({ error: "connection" }) as Told);
     await until(() => gate.asked, "the question");
     if (what === "revoked") confirmed(await host.submit({ kind: "revoke", agentId: sable.id }));
     if (what === "frozen") await freeze(host, true);
+    // Its connection stays, so only the look at the session says it.
+    if (what === "ended") host.time.jump(31 * minute);
     if (what === "away") await sable.leave();
     gate.go();
-    assert.equal((await asking).error, what === "frozen" ? "held" : "connection");
+    assert.equal((await asking).error, what === "frozen" ? "held" : what === "ended" ? "expired" : "connection");
     const made = () => Number(f.store(host).prepare("SELECT count(*) AS n FROM dash_transfer_requests").get()!.n);
     if (what !== "away") {
       await new Promise(done => setTimeout(done, 300));
