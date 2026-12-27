@@ -6,15 +6,17 @@ import { join } from "node:path";
 import { CredentialFailure, type SharedStore } from "../src/dashboard/devices/credentials.js";
 
 // locked add: it can be read and takes nothing new. race: somebody else keeps the secret
-// "faster" just before the new one arrives.
-export type Mode = "works" | "none" | "locked" | "locked add" | "damaged" | "race";
+// "faster" just before the new one arrives. held and held add: that call waits until the test
+// chooses another mode, and then does what that one says.
+export type Mode = "works" | "none" | "locked" | "locked add" | "damaged" | "race" | "held" | "held add";
 export const faster = "7f".repeat(32);
 
 export function folderStore(folder: string): SharedStore {
   const file = (name: string) => join(folder, "entries", name);
   const mode = () => readFileSync(join(folder, "mode"), "utf8") as Mode;
-  const asked = (what: string) => {
+  const asked = async (what: string) => {
     appendFileSync(join(folder, "calls"), what + "\n");
+    while (mode() === (what === "add" ? "held add" : "held")) await new Promise(done => setTimeout(done, 10));
     if (mode() === "locked") throw new CredentialFailure();
   };
   const read = (name: string) => existsSync(file(name)) ? readFileSync(file(name), "utf8") : null;
@@ -24,18 +26,18 @@ export function folderStore(folder: string): SharedStore {
       return mode() === "none" ? { available: false, reason: "None here" } : { available: true };
     },
     async get(name) {
-      asked("get");
+      await asked("get");
       if (mode() === "damaged") throw new CredentialFailure(true);
       return read(name);
     },
     async add(name, secret) {
-      asked("add");
+      await asked("add");
       if (mode() === "locked add") throw new CredentialFailure();
       try { writeFileSync(file(name), mode() === "race" ? faster : secret, { flag: "wx" }); } catch { /* It is there. */ }
       return read(name)!;
     },
-    async set() { asked("set"); throw Error("Nobody may replace a kept secret"); },
-    async delete() { asked("delete"); throw Error("Nobody may delete a kept secret"); }
+    async set() { await asked("set"); throw Error("Nobody may replace a kept secret"); },
+    async delete() { await asked("delete"); throw Error("Nobody may delete a kept secret"); }
   };
 }
 

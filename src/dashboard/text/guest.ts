@@ -31,6 +31,8 @@ export type GuestOptions = {
   retryAfter?: number[];
   lifetimeMs?: number;
   endpoint?: Endpoint;
+  // Whether somebody ended the guest while it was still starting.
+  left?: () => boolean;
 };
 
 const defaultRetries = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 60_000, 60_000];
@@ -38,12 +40,18 @@ const defaultRetries = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 60_000, 60_
 const defaultLifetime = 7_200_000;
 // How long the command waits for the provider process to end.
 const providerEndMs = 5_000;
-const usage = "Usage: node dist/src/coordinate.js join PROVIDER_BINARY [MACHINE] [--name NAME]\n" +
+// Off until the service counts the turns and the time of a guest across its restarts. With a kept
+// key each start has a fresh two hours and 20 turns, and nobody is asked. Nothing but a change
+// of this line turns it on for the command.
+export const guestsKeepKeys = false;
+const usage = (names: boolean) => `Usage: node dist/src/coordinate.js join PROVIDER_BINARY [MACHINE]${names ? " [--name NAME]" : ""}\n` +
   "PROVIDER_BINARY is the full path of the signed-in provider CLI. MACHINE is the name or id of a paired machine.\n" +
-  "Its operator then decides what the guest is asked. While AgentRelay is frozen here, the guest is asked nothing.\n" + nameUsage;
+  "A machine name that begins with - has to follow --, as in: join PROVIDER_BINARY -- -name\n" +
+  "Its operator then decides what the guest is asked. While AgentRelay is frozen here, the guest is asked nothing." +
+  (names ? "\n" + nameUsage : "");
 
 export async function joinService({ directory, binary, machine, kept, show, retryAfter = defaultRetries,
-  lifetimeMs = defaultLifetime, endpoint = taskEndpoint(directory) }: GuestOptions) {
+  lifetimeMs = defaultLifetime, endpoint = taskEndpoint(directory), left = () => false }: GuestOptions) {
   if (!isAbsolute(binary)) throw Error("Give the full path of the provider binary.");
   let neon: Awaited<ReturnType<typeof startNeon>> | undefined;
   let worker: Correspondent | undefined;
@@ -183,17 +191,40 @@ export async function joinService({ directory, binary, machine, kept, show, retr
     finish();
   }
 
+  function over() {
+    if (left()) stop();
+    return stopped;
+  }
+
+  const running = {
+    done,
+    stop,
+    status: () => ({ connected: ready, turns }),
+    reconnect() {
+      if (stopped || (socket && !socket.destroyed)) return;
+      tries = 0;
+      open().catch(() => { if (!stopped) later(); });
+    }
+  };
   const end = setTimeout(() => { show({ event: "time_over" }); stop(); }, lifetimeMs);
   try {
     // Before the provider starts, so without a service or a usable key there is no process.
     key = await clientKey("guest", kept, endpoint);
+    // The store can take its time, and the guest may have ended meanwhile.
+    if (over()) return running;
     if (kept && !key.keep) tellKey();
     await open();
+    if (over()) return running;
     neon = await startNeon(binary, () => { show({ event: "provider_exit" }); stop(); })
       .catch(() => { throw Error("The provider did not start as required. Check its path, version, model and sign-in."); });
   } catch (error) {
     stop();
     throw error;
+  }
+  if (over()) {
+    // It was not there yet when the guest stopped.
+    neon.close();
+    return running;
   }
   const { owner, version, ask } = neon;
   worker = new Correspondent({ owner, async ask(text) {
@@ -211,26 +242,22 @@ export async function joinService({ directory, binary, machine, kept, show, retr
   show({ event: "ready", model, version });
   if (ready) worker.online();
   else if (!stopped) later();
-
-  return {
-    done,
-    stop,
-    status: () => ({ connected: ready, turns }),
-    reconnect() {
-      if (stopped || (socket && !socket.destroyed)) return;
-      tries = 0;
-      open().catch(() => { if (!stopped) later(); });
-    }
-  };
+  return running;
 }
 
 // The command. Its input stays open while it runs, as for an AR6 guest.
-export async function runGuest(args: string[]) {
+// names: only tests give it.
+export async function runGuest(args: string[], { names = guestsKeepKeys }: { names?: boolean } = {}) {
   const chosen = clientArguments(args, 2);
   const [binary, machine] = chosen?.others ?? [];
   const show: Show = event => console.log(JSON.stringify(event));
   if (!chosen || !binary || machine === "") {
-    console.error(usage);
+    console.error(usage(names));
+    process.exitCode = 1;
+    return;
+  }
+  if (chosen.name !== undefined && !names) {
+    console.error("The option --name is not available for guests yet. Start the guest without it.");
     process.exitCode = 1;
     return;
   }
@@ -253,7 +280,7 @@ export async function runGuest(args: string[]) {
   });
   try {
     guest = await joinService({ directory: taskDirectory, binary, ...(machine === undefined ? {} : { machine }),
-      ...(chosen.name === undefined ? {} : { kept: { name: chosen.name, store: platformCredentialStore } }), show });
+      ...(chosen.name === undefined ? {} : { kept: { name: chosen.name, store: platformCredentialStore } }), show, left: () => left });
     // Somebody stopped it while it was starting.
     if (left) guest.stop();
     await guest.done;

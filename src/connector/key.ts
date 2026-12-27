@@ -13,6 +13,8 @@ const entry = (name: string) => "chat." + name;
 
 // The text says what the key is for. With another text the same secret gives another key.
 export function identityFor(secret: string, text: string) {
+  // A buffer drops what is no hex, so another value would give a key that many share.
+  if (!/^[a-f0-9]{64}$/.test(secret)) throw new CredentialFailure(true);
   return new Identity(createHmac("sha256", Buffer.from(secret, "hex")).update(text).digest("hex"));
 }
 export const chatIdentity = (secret: string, conversation: string) => identityFor(secret, "AgentRelay/AR12/chat/" + conversation);
@@ -49,13 +51,12 @@ async function use<T>(work: Promise<T>, { damaged, unavailable }: Kept) {
 export async function keptKey(kept: Kept, store: SharedStore): Promise<Key> {
   if (!store.capability().available) return inMemory("This computer has no credential store that AgentRelay supports.", kept.who);
   const from = (secret: string): Key => ({ identity: kept.identity(secret), kept: true, note: kept.note });
-  const stored = await use(store.get(kept.entry), kept);
-  if (stored !== null) return from(stored);
+  const stored = await use(store.get(kept.entry).then(secret => secret === null ? null : from(secret)), kept);
+  if (stored) return stored;
   const secret = newKeySecret();
   const key = from(secret);
   return { ...key, async keep() {
-    const now = await use(store.add(kept.entry, secret), kept);
-    return now === secret ? key : from(now);
+    return use(store.add(kept.entry, secret).then(now => now === secret ? key : from(now)), kept);
   } };
 }
 

@@ -2,10 +2,12 @@
 // service, with a script in place of the provider. The credential store is the stand-in of
 // ar11-key-store.ts, never a real one. No model and no real client.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { clientIdentity } from "../src/connector/client-key.js";
 import { Problem } from "../src/connector/problem.js";
 import type { Result } from "../src/protocol.js";
+import { guestsKeepKeys } from "../src/dashboard/text/guest.js";
 import { send } from "../src/wire.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { hour } from "./ar4-assembly-fixture.js";
@@ -19,7 +21,10 @@ const slow = { timeout: 90_000 };
 const entry = "guest." + keyName;
 const kept = (box: Vault) => ({ kept: { name: keyName, store: box.store } });
 const gone = (f: Service, fingerprint: string) => until(() => !f.app.sessions.isConnected(fingerprint), "the guest to leave");
+// The command with its option on, and as it is shipped.
 const join = (t: TestContext, f: { root: string }, box: Vault, binary: string, ...more: string[]) =>
+  program(t, f.root, box, ["dist/tests/ar11-key-join.js", binary, ...more]);
+const shipped = (t: TestContext, f: { root: string }, box: Vault, binary: string, ...more: string[]) =>
   program(t, f.root, box, ["dist/src/coordinate.js", "join", binary, ...more]);
 // A task that this key accepted and started.
 const working = (f: Service, key: string) => f.running({ call: async command => f.app.tasks.request(key, command) as Result });
@@ -337,4 +342,60 @@ test("the command keeps a key only with --name, and says what the service will n
   assert.equal(await wrong.exit(), 1);
   assert.match(wrong.seen.err, /^Usage: /);
   for (const run of [first, second, third, damaged, wrong]) holdsNothing(run.seen.out + run.seen.err, box, "the output");
+});
+
+test("the shipped command refuses --name before it asks for a store, a service or a provider", slow, async t => {
+  assert.equal(guestsKeepKeys, false);
+  const { f, box } = await home(t);
+  const { binary, starts } = fakeProvider(t);
+  let connections = 0;
+  f.app.sessions.onChange(() => { connections = Math.max(connections, f.app.sessions.connected().length); });
+  for (const args of [["--name", keyName], ["--name=" + keyName], ["Studio", "--name", keyName]]) {
+    const run = shipped(t, f, box, binary, ...args);
+    assert.equal(await run.exit(), 1);
+    assert.deepEqual([run.seen.out, run.seen.err], ["", "The option --name is not available for guests yet. Start the guest without it.\n"]);
+  }
+  assert.deepEqual([box.calls(), box.names(), starts(), connections], [[], [], [], 0]);
+  // The usage does not offer it, and says how to write a machine name that looks like an option.
+  const wrong = shipped(t, f, box, binary, "one", "two");
+  assert.equal(await wrong.exit(), 1);
+  assert.match(wrong.seen.err, /^Usage: /);
+  assert.doesNotMatch(wrong.seen.err, /--name/);
+  assert.match(wrong.seen.err, /has to follow --,/);
+  // Without the option it starts as before.
+  const plain = shipped(t, f, box, binary);
+  await until(() => plain.frames().some(item => item.event === "registered"), "the registration", 20_000);
+  plain.child.stdin.end();
+  assert.equal(await plain.exit(), 0);
+  assert.deepEqual(box.calls(), []);
+  // Neither the environment nor a file can turn it on, because the constant asks for nothing.
+  assert.match(readFileSync("src/dashboard/text/guest.ts", "utf8"), /^export const guestsKeepKeys = false;$/m);
+  assert.match(readFileSync("src/coordinate.ts", "utf8"), /runGuest\(process\.argv\.slice\(3\)\);/);
+});
+
+test("a stop while the store is slow starts no provider and keeps no name", slow, async t => {
+  const { f, box } = await home(t);
+  const { binary, starts } = fakeProvider(t);
+  box.is("held");
+  const typed = join(t, f, box, binary, "--name", keyName);
+  await until(() => box.calls().includes("get"), "the store to be asked", 20_000);
+  typed.child.stdin.write("stop\n");
+  // The answer to a line that came after it shows that it was read.
+  typed.child.stdin.write("status\n");
+  await typed.frame(0);
+  box.is("works");
+  assert.equal(await typed.exit(), 0);
+  assert.deepEqual(typed.frames().map(item => item.event), ["status"]);
+  assert.deepEqual([starts(), box.names(), box.calls()], [[], [], ["capability", "get"]]);
+
+  // The same for the end of its time.
+  box.is("held");
+  const starting = guest(t, f, binary, { ...kept(box), lifetimeMs: 50 });
+  await settle(200);
+  box.is("works");
+  const late = await starting;
+  await within(late.done, "the end of the guest");
+  await settle(200);
+  assert.deepEqual(late.events.map(item => item.event), ["time_over"]);
+  assert.deepEqual([starts(), box.names()], [[], []]);
 });

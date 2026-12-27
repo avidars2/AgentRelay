@@ -1,7 +1,7 @@
 // The lasting key of the task client (#51): the built program with --name against the real
 // service. The credential store is the stand-in of ar11-key-store.ts, never a real one.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { clientArguments, clientIdentity } from "../src/connector/client-key.js";
@@ -42,11 +42,19 @@ test("a secret gives another key for each kind, and the same key in every versio
   assert.deepEqual(prints.slice(0, 2), ["7875a03fe3001b0ef05d2312ee992d42", "d98d5acfb74ecc1b798f5c0f087b3aa8"]);
 });
 
+test("a secret of another form gives no key", () => {
+  for (const secret of ["", "zz", "5e".repeat(31), "5E".repeat(32), "5e".repeat(33), "5e".repeat(32) + "\n"]) {
+    for (const make of [() => clientIdentity("task", secret), () => clientIdentity("guest", secret), () => chatIdentity(secret, "")]) {
+      assert.throws(make, { damaged: true });
+    }
+  }
+});
+
 test("only --name and what the client takes is a command line", () => {
   assert.deepEqual(clientArguments(["--name", "a.b1"], 0), { name: "a.b1", others: [] });
   assert.deepEqual(clientArguments(["/bin/x", "--name=desk", "Studio"], 2), { name: "desk", others: ["/bin/x", "Studio"] });
   assert.deepEqual(clientArguments([], 0), { name: undefined, others: [] });
-  for (const args of [["--name"], ["--name", ""], ["--name", "A"], ["--name", "a/b"], ["--name", ".a"], ["--name", "x".repeat(41)], ["--nmae", "a"], ["a"], ["--name", "a", "b"]]) {
+  for (const args of [["--name"], ["--name", ""], ["--name", "A"], ["--name", "a/b"], ["--name", ".a"], ["--name", "x".repeat(41)], ["--nmae", "a"], ["--nmae=a"], ["--name", "a", "--name", "b"], ["--name=a", "--name=a"], ["a"], ["--name", "a", "b"]]) {
     assert.equal(clientArguments(args, 0), null, args.join(" "));
   }
 });
@@ -253,9 +261,27 @@ test("when another process was faster with a new name, its key counts", slow, as
   assert.equal(there.socket.destroyed, false);
 });
 
+test("a second connection that cannot be opened ends the task client with one line", slow, async t => {
+  for (const [undo, says] of [["open place", /^The client could not start\.\n$/], ["no socket", /^The AgentRelay service ended the connection\..*\n$/]] as const) {
+    const { f, box } = await home(t);
+    box.is("held add");
+    const run = program(t, f.root, box, ["dist/src/tasks.js", "client", ...named]);
+    await until(() => box.calls().includes("add"), "the store to be asked", 20_000);
+    // Another process is faster, so the client has to connect again and cannot.
+    if (undo === "open place") chmodSync(f.stateDirectory, 0o755);
+    else unlinkSync(join(f.stateDirectory, "tasks.sock"));
+    box.is("race");
+    const code = await run.exit();
+    if (undo === "open place") chmodSync(f.stateDirectory, 0o700);
+    assert.deepEqual([code, run.seen.out], [1, ""], undo);
+    assert.match(run.seen.err, says);
+    await until(() => f.app.sessions.connected().length === 0, "nobody to be connected");
+  }
+});
+
 test("a wrong command line and a missing service reach no store", slow, async t => {
   const root = disposable(t), box = vault(root);
-  for (const args of [["--name", "Not.A.Name"], ["--nmae", "mistyped"], ["surplus"]]) {
+  for (const args of [["--name", "Not.A.Name"], ["--nmae", "mistyped"], ["--nmae=mistyped"], ["surplus"]]) {
     const run = program(t, root, box, ["dist/src/tasks.js", "client", ...args]);
     assert.equal(await run.exit(), 1);
     assert.match(run.seen.err, /^Usage: /);

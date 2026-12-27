@@ -20,11 +20,12 @@ export type ClientKind = keyof typeof kinds;
 export const clientIdentity = (kind: ClientKind, secret: string) => identityFor(secret, kinds[kind].text);
 
 // Null when the command line is not as the usage says. A word that nobody knows is
-// refused, so that a mistyped --name does not end in a key in memory.
+// refused, so that a mistyped --name does not end in a key in memory. So is a second --name.
 export function clientArguments(args: string[], mostOthers: number) {
   try {
-    const { values: { name }, positionals } = parseArgs({ args, allowPositionals: true, options: { name: { type: "string" } } });
-    if (positionals.length <= mostOthers && (name === undefined || keyName.test(name))) return { name, others: positionals };
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { name: { type: "string", multiple: true } } });
+    const [name, ...more] = values.name ?? [];
+    if (positionals.length <= mostOthers && !more.length && (name === undefined || keyName.test(name))) return { name, others: positionals };
   } catch { /* What was typed is not repeated. */ }
   return null;
 }
