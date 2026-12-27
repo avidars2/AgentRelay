@@ -49,12 +49,31 @@ const columns: Record<Exclude<keyof Running, "machine" | "id">, string> = {
 };
 const names = Object.keys(columns) as (keyof typeof columns)[];
 
+// Whether a database is known to have no transfer and no word. The rows are asked for after each commit of the service and for each view,
+// so until there is one that costs no query. A stale "none" would hide a transfer from a freeze or a new rule. So:
+// - It begins only with a query at the opening that found nothing. A row, an error or a step that is still open turns it off.
+// - add() and tell() alone begin a row, and both turn it off before they write. It never comes back, also when that step is undone.
+// - Every opening of the same file in this process shares it. Another process cannot have the store open: serveTasks() listens on the
+//   address of the workspace before it opens the store, and a second service is refused there.
+type Known = { none: boolean };
+const inMemory = new WeakMap<DatabaseSync, Known>(), inFile = new Map<string, Known>();
+function knownOf(db: DatabaseSync): Known {
+  const file = db.location(), before = file === null ? inMemory.get(db) : inFile.get(file);
+  let none = false;
+  try { none = !db.isTransaction && db.prepare("SELECT (SELECT COUNT(*) FROM dash_transfer_running) + (SELECT COUNT(*) FROM dash_transfer_over) AS rows").get()?.rows === 0; } catch { /* Then each question is asked. */ }
+  const known = before ?? { none };
+  known.none &&= none;
+  if (file === null) inMemory.set(db, known); else inFile.set(file, known);
+  return known;
+}
+
 export function openRunning(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS dash_transfer_running (
       machine TEXT NOT NULL, id TEXT NOT NULL, ${names.map(name => columns[name]).join(", ")}, lists BLOB, PRIMARY KEY (machine, id)
     );
     CREATE TABLE IF NOT EXISTS dash_transfer_running_files (machine TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (machine, id, n)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_transfer_over (other TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, failed INTEGER NOT NULL, PRIMARY KEY (other, id));`);
+  const known = knownOf(db);
   type Cell = string | number | null;
   const cell = (name: string, value: unknown): Cell => (flags as readonly string[]).includes(name) ? value ? 1 : 0
     : (objects as readonly string[]).includes(name) ? value === null ? null : JSON.stringify(value) : value as Cell;
@@ -68,12 +87,13 @@ export function openRunning(db: DatabaseSync) {
   return {
     get: ({ machine, id }: RunningKey) => all("machine=? AND id=?", machine, id)[0] ?? null,
     // Those that are not over, the one that waits longest first.
-    live: () => all("over IS NULL"),
+    live: () => known.none ? [] : all("over IS NULL"),
     // Computers with a transfer that is not over, or that have to be told of one.
-    others: () => db.prepare("SELECT other FROM dash_transfer_running WHERE over IS NULL UNION SELECT other FROM dash_transfer_over").all().map(({ other }) => String(other)),
-    since: (at: number, most: number) => all("over>?", at).sort((one, other) => other.over! - one.over!).slice(0, most),
+    others: () => known.none ? [] : db.prepare("SELECT other FROM dash_transfer_running WHERE over IS NULL UNION SELECT other FROM dash_transfer_over").all().map(({ other }) => String(other)),
+    since: (at: number, most: number) => known.none ? [] : all("over>?", at).sort((one, other) => other.over! - one.over!).slice(0, most),
     // False when this number was used before.
     add(one: Running, lists: Lists): boolean {
+      known.none = false;
       const files = lists.files.map(({ print, ...file }) => ({ ...file, print: printText(print) }));
       return Number(db.prepare(`INSERT OR IGNORE INTO dash_transfer_running (machine, id, ${names.map(name => columns[name]).join(", ")}, lists) VALUES (?,?,${names.map(() => "?").join(",")},?)`)
         .run(one.machine, one.id, ...names.map(name => cell(name, one[name])), packed({ ...lists, files })).changes) === 1;
@@ -115,6 +135,7 @@ export function openRunning(db: DatabaseSync) {
 
     // To be told at the next link that a transfer is over. failed: nobody cancelled it.
     tell(other: string, id: string, at: number, failed: boolean) {
+      known.none = false;
       db.prepare("INSERT OR REPLACE INTO dash_transfer_over VALUES (?,?,?,?)").run(other, id, at, Number(failed));
       db.prepare("DELETE FROM dash_transfer_over WHERE other=?1 AND rowid NOT IN (SELECT rowid FROM dash_transfer_over WHERE other=?1 ORDER BY at DESC, rowid DESC LIMIT ?2)").run(other, runningLimits.over);
     },

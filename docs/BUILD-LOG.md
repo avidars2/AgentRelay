@@ -1564,6 +1564,8 @@ so nothing leaves a computer.
 - **At most 20 transfers to one computer that are not over.** A computer that says it has room and then takes back each yes could let them pile up.
 - **Two faults of the page,** found by the tests of the whole path. The bytes of a transfer that just ended or paused were counted twice for a moment. And a
   transfer without a final name was offered for a name or a delete only at the next change of something else.
+- **No cost before the first transfer.** The rows of running transfers are looked at after each commit. As long as this store never had one, that asks the
+  database nothing. After the first one, sending a message takes about three statements more, and six when the reader waits for it.
 - **Tests** send files both ways between two whole services on one computer. They cover the question, the switch, cancelling, a freeze, the limit, restarts of each side
   and a broken link. Tests that expected "not connected" expect the connected program now.
 - **Open.** A child process that the system holds can keep the process of the service alive for about a minute after a stop.
