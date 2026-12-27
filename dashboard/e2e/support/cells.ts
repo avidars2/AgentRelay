@@ -114,3 +114,12 @@ export async function openNeedsYou(page: Page, design: Variation, scenario: Scen
   await expect(page.locator(".frame")).toHaveAttribute("data-design", design, { timeout: 20_000 });
   await expect(needsYou(page)).toBeVisible();
 }
+// The preview asks for a password in the place of a passkey. Called before the page opens.
+export async function byPassword(page: Page) {
+  let replaced = 0;
+  await page.route(/\/src\/preview\/source\.ts/, async route => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replace(/method: (\(\) => )?"passkey"/g, (_, start = "") => { replaced++; return `method: ${start}"password"`; }) });
+  });
+  return () => expect(replaced, "the preview asks for a password").toBeGreaterThan(1);
+}

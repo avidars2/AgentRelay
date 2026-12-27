@@ -27,6 +27,9 @@ type Props = {
   // What will and will not change. Built from the view seen when opening. acted: this
   // dialog has sent its action, so a change since then may be its own.
   impact: (seen: WorkspaceView, acted: boolean) => ReactNode;
+  // What the action is about, for a title that does not name it. Comes before the impact and stays in sight with
+  // the title when the whole dialog scrolls. Say it only here and not in the impact too.
+  about?: (seen: WorkspaceView) => ReactNode;
   // Uses the versions in seen, so a later change is refused, not overwritten.
   body: (seen: WorkspaceView, values: ActionValues) => IntentBody | null;
   // Evidence or a reason, recorded with the action.
@@ -93,7 +96,6 @@ export function ActionDialog(props: Props) {
             event.preventDefault();
             returnFocus(opener.current);
           }}>
-          <Dialog.Title className="dialog-title">{props.title}</Dialog.Title>
           <Form {...props} close={() => setOpen(false)} />
         </Dialog.Content>
       </Dialog.Portal>
@@ -230,7 +232,11 @@ function Form(props: Props & { close: () => void }) {
     setAlso(undefined);
     asked.again();
   }}>Review the latest state</Button>;
-  return <form onSubmit={event => { event.preventDefault(); void run(); }}>
+  const about = props.about?.(seen);
+  // The head is a part of the box that scrolls, and not of the form, because it can stay in sight only there.
+  return <><div className="dialog-head"><Dialog.Title className="dialog-title">{props.title}</Dialog.Title>
+    {about && <div className="dialog-about">{about}</div>}</div>
+  <form onSubmit={event => { event.preventDefault(); void run(); }}>
     <div ref={said} className="dialog-body">
       {/* What gets proved is what stands here at the tap, so it stays that until the attempt is over, and after a lost answer too. */}
       <fieldset role="presentation" ref={fields} className="contents" disabled={proving !== null}>
@@ -287,5 +293,5 @@ function Form(props: Props & { close: () => void }) {
           : proof && !covered && !sending && byPassword && !typed ? { available: false, reason: "Type your password first." } : undefined}>
         {sending ? proving === "touch" && !byPassword ? `Waiting for ${proofName(asked.method)}` : "Waiting for confirmation" : typeof confirm === "function" ? confirm(seen) : confirm}</Button>}
     </div>
-  </form>;
+  </form></>;
 }

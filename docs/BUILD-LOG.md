@@ -4167,3 +4167,31 @@ path. One fault of the dialogs came up and is fixed.
 Not run: a phone, Safari, a real passkey and real chats.
 
 Next permitted step: a review of this step, then the merge into `epic/ar11`.
+
+## 2026-12-27 · AR11.8: the dialogs with large letters
+
+Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), what the second review of "Needs you" found. All of it is about letters twice as large
+in a small window, except for one very low window. It concerns the dialogs of every page.
+
+- **Every width.** The rule that lets a dialog scroll as a whole held only up to 768 px. On a phone on its side the password and the buttons of
+  "Approve" and "Extend" could still not be reached. Now it holds everywhere, also for dialogs without a proof, which had shown one line of their text or less.
+- **What he approves stays in sight while he types.** The title stays at the top of a dialog that scrolls. "Approve", "Reject" and "Retry same request" have
+  a title that names nothing, so the row "Action" stays with it. It is the same row as before and stands there once. In a narrow dialog with large
+  letters its name is only for a screen reader, so that its text needs fewer lines. A text that is too long for the window scrolls at its place.
+- **A window at most 360 px high** has less space between the parts of a dialog. With letters of the usual size, the buttons of "Approve" are in sight at
+  360 by 300 again.
+- **Letters of the usual size.** Nine dialogs were measured in four designs at 1280 by 800, 1440 by 900 and four windows of a phone. No dialog, title, proof
+  or button moved. In "Approve" and "Reject" the row "Action" no longer scrolls away with the rest.
+- **The rule that the view does not act by itself** is a guard against accidents. It now forbids letters that are written as numbers, such as `\u0073`. It does
+  not see a name that is put together from parts, nor what the shell hands to the view.
+- "End now" on the full pages can lie below a small window with large letters. A test holds that it can be scrolled to.
+- "1 with a changed identity" in "Needs you" is now "1 where another key was shown".
+
+Still so: with large letters in a small window the buttons of most dialogs come only after scrolling, now also where there is no proof. Before, they were
+in sight at once and the text above them had almost no room. At 360 by 300 only a part of the title and none of the action stays in sight. The titles of "Start a working session"
+and "Let agents go on writing" do not name what they are about, and there only the title stays. The two dialogs "Revoke all" and "Freeze all" from
+before a view, and those of "Remote access" in Settings, keep nothing at the top. They ask for no proof.
+
+Not run: a phone, Safari, a real passkey and real chats.
+
+Next permitted step: a review of this fix, then the merge into `epic/ar11`.

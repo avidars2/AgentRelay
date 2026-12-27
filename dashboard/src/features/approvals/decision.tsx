@@ -56,12 +56,16 @@ export function useDecision(onResult?: (result: DecisionResult | undefined) => v
         ? { label: "Reason for the rejection", required: true, initial: rejectedForNow, hint: "Recorded with your decision. The chat reads it on the task." }
         : isCheck(deciding.kind) ? { label: "What you checked", required: true, hint: "Recorded with your decision." }
         : { label: "What you checked", required: false, hint: "Optional. Recorded with your decision." }}
+      about={seen => {
+        const current = pinned(seen);
+        return current && <Facts rows={[["Action", current.action]]} />;
+      }}
       impact={seen => {
         const current = pinned(seen);
         if (!current) return <p className="callout" data-tone="warn">
           This request is no longer waiting. There is nothing to decide.</p>;
         return <>
-          <Facts rows={[["Action", current.action], ...approvalRows(seen, current)]} />
+          <Facts rows={approvalRows(seen, current)} />
           <p>{deciding?.approved ? `Your decision covers revision ${current.revision} as shown here.`
             : "Rejecting puts the task on hold until the hold is resolved. It does not undo anything that already happened."}
             {" "}If the task or the access rules change first, the service refuses the decision.</p>

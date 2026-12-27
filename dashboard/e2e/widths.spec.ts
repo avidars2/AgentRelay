@@ -5,7 +5,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Connection } from "../src/contracts";
 import { broken, covered, cut, dots, inside, isFree, low, sideways, staysFree, wide } from "./support/audit";
-import { goTo, larger, longest, longName, longWord, named, offlineAs, open, ready, sections, shortSizes, unconnected as connections, sizeName, variations, type Section, type Variation } from "./support/cells";
+import { byPassword, goTo, larger, longest, longName, longWord, named, offlineAs, open, ready, sections, shortSizes, unconnected as connections, sizeName, variations, type Section, type Variation } from "./support/cells";
 
 const height = 844, roles = ["remote", "machine"] as const;
 // An approval from a remote browser takes a proof, and the line about it comes.
@@ -121,6 +121,23 @@ for (const design of variations) test(`${design} at 360x560 with letters twice a
     });
   });
 
+// "End now" comes after them and can lie below the window. It has to be there after scrolling.
+for (const design of variations) test(`${design} at 360x560 with letters twice as large: “End now” can be scrolled to`, async ({ page }) => {
+  for (const state of ["connected", "Updating", "lost"] as const) await test.step(state, async () => {
+    await page.unrouteAll();
+    await page.goto("about:blank");
+    await page.setViewportSize({ width: 360, height: 560 });
+    const goOffline = state === "connected" ? null : await offlineAs(page, connections[state]);
+    await prove(page, design);
+    await goOffline?.();
+    const end = (await asOnTheService(page))[2]!;
+    await larger(page);
+    await page.locator(".frame").evaluate(item => { item.scrollTop = 0; });
+    await end.scrollIntoViewIfNeeded();
+    await isFree(end);
+  });
+});
+
 // What opens above the page: the dialogs of the actions that matter most, and every menu of the page.
 const actions: [name: string, section: Section, act: (page: Page) => Promise<void>][] = [
   ["Start a working session", "Agents", page => page.getByRole("button", { name: /^Start a working session for client/ }).first().click()],
@@ -213,6 +230,91 @@ for (const width of [360, 390]) for (const design of variations) {
       await expect(page.getByRole("main").getByRole("button", { name: request })).toHaveCount(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     }
+  });
+}
+
+// Dialogs of every kind, with a proof and without one, in the smallest windows and with large letters. Each opens once and
+// then gets each window, because a phone is turned while a dialog is open too.
+const approving = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: /Start merge work/ }).first().click();
+  await page.getByRole("main").getByRole("button", { name, exact: true }).click();
+};
+const every: [name: string, address: string, act: (page: Page) => Promise<void>, password?: true][] = [
+  ["Approve", "/?remote#/X/approvals/approvals-pending", page => approving(page, "Approve")],
+  ["Approve with a password", "/?remote#/X/approvals/approvals-pending", page => approving(page, "Approve"), true],
+  ["Reject", "/?remote#/X/approvals/approvals-pending", page => approving(page, "Reject")],
+  ["Extend with a password", "/?remote#/X/machines/normal-day", page => page.getByRole("button", { name: /^Extend the working session of/ }).first().click(), true],
+  ["Revoke all", "/?remote&screen=no-view-connected#/X/overview", page => page.getByRole("button", { name: "Revoke all" }).click()],
+  ["Freeze all before a view", "/?remote&screen=no-view-connected#/X/overview", page => page.getByRole("button", { name: "Freeze all" }).click()],
+  ["Freeze all", "/#/X/overview/normal-day", page => page.locator(".shell-bar").getByRole("button", { name: "Freeze all" }).click()],
+  ["Trust a machine", "/#/X/machines/paired-computers", async page => {
+    const trust = page.getByRole("button", { name: /^Trust / }), machines = page.locator(".machine-pick");
+    await expect(machines.first()).toBeVisible();
+    for (const machine of await machines.all()) if (!await trust.count()) await machine.click();
+    await trust.first().click();
+  }],
+  ["Mark as my own computer", "/#/X/machines/your-own-computers", async page => {
+    await page.getByRole("button", { name: "Design PC", exact: true }).click();
+    await page.getByRole("button", { name: "Mark Design PC as my own computer" }).click();
+  }]
+];
+// What of the dialog can be brought into sight, and what stays there meanwhile.
+const reached = (page: Page) => page.evaluate(() => {
+  const dialog = document.querySelector<HTMLElement>(".dialog")!, body = dialog.querySelector<HTMLElement>(".dialog-body")!;
+  const start = () => { dialog.scrollTop = 0; body.scrollTop = 0; };
+  const free = (item: Element) => {
+    const box = item.getBoundingClientRect(), top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return box.top >= -.5 && box.left >= -.5 && box.bottom <= innerHeight + .5 && box.right <= innerWidth + .5 && !!top && (item.contains(top) || !!top.closest("label")?.contains(item));
+  };
+  // Every line of a text has to be on top, not only the box around it.
+  const whole = (item: Element) => {
+    const range = document.createRange();
+    range.selectNodeContents(item);
+    return [...range.getClientRects()].filter(box => box.width > 1).every(box => [box.top + 3, box.bottom - 3].every(y => item.contains(document.elementFromPoint(box.x + 3, y) ?? null)));
+  };
+  const said = (item: HTMLElement) => (item.closest("label")?.textContent ?? item.textContent ?? "").trim();
+  const controls = [...dialog.querySelectorAll<HTMLElement>("button, input, textarea, select")], buttons = controls.filter(item => item.closest(".dialog-actions"));
+  // The title, and beside a title that names nothing the row with the action.
+  const about = [...dialog.querySelectorAll(".dialog-head > .dialog-title, .dialog-about dd")];
+  start();
+  const atOnce = buttons.every(free), scrolls = dialog.scrollHeight - dialog.clientHeight, side = dialog.scrollWidth - dialog.clientWidth;
+  const away: string[] = [], hidden: string[] = [];
+  for (const item of controls) {
+    start();
+    if (item.matches("input[type=password]")) item.focus();
+    item.scrollIntoView({ block: "nearest" });
+    if (!free(item)) away.push(said(item));
+    if (item.closest(".dialog-actions, .dialog-proof") && !about.every(whole)) hidden.push(said(item));
+  }
+  start();
+  return { away, hidden, atOnce, scrolls, side, about: about.length, body: body.clientHeight, all: body.scrollHeight };
+});
+const small = [{ width: 360, height: 560 }, { width: 360, height: 640 }, { width: 390, height: 844 }, { width: 844, height: 390 }];
+for (const design of variations) for (const letters of ["usual", "twice as large"] as const) {
+  test(`${design}, letters ${letters}: every control of every dialog can be reached, and what it is about stays in sight`, design === "B" ? { tag: "@smoke" } : {}, async ({ page }) => {
+    for (const [name, address, act, password] of every) await test.step(name, async () => {
+      const large = letters !== "usual";
+      await page.unrouteAll();
+      if (password) await byPassword(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto("about:blank");
+      await page.goto(address.replace("X", design));
+      await act(page);
+      // What comes with the request for the proof moves the buttons down.
+      if (name.startsWith("Approve")) await expect(page.getByText(/^After it, most actions need no touch here/)).toBeVisible();
+      if (password) await expect(page.getByLabel("Your password")).toBeVisible();
+      if (large) await larger(page);
+      for (const size of [...small, ...large ? [] : [{ width: 360, height: 300 }, { width: 1280, height: 800 }, { width: 1440, height: 900 }]]) {
+        await page.setViewportSize(size);
+        const now = await reached(page), at = `${name} at ${sizeName(size)}`;
+        expect.soft({ away: now.away, hidden: now.hidden, side: now.side }, at).toEqual({ away: [], hidden: [], side: 0 });
+        expect.soft(now.about, `${at}: what stays at the top`).toBe(/^(Approve|Reject)/.test(name) ? 2 : /^(Revoke all|Freeze all before a view)$/.test(name) ? 0 : 1);
+        // Two lines and more, unless the whole text is shorter.
+        expect.soft(now.body, `${at}: some lines of the text`).toBeGreaterThanOrEqual(Math.min(now.all, large ? 190 : 47));
+        // At the usual size the buttons are there without scrolling. The lowest window has no room for that below a password.
+        if (!large && !(password && size.height === 300)) expect.soft([now.atOnce, now.scrolls], `${at}: the buttons are in sight at once`).toEqual([true, 0]);
+      }
+    });
   });
 }
 

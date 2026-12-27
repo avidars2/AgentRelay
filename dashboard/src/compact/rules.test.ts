@@ -1,5 +1,6 @@
 // The view "Needs you" has no action of its own. It only opens dialogs that the full pages have too, so
 // their gates, their proofs and the versions that they name hold here as well.
+// This guards against an accident. It does not see a name that is put together from parts, nor what the shell hands in.
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
@@ -46,6 +47,8 @@ const forbidden = [
   /submit/i, /\bsendCovered\b/, /\bprepare\b/, /\bretry\b/, /\bproverOf\b/, /\bcoverOf\b/, /\bsource\b/,
   /\bIntent(Body|Kind)?\b/, /\boperationId\b/, /\bexpectedVersion\b/, /\bpolicyVersion\b/, /\btaskVersion\b/,
   /\bActionDialog\b/, /action-dialog/, /\bGatedAction\b/, /\bfetch\b/, /\bWebSocket\b/, /\bkind["'`]?\]?\s*:\s*["'`](message|create|device)["'`]/,
+  // A letter that is written as its number hides a word from every rule here.
+  /\\[ux]/,
   // The other ways to load something.
   /\bimport\b(?!\s+[\w{*"'])/, /\brequire\b/, /\beval\b/, /\bFunction\b/, /^\s*export\b[^;]*\bfrom\s*["']/m
 ];
@@ -70,7 +73,7 @@ test("the rule sees each way to do it", () => {
     "const { submit } = useWorkspace();", "workspace[\"submit\"](body)", "void sendCovered(body, seen);", "await prepare(body, 1);", "retry(notice)",
     "useWorkspace().source", "import type { IntentBody } from \"../contracts\";", "{ kind: \"freeze\", enabled: true, policyVersion: 1 }",
     "{ kind: \"cancel\", taskId, taskVersion }", "{ kind: \"message\", to, text }", "{ \"kind\": \"message\", to, text }", "{ [\"kind\"]: \"create\" }",
-    "<ActionDialog kind=\"pause\" />", "from \"../components/action-dialog\"", "<GatedAction kind={kind} />", "await import(\"../shared/actions\")", "import/* later */(\"../shared/actions\")", "import\n  (\"../shared/actions\")", "import // later\n(\"../shared/actions\")", "import.meta.glob(\"../**\")", "export { x } from \"../shared/actions\";"
+    "<ActionDialog kind=\"pause\" />", "from \"../components/action-dialog\"", "<GatedAction kind={kind} />", "await import(\"../shared/actions\")", "import/* later */(\"../shared/actions\")", "import\n  (\"../shared/actions\")", "import // later\n(\"../shared/actions\")", "ws.\\u0073ubmit(body)", "ws[\"\\x73ubmit\"](body)", "import.meta.glob(\"../**\")", "export { x } from \"../shared/actions\";"
   ]) expect([text, found(text).length > 0]).toEqual([text, true]);
   // Opening what the full pages have is what the view is for.
   for (const text of ["const { gates, open, dialog } = useDecision();", "start({ kind: \"pause\", agentId, paused: true })", "go(\"Messages\", { message: id })"]) {

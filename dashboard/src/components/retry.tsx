@@ -15,7 +15,7 @@ import { Button, Facts, Unknown } from "./ui";
 export function RetryButton({ notice, intent, gate, onStart, onSettled }: {
   notice: Notice; intent: Intent; gate: Capability | undefined; onStart?: () => void; onSettled?: (outcome: Outcome) => void;
 }) {
-  const { may, retry } = useWorkspace();
+  const { view, may, retry } = useWorkspace();
   const [open, setOpen] = useState(false);
   const rule = may(intent, { always: true }), asks = isAtMachine(rule) || (rule.available && rule.proof !== undefined);
   return <>
@@ -27,7 +27,8 @@ export function RetryButton({ notice, intent, gate, onStart, onSettled }: {
     {/* The list around the button follows the focus. What happens in the dialog is not in the list. */}
     {open && <div className="contents" onFocus={event => event.stopPropagation()} onBlur={event => event.stopPropagation()}>
       <ActionDialog kind={intent.kind} always again={notice} title="Retry the same request" confirm="Retry same request" leave="Close" open onOpenChange={setOpen}
-        body={() => intent} onStart={onStart} onDone={onSettled} impact={() => <Whole intent={intent} />} />
+        body={() => intent} onStart={onStart} onDone={onSettled} about={() => <Facts rows={[["Action", describeIntent(view, intent)]]} />}
+        impact={() => <Whole intent={intent} />} />
     </div>}
   </>;
 }
@@ -40,8 +41,9 @@ function Whole({ intent }: { intent: Intent }) {
   const words = intent.kind === "message" ? intent.text : intent.kind === "correct" ? intent.instruction
     : "evidence" in intent ? intent.evidence : "note" in intent ? intent.note : "";
   const { view } = useWorkspace(), now = waitsFromAfar(view);
+  const rows = useRows(intent);
   return <>
-    <Facts rows={[["Action", describeIntent(view, intent)], ...useRows(intent)]} />
+    {rows.length > 0 && <Facts rows={rows} />}
     {words && <p className="msg-text msg-preview">{plainText(words)}</p>}
     {intent.kind === "chain_resume" && intent.waiting !== undefined && !!now && intent.waiting !== now &&
       <p>This request no longer fits what waits now. Close it and press “Let them go on” beside the message box. That asks for a new proof with the number above.</p>}
