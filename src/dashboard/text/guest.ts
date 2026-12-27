@@ -5,10 +5,14 @@
 import { connect, type Socket } from "node:net";
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
+import { clientArguments, clientKey, isTaken, keyRefused, nameUsage, wrongService, type Named } from "../../connector/client-key.js";
+import type { Key } from "../../connector/key.js";
+import { Problem } from "../../connector/problem.js";
 import { Correspondent } from "../../coordination.js";
 import { model, startNeon } from "../../neon.js";
 import { taskDirectory } from "../../task-socket.js";
-import { Identity, receive, send } from "../../wire.js";
+import { receive, send } from "../../wire.js";
+import { platformCredentialStore } from "../devices/credentials.js";
 import { taskEndpoint, type Endpoint } from "../sessions/ipc.js";
 import { serviceFrame, type Pinned } from "./frames.js";
 
@@ -19,6 +23,9 @@ export type GuestOptions = {
   binary: string;
   // A paired machine, by name or id. Absent: the workspace of this computer.
   machine?: string;
+  // The name that the operator chose for the key, and the store that keeps it.
+  // Absent: the key is in memory, and nothing asks for a store.
+  kept?: Named;
   show: Show;
   // Waits before each try to come back to the service.
   retryAfter?: number[];
@@ -31,14 +38,13 @@ const defaultRetries = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 60_000, 60_
 const defaultLifetime = 7_200_000;
 // How long the command waits for the provider process to end.
 const providerEndMs = 5_000;
-const usage = "Usage: node dist/src/coordinate.js join PROVIDER_BINARY [MACHINE]\n" +
+const usage = "Usage: node dist/src/coordinate.js join PROVIDER_BINARY [MACHINE] [--name NAME]\n" +
   "PROVIDER_BINARY is the full path of the signed-in provider CLI. MACHINE is the name or id of a paired machine.\n" +
-  "Its operator then decides what the guest is asked. While AgentRelay is frozen here, the guest is asked nothing.";
+  "Its operator then decides what the guest is asked. While AgentRelay is frozen here, the guest is asked nothing.\n" + nameUsage;
 
-export async function joinService({ directory, binary, machine, show, retryAfter = defaultRetries,
+export async function joinService({ directory, binary, machine, kept, show, retryAfter = defaultRetries,
   lifetimeMs = defaultLifetime, endpoint = taskEndpoint(directory) }: GuestOptions) {
   if (!isAbsolute(binary)) throw Error("Give the full path of the provider binary.");
-  const identity = new Identity();
   let neon: Awaited<ReturnType<typeof startNeon>> | undefined;
   let worker: Correspondent | undefined;
   let socket: Socket | undefined;
@@ -51,7 +57,15 @@ export async function joinService({ directory, binary, machine, show, retryAfter
   let turns = 0;
   let retry: NodeJS.Timeout | undefined;
   let finish = () => {};
-  const done = new Promise<void>(resolve => { finish = resolve; });
+  let fail = (_: unknown) => {};
+  // Rejects when the key could not be kept, which is known only after the start.
+  const done = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
+  done.catch(() => {});
+  // A new name is kept once the service registered or carried this guest. Until then
+  // the guest does not say that it is, because another key may take the place of this one.
+  let key: Key;
+  let keeping = false;
+  const withheld: Parameters<Show>[0][] = [];
 
   function say(packet: { kind?: string } | null) {
     if (!ready || !socket || socket.destroyed) return false;
@@ -73,8 +87,37 @@ export async function joinService({ directory, binary, machine, show, retryAfter
     if (frame.state === "registered") tries = 0;
     if (frame.state === "carried") target = frame.machine;
     const { op: _, state, ...rest } = frame;
-    show({ event: state, ...rest });
-    if (state === "refused") stop();
+    const event = { event: state, ...rest };
+    if (state === "refused") {
+      show(event);
+      return stop();
+    }
+    if (!key.keep) return show(event);
+    withheld.push(event);
+    if (!keeping && (state === "registered" || state === "carried")) void keep(key.keep);
+  }
+
+  const tellKey = () => show({ event: "key", kept: key.kept, reason: key.note });
+  async function keep(store: NonNullable<Key["keep"]>) {
+    keeping = true;
+    try {
+      const now = await store();
+      const same = now.identity === key.identity;
+      key = now;
+      if (stopped) return;
+      tellKey();
+      if (same) return withheld.splice(0).forEach(event => show(event));
+      // Another process was faster with this name. Its key counts.
+      withheld.length = 0;
+      const before = socket;
+      const back = open();
+      before?.destroy();
+      await back;
+    } catch (error) {
+      if (stopped) return;
+      fail(error);
+      stop();
+    }
   }
 
   const nobody = () => Error("No AgentRelay service answers on this computer. Start it first.");
@@ -82,6 +125,8 @@ export async function joinService({ directory, binary, machine, show, retryAfter
   // before comes back by itself, always with the same key and worker.
   async function open() {
     clearTimeout(retry);
+    ready = false;
+    const { identity } = key;
     // Another user could have taken the place while the service was away.
     try {
       endpoint.directory(false);
@@ -95,14 +140,21 @@ export async function joinService({ directory, binary, machine, show, retryAfter
       receive(next, input => {
         if (step++ === 0) return send(next, identity.prove(input, "AR3"));
         if (step > 2) return hear(input);
+        if (kept && !isTaken(input, identity)) {
+          reject(wrongService());
+          return next.destroy();
+        }
         ready = true;
         resolve();
         worker?.online();
       }, 32_768);
       next.once("close", () => {
+        // With a name another process can have the same key. A new key cannot be in use.
+        reject(kept && step > 0 ? keyRefused() : nobody());
+        // Another connection has taken its place. See keep().
+        if (next !== socket) return;
         const was = ready;
         ready = false;
-        reject(nobody());
         if (stopped || !was) return;
         show({ event: "disconnected" });
         // Before the provider is ready there is nothing to come back with.
@@ -112,6 +164,8 @@ export async function joinService({ directory, binary, machine, show, retryAfter
   }
 
   function later() {
+    // keep() was faster and opened one with the key that counts.
+    if (socket && !socket.destroyed) return;
     const wait = retryAfter[tries++];
     if (wait === undefined) return show({ event: "waiting", reason: "The service did not come back. Enter reconnect to try again." });
     retry = setTimeout(() => { open().catch(() => { if (!stopped) later(); }); }, wait);
@@ -131,7 +185,9 @@ export async function joinService({ directory, binary, machine, show, retryAfter
 
   const end = setTimeout(() => { show({ event: "time_over" }); stop(); }, lifetimeMs);
   try {
-    // Before the provider starts, so without a service there is no process.
+    // Before the provider starts, so without a service or a usable key there is no process.
+    key = await clientKey("guest", kept, endpoint);
+    if (kept && !key.keep) tellKey();
     await open();
     neon = await startNeon(binary, () => { show({ event: "provider_exit" }); stop(); })
       .catch(() => { throw Error("The provider did not start as required. Check its path, version, model and sign-in."); });
@@ -170,9 +226,10 @@ export async function joinService({ directory, binary, machine, show, retryAfter
 
 // The command. Its input stays open while it runs, as for an AR6 guest.
 export async function runGuest(args: string[]) {
-  const [binary, machine] = args;
+  const chosen = clientArguments(args, 2);
+  const [binary, machine] = chosen?.others ?? [];
   const show: Show = event => console.log(JSON.stringify(event));
-  if (!binary || args.length > 2 || machine === "") {
+  if (!chosen || !binary || machine === "") {
     console.error(usage);
     process.exitCode = 1;
     return;
@@ -195,12 +252,13 @@ export async function runGuest(args: string[]) {
     else show({ event: "invalid" });
   });
   try {
-    guest = await joinService({ directory: taskDirectory, binary, ...(machine === undefined ? {} : { machine }), show });
+    guest = await joinService({ directory: taskDirectory, binary, ...(machine === undefined ? {} : { machine }),
+      ...(chosen.name === undefined ? {} : { kept: { name: chosen.name, store: platformCredentialStore } }), show });
     // Somebody stopped it while it was starting.
     if (left) guest.stop();
     await guest.done;
   } catch (error) {
-    show({ event: "setup_failed", reason: error instanceof Error ? error.message : "The guest could not start." });
+    show({ event: "setup_failed", reason: error instanceof Problem ? error.reason : error instanceof Error ? error.message : "The guest could not start." });
     process.exitCode = 1;
   } finally {
     input.close();
