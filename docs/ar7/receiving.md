@@ -103,8 +103,8 @@ computer that somebody else controls can do this:
 
 - It can name a new chat, which starts here at tier B. If a role communication limit lets that chat write to the reader, no question is due at all.
   Lowering one chat to A does not hold back the next one.
-- It can use up the limit of transfers in a row with transfers that it breaks off before a byte comes. At 20 new ones an hour, the first limit of 100 takes five
-  hours. After that no new transfer starts here until the operator lets the chats go on. Nothing leaks, and the record has a line for each one.
+- It can use up the limit of transfers in a row with transfers that it breaks off before a byte comes. At 100 new ones an hour from one computer, the first limit of 100 is
+  used up within one hour. After that no new transfer starts here until the operator lets the chats go on. Nothing leaks, and the record has a line for each one.
 
 What bounds it besides the switch:
 
