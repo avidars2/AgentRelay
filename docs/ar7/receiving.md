@@ -1,8 +1,8 @@
 # AR7 · Receiving, and the limit of transfers
 
 This piece lets the operator choose from which of his computers this one takes files, and where they
-land. It also counts transfers. The service answers the offers of another computer once receiving from there is switched on. No chat can ask for a
-transfer yet, so no computer offers one today. The code is in
+land. It also counts transfers. The service answers the offers of another computer once receiving from there is switched on. An offer comes when a
+chat there asked for a transfer. The code is in
 `src/dashboard/transfer/`: `receives.ts`, `received-desk.ts` and `limit.ts`. The actions are in
 `src/dashboard/actions/receiving.ts`.
 

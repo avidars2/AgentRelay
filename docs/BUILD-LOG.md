@@ -1571,3 +1571,22 @@ so nothing leaves a computer.
 - **Open.** A child process that the system holds can keep the process of the service alive for about a minute after a stop.
 - **Not run.** Two real computers, a try with real chats, a slow drive, and Windows, where receiving stays refused.
 - **Next.** A security review and a second read by another model, then the tool for chats.
+
+## 2026-12-27 · AR7, the tool for chats
+
+On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files to a chat on another computer of the operator, and read what came of it.
+
+- **Two tools,** `transfer_send` and `transfer_list`. There is none to cancel, and the receiver is named by its id only. `status` says in `takesFiles` which chats can be
+  sent files at all, and not whether their computer receives now.
+- **Each wish has an `opId` that the chat chooses.** The same one with the same fields makes no second transfer, also after a lost answer, for two calls at once and over a
+  restart. It is kept with the request. Nothing was added to the tables.
+- **100 new transfers an hour for each chat,** with a question or without one, as the owner decided. Until now only questions were counted. The bound of 20 transfers to one
+  computer that are not over stays. The receiving computer still takes only 20 new ones an hour from each other computer, so 100 are not reached with one.
+- **A look at a large folder** can outlast the client. After 20 seconds the chat hears that the work goes on, and the same call joins it.
+- **What a chat may not learn.** One that may not ask gets the same answer for a missing and an existing place outside its folders. The id of another chat's
+  transfer is answered like an unknown one. A chat that may still ask can tell the first two apart, ten times an hour, as before.
+- **Nothing new crosses the link,** and the role prompts did not change.
+- **One old test** put 80 requests of the same hour into the store, which the new limit counts. They are an hour older now.
+- **Open.** A chat is not told when its transfer ends or the operator answers. It has to look.
+- **Not run.** Two real computers, a try with real chats, and Windows.
+- **Next.** A security review, then the news of a transfer for chats.

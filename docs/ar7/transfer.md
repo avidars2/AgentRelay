@@ -2,10 +2,27 @@
 
 This is the fourth piece of AR7. The first half of this page goes from the question "is there room?" to the
 moment before the first byte of a file, and the second half from there to the end. The service connects it in
-`src/dashboard/assembly.ts`. No chat has a tool to start a transfer yet, and no other way to start one exists. So
-nothing leaves a computer, but one on which receiving is switched on answers the offers of the other computer. The code is in `src/dashboard/transfer/`:
+`src/dashboard/assembly.ts`. A joined chat starts a transfer with its tool, see [below](#how-a-chat-asks), and no other way to start
+one exists. The code is in `src/dashboard/transfer/`:
 `wire.ts` reads and writes frames, `talk.ts` holds the talk, `pieces.ts` moves the files, `running.ts` decides when,
 `rules.ts` says what may come, and `running-store.ts` keeps what is needed to go on. The words for each end are in `dashboard/src/shared/progress.ts`.
+
+## How a chat asks
+
+A joined chat has two tools: `transfer_send` and `transfer_list`. The frames behind them are in
+[frames.md](../ar12/frames.md#transfer-and-transfers-files-for-another-computer). Who asks comes only from the key that was proven on the connection.
+
+- **One name, one transfer.** The chat gives each wish an `opId` of its own choice. The same `opId` with the same fields never makes a second transfer: not after a lost answer, not
+  for two calls at the same moment and not after a restart. With other fields it is refused. This is looked at before
+  anything else, so a repeat costs no look at the disk. The names are kept with the request, a day or more. When the wish joins a
+  question that is open already, that question keeps the new name too, up to 20 of them. A refusal that made no transfer keeps no name.
+- **100 new transfers an hour for each chat,** also those that need no question and those that were refused by the operator. A folder is one. It is counted from the
+  stored requests, so a restart changes nothing. Two other bounds hold for a whole computer and not for a chat. The receiving computer takes 20 new transfers an hour from
+  each other computer, and when that is less, it is reached first. And at most 20 that go to one computer can be [not over](#limits-for-each-other-computer).
+- **A look that takes long.** After 20 seconds the chat hears `looking` and the work goes on. A repeat with the same `opId` joins it. If the work ends with a
+  refusal before the repeat, the repeat looks again.
+- **What the chat sees later** comes from [the record](record.md#who-can-read-and-change-it), and only of its own transfers.
+- Nothing new goes to the other computer for this.
 
 ## The connection
 
@@ -166,8 +183,6 @@ seven days, and the chat is listed that long.
 A removed chat cannot be the reader of a new wish, and no approved folder can be given to it. Its name stays on the page Files, in the record, in the
 questions, in the list of the limit and in the approved folders. The other computer is told nothing about it that it was not told before.
 
-As long as no chat can start a transfer, only one that comes in holds a chat.
-
 ## Rules at each piece
 
 Before each piece and each end of a file both computers look at their rules again. The sender asks for the chat, the approved folder, its secret check, the role
@@ -273,9 +288,9 @@ Another computer waits for a list at most 60 seconds for each two before it. Wit
 each one before it, and that keeps nobody from a list. A list stays in memory while it waits for its folders, so
 there can be one of each computer.
 
-**Twenty that are not over.** A computer can say that it has room and then answer "held" to each offer. Such transfers are not counted by the limit in a
-row, because they never ran. So once there are 20 of them, the next one is not made before one ends. The chat that asked is told that its transfer waits, and
-not why. The page Files shows the 20. A yes ends after ten minutes if nothing started, and a transfer that needed no question ends after a day. A transfer
+**Twenty that are not over.** This is about how many are open at one time, and not about the 100 new ones that a chat may start in an hour. A computer can say that it has room and then answer "held" to each offer. Such transfers are not counted by the limit in a
+row, because they never ran. So once there are 20 of them, the next one is not made before one ends. The chat that asked is told that its transfer waits for its turn or for the other computer, and
+not which of the two. The page Files shows the 20. A yes ends after ten minutes if nothing started, and a transfer that needed no question ends after a day. A transfer
 that is there already and gets a new yes goes on, because it takes no new place.
 
 The numbers of connections, offers and questions are in memory, so a restart begins them again. A list of 20,000 very long names can be more
@@ -286,7 +301,8 @@ begin at the last try that brought a byte.
 
 ## What is not built or tried
 
-- No chat can start a transfer, and the operator cannot start one from the page.
+- The operator cannot start a transfer from the page, and a chat cannot cancel one.
+- A chat names the receiver by its id only, and not by its role.
 - No chat is told that files arrived, and none is woken for it. That comes with the next part.
 - Two AgentRelay services with different data folders on one computer can both choose the same received folder. Nothing stops that. Each one takes
   the unfinished parts of the other for something that a crash left, and deletes them when it cleans up. Files that have their final name stay. One service

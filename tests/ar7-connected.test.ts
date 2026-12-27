@@ -1,5 +1,6 @@
 // The whole path of a transfer through the assembly of the service (AR7, the connecting step): what ships connects the parts, and
-// nothing here puts one in the place of another. Only the wish of a chat comes from the test, because nothing that ships can ask yet.
+// nothing here puts one in the place of another. The first transfer each way begins with the frame of a joined chat. In the others the
+// test hands the wish to the desk itself.
 // Everything else that the operator does is his action on the page. No client, no model, no second computer.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
@@ -46,6 +47,12 @@ function way(f: Between, back = false) {
       confirmed(await from.submit({ kind: "folder_add", lookId: from.view().folderLook!.id, path, users: { kind: "every" } }));
     },
     wish: (what: TransferAsk) => from.app.files.ask(writer, { what, to: { kind: "agent", id: reader }, reason: null }),
+    // As the connector of the chat asks: over the private socket, with the key of that chat.
+    async asks(what: TransferAsk) {
+      const said = await (back ? f.iris : f.sable).call("transfer", { opId: crypto.randomUUID(), what, to: { agent: reader } }) as unknown as { transfer: string; state: string; error?: string };
+      assert.deepEqual([said.state, said.error], ["started", undefined]);
+      return said.transfer;
+    },
     async send(what: TransferAsk) { const said = await this.wish(what); assert.ok(said.ok, JSON.stringify(said)); return said.id; },
     // What arrived of the only transfer, or null.
     came() {
@@ -75,8 +82,8 @@ for (const back of [false, true]) test(`a file, several files and a folder go ${
   made.put("users/me/work/out.txt", "outside");
   symlinkSync(join(made.home, "work", "out.txt"), join(art, "link.txt"));
   await way1.approve(art);
-  const again = async (what: TransferAsk) => {
-    const id = await way1.send(what);
+  const again = async (what: TransferAsk, asks = way1.send) => {
+    const id = await asks.call(way1, what);
     await f.ends(id);
     const got = way1.came();
     assert.deepEqual(f.said(id), ["arrived null", "arrived null"]);
@@ -87,7 +94,7 @@ for (const back of [false, true]) test(`a file, several files and a folder go ${
     rmSync(join(to.view().received!.path!, got!.name), { recursive: true });
     return { id, got: got! };
   };
-  assert.deepEqual((await again({ kind: "file", path: join(art, "river.txt") })).got.files, { "river.txt": "a river" });
+  assert.deepEqual((await again({ kind: "file", path: join(art, "river.txt") }, way1.asks)).got.files, { "river.txt": "a river" });
   assert.deepEqual((await again({ kind: "files", paths: [join(art, "river.txt"), join(art, "deep", "sea.txt")] })).got.files, { "river.txt": "a river", "sea.txt": big });
   const { id, got } = await again({ kind: "folder", path: art });
   const files = Object.fromEntries(Object.entries(got.files).map(([name, text]) => [name.replace(/^art\//, ""), text]));

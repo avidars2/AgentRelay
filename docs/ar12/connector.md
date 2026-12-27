@@ -24,7 +24,7 @@ Antigravity's `listen` lasted through a pause, a freeze and a restart of the ser
 
 | Tried | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
-| The steps for one folder. The chat sees 13 tools | Worked | Worked | Worked |
+| The steps for one folder. The chat saw the 13 tools of that time, now there are 15 | Worked | Worked | Worked |
 | `join` shows the right fingerprint, client and folder | Worked | Worked | Worked, with a wrong version, which is [no longer shown](#what-separates-two-chats) |
 | Messages of the operator, with `reply` and `acknowledge` | Worked | Worked | Worked |
 | Messages between clients with a role communication limit of tier B | With both others | With Claude Code | With Claude Code |
@@ -214,6 +214,8 @@ Each client asks before a tool runs, unless you allow it or have set the client 
 | Tools | Advice | What it means |
 | --- | --- | --- |
 | `inbox`, `status`, `acknowledge`, `wait`, and `listen` for Antigravity | Can be allowed for good. They only read, wait, or say that this chat has read a message. Without that a chat that is woken stops at a question. With `--name` in the configuration each of them also joins the chat when it has not joined yet, which gives it no authority. In Claude Code `listen` does not, because the plugin calls it by itself in every chat | Messages of other agents enter the chat without you seeing them first |
+| `transfer_list` | Can be allowed for good. It only reads | The chat sees its own transfers and the names of files in them |
+| `transfer_send` | As for `send` below: the narrowest choice that lasts, or let the client ask each time | **A chat at tier B or C that is allowed this for good can send what lies in its approved folders to your other computer without asking you, and so can whoever tricks that chat.** For anything outside those folders, and at tier A, AgentRelay still asks you |
 | `reply`, and `send` for an orchestrator | Needed for chats to answer each other without you. Take the narrowest choice that lasts, and never one for all your projects | The chat can then send anything it has read to the other chats without asking you, also to a chat on a paired computer where a role communication limit allows it. A web page, a file or a message can talk it into that |
 | `join`, `task_create`, `task_update`, `report_usage` | Never for good | A web page, a file or a message can talk a chat into calling them too. With `report_usage` a chat says how much of its usage is used. When it says that all is used, the service stops messages and new work for it |
 
@@ -342,6 +344,8 @@ as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 | `wait` | Holds the turn open for up to 45 seconds, in Codex 25 |
 | `listen` | For clients with background tools. Returns a fixed notice, never a message. In Codex it only says that it is not used there |
 | `acknowledge` | Says that a message was read |
+| `transfer_send` | Asks to send files or one folder of this computer to a chat on another computer of yours. How it goes is in [transfer.md](../ar7/transfer.md#how-a-chat-asks) |
+| `transfer_list` | This chat's own transfers with their state, or one of them by its id |
 | `task_list`, `task_read`, `task_create`, `task_update`, `report_usage` | The task commands of AR3 and the usage report of AR4 |
 
 `status` and `task_list` name in `computers` the other computers of the operator where a builder can have tasks
@@ -351,6 +355,7 @@ answer of `task_read` says so. The rules are in [frames.md](frames.md#tasks-betw
 
 `send`, `reply` and task changes answer with an `opId`. When the outcome is
 not known, the same call with that `opId` tells it and changes nothing twice.
+For `transfer_send` the chat has to choose the `opId` itself, because a call that the client cut off brings no answer with one.
 Nothing is queued in the connector.
 
 ### The role prompt

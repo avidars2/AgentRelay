@@ -3,7 +3,7 @@
 This is the first piece of AR7. It decides whether a file or folder of one computer may be
 read for a transfer, and it reads it. [The second piece](approved-folders.md) keeps the approved
 folders and asks the operator. [The received folder](received-folder.md) is the place for what arrives.
-[How two computers agree on a transfer](transfer.md) has the connection. No chat can start a transfer yet. The page Files shows the approved
+[How two computers agree on a transfer](transfer.md) has the connection. A chat starts one with the tool `transfer_send`. The page Files shows the approved
 folders, the received folder and the record, and questions stand under Approvals. The code is in `src/dashboard/transfer/`, and the words for each refusal are in
 `dashboard/src/shared/transfer.ts`.
 

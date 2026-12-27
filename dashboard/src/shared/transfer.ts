@@ -105,10 +105,11 @@ export type AddBar = keyof typeof addBars;
 
 // Limits for the questions of chats (M30). hourly: new ones of one chat. cleared: transfers of
 // one chat that need no answer and wait for the other computer. failedLooks: of one chat in an
-// hour, at places outside its approved folders. newInAnHour: new transfers of one chat, also those that need no answer.
+// hour, at places outside its approved folders. newInAnHour: new transfers of one chat, also those that need no answer
+// and those that he refused. It is not the bound of 20 transfers to one computer that are not over, runLimits.outgoing in running.ts.
 // opIds: with how many opIds one chat can ask for the same transfer.
 export const askLimits = {
-  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, newInAnHour: 20, opIds: 20, reason: 240,
+  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, newInAnHour: 100, opIds: 20, reason: 240,
   // How long a question waits, and how long a yes holds while nothing starts.
   waits: 86_400_000, holds: 600_000,
   // Files that one question can name. The bytes of all questions, of those of one chat, and of all

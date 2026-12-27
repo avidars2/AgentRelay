@@ -747,7 +747,7 @@ test("only the call of a joined chat starts a transfer: nobody else calls ask() 
   const starts = (texts: Iterable<[string, string]>) => [...texts].flatMap(([file, text]) =>
     (text.replace(/\/\/.*$/gm, "").match(/\b(?:desk|files|app)\s*(?:\?\.|!?\.)\s*(?:files\s*(?:\?\.|!?\.)\s*)?ask\b|\b(?:desk|files)\s*\[\s*["'`]|\{[^{}]*\bask\b[^{}]*\}\s*=\s*(?:desk|\w+\.files|files)\b|\bport\.make\b|\b(?:transfers|running)\.port\b/g) ?? []).map(found => `${file} ${found}`));
   const all = shipped().filter(([file]) => file.startsWith("src/"));
-  assert.deepEqual(starts(all), ["src/dashboard/assembly.ts desk.ask", "src/dashboard/assembly.ts transfers.port", "src/dashboard/text/clients.ts files.ask", "src/dashboard/transfer/desk.ts port.make"]);
+  assert.deepEqual(starts(all).sort(), ["src/dashboard/assembly.ts desk.ask", "src/dashboard/assembly.ts transfers.port", "src/dashboard/text/clients.ts files.ask", "src/dashboard/transfer/desk.ts port.make"]);
   assert.match(all.find(([file]) => file === "src/dashboard/text/clients.ts")![1], /\bfiles\.ask\(self\.session, /);
   for (const text of ["app.files.ask(session, wish)", "desk.ask(session, wish)", "files?.ask(a, b)", "const { ask } = app.files;", "desk['ask'](a, b)", "transfers.port.make(it)"]) assert.equal(starts([["src/new.ts", text]]).length > 0, true, text);
   // What the desk gives to the actions of the page can only answer a question that is there.

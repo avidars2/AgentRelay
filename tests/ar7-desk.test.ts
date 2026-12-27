@@ -1192,7 +1192,7 @@ test("many refusals do not make the service stand still", { timeout: 240_000 }, 
   db.exec("BEGIN");
   for (let n = 0; n < 80; n++) {
     const places = Array.from({ length: 50 }, (_, at) => { const real = join(f.home, "work", "many", `d${(n + at) % 42}`, `${n}-${at}.png`); return { ...facts.places[0], given: real, real, file: `9${n}00${at}` }; });
-    prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, made, asked, ends, over, notice, told, ? FROM dash_transfer_requests WHERE id=?").run(`many-${n}`, JSON.stringify({ ...facts, places }), row.id!);
+    prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, made - 3600000, asked, ends, over, notice, told, ? FROM dash_transfer_requests WHERE id=?").run(`many-${n}`, JSON.stringify({ ...facts, places }), row.id!);
     places.forEach((_, at) => prepare("INSERT INTO dash_transfer_lifted VALUES (?,?,?)").run(`many-${n}`, at, ids[(n + at) % 42]!));
   }
   db.exec("COMMIT");

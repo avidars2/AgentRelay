@@ -1,6 +1,7 @@
 # Guide: moving files between two computers with an outside tool
 
-AgentRelay cannot move files between your computers yet. Its own transfer is being built. Until it works you can
+AgentRelay can move files between two computers of yours when a chat asks for it, but not to or from a Windows computer yet, and
+nobody has tried it between two real computers. For Windows, or when you want no chat in between, you can
 use one of two free programs: Syncthing or Magic Wormhole. This guide is for an operator who runs AgentRelay on two
 computers. The examples use a Mac and a Windows laptop.
 

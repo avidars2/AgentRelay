@@ -1,7 +1,8 @@
 # AR7 · Approved folders and the question
 
 This is the second piece of AR7. It keeps the list of approved folders and the questions about
-files outside them. No chat can ask for a transfer yet, so nothing is sent. The page
+files outside them. A chat asks with the tool `transfer_send`, see
+[how a chat asks](transfer.md#how-a-chat-asks). The page
 shows the questions under Approvals. The list of approved folders
 is on the page Files. The code is in
 `src/dashboard/transfer/`, mostly in `desk.ts`. [The checks](checks.md) are the first piece.
@@ -82,7 +83,9 @@ The chat is not told that a refusal was lifted. Its line in the record stays as 
 
 A chat can have three open questions and ask ten new ones an hour. The whole computer has at most ten open
 ones. All questions together have 64 KB, and those of one chat about a third of it. These limits are stored, so a restart
-clears none of them. A question ends after a day.
+clears none of them. A question ends after a day. A chat can also start at most 100 new transfers an hour, with a question or without one.
+That is not the bound of [20 transfers to one computer that are not over](transfer.md#limits-for-each-other-computer).
+A repeat with [the same `opId`](transfer.md#how-a-chat-asks) counts nowhere and looks at nothing.
 
 A chat that asked too much, or was told to stop, gets that answer before AgentRelay looks at the disk. So the answer does not
 tell whether anything is at a place outside its approved folders. A chat that may still ask learns when nothing is there. After ten such
