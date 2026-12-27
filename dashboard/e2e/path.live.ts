@@ -5,6 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 import { qrOf } from "../src/shared/qr";
 import { sections, type Agent, type IntentBody, type NewTask, type WorkspaceView } from "../src/contracts";
 import { notAddedTitle, signOutWords } from "../src/shell/remote-words";
+import { sizes } from "../src/live/contracts/channel";
 import { add, addPhone, button, connection, expect, goTo, passkeyOf, signIn, signOut, test, through, type Kit, type Machine, type Programs } from "./support/path-kit";
 
 const link = (programs: Programs) => expect.poll(() => programs.tell("link"), { timeout: 30_000 });
@@ -237,16 +238,19 @@ test("the whole path by clicks: added, approved with a proof, the relay away and
 
 // The relay can hold back what comes from the service. The page asked to be signed out, and the service has done
 // it, so the browser must not stay in, whatever of the answer gets lost. The double stands between the page and the
-// real relay. It drops only in the connection in which the sign-out was asked for.
+// real relay. It drops only in the connection in which the sign-out was asked for, and from the click on. What was on
+// its way then, a beat or a change of the view, comes before the answer. The texts are sealed, so they are known by length.
+const sealed = (text: object) => Buffer.byteLength(JSON.stringify(text)) + sizes.smallestFrame;
+const signedOut = [sealed({ type: "signed_out", saved: true }), sealed({ type: "bye", reason: "signed_out" })];
 for (const [lost, seconds] of [["the last word", 15], ["both words", 15], ["both words and the end of the connection", 90]] as const) {
   test(`a sign-out counts although the relay drops ${lost}`, async ({ programs, machine, phone }) => {
     test.setTimeout(180_000);
-    const relay = { sockets: 0, from: 0, words: 0, held: null as string | Buffer | null };
+    const relay = { sockets: 0, from: 0, words: [] as number[], held: null as string | Buffer | null };
     await phone.context.routeWebSocket(url => url.host === new URL(programs.at.relayAddress).host, socket => {
       const mine = ++relay.sockets, real = socket.connectToServer();
       real.onMessage(word => {
         if (mine !== relay.from) return socket.send(word);
-        relay.words++;
+        relay.words.push(Buffer.byteLength(word));
         if (lost !== "the last word") return;
         // Each one goes on when the next one is there, so the last one never does.
         if (relay.held !== null) socket.send(relay.held);
@@ -258,14 +262,14 @@ for (const [lost, seconds] of [["the last word", 15], ["both words", 15], ["both
     });
     await machine.setUpAndTurnOn();
     const { page } = await addPhone({ programs, machine, phone });
-    relay.from = relay.sockets;
-    await signOut(page);
+    await signOut(page, () => { relay.from = relay.sockets; });
     // The answer alone is enough. Without it the page knows only what the next connection says.
     if (lost === "the last word") await expect(page.getByRole("heading", { name: "You are signed out" })).toBeVisible();
     await expect(button(page, "Sign in with your passkey")).toBeVisible({ timeout: seconds * 1_000 });
     await expect(page.getByText("Practice workspace")).toHaveCount(0);
-    // The answer, and the goodbye.
-    expect(relay.words).toBe(2);
+    // The answer, and the goodbye right after it. Nothing follows the goodbye, and there is only one.
+    expect(relay.words.slice(-2)).toEqual(signedOut);
+    expect(relay.words.filter(length => length === signedOut[1])).toHaveLength(1);
     // It is no matter of this page alone.
     await page.reload();
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -739,6 +743,44 @@ test("a resume needs the passkey, the minutes after it need no touch, and “End
   // Inside the minutes of that approval. The freeze ends them, so the resume needs a touch again.
   await expect(strip(page)).toBeVisible();
   await freezeAndResume(at);
+});
+
+test("an approval without a note costs the same proof, a rejection is free and has its words, and no result is confirmed without a note", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at, dialog = page.getByRole("dialog");
+  const waits = (what: string) => ({ approvals }: WorkspaceView) => approvals.some(({ action }) => action === what);
+  const open = async (what: string, press: string) => {
+    await page.getByRole("button", { name: new RegExp(what) }).click();
+    await button(page, press).click();
+  };
+  await goTo(page, "Approvals");
+  const gate = "Start merge work for “Open the old gate”", map = "Start push work for “Publish the harbour map”";
+  await open(gate, "Reject");
+  await expect(dialog.getByLabel("Reason for the rejection")).toHaveValue("Rejected for now.");
+  await costs("free", at, "Reject", waits(gate));
+  expect((await programs.tell("view")).tasks.find(({ title }) => title === "Open the old gate")!.evidence).toContain("Rejected for now.");
+
+  await open(map, "Approve");
+  await expect(dialog.getByLabel("What you checked")).toHaveValue("");
+  await costs("proof", at, "Approve", waits(map));
+  await button(strip(page), "End now").click();
+  await expect(strip(page)).toHaveCount(0);
+
+  // The made-up agent reports after half a minute.
+  const lights = ({ tasks }: WorkspaceView) => tasks.find(({ title }) => title === "Repaint the harbour lights")!.phase;
+  await expect.poll(async () => lights(await programs.tell("view")), { timeout: 60_000 }).toBe("verification");
+  await goTo(page, "Tasks");
+  await page.getByRole("button", { name: /Repaint the harbour lights/ }).first().click();
+  await button(page, "Confirm result").first().click();
+  const note = dialog.getByLabel("What you checked");
+  for (const nothing of ["", "   "]) {
+    await note.fill(nothing);
+    await expect(button(dialog, "Confirm result")).toBeDisabled();
+    await expect(button(dialog, "Confirm result")).toHaveAccessibleDescription(/Complete the required fields first\./);
+  }
+  expect(lights(await programs.tell("view"))).toBe("verification");
+  await note.fill("I looked at the lights.");
+  await costs("proof", at, "Confirm result", lights);
 });
 
 test("a later end and no end of a working session need a proof of their own, also inside the minutes, and an earlier end is free", async ({ programs, machine, phone }) => {

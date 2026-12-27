@@ -164,8 +164,11 @@ export async function addPhone(kit: Parameters<typeof add>[0], name = "The phone
   return { ...more, passkey };
 }
 export const signIn = (page: Page) => button(page, "Sign in with your passkey").click();
-export async function signOut(page: Page) {
+// pressing: right before the click that asks for it.
+export async function signOut(page: Page, pressing = () => {}) {
   await button(page, "This browser").click();
+  await expect(page.getByRole("menuitem", { name: /^Sign out/ })).toBeVisible();
+  pressing();
   await page.getByRole("menuitem", { name: /^Sign out/ }).click();
 }
 

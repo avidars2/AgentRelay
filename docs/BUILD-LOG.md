@@ -4020,15 +4020,20 @@ loopback, with Chromium and its virtual passkey. The tests are `dashboard/e2e/pa
 - **A restart of the service.** The page connects again by itself and is still signed in. Only the minutes after a proof are over.
 - **What each move costs:** each one is tried with a wrong finger. The free ones and those inside the minutes work all the same, and the ones that
   need a proof change nothing. A freeze ends the minutes, so a resume always costs a touch.
+- **Approving without a note** costs the same proof as with one. A rejection is free and starts with "Rejected for now.". A result cannot be confirmed
+  without a note.
 - **The stricter view** takes a folder path and a likely secret off the phone's screen without a reload.
 - **A full workspace** of 200 open tasks and 100 long messages gives a view just under its limit of 983,040 bytes, and the phone gets it.
 
 Found, and not changed here: with the line about the last proof, "Freeze all" leaves the window partly at 360 by 640 in Overview, in "Workspace" and
 in "Catch-up", and completely at 390 by 664 in Agents in "Catch-up". Only the last one was known. No test for it is on the branch, because it would fail.
 
-22 planted faults, one at a time in a copy, were each caught by a failed assertion. One of them, pages that are not ended after another view was
+An older test counted every frame of the connection from the moment the phone was added and wanted two after a sign-out. A beat or a change of the view
+before the click made it fail under load. It counts from the click now, and wants the answer, the goodbye right after it, and nothing after that.
+
+24 planted faults, one at a time in a copy, were each caught by a failed assertion. One of them, pages that are not ended after another view was
 chosen, was caught only once the test kept an older list of History open.
 
-Not run: approving without a note, which is not on this branch, a real phone, Safari, a real passkey, the real credential store and a real host.
+Not run: a real phone, Safari, a real passkey, the real credential store and a real host.
 
 Next permitted step: a review of these tests, then the merge into `epic/ar11`.
