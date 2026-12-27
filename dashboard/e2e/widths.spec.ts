@@ -3,7 +3,7 @@
 //
 //   npx playwright test -c e2e/full.config.ts e2e/widths.spec.ts
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { broken, covered, cut, dots, inside, low, sideways, wide } from "./support/audit";
+import { broken, covered, cut, dots, inside, isFree, low, sideways, wide } from "./support/audit";
 import { goTo, open, ready, sections, variations, type Section } from "./support/cells";
 
 const height = 844, roles = ["remote", "machine"] as const;
@@ -74,6 +74,47 @@ for (const width of [360, 390, 430]) for (const design of variations) {
         await expect(page.getByRole("menu")).toBeHidden();
       }
     });
+  });
+}
+
+// The dialogs of a decision on the phone of a remote browser, with nothing written and with the longest note.
+for (const width of [360, 390]) for (const design of variations) {
+  test(`${design} at ${width}: approving, confirming and rejecting from a remote browser fit`, design === "A" && width === 360 ? { tag: "@smoke" } : {}, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, design, "Approvals", "Approvals pending", "remote");
+    const dialog = page.getByRole("dialog"), field = dialog.getByRole("textbox"), off = "aria-disabled";
+    const long = "Looked at every page of it on this phone. ".repeat(6).slice(0, 239) + ".";
+    for (const [request, name, starts, needsNote] of [[/Start merge work/, "Approve", "", false], [/Confirm the deploy result/, "Confirm result", "", true], [/Start merge work/, "Reject", "Rejected for now.", true]] as const) await test.step(name, async () => {
+      await page.getByRole("main").getByRole("button", { name: request }).click();
+      await page.locator(".ap-request").getByRole("button", { name, exact: true }).click();
+      const confirm = dialog.getByRole("button", { name, exact: true });
+      await expect(field).toHaveValue(starts);
+      await fits(page, dialog);
+      // All of it can be read in the field, without scrolling in it.
+      if (starts) expect(await field.evaluate(item => [item.scrollWidth - item.clientWidth, item.scrollHeight - item.clientHeight])).toEqual([0, 0]);
+      await field.fill("");
+      if (needsNote) await expect(confirm).toHaveAttribute(off, "true");
+      else await expect(confirm).not.toHaveAttribute(off);
+      await field.fill(long);
+      await expect(confirm).not.toHaveAttribute(off);
+      await fits(page, dialog);
+      for (const button of [confirm, dialog.getByRole("button", { name: "Keep as is" })]) {
+        await button.scrollIntoViewIfNeeded();
+        await isFree(button);
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    });
+    // And one of each goes: a rejection as it stands there, and an approval with nothing written.
+    for (const [name, request] of [["Reject", /Start research work/], ["Approve", /Start merge work/]] as const) {
+      await page.getByRole("main").getByRole("button", { name: request }).click();
+      await page.locator(".ap-request").getByRole("button", { name, exact: true }).click();
+      await dialog.getByRole("button", { name, exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByText("Confirmed by the service.")).toBeVisible();
+      await expect(page.getByRole("main").getByRole("button", { name: request })).toHaveCount(0);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    }
   });
 }
 

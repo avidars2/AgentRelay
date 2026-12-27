@@ -36,6 +36,17 @@ test("each action says what the decisions of the operator ask for it", () => {
   for (const [asks, body] of cases) expect(need(view, body), JSON.stringify(body)).toBe(asks);
 });
 
+test("a decision costs the same with a note, with an empty one and without one", () => {
+  const view = viewOf("Approvals pending"), rule = (body: object) => mayFromAfar(yes, body as IntentBody, view, view.now);
+  expect(view.approvals.map(item => item.kind)).toEqual(expect.arrayContaining(["assignment", "work", "human_check"]));
+  for (const { id: approvalId, taskId, taskVersion } of view.approvals) for (const approved of [true, false]) {
+    const bare = { kind: "decide", approvalId, approved, taskId, taskVersion, policyVersion }, noted = rule({ ...bare, note: "Looks right." });
+    if (approved) expect(noted).toMatchObject({ available: true, proof: "approve" });
+    else expect(noted).toEqual({ available: true });
+    for (const more of [{}, { note: undefined }, { note: "" }, { note: "  " }]) expect(rule({ ...bare, ...more })).toEqual(noted);
+  }
+});
+
 test("the clock of now counts for the end of a session, not the one of the view", () => {
   const view = viewOf("Joined chats"), flint = view.agents.find(agent => agent.id === "flint")!;
   const body = { kind: "session", agentId: "flint", durationMs: 7_200_000, confirmed: false, policyVersion } as const;

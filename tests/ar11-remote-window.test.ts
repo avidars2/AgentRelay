@@ -305,6 +305,20 @@ test("the limit of it: a page that has the value approves a merge, and a deploy 
   ok(await kit.cover(page, about("decide", { approvalId: "deploy-the-site", approved: true, note: "It deploys" }), value));
 });
 
+test("an approval without a note is covered like one with a note, and needs the value just the same", async t => {
+  const kit = await windowKit(t), page = kit.at(1), { note: _, ...bare } = approve, value = await kit.opened(page), ran = kit.acts.calls.length;
+  for (const body of [bare, { ...bare, note: "" }] as Body[]) {
+    kit.known.work = "edit";
+    for (const wrongValue of ["", Buffer.alloc(32).toString("base64url")]) assert.deepEqual(await kit.cover(page, body, wrongValue), refusal(needsProof));
+    // A deploy needs a proof of its own each time.
+    kit.known.work = "deploy";
+    assert.deepEqual(await kit.cover(page, body, value), refusal(needsProof));
+  }
+  assert.equal(kit.acts.calls.length, ran);
+  kit.known.work = "edit";
+  ok(await kit.cover(page, bare, value));
+});
+
 // The value.
 test("the value counts only in its browser and session, and a new window makes the old one worthless", async t => {
   const kit = await windowKit(t), page = kit.at(1), other = kit.at(1), laptop = kit.at(2);

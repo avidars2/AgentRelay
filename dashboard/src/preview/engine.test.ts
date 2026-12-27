@@ -4,6 +4,8 @@ import { held } from "../shared/held";
 import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
 import { seed } from "../fixtures";
 import { noteMissing } from "../shared/decision";
+import { decisionCases } from "../shared/decision-cases.test-support";
+import { remoteProofNeeded } from "../shared/remote-role";
 import { heldTasks, removal } from "../shared/removal";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
@@ -11,6 +13,7 @@ import { intentKinds } from "./kinds";
 import { leaveList, maxHoldMs } from "./messages";
 import { presentOtherKey, setConnected } from "./people";
 import { derive } from "./rules";
+import { previewSource } from "./source";
 import { advance, createTask } from "./tasks";
 import type { State } from "./types";
 
@@ -223,6 +226,28 @@ test("an approval has a note of up to 240 characters or none, and only a confirm
     refused(start, decision(start, id, true, "x".repeat(241)), "invalid");
     const state = done(start, decision(start, id, true, "x".repeat(240)));
     expect(state.history.at(-1)!.evidence).toHaveLength(240);
+  }
+});
+
+test.each([null, "full", "stricter"] as const)("the preview answers every decision as the service does, seen from %s", async remote => {
+  for (const { gate, approved, note, needs, refusal } of decisionCases) {
+    const source = previewSource("Approvals pending", remote), what = JSON.stringify([gate, approved, note]);
+    const { approvals, policyVersion, version } = await source.snapshot();
+    const { id: approvalId, taskId, taskVersion } = approvals.find(item => item.taskId === { assignment: "press-kit", work: "demo-1", check: "site-publish" }[gate])!;
+    const waits = async () => (await source.snapshot()).approvals.some(item => item.id === approvalId);
+    const act = (operationId: string) => ({ kind: "decide" as const, approvalId, approved, ...note !== undefined && { note }, taskId, taskVersion, policyVersion, operationId, expectedVersion: version });
+    let answer = await source.submit(act("op-1"));
+    if (remote && needs === "proof") {
+      expect(answer, what).toEqual({ status: "denied", code: "forbidden", message: remoteProofNeeded });
+      expect(await waits(), what).toBe(true);
+      const request = await source.proof.prepare(act("op-2"));
+      if ("refused" in request) throw Error(`${what} ${request.refused}`);
+      answer = await request.touch() as Outcome;
+    }
+    if (refusal === null) expect(answer.status, what).toBe("confirmed");
+    else expect(answer, what).toEqual({ status: "denied", code: "invalid", message: refusal });
+    expect(await waits(), what).toBe(refusal !== null);
+    source.close();
   }
 });
 
