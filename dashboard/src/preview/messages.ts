@@ -2,8 +2,9 @@ import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../
 import { certainlyHere } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { sameReaders, secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
+import { runs } from "../shared/session-end";
 import { refuseWakes, wakeChat } from "./chats";
-import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, primaryOf, reportReach } from "./rules";
+import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, isClosed, isReachable, primaryOf, reportReach, derive } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -128,6 +129,31 @@ export function expireWaiting(state: State) {
     state.view.version++;
   }
   return expired;
+}
+
+// The listing rule of overview() in src/task-service.ts: a chat stays only while something
+// holds it. The waiting messages that only it could read or send fail, as in the service.
+export function leaveList(state: State) {
+  const { view } = state;
+  const holders = new Set(view.tasks.filter(task => !isClosed(task)).flatMap(task => [task.owner, task.origin]));
+  const gone = view.agents.filter(agent => !holders.has(agent.id) &&
+    !(agent.session && (runs(agent.session.expires, view.now) || agent.primary || isReachable(view, agent))));
+  if (!gone.length) return;
+  const ids = new Set(gone.map(agent => agent.id));
+  for (const message of view.messages) {
+    const fails = (item: Delivery) => item.state === "queued" && (ids.has(message.sender) || (message.to.kind !== "role" && ids.has(item.agent)));
+    if (message.deliveries.some(fails)) settle(state, message, message.deliveries.map(item => !fails(item) ? item
+      : { ...item, state: "failed", reason: ids.has(message.sender) ? "Not sent. The access of its sender was revoked." : "Not sent. The working session of its reader is over for good. Send it to the new one if it still applies." }));
+  }
+  view.past = [...view.past ?? [], ...gone.map(({ id, name }) => ({ id, name }))];
+  view.agents = view.agents.filter(agent => !ids.has(agent.id));
+  state.unlisted = state.unlisted.filter(id => !ids.has(id));
+  for (const id of ids) {
+    delete state.away[id];
+    delete state.copies[id];
+  }
+  view.version++;
+  derive(state);
 }
 
 // Says why each waiting message waits, after the seeded facts changed.

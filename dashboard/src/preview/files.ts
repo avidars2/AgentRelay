@@ -3,6 +3,7 @@
 import type { ApprovedFolder, Capability, FolderUsers, IntentBody, WorkspaceView } from "../contracts";
 import { askLimits, transferRefusals } from "../shared/transfer";
 import { recordAuthority } from "./people";
+import { runs } from "../shared/session-end";
 import { limitReached, noYes } from "../shared/transfer-limit";
 import { clearLines } from "./transfers";
 import { need, type State } from "./types";
@@ -72,7 +73,7 @@ const who = (users: FolderUsers) => users.kind === "every" ? "every chat of this
   ...users.roles.map(role => `the role ${role}`), ...users.agents.length ? [`${users.agents.length} named ${users.agents.length === 1 ? "chat" : "chats"}`] : []].join(", ");
 function usersFit({ view }: State, users: FolderUsers) {
   need(users.kind === "every" || users.roles.length + users.agents.length > 0, "invalid", "Choose who may send from this folder.");
-  need(users.kind === "every" || users.agents.every(id => view.agents.some(agent => agent.id === id && agent.kind === "client" && (agent.session?.expires ?? 0) > view.now)),
+  need(users.kind === "every" || users.agents.every(id => view.agents.some(agent => agent.id === id && agent.kind === "client" && !!agent.session && runs(agent.session.expires, view.now))),
     "unknown_target", "Choose only chats that joined on this computer and have a running working session.");
 }
 

@@ -10,6 +10,7 @@ import { Refusal } from "./dashboard/actions/refusal.js";
 import { createWorkingSessions, type Timers } from "./dashboard/sessions/index.js";
 import { taskEndpoint, type Endpoint } from "./dashboard/sessions/ipc.js";
 import { listen } from "./dashboard/sessions/listen.js";
+import type { PlaceOf } from "./dashboard/sessions/no-end.js";
 import { SessionTasks } from "./dashboard/sessions/tasks.js";
 
 export const taskDirectory = join(applicationData(), "ar3");
@@ -21,6 +22,8 @@ export type ServeOptions = {
   // The id of this computer, once device trust knows it. Asked per connection.
   machine?: () => string | null;
   trusted?: (machineId: string) => boolean;
+  // Where a chat joined, once the text channel knows it. See sessions/no-end.ts.
+  placeOf?: PlaceOf;
   // Takes the text frames of a client that is a managed text session. It never
   // sees a command. Absent: such a frame is refused like any unknown command.
   text?: { receive(client: TextClient, frame: unknown): void; left(client: TextClient): void };
@@ -39,7 +42,7 @@ const isText = (input: unknown) => !!input && typeof input === "object" && "op" 
 // Local operator input is separate from the authenticated client channel.
 // Acquire exclusive socket ownership before opening or recovering the DB.
 export async function serveTasks(directory: string, options: ServeOptions = {}) {
-  const { clock = Date.now, endpoint = taskEndpoint(directory), machine = () => null, trusted = () => false, text } = options;
+  const { clock = Date.now, endpoint = taskEndpoint(directory), machine = () => null, trusted = () => false, placeOf, text } = options;
   endpoint.directory(true);
   const peers = new Map<Socket, string>();
   const server = createServer();
@@ -49,7 +52,7 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
   try {
     endpoint.channel("service");
     db = openDatabase(join(directory, "tasks.sqlite"), 3000);
-    const live = sessions = createWorkingSessions({ db, clock, timers: options.timers, trusted });
+    const live = sessions = createWorkingSessions({ db, clock, timers: options.timers, trusted, ...placeOf && { placeOf } });
     const tasks = new SessionTasks(db, live);
     const recovered = tasks.recover();
 

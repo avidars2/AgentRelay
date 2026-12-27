@@ -2,10 +2,13 @@ import type { ReactNode } from "react";
 import type { Agent, TaskView } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge, Unknown } from "../../components/ui";
 import { aboutTasks, elsewhere, taskBar, unlistedText } from "../../shared/elsewhere";
-import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from "../../shared/format";
+import { ago, agentStatus, clockOn, resetText, sessionLeft, tierText, usageText } from "../../shared/format";
 import { onOwn } from "../../shared/own";
+import { runs } from "../../shared/session-end";
 import { useWorkspace } from "../../shared/workspace";
+import { RemoveChat } from "../machines/remove";
 import { RevokeSession } from "../machines/sessions";
+import { whyListed } from "../machines/status";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
 import { ClaimFacts, Elsewhere, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
@@ -36,7 +39,8 @@ const awayNotes: Partial<typeof stateNotes> = {
 };
 // The same where its own computer keeps the session.
 const homeNotes: Partial<typeof stateNotes> = {
-  offline: "The chat or its computer is not connected now. Its working session here stays until its time is over there. " +
+  offline: "The chat or its computer is not connected now. Its working session here stays until it ends there. " +
+    "One without an end also ends here when that computer was not heard for 7 days, and comes back with it. " +
     "Running work may have an unknown outcome.",
   paused: "You paused it here. Messages to it and from it wait, and it cannot report on its tasks before you resume it."
 };
@@ -148,12 +152,16 @@ function Detail({ agent }: { agent: Agent }) {
     </span>],
     ["Working session", <span className="agent-stack">
       {agent.session
-        ? <span>{left(view, agent.session.expires)}, {agent.session.expires > view.now ? "ends" : "ended"} at{" "}
-            {clockOn(view, agent.session.expires)}{agent.session.paused && ", paused"}</span>
+        ? <span>{sessionLeft(view, agent.session.expires)}{agent.session.expires !== null &&
+            `, ${runs(agent.session.expires, view.now) ? "ends" : "ended"} at ${clockOn(view, agent.session.expires)}`}{agent.session.paused && ", paused"}</span>
         : <span>No working session</span>}
       {agent.home && place !== null && <HomeSession agent={agent} place={place} />}
       <Button tone="quiet" onClick={() => go("Machines", { agent: agent.id })}>
         {agent.home ? "Revoke in Machines" : "Extend or revoke in Machines"}</Button>
+    </span>],
+    ["Why it is listed", <span className="agent-stack">
+      <span>{whyListed(view, agent) ?? <Unknown>Not known from this view</Unknown>}</span>
+      <RemoveChat key={agent.id} agent={agent} />
     </span>],
     ["Messages", !agent.messaging.available ? agent.messaging.reason
       : agent.session ? mine ? "Can receive messages. You can write to it from this page, and it sees from which computer you wrote." : "Can receive messages" : "Cannot receive messages without a working session"],

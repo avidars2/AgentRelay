@@ -31,7 +31,7 @@ const follows = ({ pages, more }: Activity) => pages === 1 && more === "idle";
 // it stays as loaded, and `old` tells the caller to say so. A page holds 1 to
 // 50 entries.
 export function useActivity({ search = "", taskId = "", importantOnly = false }: ActivityFilter, limit: number) {
-  const { source, view, connection, scenario } = useWorkspace();
+  const { source, view, connection, scenario, learnNames } = useWorkspace();
   const [activity, setActivity] = useState(blank);
   const online = connection.state === "online";
   const text = search.trim();
@@ -51,6 +51,7 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
     const mine = ticket.current;
     source.history({ ...query, cursor }).then(page => {
       if (mine !== ticket.current) return;
+      learnNames(page.names ?? []);
       setActivity(old => {
         const have = new Set(old.entries?.map(entry => entry.id));
         return { ...old, entries: [...old.entries ?? [], ...readableEntries(page.entries).filter(entry => !have.has(entry.id))],
@@ -59,7 +60,7 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
     }, error => {
       if (mine === ticket.current) setActivity(old => ({ ...old, more: { problem: reason(error) } }));
     });
-  }, [source, query]);
+  }, [source, query, learnNames]);
 
   const load = useCallback((refresh: boolean) => {
     const mine = ++ticket.current;
@@ -72,6 +73,7 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
       flying.current = false;
       const older = wanted.current ? page.next : null;
       wanted.current = false;
+      learnNames(page.names ?? []);
       setActivity({ entries: readableEntries(page.entries), next: page.next, pages: 1, version: asked.version, loadedAt: asked.now,
         loading: false, problem: null, more: older === null ? "idle" : "loading" });
       if (older !== null) return loadOlder(older);
@@ -84,7 +86,7 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
       setActivity(old => ({ ...old, loading: false, problem: reason(error),
         more: old.more === "loading" ? "idle" : old.more }));
     });
-  }, [source, query, loadOlder]);
+  }, [source, query, loadOlder, learnNames]);
 
   // Another workspace or scenario is another history, also for the same filter.
   useEffect(() => {

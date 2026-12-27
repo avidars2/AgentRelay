@@ -1,6 +1,6 @@
 import { intentKinds } from "./preview/kinds";
 import { addWake } from "./preview/chats";
-import { refreshWaiting, send } from "./preview/messages";
+import { leaveList, refreshWaiting, send } from "./preview/messages";
 import { changeRole, changeTier, freeze, setConnected } from "./preview/people";
 import { derive, findAgent } from "./preview/rules";
 import { filesAt, noFiles } from "./preview/files";
@@ -58,6 +58,7 @@ export function seed(scenario: Scenario): State {
       ...story.joined && structuredClone(story.joined), ...story.own && { own: structuredClone(story.own.settings) },
       rolePrompts: { prompts: defaultRolePrompts(), bounds: { ...rolePromptBounds } },
       ...story.files && { ...filesAt(seedTime), ...receivedAt(seedTime), transfers: moving?.transfers ?? [], recordVersion: moving?.recordVersion ?? 0 },
+      noEnd: { available: true },
       runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.files ? {} : { ...noFiles, ...noReceiving }, ...story.unavailable }
@@ -94,6 +95,7 @@ export function seed(scenario: Scenario): State {
   for (const agent of view.agents) Object.assign(agent, structuredClone(story.agents?.[agent.id]));
   for (const machine of view.machines) Object.assign(machine, structuredClone(story.machines?.[machine.id]));
   derive(state);
+  leaveList(state);
   refreshWaiting(state);
   return state;
 }

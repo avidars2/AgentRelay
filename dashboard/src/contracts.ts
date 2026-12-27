@@ -40,8 +40,11 @@ export type Capability = { available: true } | { available: false; reason: strin
 // Working session. Separate from device trust and from being connected.
 export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000, 604_800_000] as const;
 export const defaultSession = 28_800_000;
+// null: without an end. Only for a chat of this computer or of another one of the operator.
+export type SessionLength = typeof sessionPresets[number] | null;
 export type WorkSession = {
-  expires: number;
+  // null: it has no end. Compare it only through shared/session-end.ts.
+  expires: number | null;
   paused: boolean;
 };
 
@@ -207,6 +210,9 @@ export type Agent = {
   textsWaiting?: number;
   // Those of them that the operator wrote on another computer of his. Only when there are any.
   textsFromOwn?: number;
+  // How many waiting texts fail when the access of this agent is revoked: those for it
+  // alone and those that it wrote. Only when there are any.
+  textsEnding?: number;
   // How many texts of other agents this session did not take in time.
   // They failed. Counted since the session began.
   textsLapsed?: number;
@@ -535,6 +541,7 @@ export type StoppedTransfer = {
   kind: TransferKind | null;
 };
 
+export type PastName = { id: string; name: string; machine?: string };
 export type WorkspaceView = {
   id: string;
   name: string;
@@ -558,6 +565,10 @@ export type WorkspaceView = {
   tasks: TaskView[];
   approvals: Approval[];
   messages: Message[];
+  // Names of agents that are not in agents any more, only of those that the tasks and
+  // messages here name. A label and nothing else. Sent on once it was sent, like chains.
+  // machine only when it was another one than that of the workspace.
+  past?: PastName[];
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
@@ -612,6 +623,9 @@ export type WorkspaceView = {
   // ASSUMED, no service sends these yet. Transfers that were offered and are not over, and those that
   // ended a short while ago. Progress alone changes neither recordVersion nor a version that an open dialog compares.
   transfers?: TransferProgress[];
+  // Whether this service can store a working session without an end. Absent: it is an
+  // older one, which cannot. Which chats may have one is another rule, see Agent.kind.
+  noEnd?: Capability;
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
@@ -659,9 +673,11 @@ export type IntentBody =
   | ({ kind: "handoff"; target: string; evidence: string } & TaskTarget)
   | ({ kind: "retire"; outcome: "failed" | "superseded"; evidence: string } & TaskTarget)
   // Starts a session for a listed client. confirmed is required for tier C.
-  // Without wake the service uses its start values.
+  // Without wake the service uses its start values. noEndConfirmed is required, here and
+  // in session and tier, whenever tier C and a session without an end come together. It
+  // is a second confirmation beside confirmed.
   | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
-      durationMs: typeof sessionPresets[number]; wake?: WakeSetting;
+      durationMs: SessionLength; wake?: WakeSetting; noEndConfirmed?: true;
       // Only for a chat of this machine: no other machine is told of it.
       keepHere?: boolean } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
@@ -669,15 +685,22 @@ export type IntentBody =
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
       tasks: TaskTarget[] } & PolicyTarget)
   // confirmed is required when raising to C.
-  | ({ kind: "tier"; agentId: string; tier: Tier; confirmed: boolean } & PolicyTarget)
+  | ({ kind: "tier"; agentId: string; tier: Tier; confirmed: boolean; noEndConfirmed?: true } & PolicyTarget)
   | ({ kind: "route"; from: Role; to: Role; tier: Tier | null } & PolicyTarget)
   | ({ kind: "pause"; agentId: string; paused: boolean } & PolicyTarget)
-  // Sets the end to now plus duration. Keeps the agent id and its work, also
+  // Sets the end to now plus duration, or takes it away. Keeps the agent id and its work, also
   // after expiry. Never happens on reconnect. confirmed is required to bring
   // back a tier C session that has expired.
   | ({ kind: "session"; agentId: string; confirmed: boolean;
-      durationMs: typeof sessionPresets[number] } & PolicyTarget)
+      durationMs: SessionLength; noEndConfirmed?: true } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
+  // Takes an old chat off the list by ending what holds it there. tasks: every open task
+  // that it owns or directs, as the operator saw it. They close as superseded. failing:
+  // how many waiting texts this will fail, as the page said it (textsEnding). Refused as
+  // stale when a task is missing or changed, or when more texts would fail by now.
+  // Refused as well while its session runs, while it is connected, while it holds a
+  // primary place, and while the outcome of a task is open. Nothing is deleted.
+  | ({ kind: "remove"; agentId: string; tasks: TaskTarget[]; failing: number } & PolicyTarget)
   // Waking of one agent, and of the whole workspace.
   | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
   | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
@@ -815,7 +838,9 @@ export type HistoryQuery = {
 // A filtered page can hold few entries or none and still have a next cursor,
 // because one page reads a bounded part of the history. Only a null next means
 // that nothing older is left.
-export type HistoryPage = { entries: HistoryEntry[]; next: string | null };
+// names: what the agents in these entries are called, because older ones are named nowhere
+// in the view. Never with a machine, and not there when none of them has a name.
+export type HistoryPage = { entries: HistoryEntry[]; next: string | null; names?: PastName[] };
 
 export type Connection =
   // signingIn while a link from the terminal is being exchanged.

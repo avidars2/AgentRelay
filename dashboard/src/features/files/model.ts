@@ -1,4 +1,5 @@
 import { roles, type Agent, type ApprovedFolder, type FolderLook, type FolderUsers, type Role, type WorkspaceView } from "../../contracts";
+import { runs } from "../../shared/session-end";
 import { shownPath } from "../../shared/transfer";
 
 // As the service: after this a look is too old for the second step.
@@ -11,7 +12,7 @@ export const lookFor = (view: WorkspaceView, typed: string): FolderLook | null =
 export const isGit = (path: string) => loose(path.split(/[\\/]/).at(-1)!) === ".git";
 
 // Those that the service takes by name: chats that joined on this computer, with a running session.
-export const canBeNamed = (view: WorkspaceView, agent: Agent) => agent.kind === "client" && !!agent.session && agent.session.expires > view.now;
+export const canBeNamed = (view: WorkspaceView, agent: Agent) => agent.kind === "client" && !!agent.session && runs(agent.session.expires, view.now);
 export const mostChats = 16;
 
 export const list = (items: string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;

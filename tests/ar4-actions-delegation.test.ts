@@ -5,7 +5,7 @@ import { confirmed, evidence, keys, refused, sessionDouble, workspace } from "./
 
 const kinds: IntentKind[] = [
   "freeze", "decide", "message", "create", "deliver", "correct", "cancel", "interrupt", "verify", "resolve",
-  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke",
+  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "remove",
   "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder",
   "folder_look", "folder_add", "folder_users", "folder_secrets", "folder_remove", "transfer_allow", "transfer_refuse", "transfer_cancel", "record_clear",
   "receive_from", "received_look", "received_choose", "received_check", "received_reserve", "received_name", "received_delete", "folder_check", "transfer_limit", "device"
@@ -41,7 +41,7 @@ test("every intent has a capability and each unavailable one says why", t => {
   const bare = workspace(t).actions.capabilities();
   assert.deepEqual(Object.keys(bare).sort(), [...kinds].sort());
   const off = kinds.filter(kind => !bare[kind]?.available);
-  assert.deepEqual(off, ["message", "grant", "pause", "session", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder",
+  assert.deepEqual(off, ["message", "grant", "pause", "session", "remove", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder",
     "folder_look", "folder_add", "folder_users", "folder_secrets", "folder_remove", "transfer_allow", "transfer_refuse", "transfer_cancel", "record_clear",
   "receive_from", "received_look", "received_choose", "received_check", "received_reserve", "received_name", "received_delete", "folder_check", "transfer_limit", "device"]);
   for (const kind of off) {

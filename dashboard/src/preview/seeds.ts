@@ -251,6 +251,8 @@ const ownComputers: Story = {
     here: ["mobile"], marked: ["mobile", "remote"], kept: ["wren"] },
   homes: { "client-maple": { name: "Linden", role: "builder", tier: "B", leftMs: 200 * minute } },
   agents: { ...pairedComputers.agents, heron: { home: { tier: "C", paused: false } },
+    // Without an end, which only a chat of an own computer can have.
+    wren: { session: { expires: null, paused: false } },
     flint: { ...pairedComputers.agents?.flint, worksAt: [{ machine: "mobile", tasks: 2, running: 1, primary: true, paused: false }] } },
   events: [
     ...pairedComputers.events,

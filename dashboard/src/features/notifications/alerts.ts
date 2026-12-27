@@ -6,6 +6,7 @@ import { fileCount, givenName, openQuestions, questionTitle, sizeText, whyAsked 
 import { cannotReceive, receivedText, toReceived } from "../../shared/receiving";
 import { goThere } from "../../shared/transfer-limit";
 import { recipientOf } from "../../shared/recipient";
+import { runs } from "../../shared/session-end";
 import { keyOf, stateNotes, transferTitle } from "../../shared/transfers";
 import type { Selection } from "../../shared/workspace";
 
@@ -39,7 +40,7 @@ export type Completion = { key: string; title: string; given?: string; at: numbe
 
 const urgentKinds: AlertKind[] = ["conflict", "uncertain", "failure", "interrupted"];
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
-const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || agent.session.expires <= view.now;
+const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || !runs(agent.session.expires, view.now);
 
 function taskAlert(task: TaskView, held: boolean): Pick<Alert, "key" | "kind" | "tone" | "label" | "detail"> | null {
   const cause = (key: string, kind: AlertKind, tone: Tone, label: string, fallback: string | null) =>

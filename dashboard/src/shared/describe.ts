@@ -22,6 +22,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "pause": return `${intent.paused ? "Pause" : "Resume"} ${agent(intent.agentId)}`;
     case "session": return `Extend the working session of ${agent(intent.agentId)}`;
     case "revoke": return `Revoke the working session of ${agent(intent.agentId)}`;
+    case "remove": return `Remove ${agent(intent.agentId)} from the list`;
     case "wake": return intent.enabled ? `Allow up to ${intent.perHour} wake-ups an hour for ${agent(intent.agentId)}`
       : `Turn waking off for ${agent(intent.agentId)}`;
     case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} in the whole workspace`;

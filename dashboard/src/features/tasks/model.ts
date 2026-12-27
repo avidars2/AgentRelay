@@ -5,6 +5,7 @@ import type { Agent, Capability, Phase, TaskView, WorkspaceView } from "../../co
 import { needsAttention } from "../../shared/attention";
 import { taskBar } from "../../shared/elsewhere";
 import { agentStatus, isOpen, taskStatus } from "../../shared/format";
+import { runs } from "../../shared/session-end";
 import type { TaskFilters } from "../../shared/workspace";
 
 export type TaskAction =
@@ -16,7 +17,7 @@ export const findTask = (view: WorkspaceView, id: string | null) =>
 export const findAgent = (view: WorkspaceView, id: string | null) =>
   view.agents.find(agent => agent.id === id);
 const hasSession = (view: WorkspaceView, agent: Agent | undefined) =>
-  !!agent?.session && agent.session.expires > view.now;
+  !!agent?.session && runs(agent.session.expires, view.now);
 
 // Open before closed, then the lowest priority number, then the most recent change.
 const byUrgency = (a: TaskView, b: TaskView) => Number(!isOpen(a)) - Number(!isOpen(b)) ||
