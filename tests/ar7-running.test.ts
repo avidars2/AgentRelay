@@ -101,10 +101,12 @@ test("after a break it goes on at the first file that was not whole, and counts 
 
 test("the other computer is away for a while, and the transfer goes on by itself when its link is back", long, async t => {
   const { a, b } = await sites(t), { ask } = await folderOf(a, 3);
-  before(a, 1, async () => { await waits(b, id, () => b.parts()[0]?.done === 1, "one file"); await b.stop(); });
-  let id = "";
+  before(a, 1, async () => { await waits(b, id, () => b.parts()[0]?.done === 1, "one file"); stopped = b.stop(); await stopped; });
+  let id = "", stopped: Promise<void> | undefined;
   id = (await ask()).id;
   await stands(a, id, "paused");
+  // This one stands still as soon as the connection ends, and the stop over there takes a moment more.
+  await stopped;
   // Nothing is tried while there is no link.
   a.pass(minute);
   a.review();
