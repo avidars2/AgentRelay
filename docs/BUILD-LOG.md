@@ -1655,3 +1655,9 @@ On the branch `feat/ar7-news-row`, from `60509b3`. The owner decided both change
 - **Known.** A computer that refuses every offer can use up the limit of the one that sends. `docs/ar12/guide.md` still says that a transfer counts when it first runs.
 - **Not run.** The whole root suite, two real computers, a try with real chats, and Windows.
 - **Next.** One review of the count, before it joins `epic/ar7`.
+
+Added on 27 December, on the branch `fix/ar7-tests-before-transfer`, from `6d6e109`. Tests, documents and one comment.
+
+- **After the review of the count:** two tests that were missing, and the documents, the guide and a comment say now which ends count.
+- **Two tests that each failed once on a busy computer** were at fault themselves. One waited for less than switching receiving on needs.
+  The other restarted a computer before the receiver had the files that the test counts on.
