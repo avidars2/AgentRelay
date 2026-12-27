@@ -11,7 +11,7 @@ import { refusal } from "../src/dashboard/transfer/contract.js";
 import { createReader } from "../src/dashboard/transfer/reader.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { station, until } from "./ar4-devices-kit.js";
-import { cut, freeze } from "./ar12-machines-kit.js";
+import { cut, freeze, openRoutes } from "./ar12-machines-kit.js";
 import { unmark } from "./ar12-own-kit.js";
 import type { Service } from "./ar12-text-kit.js";
 import { between, type Between } from "./ar7-assembled-kit.js";
@@ -137,6 +137,123 @@ test("one that was sent in full waits while the other computer is away, and ends
     await f.until(() => f.row(host, id)!.over !== null, "the end", id);
     assert.deepEqual([f.said(id)[0], f.line(host, id)!.state, f.sides.host.running.port.going!()], ["outcome_unknown rules", "outcome_unknown", []]);
   });
+});
+
+test("without a known key nothing ends, and a mark taken back ends one that still sends as cancelled", long, async t => {
+  const f = await between(t, both), { host } = f, { devices } = host.app, { keyOf } = devices;
+  await f.receive(true);
+  const { id, finish } = await sent(f);
+  // As after a start, as long as the credential store did not confirm the pairing.
+  devices.keyOf = () => null;
+  f.sides.host.running.review();
+  devices.keyOf = keyOf;
+  assert.equal(f.row(host, id)!.state, "checking");
+  store(f.away).finish = finish;
+  later(f, 400_000);
+  await f.ends(id);
+  assert.deepEqual(f.said(id), ["arrived null", "arrived null"]);
+
+  f.before(1, async () => { confirmed(await unmark(host, f.awayId)); });
+  const next = await f.send(await f.folder(3, "more"));
+  await f.until(() => f.row(host, next)!.over !== null, "the end", next);
+  assert.equal(f.said(next)[0], "cancelled over");
+});
+
+test("a wish that found the only connection in use starts by itself when that connection ends and its transfer does not", long, async t => {
+  const f = await between(t, { host: { ...quick, limits: { running: 1 } }, away: quick }), { host, away } = f, { control } = f.sides.host;
+  await f.receive(true);
+  const path = await f.folder(3), wish = async (at: number) => { const said = await f.wish(join(path, `f${at}`), "file"); assert.ok(said.ok); return said.id; };
+  // The connection stands in the middle of the first one, whose name is refused after that.
+  const middle = async (from: Service, to: Service, start: () => Promise<string>) => {
+    const { control } = from === host ? f.sides.host : f.sides.away, { finish } = store(to);
+    let first = "", there = false, go = () => {};
+    store(to).finish = async (...given) => store(to).parts().find(({ id }) => id === given[0])?.transfer === first ? receivedRefusal("busy") : finish(...given);
+    control.before = () => { control.before = () => {}; there = true; return new Promise<void>(done => { go = done; }); };
+    first = await start();
+    await until(() => there, "the first one");
+    return { first, go, done: () => { store(to).finish = finish; } };
+  };
+  // From here on no clock goes on and nobody calls goOn().
+  const others = async (one: { first: string; go: () => void }, ats: number[]) => {
+    const ids: string[] = [];
+    for (const at of ats) ids.push(await wish(at));
+    await pause(300);
+    assert.deepEqual(ids.map(id => f.row(host, id)), ats.map(() => null));
+    const looks = control.looks;
+    one.go();
+    await until(() => ids.every(id => f.row(host, id)?.state === "arrived"), "the others");
+    const then = control.looks;
+    await pause(700);
+    // It came to rest. A start looks twice, and one of two wishes tries again when the other one ended.
+    assert.ok(control.looks === then && then - looks <= 8, `${looks} ${then} ${control.looks}`);
+  };
+  await t.test("one that goes out", async () => {
+    const one = await middle(host, away, () => wish(0));
+    await others(one, [1, 2]);
+    assert.equal(f.row(away, one.first)!.reason, "here_busy");
+    one.done();
+    later(f, 400_000);
+    await f.ends(one.first);
+    assert.deepEqual([f.arrived().length, f.counts()], [3, [3, 3]]);
+  });
+  await t.test("one that comes in", async () => {
+    const { proposed } = host.view().received!, { made } = f.sides.away, back = join(made.home, "work", "back");
+    confirmed(await host.submit({ kind: "receive_from", machineId: f.awayId, enabled: true, path: proposed }));
+    await until(() => !host.view().received!.testing, "the test of the folder");
+    made.put("users/me/work/back/b0", "back");
+    await openRoutes(away);
+    confirmed(await away.submit({ kind: "folder_look", path: back }));
+    confirmed(await away.submit({ kind: "folder_add", lookId: away.view().folderLook!.id, path: back, users: { kind: "every" } }));
+    const one = await middle(away, host, async () => {
+      const said = await away.app.files.ask(f.iris.id, { what: { kind: "file", path: join(back, "b0") }, to: { kind: "agent", id: f.sableThere }, reason: null });
+      assert.ok(said.ok, JSON.stringify(said));
+      return said.id;
+    });
+    await others(one, [1]);
+    assert.equal(f.row(host, one.first)!.reason, "here_busy");
+    one.done();
+    later(f, 400_000);
+    await f.ends(one.first);
+  });
+});
+
+test("a store that fails while a later try gives the name is looked at again by itself", long, async t => {
+  const f = await between(t, both), { away } = f, { tasks } = away.app, { batch } = tasks, problems = quiet(t);
+  await f.receive(true);
+  const { id, finish } = await sent(f);
+  let named = false;
+  store(away).finish = async (...given) => { const said = await finish(...given); named = said.ok; tasks.batch = () => { throw new Error("database is locked"); }; return said; };
+  away.time.advance(20_000);
+  await until(() => named, "the name");
+  await pause(300);
+  tasks.batch = batch;
+  store(away).finish = finish;
+  assert.equal(f.row(away, id)!.state, "checking");
+  // Only the clock of this computer goes on, by less than the next try would take.
+  away.time.advance(6_000);
+  await until(() => f.row(away, id)!.state === "arrived", "the end here");
+  await f.ends(id);
+  assert.deepEqual([f.said(id), f.arrived().length, problems], [["arrived null", "arrived null"], 1, []]);
+});
+
+test("a look that fails after a step does not end the process, and it is made again", long, async t => {
+  const f = await between(t, both), { host } = f, { talk, review } = f.sides.host.running, look = talk.review;
+  await f.receive(true);
+  const path = await f.folder(1);
+  let failed = 0;
+  // As with a store that is locked just then. Outside of a step whoever calls gets the error, and here nobody does.
+  const fails = async (run: () => unknown) => {
+    const before = failed;
+    talk.review = () => { failed++; throw new Error("database is locked"); };
+    try { await run(); await until(() => failed > before, "the look"); await pause(50); } finally { talk.review = look; }
+  };
+  await fails(() => host.app.tasks.batch(() => { review(); }));
+  let id = "";
+  await fails(async () => { id = await f.send(path); });
+  host.time.advance(6_000);
+  await until(() => f.row(host, id)?.state === "arrived", "the end");
+  await f.ends(id);
+  assert.deepEqual(f.said(id), ["arrived null", "arrived null"]);
 });
 
 test("a freeze in the middle of the list of names lets no further part of it leave", long, async t => {

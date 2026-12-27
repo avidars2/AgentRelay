@@ -1269,7 +1269,7 @@ test("a wish to make the connection that the limit refuses is on the list of the
   assert.deepEqual(b.limit.view().stopped.map(({ where, machine, from, to, kind }) => [where, machine, from, to, kind]), [["here", a.id, null, null, null]]);
 });
 
-test("everything went, a tier falls to A, and the other computer does not take it: nobody is asked, and it ends", long, async t => {
+test("everything went, a tier falls to A, and the other computer does not take it: nobody is asked, and its outcome stays unknown", long, async t => {
   const { a, b } = await sites(t), { ask } = await folderOf(a, 2);
   let id = "";
   // The last word of the sender finds the other computer held.
@@ -1279,7 +1279,7 @@ test("everything went, a tier falls to A, and the other computer does not take i
   a.control.tier = "A";
   for (const one of [a, b]) one.pass(5 * minute);
   await done(a, id);
-  assert.deepEqual([a.one().state, a.one().reason, a.one().saidBy, a.desk.view().transferQuestions], ["cancelled", "rules", "this_computer", []]);
+  assert.deepEqual([a.one().state, a.one().reason, a.one().saidBy, a.desk.view().transferQuestions], ["outcome_unknown", "rules", "this_computer", []]);
 });
 
 test("the receiver keeps what the other computer says about his yes, also when that changes", long, async t => {

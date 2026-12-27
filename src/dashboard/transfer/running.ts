@@ -144,7 +144,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const line = { machine: channel.machine, id: offered.id }, row = store.get(line);
       // A new yes over there makes it one that was asked about.
       if (row && row.offered.asked !== offered.asked) tasks.batch(() => { store.set(line, { offered: { ...row.offered, asked: offered.asked } }); ways().saidAsked(line, offered.asked); });
-      void takes(channel, line).catch(() => channel.close());
+      void takes(channel, line).catch(() => channel.close()).then(() => freed(line.machine));
     },
     refused(from, code, offered) {
       if (!isOpen()) return;
@@ -332,7 +332,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       // The page offers a name and a delete only for one that nothing works on, so it looks once more.
       if (isOpen() && !row.out && store.get(row)?.checking) changed();
     });
-    mine.over = going.catch(() => {});
+    // The store may not know how it ended, and nothing else may look here for a long time.
+    mine.over = going.catch(soon);
     return going;
   }
   const moves = (row: Running, mine: Work, files: number, bytes: number) => {
@@ -370,10 +371,13 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       if (why === "ask") { question(row); continue; }
       if (why !== null) { stop(row, "cancelled", { reason: why }); continue; }
       connecting.set(row.other, row.id);
-      void work(row, mine => sends(row, mine)).catch(() => { rests(row); }).then(() => { connected(row); pump(); }).catch(soon);
+      void work(row, mine => sends(row, mine)).catch(() => { rests(row); }).then(() => { connected(row); pump(); freed(row.other); }).catch(soon);
     }
     plan();
   }
+  // A connection ended, and its transfer may go on later. A wish that found no free place may start now. Only the end
+  // of a connection calls this, and a wish that finds no place makes none, so it comes to rest. Nobody waits for it, so it never throws.
+  function freed(other: string) { try { if (isOpen()) free(other); } catch { soon(); } }
   // One that only the limit of this computer kept back does not wait for its time.
   const isDue = (row: Running) => row.nextTry !== null && (row.nextTry <= clock() || row.reason === "limit_here" && !ways().limited(key(row)));
   // Nothing of it goes out, and the page says whom the limit stopped.
@@ -394,8 +398,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     const out = outOf(row, lists), fails = (row: Running, code: FailCode, space: SpaceTold | null, again: boolean) => {
       if (code === "rules") return barred(row, barOf(row) ?? "rules");
       // Everything went, a tier fell to A after that, and the other computer does not have it all or does not take it. No file is
-      // left that a no could keep here, so nobody is asked and it ends. The chat can ask again.
-      if (code === "held" && row.checking && ways().leaves(row.id) === "ask") return stop(row, "cancelled", { reason: "rules" });
+      // left that a no could keep here, so nobody is asked and it ends. Only the other computer knows whether the files get their name.
+      if (code === "held" && row.checking && ways().leaves(row.id) === "ask") return stop(row, "outcome_unknown", { reason: "rules" });
       // Two computers can begin at the same moment. Only after some tries it is an end.
       if (code === "limit") tasks.batch(tx => ways().stopped(key(row), "there", tx.now));
       const end = code === "crowded" && !again && row.tries + 1 < most.tries ? null : endOf(code, again);
@@ -691,7 +695,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   // After each commit on sessions, rules, machines and folders, and after each change of a link.
   function review() {
     if (!isOpen() || !opened) return;
-    if (db.isTransaction) return queueMicrotask(review);
+    if (db.isTransaction) return queueMicrotask(look);
     talk.review();
     const now = clock(), live = store.live();
     for (const other of new Set([...linked, ...live.map(row => row.other), ...store.others(), ...spoken.keys(), ...rooms.keys()])) {
@@ -742,8 +746,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
   const roomAgain = () => queueMicrotask(() => {
     if (!isOpen() || !opened) return;
     if (db.isTransaction) return roomAgain();
-    review();
-    for (const other of [...linked]) free(other);
+    look();
+    for (const other of [...linked]) freed(other);
   });
   const forgetting = [devices.onChange(review), limit.onRoom(roomAgain)];
 
@@ -777,7 +781,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
         store.add({ ...line, ...blank(now), out: true, other: to.machine, key: peerKey, from, to: to.session, root, print, state: "offered",
           offered: { id, from: writer, to: reader, kind: root !== null ? "folder" : files.length === 1 ? "file" : "files", first, files: files.length, bytes, rows: sent.length, digest: listDigest(sent), left: left.length, asked } }, lists);
       }
-      queueMicrotask(review);
+      queueMicrotask(look);
     },
     going: () => store.live().filter(row => row.out).map(({ id }) => id),
     chats: () => store.live().map(row => ({ ...key(row), chats: [row.from, row.to] }))
