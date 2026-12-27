@@ -172,3 +172,15 @@ test("Simulate can show another key, also for a machine that only the warning ke
   expect(view.machines.find(item => item.id === "mobile")).toMatchObject({ trust: "paired", connected: true, identityWarning: { attempts: 1 } });
   source.close();
 });
+
+test("only the page of a remote browser is marked as one, which is what its rules for a short window hang on", async () => {
+  const source = previewSource("Normal day");
+  render(<App source={source} />);
+  await screen.findByRole("main");
+  const frame = document.querySelector(".frame")!;
+  expect(frame).not.toHaveAttribute("data-remote");
+  act(() => source.setRemote!("full"));
+  expect(frame).toHaveAttribute("data-remote");
+  act(() => source.setRemote!(null));
+  expect(frame).not.toHaveAttribute("data-remote");
+});

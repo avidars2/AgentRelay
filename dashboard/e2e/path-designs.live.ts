@@ -1,10 +1,10 @@
-// #52. The four designs on the phone through the real relay, and design A in the short windows of a phone. What each
-// check means is in support/audit.ts, and matrix.spec.ts runs the same ones in the preview, in every scenario.
+// #52. The four designs on the phone through the real relay, also in the short windows of a phone. What each check
+// means is in support/audit.ts, and matrix.spec.ts runs the same ones in the preview, in every scenario.
 // See path.config.ts for how to run it.
 import type { Page } from "@playwright/test";
 import { sections, variations, type Section, type Variation } from "../src/contracts";
-import { broken, covered, cut, dots, inside, isFree, low, walk, wide } from "./support/audit";
-import { goTo } from "./support/cells";
+import { broken, covered, cut, dots, inside, isFree, low, staysFree, walk, wide } from "./support/audit";
+import { goTo, shortSizes } from "./support/cells";
 import { addPhone, button, connection, contrastOf, expect, test, through, type Programs } from "./support/path-kit";
 
 const phoneSize = { width: 390, height: 844 }, desk = { width: 1280, height: 800 };
@@ -79,13 +79,13 @@ for (const design of variations) test(`${design} on the phone and at the width o
 });
 
 // 390 by 664 is about what the browser of a phone leaves of 844. The line about the last proof is the most that the bar holds.
-for (const size of [{ width: 360, height: 640 }, { width: 390, height: 664 }]) {
-  test(`A at ${size.width}x${size.height}: with the line about the last proof, both stops and “End now” stay in the window of every section`, async ({ programs, machine, phone, problems }) => {
+for (const design of variations) for (const size of shortSizes) {
+  test(`${design} at ${size.width}x${size.height}: with the line about the last proof, both stops and “End now” stay in the window of every section`, async ({ programs, machine, phone, problems }) => {
     test.setTimeout(240_000);
     await machine.setUpAndTurnOn();
     const { page } = await addPhone({ programs, machine, phone });
     await isQuiet(programs);
-    await show(page, "A");
+    await show(page, design);
     await page.setViewportSize(size);
     await through(page, "Freeze all", "Freeze all");
     await through(page, "Resume work", "Resume work");
@@ -94,13 +94,13 @@ for (const size of [{ width: 360, height: 640 }, { width: 390, height: 664 }]) {
   });
 }
 async function staysInWindow(page: Page, problems: string[]) {
-  const end = button(page.getByRole("group", { name: "Time of your last proof" }), "End now");
+  const controls = [button(page, "Freeze all").first(), button(page, "This browser"),
+    button(page.getByRole("group", { name: "Time of your last proof" }), "End now")];
   for (const section of sections) await test.step(section, async () => {
     await isWhole(page, section, problems);
-    for (const control of [button(page, "Freeze all").first(), button(page, "This browser"), end]) await isFree(control);
+    for (const control of controls) await isFree(control);
     await isReached(page);
-    // Also at the end of a long section.
-    await page.getByRole("main").evaluate(item => { item.scrollTop = item.scrollHeight; });
-    for (const control of [button(page, "Freeze all").first(), button(page, "This browser")]) await isFree(control);
+    // Also after the keyboard went through it, and at the end of a long section.
+    await staysFree(page, controls);
   });
 }

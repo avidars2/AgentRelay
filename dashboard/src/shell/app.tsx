@@ -115,7 +115,7 @@ function Frame() {
   useEffect(() => {
     document.title = `${section} · ${view.name}${view.mode === "preview" ? " · Preview" : ""}`;
   }, [section, view.name, view.mode]);
-  return <div className={`frame ${design?.theme ?? "theme-plain"}`} data-design={variation}>
+  return <div className={`frame ${design?.theme ?? "theme-plain"}`} data-design={variation} data-remote={view.remote ? "" : undefined}>
     <a className="skip" href="#content" onClick={event => {
       event.preventDefault();
       document.getElementById("content")?.focus();
