@@ -116,6 +116,18 @@ test("many small transfers and a message share one wake-up, a quiet line wakes n
   assert.deepEqual(f.source.waitingFor(f.sable), []);
 });
 
+test("a line that was handed in an answer and is then replaced by newer news is a new one: not handed, not told, loud, and it wakes once more", async t => {
+  const f = setup(t), id = await f.add({ direction: "out", state: "asked" }), mark = () => f.db.prepare("SELECT handed, told FROM dash_transfer_news WHERE id=?").get(id)!;
+  assert.deepEqual(f.wakes, [f.sable]);
+  // The chat read "asked" in an answer, so the line is handed. The next call of the chat has not come yet.
+  f.news.handed(f.sable, f.news.untold(f.sable, 10).lines.map(line => line.id), f.clock.now);
+  assert.notEqual(mark().handed, null);
+  assert.deepEqual([f.news.waking(0, f.sable), f.news.loud(f.sable)], [[], 1]);
+  await f.add({ id, direction: "out", state: "arrived" });
+  assert.deepEqual([mark().handed, mark().told, f.news.loud(f.sable), f.news.waking(0, f.sable).length], [null, null, 1, 1]);
+  assert.deepEqual(f.wakes, [f.sable, f.sable]);
+});
+
 test("forty arrivals in an hour wake a chat at most as often as its limit allows, also over a restart, and the total holds too", async t => {
   const f = setup(t);
   for (let count = 0; count < 40; count++) {
