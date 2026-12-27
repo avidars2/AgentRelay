@@ -42,6 +42,8 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
         <ul>
           <li>Each chat with a working session on one computer is a supporting agent on the other, with tier B at most. Its own
             computer decides its role and its end, or that it has none. For tier C you confirm on each computer.</li>
+          <li>An orchestrator on one computer directs the chats on the other in messages, up to the tiers and the role communication limit
+            there. Without such a limit there, a chat is told to ask you before any work.</li>
           <li>{chats.length ? `${names(chats)} ${chats.length === 1 ? "becomes an agent" : "become agents"} on ${name}.`
             : "No chat here has a working session that would go there now."}
             {kept.length > 0 && ` ${names(kept)} ${kept.length === 1 ? "stays" : "stay"} on this computer, as you chose.`}</li>

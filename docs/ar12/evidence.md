@@ -149,7 +149,7 @@ Each name in quotation marks is a test that passes. The files are:
 - roles: "a copy never directs the chat that reads it, also when its sender became the primary orchestrator"
 
 **Not covered.** What a model does with a hostile message. Since #81 a builder or a reviewer is told to work on what an
-orchestrator asks, since #196 also a supporting one, and to answer questions from other chats. An orchestrator that was misled can so pass that on. The service can only tell a
+orchestrator asks, since #196 also a supporting one and since 27 December 2026 also one on an own computer, and to answer questions from other chats. An orchestrator that was misled can so pass that on. The service can only tell a
 chat what holds, and a model may do something else. The client's own question before a tool is what is left then.
 In the dashboard, Messages can show the full text of a message with characters that reverse
 the reading direction.
@@ -397,12 +397,26 @@ script that writes its own frames. What it can still do is in
 - own: "his text that is too old for the computer of its reader is refused there, stores nothing and restarts nothing"
 - own rules: "one that is as old as this computer allows, or claims to be older, is refused before anything is stored"
 
-**A chat of the other computer takes the place of the orchestrator.**
-- own sender: "an orchestrator on an own computer directs only with the primary role in a session here"
+**A chat of the other computer directs here without the right to.** Since 27 December 2026 an orchestrator there directs here as a supporting one, while both marks hold.
+- own sender: "an orchestrator on an own computer directs as a supporting one here, with the role and a session that is not paused"
+- own sender: "one mark alone, set here, lets no orchestrator there direct, and both do". The same with the first mark set at home
+- own sender: "an orchestrator there stops directing at once when the mark is removed here, also in a message that was read before or that waits". The same with the mark removed at home
+- own sender: "one that was revoked here, or paused on either computer, does not direct"
+- own sender: "one whose session here has ended does not direct"
+- own sender: "a stricter route of the other computer lowers the limit that the chat reads, and a looser one does not raise it"
+- own sender: "a builder at tier A asks the operator before any work of an orchestrator there"
 - own sender: "nothing that the other computer sends is in the fixed words"
-- own sender: "both marks, the role, the primary place and a running session are each needed"
+- own sender: "both marks, the role and a running session are each needed, and the primary place is not"
 
-The page and the service give no such chat the primary place here, so these tests write it into the store. The task console, while the service is stopped, does not check it and is the way that remains.
+The page and the service give no such chat the primary place here, so the tests that need it write it into the store.
+
+**Not covered.** A working session that the operator started here by hand follows only what he sets here. A pause, a revoke or another role at the chat's
+home does not change it, so a message that was read before still counts as a request when it is read again. After another role at home a new message can count
+too, when the limits there let it through. He ends such a working session here. Tests hold this:
+- own sender: "a session that the operator started here by hand goes on directing after a pause at home". The same after a revoke and after another role at home, there with a new message too
+
+While the link is down, this computer does not hear that the mark was removed there, so a message that was read before still counts until the link is back.
+Nothing new arrives in that time.
 
 **It works on tasks here.** What a lying computer can still do is to take what it is given and to report falsely.
 - own tasks liar: "it takes and reports as its own chat, false as that may be, and reaches no approval"
