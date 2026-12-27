@@ -2,10 +2,13 @@
 // contract. Change both together.
 import { z } from "zod";
 import { roles, type Delivery, type Message, type Role, type Tier } from "../../../dashboard/src/contracts.js";
+import type { ChatEnd } from "../../../dashboard/src/shared/progress.js";
+import { askLimits, type AskRefusalCode, type AskState, type TransferKind, type TransferRefusalCode, type TransferState } from "../../../dashboard/src/shared/transfer.js";
 import { bounds, messageId } from "../messages/input.js";
 import type { Board, TaskRefusal } from "./own-tasks.js";
 import type { Sender } from "./sender.js";
 import { builderCommand } from "./task-frames.js";
+import { askShape, transferIdShape } from "../transfer/contract.js";
 
 export const callLimits = { text: bounds.text, waitMs: 45_000, texts: 10 } as const;
 // The JSON of the texts in one answer.
@@ -67,7 +70,12 @@ export const callFrame = z.discriminatedUnion("call", [
   // Other computers of the operator, and a command about a task of one of them. For
   // tasks of this computer a chat uses the task commands themselves.
   z.strictObject({ ...base, call: z.literal("computers") }),
-  z.strictObject({ ...base, call: z.literal("task"), computer: z.string().regex(/^[a-f0-9]{32}$/), command: builderCommand })
+  z.strictObject({ ...base, call: z.literal("task"), computer: z.string().regex(/^[a-f0-9]{32}$/), command: builderCommand }),
+  // Files for a chat on another computer of the operator, and what became of the transfers of this chat. Nothing in
+  // them says who asks. That is the agent whose key was proven on the connection.
+  z.strictObject({ ...base, call: z.literal("transfer"), opId, what: askShape, to: z.strictObject({ agent: z.string().regex(/^[^\s\p{Cc}]{1,64}$/u) }),
+    reason: z.string().max(askLimits.reason).refine(text => !/\p{Cs}/u.test(text)).optional(), message: message.optional() }),
+  z.strictObject({ ...base, call: z.literal("transfers"), transfer: transferIdShape.optional() })
 ]);
 export type Call = z.infer<typeof callFrame>;
 export type CallOf<K extends Call["call"]> = Extract<Call, { call: K }>;
@@ -79,7 +87,8 @@ export const idOfCall = (input: object) => id.parse((input as { id?: unknown }).
 
 export type RefusalCode = "invalid" | "hello_first" | "guest" | "rate" | "failed" | "claim_fixed" | "no_session"
   | StopCode | "busy" | "unknown_agent" | "unknown_task" | "unknown_message" | "self" | "no_route" | "route_tier"
-  | "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "credential" | "op_conflict" | TaskRefusal;
+  | "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "credential" | "op_conflict" | TaskRefusal
+  | "unknown_transfer" | AskRefusalCode | TransferRefusalCode;
 // What keeps an agent from text in both directions.
 export type StopCode = "expired" | "frozen" | "paused" | "usage" | "untrusted";
 export type Stop = { code: StopCode; reason: string };
@@ -97,11 +106,15 @@ export type WaitEnd = "texts" | "waiting" | "time" | "frozen" | "held" | "expire
 export type RolePart = { name: Role; tier: Tier; tierMeans: string; standing: string } & ({ workingSession: string; prompt: string; replaces?: string } | { reminder: string });
 // unacknowledged: left out where a repeat brings the role prompt alone. A connector would
 // say otherwise that asking again does not help.
+// One transfer as its own chat sees it. What is absent the chat may not know, or there is none. words: why it ended.
+export type ToldTransfer = { transfer: string; direction: "out" | "in"; state: TransferState; since: number; to: string; from?: string; kind?: TransferKind;
+  path?: string | null; pathTooLong?: true; files?: number; bytes?: number; arrived?: { files: number; bytes: number }; notSent?: number; git?: true;
+  end?: ChatEnd; words?: string; yourReason?: string };
 type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged?: number };
 export type Result =
   | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number | null } | null;
       limits: typeof callLimits; held: "frozen" | "held" | null; waiting: number }
-  | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[]; role?: RolePart }
+  | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean; takesFiles: boolean }[]; role?: RolePart }
   | { role: RolePart }
   | { message: string; repeat: boolean; deliveries: Delivery[]; role?: RolePart }
   // reason: texts wait, and a limit on wake-ups holds them back, or the role prompt left no room.
@@ -109,7 +122,10 @@ export type Result =
   | { stopped: boolean }
   | { computers: Board[] } | { task: Record<string, unknown> }
   | { message: string; state: Delivery["state"]; role?: RolePart }
-  | { error: RefusalCode; reason: string; role?: RolePart };
+  // transfer: absent while nothing is decided. at: which of the paths in the call a refusal is about, counted from 0.
+  | { transfer?: string; state: AskState; note: string; role?: RolePart }
+  | { transfers: ToldTransfer[]; leftOut: number; role?: RolePart }
+  | { error: RefusalCode; reason: string; at?: number; role?: RolePart };
 export type Answer = { op: "text"; id: number } & Result;
 
 export const bytesOf = (value: object) => Buffer.byteLength(JSON.stringify(value));

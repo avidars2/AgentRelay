@@ -5,12 +5,12 @@
 // Each decision is made twice: once before the work with the disk, which takes time, and
 // again in the database step that acts on it. Before the operator said yes no outside file
 // is opened, and the other computer hears only how much would come.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join, win32 } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { ApprovedFolder, DenialCode, FolderLook, FolderUsers, PastName, Role, Tier, TransferQuestion } from "../../../dashboard/src/contracts.js";
 import {
-  askLimits, askRefusals, shownPath, transferNotices, type AddBar, type AskRefusalCode, type LeftOut, type TransferAsk, type TransferNotice,
+  askLimits, askRefusals, endedTransfer, shownPath, transferNotices, type AddBar, type AskRefusalCode, type AskState, type LeftOut, type TransferAsk, type TransferNotice,
   transferLimitWords, type TransferKind, type TransferRefusal, type TransferSize
 } from "../../../dashboard/src/shared/transfer.js";
 import type { TaskService } from "../../task-service.js";
@@ -23,8 +23,8 @@ import { openTransferLimit, type TransferLimits } from "./limit.js";
 import { broad, isGit, touches, type Places } from "./places.js";
 import { recordPages } from "./pages.js";
 import type { Reader as Disk } from "./reader.js";
-import { openRecord, type AllowedBy, type TransferKey } from "./record.js";
-import { openRequests, questionBytes, shownQuestion, type Place, type Reader, type RequestFacts, type StoredRequest } from "./requests.js";
+import { openRecord, type AllowedBy, type ChatLine, type TransferKey } from "./record.js";
+import { openRequests, questionBytes, shownQuestion, type AskedAs, type Place, type Reader, type RequestFacts, type StoredRequest } from "./requests.js";
 import { inName } from "./secrets.js";
 
 // What the sessions and rules say now. Asked each time and never kept.
@@ -58,7 +58,14 @@ export type TransferPort = {
   chats?(): (TransferKey & { chats: string[] })[];
 };
 export type Refused = { ok: false; code: AskRefusalCode; words: string } | TransferRefusal;
-export type Asked = { ok: true; id: string; state: "asked" | "started" | "waiting" } | Refused;
+// over: only for a repeated opId, when the transfer that it made has ended.
+export type Asked = { ok: true; id: string; state: Exclude<AskState, "looking"> } | Refused;
+// The wish of a chat. what comes from the chat and is checked here.
+export type Wish = { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null;
+  // The number of the message that the chat acts on.
+  message?: string | null;
+  // The name that the chat gave to this wish. A repeat with it never makes a second transfer. The call of a chat always has one.
+  opId?: string };
 export type Denied = { code: DenialCode; words: string };
 
 export type DeskOptions = {
@@ -373,19 +380,42 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     const all = [...shownPath(redact(reason).replace(/\s+/g, " "))];
     return all.length <= askLimits.reason ? all.join("") : all.slice(0, askLimits.reason - 1).join("").replace(/\\u?\{?[0-9a-f]*$/, "") + "…";
   };
-  // The wish of a chat. Only for the tool of the connector (slice 7), which no frame leads to yet.
-  type Wish = { what: unknown; to: { kind: "agent"; id: string } | { kind: "role"; role: Role }; reason: string | null;
-    // The number of the message that the chat acts on.
-    message?: string | null };
+  // Everything that the chat wrote, so that another wish with the same opId is seen. It is no print of a file.
+  const wishPrint = ({ what, to, reason, message }: Wish) => createHash("sha256").update(JSON.stringify([what, to, reason, message ?? null])).digest("hex");
+  // Wishes that are looked at now, by chat and opId.
+  const going = new Map<string, { print: string; answer: Promise<Asked> }>();
+  // How a request stands that was made before.
+  function stateOf(row: StoredRequest): Exclude<AskState, "looking"> {
+    if (row.state !== "used") return row.state === "open" ? "asked" : isStarting(row) ? "waiting" : "over";
+    const line = record.one({ machine: machine(), id: row.id });
+    return !line || endedTransfer.includes(line.state) ? "over" : "started";
+  }
+  // The wish of a chat. session comes from its proven connection. Whether the chat asked with this opId before is known before
+  // anything else is judged, and before any look at the disk.
   async function ask(session: string, input: Wish): Promise<Asked> {
+    const { opId } = input, what = askShape.safeParse(input.what);
+    if (opId === undefined || !what.success || !people.chat(session)) return counted(session, input, null);
+    const op = { id: opId, print: wishPrint({ ...input, what: what.data }) }, key = JSON.stringify([session, opId]), now = going.get(key);
+    const before = now ? null : requests.byOp(session, opId), print = now?.print ?? before?.print;
+    if (print !== undefined && print !== op.print) {
+      record.refusedCall(session, clock());
+      return no("op_conflict");
+    }
+    if (now) return now.answer;
+    if (before) return { ok: true, id: before.row.id, state: stateOf(before.row) };
+    const answer = counted(session, input, op).finally(() => { going.delete(key); });
+    going.set(key, { print: op.print, answer });
+    return answer;
+  }
+  async function counted(session: string, input: Wish, op: AskedAs | null): Promise<Asked> {
     let lined = false;
-    const answer = await asking(session, input, () => { lined = true; });
+    const answer = await asking(session, input, op, () => { lined = true; });
     // A refused call has no line of its own, only a place in the count of its hour (M54).
     if (!answer.ok && !lined && !closed && db.isOpen) record.refusedCall(session, clock());
     if (!closed && (news || record.version() !== toldOf)) { news = false; changed(); }
     return answer;
   }
-  async function asking(session: string, input: Wish, lined: () => void): Promise<Asked> {
+  async function asking(session: string, input: Wish, op: AskedAs | null, lined: () => void): Promise<Asked> {
     const what = askShape.safeParse(input.what), reason = input.reason?.trim() || null;
     if (!what.success || (reason?.length ?? 0) > askLimits.reason) return no("invalid");
     // The chat that holds a role is fixed now, also when the role moves before the answer.
@@ -408,20 +438,22 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         const chat = people.chat(session)!, { key, machine: there } = people.reader(id!)!, to = { session: id!, key, machine: there };
         const paths = what.data.kind === "files" ? what.data.paths : [what.data.path];
         const strays = paths.some(path => !folders.around(chat, path).length);
+        // The question that is there already. It gets this opId too, or a repeat after the operator answered would be a second transfer.
+        const joined = (old: StoredRequest): Asked => op && !requests.addOp(old.id, op) ? no("busy") : { ok: true, id: old.id, state: old.state === "allowed" ? "waiting" : "asked" };
         // Before the disk is asked. What the disk shows of a place outside is told only to a chat that may still
         // ask about it, so one that may not gets the same answer whatever lies there.
         // linked: a link in an approved folder leads out. Then it is a place outside too, which the text did not show.
         const usual = (linked: boolean): Asked | null => {
           const now = clock(), full = requests.full(session, now);
           const bar = requests.silent(session) ? no("silenced") : requests.refusedText(session, paths) ? no("refused_before") : !linked && paths.length > askLimits.shown ? no("too_large")
-            : full ? no(full) : !linked && strays && requests.failedTooOften(session, now) ? no("too_many_asked") : null;
+            : full ? no(full) : !linked && strays && requests.failedTooOften(session, now) ? no("too_many_asked")
+            : requests.tooMany(session, now) ? no("too_many_transfers") : null;
           // The same wish once more is the same question, also when no new one may be asked.
           const known = bar && questions().find(old => old.session === session && old.to.session === id && old.to.key === key && old.kind === what.data.kind &&
             old.places.length === paths.length && old.places.every((place, at) => place.given === paths[at]));
-          if (known) return { ok: true, id: known.id, state: known.state === "allowed" ? "waiting" : "asked" };
-          return bar;
+          return known ? joined(known) : bar;
         };
-        const before = strays || people.limit(session, id!) === "A" ? usual(false) : null;
+        const before = strays || people.limit(session, id!) === "A" ? usual(false) : requests.tooMany(session, clock()) ? no("too_many_transfers") : null;
         if (before) return before;
         const result = await examine(chat, what.data, step);
         // Not when the service itself had no time for the look.
@@ -435,7 +467,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
         if (!result.ok) return { ok: false, code: result.code, words: result.words, ...result.at !== undefined && { at: result.at } };
         const { found } = result, { places: named, print, size, modified, leftOut, left, git } = found, marks = { ...left.length && { notSent: left.length }, ...git && { git } };
         const sender = input.message ? heard(session, input.message) : null;
-        const facts = { askedBy: sender === null ? null : { message: input.message!, sender }, to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, ...marks, reason: reason && shortReason(reason) };
+        const facts = { askedBy: sender === null ? null : { message: input.message!, sender }, to, role: chat.role, kind: what.data.kind, places: named, print, ...size, modified, leftOut, ...marks, reason: reason && shortReason(reason), ...op && { ops: [op] } };
         const row = (more: Pick<StoredRequest, "state" | "under" | "asked" | "ends"> & Pick<RequestFacts, "add" | "noAdd">): StoredRequest =>
           ({ ...facts, ...more, id: randomUUID(), session, version: 1 });
         const outside = named.some(place => place.outside);
@@ -447,13 +479,14 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
           // Also where nobody would be asked: a refusal is not undone by a higher tier, or by a folder that was approved before it.
           // In a folder also by another name of the file.
           if (requests.refused(session, named, inFolder(found, what.data.kind))) return no("refused_before");
-          if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : null;
+          const many = requests.tooMany(session, now) ? no("too_many_transfers") : null;
+          if (!asks()) return requests.cleared(session) >= askLimits.cleared ? no("too_many_open") : many;
           if (named.length > askLimits.shown) return no("too_large");
           const full = requests.full(session, now);
-          return full && no(full);
+          return full ? no(full) : many;
         };
         const same = twin();
-        if (same) return { ok: true, id: same.id, state: same.state === "allowed" ? "waiting" : "asked" };
+        if (same) return joined(same);
         const bar = bars(clock());
         if (bar) return bar;
         const offered = asks() ? await offerFolder(what.data, found, step) : { add: null, noAdd: "tier" as const };
@@ -649,8 +682,16 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     return "running";
   }
 
+  // What a chat may know of its own transfers, newest first. null for one that is unknown and for one of others, so the two are
+  // the same. The lines of this computer go first, because another computer chooses the ids of its own ones.
+  const ofChat = {
+    list: (session: string): ChatLine[] => people.chat(session) ? record.lastOfChat(session) : [],
+    one: (session: string, id: string): ChatLine | null => !people.chat(session) ? null
+      : record.ofChat(session, { machine: machine(), id }, 0, 1)?.line ?? record.lastOfChat(session).find(line => line.id === id) ?? null
+  };
+
   return {
-    ask, begin, goOn, review, actions, run,
+    ask, begin, goOn, review, actions, run, ofChat,
     // Only for reading: the page of the machine gets lines, and a chat its own ones.
     record: { page: record.page, rows: record.rows, cleared: record.cleared, ofChat: record.ofChat, lastOfChat: record.lastOfChat },
     // For running.ts and nothing else: the lines of transfers that go on, and the rules at each piece.

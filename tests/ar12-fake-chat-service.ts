@@ -33,11 +33,16 @@ const frames = z.union([
     .refine(frame => frame.again === undefined || frame.handover === false),
   call("stop", { wait: id.id.optional() }),
   call("reply", { opId, message: z.string(), ...body }),
-  call("acknowledge", { message: z.string() })
+  call("acknowledge", { message: z.string() }),
+  call("transfer", { opId, what: z.union([z.strictObject({ kind: z.enum(["file", "folder"]), path: z.string().min(1).max(4096) }),
+    z.strictObject({ kind: z.literal("files"), paths: z.array(z.string().min(1).max(4096)).min(1).max(100) })]), to: z.strictObject({ agent: z.string() }),
+    reason: z.string().max(240).optional(), message: z.string().regex(/^m-[0-9]+$/).optional() }),
+  call("transfers", { transfer: z.uuidv4().optional() })
 ]);
 type Frame = { op: "text"; id: number; call: string; [field: string]: unknown };
 type Text = { message: string; text: string; state: "queued" | "delivered" | "acknowledged" | "unknown" | "hidden"; repeat: boolean };
 export const rolePrompt = { name: "builder", tier: "B", tierMeans: "Ask before work.", prompt: "You are a builder here." };
+export const madeUpTransfer = "3f0c1f5e-7a55-4c0e-9d5b-0a6f3f6b2c11";
 type Hold = { id: number; quiet: boolean; end(how: string): void };
 type Client = { fingerprint: string; socket: Socket; hello?: Frame; waits: Hold[]; told: Set<string> };
 
@@ -101,7 +106,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     }
     if (!agents.has(fingerprint)) return refuse(expired.has(fingerprint) ? "expired" : "no_session");
     switch (frame.call) {
-      case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true }], ...order.withAgents });
+      case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true, takesFiles: false }], ...order.withAgents });
       case "role": return say({ role: rolePrompt });
       case "inbox": return say({ texts: take(fingerprint, frame.repeat === true, frame.after as string | undefined), ...counts(fingerprint) });
       case "acknowledge": {
@@ -119,6 +124,9 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
         receipts.set(fingerprint + opId, { request, message });
         return say({ message, repeat: !!known, deliveries: [{ agent: "a-lead", state: "queued", reason: null }] });
       }
+      case "transfer": return say({ transfer: madeUpTransfer, state: "started", note: "The transfer runs." });
+      case "transfers": return frame.transfer === undefined || frame.transfer === madeUpTransfer
+        ? say({ transfers: [{ transfer: madeUpTransfer, direction: "out", state: "running", since: 1_798_099_200_000, to: "a-iris" }], leftOut: 0 }) : refuse("unknown_transfer");
       case "wait": {
         const quiet = frame.handover === false;
         if (client.waits.some(wait => wait.quiet === quiet)) return refuse("busy");

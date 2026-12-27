@@ -239,7 +239,7 @@ export async function assemble(options: AssemblyOptions) {
     });
     started.push(wakes.close);
 
-    // Files between this computer and others of the operator. Nothing here calls ask(), so no chat can start one or raise a question yet.
+    // Files between this computer and others of the operator. Only the call of a joined chat asks for one, see files below.
     const keyOf = db.prepare("SELECT fingerprint FROM task_grants WHERE session=?");
     const places = options.files?.places ?? placesHere();
     const runningGrant = (session: string) => isActive(session) ? rules.grantOf(session) : null;
@@ -380,6 +380,11 @@ export async function assemble(options: AssemblyOptions) {
         return { name, paused: (session?.paused ?? false) || (own.agent(agent).home?.paused ?? false) };
       },
       isOwn: own.agreed, isKept: own.isKept, machineOf: chats.machineOf, ownTasks,
+      files: {
+        ask: desk.ask, list: desk.ofChat.list, one: desk.ofChat.one, isOut: line => line.machine === self,
+        // The same two facts that the desk asks for. Receiving there is known only to that computer.
+        takes: (from, to) => people.chat(from) !== null && people.reader(to) !== null && people.limit(from, to) !== null
+      },
       machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });

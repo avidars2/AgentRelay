@@ -20,11 +20,12 @@ import { fakeChatService, rolePrompt } from "./ar12-fake-chat-service.js";
 import { cleanupChild, disposable, noStore } from "./helpers.js";
 
 const names = ["join", "status", "send", "inbox", "wait", "listen", "reply", "acknowledge",
-  "task_list", "task_read", "task_create", "task_update", "report_usage"];
+  "transfer_send", "transfer_list", "task_list", "task_read", "task_create", "task_update", "report_usage"];
 // One valid call of every tool.
 const valid: Record<string, object> = {
   join: {}, status: {}, send: { toRole: "reviewer", text: "Hello" }, inbox: {}, wait: {}, listen: {},
-  reply: { message: "m-1", text: "Yes" }, acknowledge: { message: "m-1" }, task_list: {}, task_read: { id: "t1" },
+  reply: { message: "m-1", text: "Yes" }, acknowledge: { message: "m-1" },
+  transfer_send: { file: "/work/site/river.txt", toAgent: "a-iris", opId: "river-1" }, transfer_list: {}, task_list: {}, task_read: { id: "t1" },
   task_create: { id: "t1", work: "research", instruction: "Look at the hall lights" },
   task_update: { action: "accept", id: "t1", version: 1 }, report_usage: { used: 1, limit: null, unit: "%", resetsAt: null }
 };
@@ -274,7 +275,7 @@ test("a text is sent, read, answered and acknowledged", async t => {
   const { service, own, fingerprint } = await joined(t);
   const status = await own.ok("status");
   assert.equal((status.agent as { name: string }).name, "Sable");
-  assert.deepEqual(status.agents, [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true }]);
+  assert.deepEqual(status.agents, [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true, takesFiles: false }]);
   assert.equal(status.frozen, false);
 
   const sent = await own.ok("send", { toRole: "reviewer", text: "Please check the hall lights.", task: "t1", ack: true });

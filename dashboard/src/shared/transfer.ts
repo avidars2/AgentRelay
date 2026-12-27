@@ -105,9 +105,10 @@ export type AddBar = keyof typeof addBars;
 
 // Limits for the questions of chats (M30). hourly: new ones of one chat. cleared: transfers of
 // one chat that need no answer and wait for the other computer. failedLooks: of one chat in an
-// hour, at places outside its approved folders.
+// hour, at places outside its approved folders. newInAnHour: new transfers of one chat, also those that need no answer.
+// opIds: with how many opIds one chat can ask for the same transfer.
 export const askLimits = {
-  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, reason: 240,
+  open: 3, openInAll: 10, hourly: 10, cleared: 10, failedLooks: 10, newInAnHour: 20, opIds: 20, reason: 240,
   // How long a question waits, and how long a yes holds while nothing starts.
   waits: 86_400_000, holds: 600_000,
   // Files that one question can name. The bytes of all questions, of those of one chat, and of all
@@ -136,9 +137,21 @@ export const askRefusals = {
   unavailable: "The other computer cannot take files now.",
   // The desk says the number too. See transferLimitWords.
   transfer_limit: `Chats on this computer have taken part in as many transfers in a row as the operator allows. ${goesOn}`,
-  transfer_limit_there: "Chats on the other computer have taken part in as many transfers in a row as the operator allows. He has to let them go on there. Nothing was sent."
+  transfer_limit_there: "Chats on the other computer have taken part in as many transfers in a row as the operator allows. He has to let them go on there. Nothing was sent.",
+  op_conflict: "This opId was already used for another transfer. Choose a new one for a new transfer.",
+  too_many_transfers: "This chat started too many transfers in the last hour. Wait, or send one folder instead of many files."
 } as const;
 export type AskRefusalCode = keyof typeof askRefusals;
+// What a chat is told beside the state of the transfer that it asked for. looking: AgentRelay is not done with its look, so
+// nothing is decided. over: an earlier call with this opId made the transfer, and it has ended since.
+export const askNotes = {
+  asked: "The operator is asked. Nothing is sent before he agrees. Do not wait for it and do not ask again.",
+  started: "The transfer runs. Use transfer_list to see what became of it.",
+  waiting: "The transfer may be sent and waits for its turn or for the other computer.",
+  over: "This transfer is over. Use transfer_list to see what became of it. A new transfer needs a new opId.",
+  looking: "AgentRelay still looks at the files. Call again with the same opId and the same fields."
+} as const;
+export type AskState = keyof typeof askNotes;
 
 // The answer to the chat. Fixed words, so nothing of a path or a file is in them.
 export const transferNotices = {

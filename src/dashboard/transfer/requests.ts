@@ -25,7 +25,10 @@ export type RequestFacts = {
   add: { path: string; files: number } | null; noAdd: AddBar | null;
   // The message that made the chat ask, when it was handed to this chat. Null: only the chat says so.
   askedBy?: TransferQuestion["askedBy"];
+  // The opIds with which the chat asked for it, each with the print of that wish. No page and no other computer gets them.
+  ops?: AskedAs[];
 };
+export type AskedAs = { id: string; print: string };
 export type RequestState = "open" | "allowed" | "clear" | "used" | "refused" | "ended";
 export type StoredRequest = RequestFacts & {
   id: string; session: string; state: RequestState; version: number;
@@ -77,6 +80,17 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
   return {
     get empty() { return empty; },
     get: (id: string) => empty ? null : rows("id=?", id)[0] ?? null,
+    // The request that this chat made or joined with this opId. It is found as long as the row is kept, which is a day or more.
+    byOp(session: string, opId: string): { row: StoredRequest; print: string } | null {
+      const row = empty ? undefined : rows("session=? AND EXISTS (SELECT 1 FROM json_each(facts,'$.ops') WHERE json_extract(value,'$.id')=?)", session, opId)[0];
+      return row ? { row, print: row.ops!.find(op => op.id === opId)!.print } : null;
+    },
+    // Another opId for the same request. Its version stays, because the operator sees nothing of it. False: it has too many already.
+    addOp(id: string, op: AskedAs): boolean {
+      const ops = rows("id=?", id)[0]?.ops ?? [];
+      if (ops.length >= askLimits.opIds) return false;
+      return Number(db.prepare("UPDATE dash_transfer_requests SET facts=json_set(facts,'$.ops',json(?)) WHERE id=?").run(JSON.stringify([...ops, op]), id).changes) === 1;
+    },
     live: () => empty ? [] : rows("state IN ('open','allowed','clear')"),
     add({ id, session, state, version, under, asked, ends, ...facts }: StoredRequest, at: number) {
       empty = false;
@@ -97,6 +111,8 @@ export function openRequests(db: DatabaseSync, system: System, covering: (sessio
       if (count(`${waiting} AND session=?`, session) >= askLimits.open || count(waiting) >= askLimits.openInAll) return "too_many_open";
       return count("session=? AND asked>?", session, now - hour) >= askLimits.hourly ? "too_many_asked" : null;
     },
+    // Whether this chat made as many new ones in the last hour as it may, with a question or without.
+    tooMany: (session: string, now: number) => count("session=? AND made>?", session, now - hour) >= askLimits.newInAnHour,
     cleared: (session: string) => count("state='clear' AND session=?", session),
     // Whether the operator refused one of these places to this chat, or one in it or around it,
     // or the same file under another name. It holds as long as the working session, also when
