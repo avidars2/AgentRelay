@@ -1,0 +1,94 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1112" width="720" height="1112" role="img" aria-labelledby="what-the-tiers-allow-t what-the-tiers-allow-d">
+  <title id="what-the-tiers-allow-t">What tiers A, B and C allow</title>
+  <desc id="what-the-tiers-allow-d">Three boxes, one inside the other. Tier A allows no work without asking. Tier B holds that and adds everyday work. Tier C holds tier B and adds push and merge. Some work needs you at every tier.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="what-the-tiers-allow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="what-the-tiers-allow-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="what-the-tiers-allow-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1110" rx="8"/>
+  <text class="dg-title" x="20" y="42">What tiers A, B and C allow</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="506" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">What a task may do without asking you</tspan></text>
+  <rect class="dg-box" x="36" y="108" width="648" height="444" rx="7"/>
+  <text class="dg-h" x="52" y="138">Tier C</text>
+  <text class="dg-s" x="134" y="138">all of tier B, and also</text>
+  <text x="52" y="170">push, merge</text>
+  <rect class="dg-box" x="52" y="190" width="616" height="346" rx="7"/>
+  <text class="dg-h" x="68" y="220">Tier B</text>
+  <text class="dg-s" x="150" y="220">where every chat starts, unless you choose</text>
+  <text x="68" y="252">research, documentation, edits, builds, commits,</text>
+  <text x="68" y="278">security work, and handing a task to a builder</text>
+  <text class="dg-s" x="68" y="310">It may also write to other chats, where a role</text>
+  <text class="dg-s" x="68" y="336">communication limit lets it.</text>
+  <rect class="dg-box" x="68" y="360" width="584" height="160" rx="7"/>
+  <text class="dg-h" x="84" y="390">Tier A</text>
+  <text class="dg-s" x="166" y="390">asks before any work</text>
+  <text x="84" y="422">nothing</text>
+  <text class="dg-s" x="84" y="454">You approve that the task goes to a builder,</text>
+  <text class="dg-s" x="84" y="480">and then its work. A chat at tier A cannot</text>
+  <text class="dg-s" x="84" y="506">write to other chats.</text>
+  <rect class="dg-zone" x="20" y="584" width="680" height="244" rx="8"/>
+  <text x="36" y="614"><tspan class="dg-h">What needs you at every tier</tspan></text>
+  <rect class="dg-you" x="36" y="630" width="316" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="658">Deploy, destructive</text>
+  <text class="dg-s" x="48" y="684">you approve the work, and</text>
+  <text class="dg-s" x="48" y="710">you confirm its result</text>
+  <rect class="dg-you" x="368" y="630" width="316" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="380" y="658">Spend, upload</text>
+  <text class="dg-s" x="380" y="684">such a task does not start,</text>
+  <text class="dg-s" x="380" y="710">not even with an approval</text>
+  <rect class="dg-you" x="36" y="740" width="648" height="70" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="768">Start a working session, raise a tier, resume</text>
+  <text class="dg-s" x="48" y="794">only you can, a chat cannot</text>
+  <rect class="dg-zone" x="20" y="844" width="680" height="184" rx="8"/>
+  <text x="36" y="874"><tspan class="dg-h">The strictest one counts</tspan></text>
+  <rect class="dg-box" x="36" y="890" width="200" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="918">Directing chat</text>
+  <text class="dg-s" x="48" y="944">its own tier</text>
+  <rect class="dg-box" x="260" y="890" width="200" height="70" rx="7"/>
+  <text class="dg-h" x="272" y="918">Builder</text>
+  <text class="dg-s" x="272" y="944">its own tier</text>
+  <rect class="dg-box" x="484" y="890" width="200" height="70" rx="7"/>
+  <text class="dg-h" x="496" y="918">Their roles</text>
+  <text class="dg-s" x="496" y="944">tier between them</text>
+  <text class="dg-s" x="36" y="990">If one of the three is A, the task asks as at tier A.</text>
+  <text class="dg-s" x="36" y="1016">Raising a tier does not answer a question that is open.</text>
+  <rect class="dg-box" x="20" y="1062" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1078">A tier, and what it allows</text>
+  <rect class="dg-you" x="400" y="1062" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="440" y="1078">What only you do</text>
+</svg>

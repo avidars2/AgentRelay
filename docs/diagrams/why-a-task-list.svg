@@ -1,0 +1,105 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1088" width="720" height="1088" role="img" aria-labelledby="why-a-task-list-t why-a-task-list-d">
+  <title id="why-a-task-list-t">Why AgentRelay keeps a task list</title>
+  <desc id="why-a-task-list-d">Three chats and you, in the dashboard, reach AgentRelay, a service on your computer. It checks every step and writes it to a task list stored on disk. Five reasons for storing it follow.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="why-a-task-list-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="why-a-task-list-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="why-a-task-list-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1086" rx="8"/>
+  <text class="dg-title" x="20" y="42">Why AgentRelay keeps a task list</text>
+  <rect class="dg-zone" x="20" y="62" width="456" height="122" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">Chats</tspan><tspan class="dg-s" dx="12">each has a role</tspan></text>
+  <rect class="dg-box" x="30" y="106" width="142" height="70" rx="7"/>
+  <text class="dg-h" x="42" y="134">Chat A</text>
+  <text class="dg-s" x="42" y="160">Orchestrator</text>
+  <rect class="dg-box" x="177" y="106" width="142" height="70" rx="7"/>
+  <text class="dg-h" x="189" y="134">Chat B</text>
+  <text class="dg-s" x="189" y="160">Builder</text>
+  <rect class="dg-box" x="324" y="106" width="142" height="70" rx="7"/>
+  <text class="dg-h" x="336" y="134">Chat C</text>
+  <text class="dg-s" x="336" y="160">Reviewer</text>
+  <rect class="dg-you" x="496" y="106" width="204" height="70" rx="7"/>
+  <text class="dg-h dg-t-you" x="508" y="134">You</text>
+  <text class="dg-s" x="508" y="160">in the dashboard</text>
+  <polyline class="dg-line" points="101,176 101,222" marker-start="url(#why-a-task-list-arrow)" marker-end="url(#why-a-task-list-arrow)"/>
+  <polyline class="dg-line" points="248,176 248,222" marker-start="url(#why-a-task-list-arrow)" marker-end="url(#why-a-task-list-arrow)"/>
+  <polyline class="dg-line" points="395,176 395,222" marker-start="url(#why-a-task-list-arrow)" marker-end="url(#why-a-task-list-arrow)"/>
+  <polyline class="dg-line-you" points="598,176 598,222" marker-start="url(#why-a-task-list-arrow-you)" marker-end="url(#why-a-task-list-arrow-you)"/>
+  <rect class="dg-zone" x="20" y="222" width="680" height="416" rx="8"/>
+  <text x="36" y="252"><tspan class="dg-h">AgentRelay</tspan><tspan class="dg-s" dx="12">a service on your computer</tspan></text>
+  <rect class="dg-box" x="36" y="270" width="648" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="298">The service</text>
+  <text class="dg-s" x="48" y="324">checks every step, then writes it down</text>
+  <polyline class="dg-line" points="360,340 360,376" marker-start="url(#why-a-task-list-arrow)" marker-end="url(#why-a-task-list-arrow)"/>
+  <rect class="dg-box" x="36" y="376" width="648" height="246" rx="7"/>
+  <text class="dg-h" x="48" y="404">The task list, stored on disk</text>
+  <line class="dg-line" x1="36" y1="420" x2="684" y2="420"/>
+  <text class="dg-h" x="48" y="450">Update the user guide</text>
+  <text class="dg-s" x="48" y="476">Directed by Chat A. Owned by Chat B.</text>
+  <rect class="dg-box" x="48" y="494" width="141" height="70" rx="7"/>
+  <text class="dg-h" x="60" y="522">Created</text>
+  <text class="dg-s" x="60" y="548">version 1</text>
+  <rect class="dg-box" x="209" y="494" width="141" height="70" rx="7"/>
+  <text class="dg-h" x="221" y="522">Offered</text>
+  <text class="dg-s" x="221" y="548">version 2</text>
+  <rect class="dg-box" x="370" y="494" width="141" height="70" rx="7"/>
+  <text class="dg-h" x="382" y="522">Accepted</text>
+  <text class="dg-s" x="382" y="548">version 3</text>
+  <rect class="dg-box" x="531" y="494" width="141" height="70" rx="7"/>
+  <text class="dg-h" x="543" y="522">Started</text>
+  <text class="dg-s" x="543" y="548">version 4</text>
+  <polyline class="dg-line" points="189,529 209,529" marker-end="url(#why-a-task-list-arrow)"/>
+  <polyline class="dg-line" points="350,529 370,529" marker-end="url(#why-a-task-list-arrow)"/>
+  <polyline class="dg-line" points="511,529 531,529" marker-end="url(#why-a-task-list-arrow)"/>
+  <text class="dg-s" x="48" y="602">Each step is a new version. The old ones stay.</text>
+  <rect class="dg-zone" x="20" y="654" width="680" height="372" rx="8"/>
+  <text x="36" y="684"><tspan class="dg-h">Why it is stored</tspan></text>
+  <text class="dg-h" x="36" y="722">See who does what</text>
+  <text class="dg-s" x="36" y="748">Each open task, who directs it and who owns it.</text>
+  <text class="dg-h" x="36" y="786">Survive a restart</text>
+  <text class="dg-s" x="36" y="812">The list stays. Interrupted work waits for you.</text>
+  <text class="dg-h" x="36" y="850">Approve one exact version</text>
+  <text class="dg-s" x="36" y="876">Change the instruction, and the approval is gone.</text>
+  <text class="dg-h" x="36" y="914">Count a repeat once</text>
+  <text class="dg-s" x="36" y="940">The same request again gets the first answer.</text>
+  <text class="dg-h" x="36" y="978">Look back later</text>
+  <text class="dg-s" x="36" y="1004">Every step is in History, with any note.</text>
+  <rect class="dg-box" x="20" y="1044" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1060">A chat, or a part of AgentRelay</text>
+  <rect class="dg-you" x="420" y="1044" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="460" y="1060">You, the operator</text>
+</svg>

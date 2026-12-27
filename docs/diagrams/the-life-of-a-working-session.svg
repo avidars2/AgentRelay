@@ -1,0 +1,137 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1380" width="720" height="1380" role="img" aria-labelledby="the-life-of-a-working-session-t the-life-of-a-working-session-d">
+  <title id="the-life-of-a-working-session-t">The life of a working session</title>
+  <desc id="the-life-of-a-working-session-d">You start a working session with a role, a tier and an end or no end. While it runs you can pause or extend it. It is over when its end is reached or when you revoke it. Tasks, messages and History outlive it.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="the-life-of-a-working-session-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="the-life-of-a-working-session-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="the-life-of-a-working-session-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1378" rx="8"/>
+  <text class="dg-title" x="20" y="42">The life of a working session</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="212" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">It starts</tspan></text>
+  <rect class="dg-you" x="36" y="106" width="300" height="152" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="134">You start it</text>
+  <text class="dg-s" x="48" y="160">compare the fingerprint,</text>
+  <text class="dg-s" x="48" y="186">choose role and tier, and</text>
+  <text class="dg-s" x="48" y="212">an end or no end</text>
+  <rect class="dg-box" x="376" y="106" width="308" height="70" rx="7"/>
+  <text class="dg-h" x="388" y="134">With an end</text>
+  <text class="dg-s" x="388" y="160">30 minutes to 7 days</text>
+  <rect class="dg-box" x="376" y="188" width="308" height="70" rx="7"/>
+  <text class="dg-h" x="388" y="216">No end</text>
+  <text class="dg-s" x="388" y="242">only on your computers</text>
+  <polyline class="dg-line-you" points="336,141 376,141" marker-end="url(#the-life-of-a-working-session-arrow-you)"/>
+  <polyline class="dg-line-you" points="336,223 376,223" marker-end="url(#the-life-of-a-working-session-arrow-you)"/>
+  <rect class="dg-zone" x="20" y="290" width="680" height="266" rx="8"/>
+  <text x="36" y="320"><tspan class="dg-h">While it runs</tspan><tspan class="dg-s" dx="12">the chat takes tasks and writes</tspan></text>
+  <rect class="dg-you" x="36" y="334" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="362">You pause it</text>
+  <text class="dg-s" x="48" y="388">and you resume it later</text>
+  <rect class="dg-box" x="376" y="334" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="362">Paused</text>
+  <text class="dg-s" x="388" y="388">no new task, no message,</text>
+  <text class="dg-s" x="388" y="414">it can still report a task</text>
+  <polyline class="dg-line" points="336,382 376,382" marker-end="url(#the-life-of-a-working-session-arrow)"/>
+  <rect class="dg-you" x="36" y="444" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="472">You extend it</text>
+  <text class="dg-s" x="48" y="498">or take its end away</text>
+  <rect class="dg-box" x="376" y="444" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="472">A new end</text>
+  <text class="dg-s" x="388" y="498">counted from now,</text>
+  <text class="dg-s" x="388" y="524">or no end</text>
+  <polyline class="dg-line" points="336,492 376,492" marker-end="url(#the-life-of-a-working-session-arrow)"/>
+  <rect class="dg-zone" x="20" y="572" width="680" height="266" rx="8"/>
+  <text x="36" y="602"><tspan class="dg-h">When it is over</tspan></text>
+  <rect class="dg-box" x="36" y="616" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="644">Its end is reached</text>
+  <text class="dg-s" x="48" y="670">only if you gave it one</text>
+  <rect class="dg-box" x="376" y="616" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="644">Expired</text>
+  <text class="dg-s" x="388" y="670">no task and no message</text>
+  <text class="dg-s" x="388" y="696">until you extend it</text>
+  <polyline class="dg-line" points="336,664 376,664" marker-end="url(#the-life-of-a-working-session-arrow)"/>
+  <rect class="dg-you" x="36" y="726" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="754">You revoke it</text>
+  <text class="dg-s" x="48" y="780">at any time, also when</text>
+  <text class="dg-s" x="48" y="806">it has no end</text>
+  <rect class="dg-box" x="376" y="726" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="754">Access is gone</text>
+  <text class="dg-s" x="388" y="780">for good. After a new start</text>
+  <text class="dg-s" x="388" y="806">it is a new agent.</text>
+  <polyline class="dg-line" points="336,774 376,774" marker-end="url(#the-life-of-a-working-session-arrow)"/>
+  <rect class="dg-zone" x="20" y="854" width="680" height="266" rx="8"/>
+  <text x="36" y="884"><tspan class="dg-h">When the chat leaves the list</tspan></text>
+  <rect class="dg-box" x="36" y="898" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="926">Nothing holds it</text>
+  <text class="dg-s" x="48" y="952">no open task, no primary</text>
+  <text class="dg-s" x="48" y="978">place, no connection</text>
+  <rect class="dg-box" x="376" y="898" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="926">Off the list</text>
+  <text class="dg-s" x="388" y="952">by itself, once the working</text>
+  <text class="dg-s" x="388" y="978">session is over</text>
+  <polyline class="dg-line" points="336,946 376,946" marker-end="url(#the-life-of-a-working-session-arrow)"/>
+  <rect class="dg-you" x="36" y="1008" width="300" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="48" y="1036">You remove it</text>
+  <text class="dg-s" x="48" y="1062">when only open tasks</text>
+  <text class="dg-s" x="48" y="1088">still hold it</text>
+  <rect class="dg-box" x="376" y="1008" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="1036">Off the list</text>
+  <text class="dg-s" x="388" y="1062">and those tasks close</text>
+  <text class="dg-s" x="388" y="1088">as replaced</text>
+  <polyline class="dg-line" points="336,1056 376,1056" marker-end="url(#the-life-of-a-working-session-arrow)"/>
+  <rect class="dg-zone" x="20" y="1136" width="680" height="176" rx="8"/>
+  <text x="36" y="1166"><tspan class="dg-h">What outlives it</tspan></text>
+  <rect class="dg-box" x="36" y="1180" width="206" height="118" rx="7"/>
+  <text class="dg-h" x="48" y="1208">Tasks</text>
+  <text class="dg-s" x="48" y="1234">stay with the chat</text>
+  <text class="dg-s" x="48" y="1260">until moved or</text>
+  <text class="dg-s" x="48" y="1286">closed</text>
+  <rect class="dg-box" x="257" y="1180" width="206" height="118" rx="7"/>
+  <text class="dg-h" x="269" y="1208">Messages</text>
+  <text class="dg-s" x="269" y="1234">stay stored. If one</text>
+  <text class="dg-s" x="269" y="1260">waits when you</text>
+  <text class="dg-s" x="269" y="1286">revoke, it fails</text>
+  <rect class="dg-box" x="478" y="1180" width="206" height="118" rx="7"/>
+  <text class="dg-h" x="490" y="1208">History</text>
+  <text class="dg-s" x="490" y="1234">stays, also when</text>
+  <text class="dg-s" x="490" y="1260">the chat has left</text>
+  <text class="dg-s" x="490" y="1286">the list</text>
+  <rect class="dg-box" x="20" y="1332" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1348">What happens</text>
+  <rect class="dg-you" x="240" y="1332" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="280" y="1348">What you do</text>
+</svg>

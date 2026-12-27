@@ -1,0 +1,156 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1522" width="720" height="1522" role="img" aria-labelledby="how-a-message-wakes-a-chat-t how-a-message-wakes-a-chat-d">
+  <title id="how-a-message-wakes-a-chat-t">How a message wakes an idle chat</title>
+  <desc id="how-a-message-wakes-a-chat-d">Chat A sends a message. AgentRelay checks and stores it, wakes chat B with a fixed notice, and hands the message over when chat B calls inbox. The reply goes back in the same way. Below: when a message waits, and when it is refused.</desc>
+  <style>
+    .dg { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif }
+    .dg text { fill: #0b0d12; font-size: 21px }
+    .dg .dg-title { font-size: 28px; font-weight: 700 }
+    .dg .dg-h { font-size: 23px; font-weight: 650 }
+    .dg .dg-s { fill: #4a5162 }
+    .dg .dg-n { fill: #ffffff; font-weight: 700; text-anchor: middle }
+    .dg .dg-page { fill: #ffffff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-zone { fill: #eef2ff; stroke: #dfe3ee; stroke-width: 1.5 }
+    .dg .dg-box { fill: #ffffff; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-you { fill: #ffffff; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line { fill: none; stroke: #0b0d12; stroke-width: 1.75 }
+    .dg .dg-line-you { fill: none; stroke: #c4320a; stroke-width: 2.25 }
+    .dg .dg-line-accent { fill: none; stroke: #1240e0; stroke-width: 2.25 }
+    .dg .dg-head { fill: #0b0d12 }
+    .dg .dg-head-you, .dg .dg-t-you { fill: #c4320a }
+    .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #1240e0 }
+    @media (prefers-color-scheme: dark) {
+      .dg text { fill: #e8ebf5 }
+      .dg .dg-s { fill: #a3abc2 }
+      .dg .dg-n { fill: #0a0d18 }
+      .dg .dg-page { fill: #0a0d18; stroke: #232a40 }
+      .dg .dg-zone { fill: #121831; stroke: #232a40 }
+      .dg .dg-box { fill: #0a0d18; stroke: #e8ebf5 }
+      .dg .dg-you { fill: #0a0d18; stroke: #ff8a5c }
+      .dg .dg-line { stroke: #e8ebf5 }
+      .dg .dg-line-you { stroke: #ff8a5c }
+      .dg .dg-line-accent { stroke: #7d9bff }
+      .dg .dg-head { fill: #e8ebf5 }
+      .dg .dg-head-you, .dg .dg-t-you { fill: #ff8a5c }
+      .dg .dg-head-accent, .dg .dg-t-accent, .dg .dg-dot { fill: #7d9bff }
+    }
+  </style>
+  <defs>
+    <marker id="how-a-message-wakes-a-chat-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="how-a-message-wakes-a-chat-arrow-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-you" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+    <marker id="how-a-message-wakes-a-chat-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head-accent" d="M0 0.5 L10 5 L0 9.5 Z"/></marker>
+  </defs>
+  <rect class="dg-page" x="1" y="1" width="718" height="1520" rx="8"/>
+  <text class="dg-title" x="20" y="42">How a message wakes an idle chat</text>
+  <rect class="dg-zone" x="20" y="62" width="680" height="692" rx="8"/>
+  <text x="36" y="92"><tspan class="dg-h">The usual way</tspan><tspan class="dg-s" dx="12">every message goes through the service</tspan></text>
+  <rect class="dg-box" x="36" y="116" width="118" height="464" rx="7"/>
+  <text class="dg-h" x="48" y="144">Chat A</text>
+  <rect class="dg-box" x="566" y="116" width="118" height="464" rx="7"/>
+  <text class="dg-h" x="578" y="144">Chat B</text>
+  <text class="dg-s" x="578" y="170">is idle</text>
+  <rect class="dg-box" x="252" y="116" width="216" height="70" rx="7"/>
+  <text class="dg-h" x="264" y="144">Checks it</text>
+  <text class="dg-s" x="264" y="170">may A write to B?</text>
+  <rect class="dg-box" x="252" y="208" width="216" height="70" rx="7"/>
+  <text class="dg-h" x="264" y="236">Stores it</text>
+  <text class="dg-s" x="264" y="262">now it waits</text>
+  <rect class="dg-box" x="252" y="300" width="216" height="70" rx="7"/>
+  <text class="dg-h" x="264" y="328">Wakes chat B</text>
+  <text class="dg-s" x="264" y="354">and counts it</text>
+  <rect class="dg-box" x="252" y="392" width="216" height="96" rx="7"/>
+  <text class="dg-h" x="264" y="420">Hands it over</text>
+  <text class="dg-s" x="264" y="446">names the sender,</text>
+  <text class="dg-s" x="264" y="472">its role and tier</text>
+  <rect class="dg-box" x="252" y="510" width="216" height="70" rx="7"/>
+  <text class="dg-h" x="264" y="538">Stores reply</text>
+  <text class="dg-s" x="264" y="564">by the same rules</text>
+  <polyline class="dg-line" points="360,186 360,208" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <polyline class="dg-line" points="360,278 360,300" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <polyline class="dg-line" points="154,151 252,151" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <text class="dg-s" x="203" y="131" text-anchor="middle">send</text>
+  <circle class="dg-dot" cx="196" cy="151" r="14"/>
+  <text class="dg-n" x="196" y="158">1</text>
+  <polyline class="dg-line-accent" points="468,335 566,335" marker-end="url(#how-a-message-wakes-a-chat-arrow-accent)"/>
+  <text class="dg-s dg-t-accent" x="517" y="315" text-anchor="middle">notice</text>
+  <circle class="dg-dot" cx="510" cy="335" r="14"/>
+  <text class="dg-n" x="510" y="342">2</text>
+  <polyline class="dg-line" points="566,412 468,412" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <text class="dg-s" x="517" y="392" text-anchor="middle">inbox</text>
+  <circle class="dg-dot" cx="524" cy="412" r="14"/>
+  <text class="dg-n" x="524" y="419">3</text>
+  <polyline class="dg-line" points="468,468 566,468" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <text class="dg-s" x="517" y="448" text-anchor="middle">message</text>
+  <circle class="dg-dot" cx="510" cy="468" r="14"/>
+  <text class="dg-n" x="510" y="475">4</text>
+  <polyline class="dg-line" points="566,545 468,545" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <text class="dg-s" x="517" y="525" text-anchor="middle">reply</text>
+  <circle class="dg-dot" cx="524" cy="545" r="14"/>
+  <text class="dg-n" x="524" y="552">5</text>
+  <polyline class="dg-line-accent" points="252,545 154,545" marker-end="url(#how-a-message-wakes-a-chat-arrow-accent)"/>
+  <text class="dg-s dg-t-accent" x="203" y="525" text-anchor="middle">notice</text>
+  <circle class="dg-dot" cx="210" cy="545" r="14"/>
+  <text class="dg-n" x="210" y="552">6</text>
+  <text class="dg-h dg-t-accent" x="36" y="620">The notice is one fixed line</text>
+  <text class="dg-s" x="36" y="648">"AgentRelay: a message waits. Call the inbox tool of</text>
+  <text class="dg-s" x="36" y="674">agentrelay." It never holds the message or its sender.</text>
+  <text class="dg-s" x="36" y="712">Chat A reads the reply with inbox too. If a third chat</text>
+  <text class="dg-s" x="36" y="738">is the primary orchestrator, it gets a copy of both.</text>
+  <rect class="dg-zone" x="20" y="770" width="680" height="408" rx="8"/>
+  <text x="36" y="800"><tspan class="dg-h">When the message waits</tspan><tspan class="dg-s" dx="12">it is stored</tspan></text>
+  <rect class="dg-box" x="36" y="814" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="842">Wake limit reached</text>
+  <text class="dg-s" x="48" y="868">30 in an hour for a chat,</text>
+  <text class="dg-s" x="48" y="894">100 for all, at first</text>
+  <rect class="dg-box" x="376" y="814" width="308" height="96" rx="7"/>
+  <text class="dg-h" x="388" y="842">There is room again</text>
+  <text class="dg-s" x="388" y="868">and the chat is woken. Your</text>
+  <text class="dg-s" x="388" y="894">own message is not held.</text>
+  <polyline class="dg-line" points="336,862 376,862" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <rect class="dg-box" x="36" y="924" width="300" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="952">Paused or frozen</text>
+  <text class="dg-s" x="48" y="978">the chat gets nothing</text>
+  <rect class="dg-you" x="376" y="924" width="308" height="70" rx="7"/>
+  <text class="dg-h dg-t-you" x="388" y="952">You resume</text>
+  <text class="dg-s" x="388" y="978">and the chat is woken</text>
+  <polyline class="dg-line" points="336,959 376,959" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <rect class="dg-box" x="36" y="1008" width="300" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="1036">Waking is off</text>
+  <text class="dg-s" x="48" y="1062">for the chat or for all</text>
+  <rect class="dg-box" x="376" y="1008" width="308" height="70" rx="7"/>
+  <text class="dg-h" x="388" y="1036">The chat looks</text>
+  <text class="dg-s" x="388" y="1062">in its inbox by itself</text>
+  <polyline class="dg-line" points="336,1043 376,1043" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <rect class="dg-box" x="36" y="1092" width="300" height="70" rx="7"/>
+  <text class="dg-h" x="48" y="1120">It waited too long</text>
+  <text class="dg-s" x="48" y="1146">2 hours at first</text>
+  <rect class="dg-box" x="376" y="1092" width="308" height="70" rx="7"/>
+  <text class="dg-h" x="388" y="1120">It fails</text>
+  <text class="dg-s" x="388" y="1146">and the page shows it</text>
+  <polyline class="dg-line" points="336,1127 376,1127" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <rect class="dg-zone" x="20" y="1194" width="680" height="266" rx="8"/>
+  <text x="36" y="1224"><tspan class="dg-h">When it is refused</tspan><tspan class="dg-s" dx="12">nothing is stored, chat A is told</tspan></text>
+  <rect class="dg-box" x="36" y="1238" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="1266">Chain limit reached</text>
+  <text class="dg-s" x="48" y="1292">50 in a row without you,</text>
+  <text class="dg-s" x="48" y="1318">at first</text>
+  <rect class="dg-you" x="376" y="1238" width="308" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="388" y="1266">You let them go on</text>
+  <text class="dg-s" x="388" y="1292">or you write to a chat.</text>
+  <text class="dg-s" x="388" y="1318">Then chat A sends again.</text>
+  <polyline class="dg-line" points="336,1286 376,1286" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <rect class="dg-box" x="36" y="1348" width="300" height="96" rx="7"/>
+  <text class="dg-h" x="48" y="1376">The rules say no</text>
+  <text class="dg-s" x="48" y="1402">tier A, or no limit that</text>
+  <text class="dg-s" x="48" y="1428">lets these roles write</text>
+  <rect class="dg-you" x="376" y="1348" width="308" height="96" rx="7"/>
+  <text class="dg-h dg-t-you" x="388" y="1376">You change the rules</text>
+  <text class="dg-s" x="388" y="1402">under Approvals. Then</text>
+  <text class="dg-s" x="388" y="1428">chat A sends again.</text>
+  <polyline class="dg-line" points="336,1396 376,1396" marker-end="url(#how-a-message-wakes-a-chat-arrow)"/>
+  <rect class="dg-box" x="20" y="1480" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="60" y="1496">What happens</text>
+  <rect class="dg-you" x="240" y="1480" width="28" height="18" rx="4"/>
+  <text class="dg-s" x="280" y="1496">What you do</text>
+  <polyline class="dg-line-accent" points="440,1489 470,1489" marker-end="url(#how-a-message-wakes-a-chat-arrow-accent)"/>
+  <text class="dg-s" x="480" y="1496">The wake-up</text>
+</svg>
