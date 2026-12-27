@@ -843,6 +843,58 @@ test("after a restart the phone is back by itself and only its minutes are over,
   expect(agentOf(await programs.tell("view"), hand).session!.expires).toBe(null);
 });
 
+// The view that a phone starts in. Nothing here goes to another page.
+const needsYou = (page: Page) => page.getByRole("main", { name: "Needs you", exact: true });
+test("a phone starts in “Needs you” after it was added, and approves, freezes and resumes straight from there", async ({ programs, machine, phone }) => {
+  await machine.setUpAndTurnOn();
+  const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at, view = needsYou(page);
+  await expect(view).toBeVisible();
+  await expect(page).toHaveURL(/#\/A\/needs-you$/);
+  const waits = (what: string) => ({ approvals }: WorkspaceView) => approvals.some(({ action }) => action === what);
+  const approve = async (way: "proof" | "minutes", what: string) => {
+    await button(view, `Approve: ${what}`).click();
+    await costs(way, at, "Approve", waits(what));
+    await expect(button(view, `Approve: ${what}`)).toHaveCount(0);
+    expect(waits(what)(await programs.tell("view"))).toBe(false);
+  };
+  await approve("proof", "Start push work for “Publish the harbour map”");
+  await expect(view.getByRole("group", { name: "Time of your last proof" })).toContainText("No touch for most actions until");
+  await approve("minutes", "Start merge work for “Open the old gate”");
+  await button(page, "Freeze all").click();
+  await costs("free", at, "Freeze all", isFrozen);
+  await expect(view.getByRole("region", { name: "Everything is frozen" })).toContainText(/ in flight/);
+  await expect(strip(page)).toHaveCount(0);
+  await button(page, "Resume work").click();
+  await costs("proof", at, "Resume work", isFrozen);
+  await expect(view.getByRole("region", { name: "Everything is frozen" })).toHaveCount(0);
+  await expect(button(page, "Freeze all")).toBeEnabled();
+  await expect(view).toBeVisible();
+});
+
+test("“Needs you” stays through a restart of the service, tells of the past meanwhile, and comes back without a press", async ({ programs, machine, phone }) => {
+  test.setTimeout(180_000);
+  await machine.setUpAndTurnOn();
+  const { page, passkey } = await addPhone({ programs, machine, phone }), view = needsYou(page), touches = await passkey.touches();
+  const now = /(wait for|waits for|need|needs) you$/, past = /(waited for|needed) you at \d\d:\d\d$/;
+  await expect(heading(page)).toHaveText(now);
+  const titles = await wordsIn(page, "h1");
+  await programs.restart(async () => {
+    await expect(connection(page)).not.toHaveText("Connected");
+    await expect(view).toContainText("Old data.");
+    await expect(heading(page)).toHaveText(past);
+    // It stays readable, and nothing can be sent.
+    await expect(button(view, "Approve: Start push work for “Publish the harbour map”")).toBeDisabled();
+    await expect(button(page, "Freeze all")).toBeDisabled();
+  });
+  await expect(connection(page)).toHaveText("Connected", { timeout: 60_000 });
+  await expect(heading(page)).toHaveText(now);
+  await expect(page.getByText("Old data.")).toHaveCount(0);
+  await expect(view).toBeVisible();
+  // No other page and no sign-in stood there for a moment.
+  expect((await titles()).filter(title => !now.test(title) && !past.test(title))).toEqual([]);
+  expect(await passkey.touches()).toBe(touches);
+});
+
 test("tier B to A is free, and A to B needs a proof of its own, also inside the minutes", async ({ programs, machine, phone }) => {
   await machine.setUpAndTurnOn();
   const at = { programs, ...await addPhone({ programs, machine, phone }) }, { page } = at;

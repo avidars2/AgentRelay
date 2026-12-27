@@ -5,7 +5,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Connection } from "../src/contracts";
 import { broken, covered, cut, dots, inside, isFree, low, sideways, staysFree, wide } from "./support/audit";
-import { goTo, larger, longName, longWord, named, offlineAs, open, ready, sections, shortSizes, unconnected as connections, sizeName, variations, type Section, type Variation } from "./support/cells";
+import { goTo, larger, longest, longName, longWord, named, offlineAs, open, ready, sections, shortSizes, unconnected as connections, sizeName, variations, type Section, type Variation } from "./support/cells";
 
 const height = 844, roles = ["remote", "machine"] as const;
 // An approval from a remote browser takes a proof, and the line about it comes.
@@ -216,18 +216,7 @@ for (const width of [360, 390]) for (const design of variations) {
   });
 }
 
-// The longest names that the product takes, without a space, and folders of 200 characters.
-const fill = (text: string, length: number) => (text.replaceAll(" ", "") + "x".repeat(length)).slice(0, length);
-async function longest(page: Page) {
-  let names = 0, folders = 0;
-  await page.route(/\/src\/(preview\/seeds|fixtures)\.ts/, async route => {
-    const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: (await answer.text())
-      .replace(/((?:agent|machine)\("\w+", )"([^"]+)"/g, (_, start, name) => { names++; return `${start}"${fill(name, 40)}"`; })
-      .replace(/"(\/work\/[^"]+)"/g, (_, folder) => { folders++; return `"${fill(folder, 200)}"`; }) });
-  });
-  return () => expect([names > 9, folders > 9], "the names and folders were replaced").toEqual([true, true]);
-}
+// See longest in support/cells.ts.
 for (const width of [360, 390]) for (const design of variations) for (const role of roles) test(`${design} at ${width}, ${role}: the longest names and folders break inside the page`, async ({ page }) => {
   await page.setViewportSize({ width, height });
   const replaced = await longest(page);

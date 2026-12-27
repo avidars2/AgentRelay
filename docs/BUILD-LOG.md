@@ -4141,4 +4141,29 @@ A phone in the test of the whole path now starts in the view. One test there goe
 
 Not run: a phone, Safari, a real passkey and real chats.
 
-Next permitted step: a review of these three steps, then the sixth: the view in the tests of all widths and of the whole path.
+Next permitted step: the sixth, which puts the view in the tests of all widths and of the whole path.
+
+## 2026-12-27 · AR11.8: the compact view "Needs you", the last of six steps
+
+Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), the view in the browser tests of all widths, of the relay's page and of the whole
+path. One fault of the dialogs came up and is fixed.
+
+- **All widths.** 45 cells more, all of a remote browser: the 11 scenarios at 360, 390 and 430 with the longest names, the four designs with two scenarios
+  each and the stricter view, and four cells at 360 by 560 with letters twice as large. At the machine one test holds that the view and its button are
+  not there.
+- **A small window.** At 360 by 560 the dialog of an approval shows what it asks for, the field for the password and both buttons without scrolling.
+- **The dialogs with large letters.** With letters twice as large, "Keep as is" and "Approve" below a password lay outside a window of 360 by 560, and
+  nothing could bring them in. In a narrow window a dialog that is too high now scrolls as a whole, and some lines of the request stay readable. This
+  holds for the dialogs of every page.
+- **The relay's page.** A phone starts in the view under the policy that the relay sends. The view stays while the connection goes and comes back.
+- **The whole path**, with the service, the real relay and a virtual passkey: a phone that was just added approves two requests from the list, one with
+  the passkey and one in the minutes after it, freezes and resumes. A second test restarts the service. The view says old data in the past meanwhile
+  and comes back without a press.
+
+"End now" and the lines about old data come first in what scrolls. Further down the page they are out of sight, and "Freeze all" and "This browser" are not.
+
+12 planted faults, for the points of the review and for three of the new checks, one at a time in a copy, were each caught by a failed assertion.
+
+Not run: a phone, Safari, a real passkey and real chats.
+
+Next permitted step: a review of this step, then the merge into `epic/ar11`.

@@ -47,6 +47,10 @@
     .bar-first > .bar-button + .synthetic[data-long] { overflow-wrap: anywhere; }
     .frame[data-remote] .shell-bar { row-gap: min(.375rem, 6px); padding-block: min(.375rem, 6px); }
     .dialog-actions { flex-wrap: wrap; }
+    /* With large letters the proof and the buttons alone can be higher than the window. Then the whole dialog scrolls, and
+       some lines of what is proved stay readable. */
+    .dialog { position: fixed; overflow-y: auto; }
+    .dialog-body:has(+ .dialog-proof) { min-height: 6rem; }
 
     .facts > div { grid-template-columns: minmax(0, min(6.5rem, 40%)) minmax(0, 1fr); }
     /* Their one column may shrink, so a long word or large letters break inside it. */

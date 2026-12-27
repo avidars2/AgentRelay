@@ -94,3 +94,23 @@ export async function offlineAs(page: Page, connection: Connection) {
   };
 }
 export const larger = (page: Page) => page.addStyleTag({ content: "html { font-size: 200%; }" });
+// The longest names that the product takes, without a space, and folders of 200 characters.
+const fill = (text: string, length: number) => (text.replaceAll(" ", "") + "x".repeat(length)).slice(0, length);
+export async function longest(page: Page) {
+  let names = 0, folders = 0;
+  await page.route(/\/src\/(preview\/seeds|fixtures)\.ts/, async route => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text())
+      .replace(/((?:agent|machine)\("\w+", )"([^"]+)"/g, (_, start, name) => { names++; return `${start}"${fill(name, 40)}"`; })
+      .replace(/"(\/work\/[^"]+)"/g, (_, folder) => { folders++; return `"${fill(folder, 200)}"`; }) });
+  });
+  return () => expect([names > 9, folders > 9], "the names and folders were replaced").toEqual([true, true]);
+}
+// The view "Needs you" of a remote browser, which is none of the sections. Always drawn anew.
+export const needsYou = (page: Page) => page.getByRole("main", { name: "Needs you", exact: true });
+export async function openNeedsYou(page: Page, design: Variation, scenario: Scenario, role: "remote" | "stricter" = "remote") {
+  await page.goto("about:blank");
+  await page.goto(`${asRole(role)}#/${design}/needs-you/${slug(scenario)}`);
+  await expect(page.locator(".frame")).toHaveAttribute("data-design", design, { timeout: 20_000 });
+  await expect(needsYou(page)).toBeVisible();
+}

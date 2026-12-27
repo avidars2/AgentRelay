@@ -9,7 +9,7 @@ import { fixture } from "../src/fixtures";
 import { plainSent } from "../src/shared/remote-view";
 import { earlyText, endedWords, lockedWords, notAddedText, stopsAfterSignIn, stopsAgain } from "../src/shell/remote-words";
 import { contrast, cut, isFree, sideways } from "./support/audit";
-import { goTo } from "./support/cells";
+import { goTo, needsYou } from "./support/cells";
 import { knock, sealedFiles, serve, workspace, type Served, type Tab, type Text } from "./support/remote-kit";
 
 type Watched = { problems: string[]; console: string[] };
@@ -282,11 +282,13 @@ async function next(served: Served, count: number) {
   return served.tabs.at(-1)!;
 }
 // The page gets the view that a remote browser gets, not the one of the machine.
-async function begin(start: (options?: Parameters<typeof serve>[0]) => Promise<Served>, context: BrowserContext, address = "/", options: Parameters<typeof serve>[0] = {}) {
+async function begin(start: (options?: Parameters<typeof serve>[0]) => Promise<Served>, context: BrowserContext, address = "/", options: Parameters<typeof serve>[0] = {}, size?: { width: number; height: number }) {
   const served = await start({ ...options, first: false });
   served.change(plainSent.view({ ...fixture("Normal day"), mode: "live", name: "River Studio" }));
   await served.enrol(context);
   const page = await context.newPage();
+  // From the start, because only the start asks for the width.
+  if (size) await page.setViewportSize(size);
   await page.goto(served.origin + address);
   return { served, page, tab: await next(served, 1) };
 }
@@ -509,3 +511,45 @@ for (const design of variations) for (const size of [desk, phone]) {
     onlyStyles(watched);
   });
 }
+
+for (const size of [{ width: 360, height: 560 }, phone]) test(`a phone of ${size.width}x${size.height} starts in “Needs you” and stays there while the connection goes and comes back`, async ({ start, context, watched }) => {
+  const { served, page, tab } = await begin(start, context, "/", {}, size), view = needsYou(page), title = page.getByRole("heading", { level: 1 });
+  account(served, tab);
+  served.snapshot(tab);
+  await expect(view).toBeVisible();
+  await expect(page).toHaveURL(/#\/A\/needs-you$/);
+  await expect(view.getByText("River Studio · live through your relay")).toBeVisible();
+  await expect(title).toHaveText("One decision waits for you");
+  const whole = async (what: string) => {
+    for (const end of [false, true]) {
+      await view.evaluate((item, end) => { item.scrollTop = end ? item.scrollHeight : 0; }, end);
+      for (const name of ["Freeze all", "This browser"]) await isFree(button(page, name));
+    }
+    expect([await sideways(page), await cut(page), (await contrast(page)).failing], what).toEqual([0, [], []]);
+  };
+  await whole("connected");
+  const dialog = page.getByRole("dialog", { name: "Approve this request" });
+  await page.getByRole("button", { name: /^Approve: / }).click();
+  await isWhole(page, dialog);
+  for (const name of ["Keep as is", "Approve"]) await isFree(button(dialog, name));
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  served.cut();
+  await expect(view).toContainText("Old data.");
+  await expect(title).toHaveText(/^One decision waited for you at /);
+  const again = await next(served, 2);
+  account(served, again);
+  await expect(view).toContainText("Updating.");
+  // A stop goes out before the view of now is there.
+  await button(page, "Freeze all").click();
+  await button(page.getByRole("dialog"), "Freeze all").click();
+  await expect.poll(() => intents(again)).toEqual([expect.objectContaining({ kind: "freeze", enabled: true })]);
+  await page.keyboard.press("Escape");
+  await whole("updating");
+  served.snapshot(again);
+  await expect(title).toHaveText("One decision waits for you");
+  await expect(page.locator(".stale")).toHaveCount(0);
+  expect(intents(tab)).toEqual([]);
+  onlyStyles(watched);
+});

@@ -3,16 +3,10 @@
 //   npx playwright test -c e2e/full.config.ts e2e/compact.spec.ts
 import { expect, test, type Page } from "@playwright/test";
 import { broken, contrast, covered, cut, dots, isFree, low, staysFree, walk, wide } from "./support/audit";
-import { larger, named, sizeName, slug, watch, type Scenario, type Variation } from "./support/cells";
+import { larger, named, needsYou, openNeedsYou, sizeName, watch } from "./support/cells";
 
 const sizes = [{ width: 360, height: 560 }, { width: 360, height: 640 }, { width: 390, height: 844 }] as const;
-const view = (page: Page) => page.getByRole("main", { name: "Needs you", exact: true });
-async function show(page: Page, design: Variation, scenario: Scenario) {
-  await page.goto("about:blank");
-  await page.goto(`/?remote#/${design}/needs-you/${slug(scenario)}`);
-  await expect(page.locator(".frame")).toHaveAttribute("data-design", design, { timeout: 20_000 });
-  await expect(view(page)).toBeVisible();
-}
+const view = needsYou, show = openNeedsYou;
 const simulate = async (page: Page, name: string) => {
   await page.getByRole("button", { name: "Simulate" }).click();
   await page.getByRole("menuitem", { name }).click();
@@ -69,6 +63,7 @@ test("at the machine a narrow window never has the view, also with its address t
   await expect(page.getByRole("main", { name: "Overview", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#\/B\/overview\/normal-day$/);
   await expect(view(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Needs you/ })).toHaveCount(0);
   await isFree(page.locator(".shell-bar").getByRole("button", { name: "Freeze all", exact: true }));
 });
 
@@ -161,4 +156,89 @@ test("a phone starts in the view, a link and a turn keep the page, and the butto
   }
   await expect(back).toHaveCount(0);
   expect(seen).toEqual({ problems: [], outside: [] });
+});
+
+// The proof stands below what scrolls in the dialog, so it is in sight from the start.
+for (const method of ["passkey", "password"] as const) {
+  test(`360x560: approving from the list with a ${method} shows its proof and both buttons, and “End now” comes after it`, { tag: "@smoke" }, async ({ page }) => {
+    const seen = watch(page), dialog = page.getByRole("dialog", { name: "Approve this request" }), end = page.getByRole("button", { name: "End now" });
+    let methods = 0;
+    if (method === "password") await page.route(/\/src\/preview\/source\.ts/, async route => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, body: (await answer.text()).replace(/method: (\(\) => )?"passkey"/g, (_, start = "") => { methods++; return `method: ${start}"password"`; }) });
+    });
+    await page.setViewportSize({ width: 360, height: 560 });
+    for (const letters of ["twice as large", "usual"] as const) await test.step(letters, async () => {
+      await show(page, "B", "Approvals pending");
+      if (letters !== "usual") await larger(page);
+      await page.getByRole("button", { name: "Approve: Start merge work for “Merge the seam fix”" }).click();
+      const secret = dialog.getByLabel("Your password"), keep = dialog.getByRole("button", { name: "Keep as is" }), yes = dialog.getByRole("button", { name: "Approve", exact: true });
+      await expect(dialog.locator(".needs-proof")).toContainText(method);
+      // This line comes with the request for the proof, and moves the buttons down.
+      await expect(dialog.getByText(/^After it, most actions need no touch here/)).toBeVisible();
+      for (const what of [dialog.locator(".needs-proof"), ...method === "password" ? [secret] : [], keep, yes]) {
+        // With large letters each can be brought into sight, and at the usual size nobody has to.
+        if (letters !== "usual") await what.scrollIntoViewIfNeeded();
+        await isFree(what);
+      }
+      expect.soft(await dialog.locator(".dialog-body").evaluate(item => item.clientHeight), "some lines of the request can be read").toBeGreaterThanOrEqual(90);
+      await fits(page, "the dialog");
+      if (letters !== "usual") return;
+      if (method === "password") {
+        await expect(yes).toHaveAttribute("aria-disabled", "true");
+        await secret.fill("made up here");
+      }
+      await yes.click();
+      await expect(dialog).toBeHidden();
+      // The minutes of the proof come first in what scrolls. Further down they are out of sight, and the stop in the bar is not.
+      await view(page).evaluate(item => { item.scrollTop = 0; });
+      await isFree(end);
+      await view(page).evaluate(item => { item.scrollTop = item.scrollHeight; });
+      await isFree(inBar(page, "Freeze all"));
+      await view(page).evaluate(item => { item.scrollTop = 0; });
+      await isFree(end);
+      await fits(page, "with the minutes of a proof");
+      await end.click();
+      await expect(end).toHaveCount(0);
+    });
+    if (method === "password") expect(methods, "the preview asks for a password").toBeGreaterThan(1);
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+}
+
+test("nothing needs him: said beside a count of a page, and a freeze then holds nothing", { tag: "@smoke" }, async ({ page }) => {
+  const seen = watch(page);
+  await page.setViewportSize({ width: 360, height: 560 });
+  await show(page, "B", "Completed");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing needs you now.");
+  const messages = page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Messages 1 failed or not known" });
+  await messages.scrollIntoViewIfNeeded();
+  await isFree(messages);
+  await inBar(page, "Freeze all").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Freeze all" }).click();
+  const frozen = page.getByRole("region", { name: "Everything is frozen" });
+  await expect(frozen).toContainText("No task is in flight. No task is held back.");
+  await expect(view(page)).not.toContainText("Nothing needs you");
+  await fits(page, "frozen");
+  expect(seen).toEqual({ problems: [], outside: [] });
+});
+
+test.describe("a phone that is touched", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+  test("turned to its side the view fits, and both stops stay in the window", async ({ page }) => {
+    const seen = watch(page);
+    for (const scenario of ["Approvals pending", "Completed"] as const) {
+      await show(page, "B", scenario);
+      await asOnTheService(page);
+      await staysFree(page, [inBar(page, "Freeze all"), inBar(page, "This browser")]);
+      await fits(page, scenario);
+      expect.soft(await covered(page), "the bar lies over the page").toBeLessThanOrEqual(0.5);
+      expect.soft(await view(page).evaluate(item => item.clientHeight), "the height of the view").toBeGreaterThanOrEqual(180);
+    }
+    // A phone that starts on its side is no narrow window, so it begins in the full pages.
+    await page.goto("about:blank");
+    await page.goto("/?remote");
+    await expect(page.getByRole("main", { name: "Overview", exact: true })).toBeVisible();
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
 });
