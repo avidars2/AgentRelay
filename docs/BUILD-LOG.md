@@ -4063,8 +4063,10 @@ in "Command Center" and, by 2 px, in "Catch-up".
 Still open, found by the review of this fix. "Freeze all" can leave the window in these states:
 
 - "Catch-up" at 360 by 640 while the page is updating, with the line about the last proof, an agent or a task selected, and the list in the line
-  "Since your mark" open. The frame scrolls by 155 px with an agent and 176 px with a task, and the button stands at 125 px. A lower list is not
-  enough: with an agent selected the frame scrolls by 89 px with the list closed.
+  "Since your mark" open. The button stands at 125 px. With an agent selected the frame scrolls by 155 px, against 391 px before this change, and at
+  390 by 664 by 110 px, against 346 px. With a task selected it is up to 176 px. The list with an agent is only about 60 px high there, so its limit of
+  11rem is not the cause: the frame scrolls by 89 px with the list closed. This stays open, because the ways that would
+  help change how "Catch-up" works.
 - "Catch-up" in a window from 844 px high, with the line about the last proof and that list open. The new rules end at 843 px.
 - "Command Center" at 360 by 560 and 375 by 553, while the page is updating.
 - Letters of 18 and 20 px, depending on the design and the window.
