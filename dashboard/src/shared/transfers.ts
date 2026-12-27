@@ -18,11 +18,16 @@ export const keyOf = ({ machine, id }: Pick<AnyTransfer, "machine" | "id">) => `
 export const isOver = ({ state }: Pick<AnyTransfer, "state">) => endedTransfer.includes(state);
 export const elsewhereOf = ({ direction, from, to }: AnyTransfer) => direction === "out" ? to.machine : from.machine;
 
-const known = (view: WorkspaceView, id: string, nameOf: NameOf, otherwise: string) =>
-  id === "operator" ? "you" : [...view.agents, ...view.machines].some(item => item.id === id) ? nameOf(id) : otherwise;
+// nameOf() also knows a chat that left the list, and answers with the id when it knows nothing.
+const known = (view: WorkspaceView, id: string, nameOf: NameOf, otherwise: string) => {
+  if (id === "operator") return "you";
+  const name = nameOf(id);
+  return name !== id || [...view.agents, ...view.machines].some(item => item.id === id) ? name : otherwise;
+};
+export const chatName = (view: WorkspaceView, id: string, nameOf: NameOf) => known(view, id, nameOf, "a chat that is not listed any more");
 export const machineName = (view: WorkspaceView, transfer: AnyTransfer, nameOf: NameOf) => known(view, elsewhereOf(transfer), nameOf, "another computer");
 export function transferTitle(view: WorkspaceView, transfer: AnyTransfer, nameOf: NameOf) {
-  const [from, to] = [transfer.from, transfer.to].map(side => known(view, side.chat, nameOf, "a chat that is not listed any more"));
+  const [from, to] = [transfer.from, transfer.to].map(side => chatName(view, side.chat, nameOf));
   const other = machineName(view, transfer, nameOf);
   return transfer.direction === "out" ? `From ${from} to ${to} on ${other}` : `From ${from} on ${other} to ${to}`;
 }

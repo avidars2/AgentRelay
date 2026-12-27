@@ -10,6 +10,7 @@ import { clockFrom } from "../shared/format";
 import { endedOf, held } from "../shared/held";
 import { reachOfYours } from "../shared/own-text";
 import { runs } from "../shared/session-end";
+import { isOver, keyOf } from "../shared/transfers";
 import { agreed, reportOwn } from "./own";
 import { reportReceives } from "./received";
 import { need, type Meta, type State } from "./types";
@@ -156,11 +157,23 @@ const mostSince = 500;
 const waitingSince = (view: WorkspaceView) => view.messages
   .flatMap(message => message.deliveries.filter(item => item.state === "queued").map(() => message.at)).sort((a, b) => a - b).slice(0, mostSince);
 
+// In how many transfers that are not over each chat takes part, as holding() of src/dashboard/transfer/desk.ts.
+export function takesPart(view: WorkspaceView) {
+  const host = view.machines.find(machine => machine.host)?.id, counts = new Map<string, number>();
+  const all = new Map((view.transferQuestions ?? []).map(({ id, from, to }) => [`${host} ${id}`, [from, to]]));
+  for (const transfer of view.transfers ?? []) if (!isOver(transfer)) all.set(keyOf(transfer), [transfer.from.chat, transfer.to.chat]);
+  for (const chats of all.values()) for (const id of new Set(chats)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return counts;
+}
+
 export function reportReach(state: State) {
   const { view } = state;
   reportOwn(state);
   reportReceives(state);
+  const parts = takesPart(view);
   for (const agent of view.agents) {
+    if (parts.has(agent.id)) agent.transfersOpen = parts.get(agent.id)!;
+    else delete agent.transfersOpen;
     const ending = view.messages.reduce((sum, { sender, to, deliveries }) => sum + deliveries.filter(item => item.state === "queued" &&
       (sender === agent.id || (to.kind !== "role" && item.agent === agent.id))).length, 0);
     if (ending) agent.textsEnding = ending;

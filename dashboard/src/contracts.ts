@@ -213,6 +213,9 @@ export type Agent = {
   // How many waiting texts fail when the access of this agent is revoked: those for it
   // alone and those that it wrote. Only when there are any.
   textsEnding?: number;
+  // In how many transfers of files that are not over this chat takes part, as the one that
+  // asks and writes or as the one that reads. It stays on the list as long. Only when there are any.
+  transfersOpen?: number;
   // How many texts of other agents this session did not take in time.
   // They failed. Counted since the session began.
   textsLapsed?: number;
@@ -699,7 +702,7 @@ export type IntentBody =
   // how many waiting texts this will fail, as the page said it (textsEnding). Refused as
   // stale when a task is missing or changed, or when more texts would fail by now.
   // Refused as well while its session runs, while it is connected, while it holds a
-  // primary place, and while the outcome of a task is open. Nothing is deleted.
+  // primary place, while it takes part in a transfer that is not over, and while the outcome of a task is open. Nothing is deleted.
   | ({ kind: "remove"; agentId: string; tasks: TaskTarget[]; failing: number } & PolicyTarget)
   // Waking of one agent, and of the whole workspace.
   | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)

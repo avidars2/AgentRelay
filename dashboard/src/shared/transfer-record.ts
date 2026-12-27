@@ -1,6 +1,7 @@
 // The record of transfers as the page at the machine reads it. record.ts of the service writes and
 // reads the tables. Every path and name is cleaned with shownPath() before it leaves the service.
 // Keep it free of browser, Node and bundler imports.
+import type { PastName } from "../contracts.js";
 import type { TransferEnd } from "./progress.js";
 import type { LeftOut, NameParts, TransferKind, TransferState } from "./transfer.js";
 
@@ -48,10 +49,11 @@ export type TransferFile = { n: number; kind: "file" | "folder"; name: NameParts
 export const recordPage = { lines: 50, files: 500 } as const;
 // before: the seq of the last line shown. Newest first.
 export type TransferLineQuery = { before?: number; limit?: number };
+// names: what the chats of these lines are called, because one can have left the list. Absent: nobody knows them.
 // next: what to send as before for the next page, or null at the end. cleared: when he cleared the record, newest first, at most 50.
-export type TransferLinePage = { lines: TransferLine[]; next: number | null; cleared: { at: number; lines: number }[] };
+export type TransferLinePage = { lines: TransferLine[]; next: number | null; cleared: { at: number; lines: number }[]; names?: PastName[] };
 export type TransferFileQuery = TransferKey & { from?: number };
 // next: what to send as from. An answer can have fewer rows than recordPage and still have a next.
 // line: the transfer itself, also when it is on no page of lines yet. Null: there is no such transfer.
 // left: what was left out of the sent folder. Only with the first page, and absent when nothing was.
-export type TransferFilePage = { line: TransferLine | null; rows: TransferFile[]; next: number | null; left?: LeftOut[] };
+export type TransferFilePage = { line: TransferLine | null; rows: TransferFile[]; next: number | null; left?: LeftOut[]; names?: PastName[] };

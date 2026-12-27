@@ -58,6 +58,8 @@ export type StateOptions = {
   wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
   // Approved folders, transfer questions, and what this computer takes from others. See transfer/.
   files?(): Pick<WorkspaceView, "approvedFolders" | "folderLook" | "transferQuestions" | "received" | "receives" | "transferLimit" | "recordVersion">;
+  // In how many transfers that are not over each session takes part. It holds a chat on the list.
+  holding?(): ReadonlyMap<string, number>;
   // The role prompts of now, and their bounds.
   rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
   noEnd?(): NonNullable<WorkspaceView["noEnd"]>;
@@ -110,17 +112,17 @@ export function createStateProvider(options: StateOptions): StateProvider {
     name === null ? [] : [{ id, name, ...host !== undefined && machine && machine !== host && { machine } }]);
 
   function build(now: number, version: number): WorkspaceView {
-    const connected = clients.list();
+    const connected = clients.list(), transfers = options.holding?.(), files = options.files?.();
     const facts = tasks.overview(now, {
       open: limits.openTasks, closed: limits.closedTasks,
-      connected: connected.map(link => link.fingerprint)
+      connected: connected.map(link => link.fingerprint), ...transfers && { holding: [...transfers.keys()] }
     });
     deadline = facts.deadline;
     const rows = facts.tasks.map(taskView);
     const texts = messages.waitingTexts?.();
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
-      { waiting: texts?.counts, fromOwn: texts?.fromOwn, ending: texts?.ending, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
+      { transfers, waiting: texts?.counts, fromOwn: texts?.fromOwn, ending: texts?.ending, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
         wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, ownClient: options.own?.client });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && runs(grant.expires, now));
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
@@ -128,7 +130,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const shown = listed.slice(-limits.messages);
     // What a chat wrote and did keeps its name after it left the list.
     const known = new Set(agents.map(agent => agent.id));
-    const gone = options.sessionFacts ? [...named({ tasks: rows, messages: shown })].filter(id => !known.has(id)) : [];
+    const gone = options.sessionFacts ? [...named({ tasks: rows, messages: shown, ...files })].filter(id => !known.has(id)) : [];
     const past = namesOf(gone, gone.length ? devices.list().find(row => row.host)?.id : undefined);
     const hadWake = options.wakes?.hadWake?.();
     const chains = messages.chains?.();
@@ -146,7 +148,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
-      ...options.files?.(),
+      ...files,
       ...options.noEnd && { noEnd: options.noEnd() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())

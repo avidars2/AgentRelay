@@ -64,14 +64,14 @@ function AddFolder() {
     {look && <div className="fi-found">
       <Found look={look} />
       <UsersField choice={choice} onChange={setChoice} />
-      <Ended ids={ended} />
+      <Ended chats={ended} />
       <ActionDialog kind="folder_add" title="Approve this folder" confirm="Approve this folder" trigger="Approve this folder" triggerTone="primary"
         blocked={users ? null : "Choose who may send from this folder first."}
         impact={seen => {
           const shown = lookFor(seen, typed);
           return !shown ? <p className="callout" data-tone="warn">This look at the folder is too old. Look at the folder again.</p> : <>
             <Facts rows={[["Who may send", users ? <bdi>{usersText(users, nameOf)}</bdi> : "Nobody is chosen"]]} />
-            <Ended ids={ended} />
+            <Ended chats={ended} />
             <Found look={shown} />
             <p>They can send what is in this folder to your other computers without asking you. Tier A still asks. This holds until you remove the folder.</p>
             <p>Files in this folder that you refused to one of these chats before can then be sent by it.</p>
@@ -153,7 +153,7 @@ export function ApprovedFolders() {
       impact={(seen, acted) => {
         const entry = acting && find(seen, acting.id), now = acting && find(view, acting.id);
         if (!entry) return <p className="callout" data-tone="warn">This folder is not in the list of approved folders any more.</p>;
-        const named = entry.users.kind === "named" ? entry.users.agents : [], dropped = ended.filter(id => named.includes(id));
+        const named = entry.users.kind === "named" ? entry.users.agents : [], dropped = ended.filter(chat => named.includes(chat.id));
         return <>
           <Facts rows={[["Folder", <Path>{entry.path}</Path>], ["Now for", <bdi>{usersText(entry.users, nameOf)}</bdi>]]} />
           {what === "remove" && <><p>A transfer from it ends, also one that runs, unless another approved folder of that chat holds its files. {stopsAtPiece}</p>
@@ -161,8 +161,8 @@ export function ApprovedFolders() {
           {what === "secrets" && <p>{turn === "on" ? checkOn : checkOff}</p>}
           {what === "users" && <>
             {!entry.secrets && <p className="callout" data-tone="warn">The secret check of this folder is off, also for those whom you add.</p>}
-            {dropped.length > 0 && <p className="callout" data-tone="warn"><bdi>{dropped.map(nameOf).join(", ")}</bdi> {dropped.length === 1 ? "has" : "have"} no working session on this computer now. Saving takes {dropped.length === 1 ? "it" : "them"} off this folder.</p>}
-            <Ended ids={ended.filter(id => !named.includes(id))} />
+            {dropped.length > 0 && <p className="callout" data-tone="warn"><bdi>{dropped.map(chat => chat.name).join(", ")}</bdi> {dropped.length === 1 ? "has" : "have"} no working session on this computer now. Saving takes {dropped.length === 1 ? "it" : "them"} off this folder.</p>}
+            <Ended chats={ended.filter(chat => !named.includes(chat.id))} />
             {users && someoneOnly(entry.users, users, roleIn(view)) && <p>For someone whom you take off, a transfer from this folder ends, also one that runs,
               unless another approved folder of that chat holds its files. {stopsAtPiece}</p>}
             {users && someoneOnly(users, entry.users, roleIn(view)) && <p>Whoever you add can then also send files in this folder that you refused to it before.</p>}

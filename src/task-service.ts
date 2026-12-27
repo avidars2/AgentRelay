@@ -131,12 +131,14 @@ export class TaskService {
   // AR4.14 dashboard reads start. For the local operator's view only. No
   // writes and no transaction. The rules below still decide every action.
   // A session is listed while its grant is active, it is primary, it is on
-  // an unfinished task or its key is connected. deadline is the next time
+  // an unfinished task, it is among holding or its key is connected. deadline is the next time
   // that expiry or a timeout changes this answer without a commit.
-  overview(now: number, bounds: { open: number; closed: number; connected: readonly string[] }) {
+  overview(now: number, bounds: { open: number; closed: number; connected: readonly string[];
+    // Sessions that something outside the tasks holds, such as a transfer of files that is not over.
+    holding?: readonly string[] }) {
     const policy = this.auth.policy();
     const page = this.journal.latest(bounds.open, bounds.closed);
-    const involved = new Set<string>();
+    const involved = new Set<string>(bounds.holding);
     const times: number[] = [];
     // Tasks between the same two sessions share one tier, before what each was under.
     const tiers = new Map<string, Principal["tier"] | null>();

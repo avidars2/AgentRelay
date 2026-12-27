@@ -725,7 +725,8 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       }
       queueMicrotask(review);
     },
-    going: () => store.live().filter(row => row.out).map(({ id }) => id)
+    going: () => store.live().filter(row => row.out).map(({ id }) => id),
+    chats: () => store.live().map(row => ({ ...key(row), chats: [row.from, row.to] }))
   };
 
   return {

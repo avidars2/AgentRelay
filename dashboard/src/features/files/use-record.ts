@@ -28,7 +28,7 @@ function join(old: Record, { lines, next, cleared }: TransferLinePage): Pick<Rec
 
 // It follows the record, one request at a time.
 export function useRecord() {
-  const { source, view, connection, scenario } = useWorkspace();
+  const { source, view, connection, scenario, learnNames } = useWorkspace();
   const [record, setRecord] = useState(blank);
   const online = connection.state === "online", { recordVersion } = view;
   // An answer to an older question must never land in a newer list.
@@ -39,9 +39,11 @@ export function useRecord() {
     const mine = ++ticket.current, version = latest.current.recordVersion;
     setRecord(old => newest && old.lines ? { ...old, loading: "newest", moreProblem: null } : blank);
     source.transferRecord!({}).then(page => {
-      if (mine === ticket.current) setRecord(old => ({ ...blank, ...join(old, page), version, loading: null }));
+      if (mine !== ticket.current) return;
+      learnNames(page.names ?? []);
+      setRecord(old => ({ ...blank, ...join(old, page), version, loading: null }));
     }, error => { if (mine === ticket.current) setRecord(old => ({ ...old, loading: null, problem: reason(error), failedAt: version })); });
-  }, [source]);
+  }, [source, learnNames]);
   const more = useCallback(() => {
     const { next, loading } = latest.current.record;
     if (next === null || loading === "first" || loading === "more") return;
@@ -50,12 +52,13 @@ export function useRecord() {
     setRecord(old => ({ ...old, loading: "more", moreProblem: null }));
     source.transferRecord!({ before: next }).then(page => {
       if (mine !== ticket.current) return;
+      learnNames(page.names ?? []);
       setRecord(old => {
         const have = new Set(old.lines?.map(line => line.seq));
         return { ...old, lines: [...old.lines ?? [], ...page.lines.filter(line => !have.has(line.seq))], next: page.next, loading: null };
       });
     }, error => { if (mine === ticket.current) setRecord(old => ({ ...old, loading: null, moreProblem: reason(error) })); });
-  }, [source]);
+  }, [source, learnNames]);
 
   useEffect(() => {
     load(false);
@@ -85,7 +88,7 @@ function renew(old: TransferFilePage | null, part: TransferFilePage): TransferFi
 }
 // It follows the state of the transfer and the record, because the word of the other computer can come later. One request at a time.
 export function useDetail(machine: string, id: string, state: string) {
-  const { source, view } = useWorkspace(), now = `${state} ${view.recordVersion}`;
+  const { source, view, learnNames } = useWorkspace(), now = `${state} ${view.recordVersion}`;
   const [detail, setDetail] = useState<Detail>({ got: null, busy: "all", failed: null, problem: null });
   // askedAt: what was so when the facts were last asked for, also when that failed.
   const ticket = useRef(0), askedAt = useRef(now), latest = useRef(now);
@@ -96,9 +99,10 @@ export function useDetail(machine: string, id: string, state: string) {
     setDetail(old => ({ ...old, busy, failed: null, problem: null }));
     source.transferFiles!({ machine, id, from }).then(part => {
       if (mine !== ticket.current) return;
+      learnNames(part.names ?? []);
       setDetail(({ got }) => ({ busy: null, failed: null, problem: null, got: from && got ? { ...got, rows: [...got.rows, ...part.rows.filter(file => file.n >= from)], next: part.next } : renew(got, part) }));
     }, error => { if (mine === ticket.current) setDetail(old => ({ ...old, busy: null, failed: busy, problem: reason(error) })); });
-  }, [source, machine, id]);
+  }, [source, learnNames, machine, id]);
   useEffect(() => {
     load(0);
     return () => { ticket.current++; };

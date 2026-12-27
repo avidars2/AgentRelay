@@ -115,7 +115,8 @@ export function whyListed(view: WorkspaceView, agent: Agent): string | null {
     ...isConnected(agent) ? ["it is connected now"] : [],
     ...agent.primary ? [`it holds the place of primary ${agent.role}`] : [],
     ...owned ? [`it owns ${several(owned, "open task")}`] : [],
-    ...directed ? [`it directs ${several(directed, "open task")}`] : []
+    ...directed ? [`it directs ${several(directed, "open task")}`] : [],
+    ...agent.transfersOpen ? [`it takes part in ${several(agent.transfersOpen, "transfer")} of files that ${agent.transfersOpen === 1 ? "is" : "are"} not over`] : []
   ];
   return parts.length ? `It is on the list because ${joined(parts)}.` : null;
 }

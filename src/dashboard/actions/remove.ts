@@ -14,8 +14,10 @@ export const noRemoval = "Removing a chat is not connected to this workspace ser
 
 // All or nothing. Each rule is read here again, in the transaction of the change, so the
 // greyed button of the page is no protection. The refusals come before the first write.
-export function remove({ tx, name }: Step, { agentId, tasks, failing: seen, policyVersion }: Body<"remove">, { isConnected, refuseReturn, failing }: {
+export function remove({ tx, name }: Step, { agentId, tasks, failing: seen, policyVersion }: Body<"remove">, { isConnected, transfers, refuseReturn, failing }: {
   isConnected: (agentId: string) => boolean;
+  // In how many transfers of files that are not over the chat takes part.
+  transfers: number;
   // A chat of another computer gets no session here again by itself. See text/own.ts.
   refuseReturn: (agentId: string) => void;
   // How many waiting messages fail with this.
@@ -32,6 +34,8 @@ export function remove({ tx, name }: Step, { agentId, tasks, failing: seen, poli
     if (place) refuse("conflict", removal.primary(place));
     need(!isConnected(agentId), "conflict", removal.connected);
   }
+  // Also without a grant: all files can be there, and only the other computer knows how it ended.
+  need(!transfers, "conflict", removal.transfers(transfers));
   const open = tx.openFor(agentId);
   need(open.length, "unknown_target", removal.none);
   need(open.length <= mostClosed, "capacity", removal.many(open.length));

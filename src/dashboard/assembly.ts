@@ -263,7 +263,7 @@ export async function assemble(options: AssemblyOptions) {
         // It comes from the chat. One that is no number of a message was handed to nobody.
         try { return messages.wasHanded(message, session) ? messages.read(message)?.sender ?? null : null; } catch { return null; }
       },
-      received: () => folder.setting().path,
+      received: () => folder.setting().path, names: ids => [...namesOf(ids)].map(([id, name]) => ({ id, name })),
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(() => desk.close());
@@ -291,6 +291,7 @@ export async function assemble(options: AssemblyOptions) {
         return kinds.of(agent) === "remote";
       },
       isConnected: agent => sessions.facts([agent]).get(agent)!.connected,
+      transfersOf: agent => desk.holding().get(agent) ?? 0,
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
@@ -325,7 +326,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      noEnd: sessions.noEnd, wakes, own, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      noEnd: sessions.noEnd, wakes, own, holding: desk.holding, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());

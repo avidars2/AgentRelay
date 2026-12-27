@@ -1,6 +1,7 @@
 // The limit of transfers in a row and whom it stopped (AR7), in words. The page and the bell say the same.
 import type { StoppedTransfer, TransferLimit, WorkspaceView } from "../contracts";
 import type { TransferKind } from "./transfer";
+import { chatName } from "./transfers";
 
 export const limitReached = (limit: TransferLimit | undefined) => !!limit && limit.count >= limit.limit;
 export const transfers = (count: number) => `${count.toLocaleString("en-GB")} ${count === 1 ? "transfer" : "transfers"}`;
@@ -13,6 +14,6 @@ const kinds: Record<TransferKind, string> = { file: "A file", files: "Several fi
 export function stoppedText(view: WorkspaceView, { from, to, kind, where, machine }: StoppedTransfer, nameOf: (id: string) => string) {
   // It asked only whether there is room, so it named no chat.
   if (where === "here" && from === null && to === null) return `${nameOf(machine)} wanted to send files here, stopped by the limit of this computer`;
-  const chat = (id: string | null) => id === null ? "a chat" : view.agents.some(agent => agent.id === id) ? nameOf(id) : "a chat that is not listed any more";
+  const chat = (id: string | null) => id === null ? "a chat" : chatName(view, id, nameOf);
   return `${kind ? kinds[kind] : "A transfer"} from ${chat(from)} to ${chat(to)}, stopped by the limit ${where === "here" ? "of this computer" : `on ${nameOf(machine)}`}`;
 }

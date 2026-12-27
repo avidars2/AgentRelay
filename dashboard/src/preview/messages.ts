@@ -4,8 +4,9 @@ import { held } from "../shared/held";
 import { sameReaders, secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
 import { runs } from "../shared/session-end";
 import { refuseWakes, wakeChat } from "./chats";
-import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, isClosed, isReachable, primaryOf, reportReach, derive } from "./rules";
+import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, isClosed, isReachable, primaryOf, reportReach, derive, takesPart } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
+import { endWithoutSession } from "./transfers";
 import { need, type State } from "./types";
 
 // The rules of src/dashboard/messages: how old a waiting text may be when it
@@ -135,7 +136,8 @@ export function expireWaiting(state: State) {
 // holds it. The waiting messages that only it could read or send fail, as in the service.
 export function leaveList(state: State) {
   const { view } = state;
-  const holders = new Set(view.tasks.filter(task => !isClosed(task)).flatMap(task => [task.owner, task.origin]));
+  if (endWithoutSession(state)) derive(state);
+  const holders = new Set([...takesPart(view).keys(), ...view.tasks.filter(task => !isClosed(task)).flatMap(task => [task.owner, task.origin])]);
   const gone = view.agents.filter(agent => !holders.has(agent.id) &&
     !(agent.session && (runs(agent.session.expires, view.now) || agent.primary || isReachable(view, agent))));
   if (!gone.length) return;

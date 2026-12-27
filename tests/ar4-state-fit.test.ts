@@ -187,7 +187,7 @@ test("full-length multi-byte text at the row limits still fits one frame", t => 
 test("transfer questions and approved folders stay whole, and only the look at a folder gets short", () => {
   const place = (at: number) => ({ path: `/work/${at}/${wide(30)}`, given: null, outside: "place" as const, bytes: 1, modifiedAt: 1 });
   const question = (id: string) => ({ id, places: Array.from({ length: 50 }, (_, at) => place(at)), more: 7, reason: wide(200) });
-  const files = { approvedFolders: Array.from({ length: 20 }, (_, at) => ({ id: `f${at}`, path: wide(100) })), folderLook: { id: "l", closed: Array(20).fill(wide(30)), moreClosed: 2 },
+  const files = { approvedFolders: Array.from({ length: 20 }, (_, at) => ({ id: `f${at}`, path: wide(100), users: { kind: "every" } })), folderLook: { id: "l", closed: Array(20).fill(wide(30)), moreClosed: 2 },
     transferQuestions: ["a", "b"].map(question) };
   const task = (id: string, phase: TaskView["phase"]) => ({ ...row(id, phase, 1), title: id, alternative: null, report: null, evidence: null, repository: null, milestone: null, requires: [], resources: [] }) as unknown as TaskView;
   const full = { ...view([task("open", "running"), task("closed", "failed")], [message("m", 1, wide(40))]), machines: [], clients: [], agents: [], approvals: [], ...files } as unknown as WorkspaceView;

@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join, win32 } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { ApprovedFolder, DenialCode, FolderLook, FolderUsers, Role, Tier, TransferQuestion } from "../../../dashboard/src/contracts.js";
+import type { ApprovedFolder, DenialCode, FolderLook, FolderUsers, PastName, Role, Tier, TransferQuestion } from "../../../dashboard/src/contracts.js";
 import {
   askLimits, askRefusals, shownPath, transferNotices, type AddBar, type AskRefusalCode, type LeftOut, type TransferAsk, type TransferNotice,
   transferLimitWords, type TransferKind, type TransferRefusal, type TransferSize
@@ -54,10 +54,12 @@ export type TransferPort = {
   make(transfer: DecidedTransfer): void;
   // The numbers of those that were made and are not over.
   going?(): string[];
+  // The chats of each one that was made or came in and is not over, by their working sessions here. Only for reading.
+  chats?(): (TransferKey & { chats: string[] })[];
 };
 // Until slice 4: nothing can go anywhere, so no question is ever asked.
 export const noTransfers: TransferPort = {
-  offer: async () => false, ready: () => false,
+  offer: async () => false, ready: () => false, chats: () => [],
   make() { throw new Error("There are no transfers yet"); }
 };
 export type Refused = { ok: false; code: AskRefusalCode; words: string } | TransferRefusal;
@@ -78,6 +80,8 @@ export type DeskOptions = {
   heard?(session: string, message: string): string | null;
   // The received folder. No approved folder may hold it or lie in it.
   received?(): string | null;
+  // What these chats are called, also those that left the list. For the pages of the record.
+  names?(ids: readonly string[]): PastName[];
   // Something that the page shows is another one now.
   changed(): void;
   timers?: { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -91,7 +95,7 @@ const lookHolds = 600_000;
 // When the disk did not answer at a start. The yes holds for longer.
 const diskAgain = 15_000;
 
-export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, changed: announce, timers }: DeskOptions) {
+export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, names, changed: announce, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
   // Which record the page was told of last.
   let toldOf = record.version();
@@ -685,7 +689,15 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
       asked: follow
     },
     // For the two routes of the page at the machine, and for nothing else.
-    pages: recordPages(record),
+    pages: recordPages(record, names),
+    // In how many transfers that are not over each chat takes part: as the one that asks and writes, and as the one that reads. As long
+    // it stays on the list. The record is not asked, because it keeps lines of what is over.
+    holding(): Map<string, number> {
+      const all = new Map(requests.live().map(row => [`${machine()} ${row.id}`, [row.session, row.to.session]])), counts = new Map<string, number>();
+      for (const row of port.chats?.() ?? []) all.set(`${row.machine} ${row.id}`, row.chats);
+      for (const chats of all.values()) for (const id of new Set(chats)) counts.set(id, (counts.get(id) ?? 0) + 1);
+      return counts;
+    },
     // For the view, so the page knows when to read them again.
     recordVersion: record.version,
     // For the received folder: what a transfer that came whole is compared with.

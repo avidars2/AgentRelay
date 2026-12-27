@@ -93,7 +93,9 @@ function deliveryAlert(view: WorkspaceView, message: Message): Omit<Alert, "urge
 }
 
 // Everything comes from this one view. Nothing is remembered between views.
-const nameIn = (view: WorkspaceView) => (id: string) => [...view.agents, ...view.machines].find(item => item.id === id)?.name ?? id;
+// One that left the list, in the words of nameOf() on the page.
+const leftName = (view: WorkspaceView, id: string) => { const past = view.past?.find(item => item.id === id); return past && `${past.name} (no longer listed)`; };
+const nameIn = (view: WorkspaceView) => (id: string) => [...view.agents, ...view.machines].find(item => item.id === id)?.name ?? leftName(view, id) ?? id;
 export function deriveAlerts(view: WorkspaceView): Alert[] {
   const alerts: Alert[] = [];
   const add = (alert: Omit<Alert, "urgent">) => alerts.push({ ...alert, urgent: urgentKinds.includes(alert.kind) });

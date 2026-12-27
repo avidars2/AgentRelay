@@ -20,14 +20,20 @@ export const viewBytes = limits.frameBytes - 65_536;
 // The most bytes of one text that is cut, before its marker.
 const longestCut = 1_024, shortestCut = 64;
 
-// Every id that the tasks and the messages of a view name.
-export function named({ tasks, messages }: Pick<WorkspaceView, "tasks" | "messages">) {
+// Every id that the tasks, the messages and what belongs to transfers name in a view.
+export function named({ tasks, messages, approvedFolders = [], transferQuestions = [], transferLimit, transfers = [] }: Pick<WorkspaceView,
+  "tasks" | "messages" | "approvedFolders" | "transferQuestions" | "transferLimit" | "transfers">) {
   const ids = new Set<string>();
   for (const { origin, owner } of tasks) for (const id of [origin, owner]) if (id) ids.add(id);
   for (const { sender, to, deliveries } of messages) {
     for (const id of [sender, ...to.kind === "agent" ? [to.id] : to.kind === "group" ? to.ids : [],
       ...deliveries.map(row => row.agent)]) ids.add(id);
   }
+  for (const { users } of approvedFolders) if (users.kind === "named") for (const id of users.agents) ids.add(id);
+  for (const { from, to, askedBy } of [...transferQuestions, ...transferLimit?.stopped ?? []] as { from: string | null; to: string | null; askedBy?: { sender: string } | null }[]) {
+    for (const id of [from, to, askedBy?.sender]) if (id) ids.add(id);
+  }
+  for (const { from, to } of transfers) ids.add(from.chat).add(to.chat);
   return ids;
 }
 
@@ -68,7 +74,7 @@ function withoutOldRows(view: WorkspaceView, budget: number): WorkspaceView {
     const tasks = view.tasks.filter(row => !left.has(row));
     const messages = view.messages.filter(row => !left.has(row));
     // A name goes with the last row that needs it.
-    const needed = named({ tasks, messages });
+    const needed = named({ ...view, tasks, messages });
     fitted = {
       ...view, tasks, messages, ...view.past && { past: view.past.filter(row => needed.has(row.id)) }, omitted: {
         tasks: view.omitted.tasks + view.tasks.length - tasks.length,
