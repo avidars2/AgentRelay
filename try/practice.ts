@@ -153,12 +153,16 @@ function find(path: string, real: string, removing = false) {
 }
 
 // Throws for every folder that is not new, empty or from an earlier try. Nothing is changed then.
-export async function openPractice(path: string, real = applicationData()) {
+// relayHere: whether the practice relay is to run on this computer. Only then its port has to be free, and only then a
+// practice that was set up with addresses somewhere else is refused.
+export async function openPractice(path: string, real = applicationData(), relayHere = true) {
   const { folder, way, still, now: found } = find(path, real);
   let now: Mark;
   if (found) {
     now = found;
-    if (await free(now.port) === null) throw Error(`Another program uses port ${now.port}. It can be this try in another terminal. The practice relay needs the port, because browsers were added for that address. Stop that program first.`);
+    // Before anything is opened that could connect to it.
+    if (relayHere) onlyHere(join(folder, "state"));
+    if (relayHere && await free(now.port) === null) throw Error(`Another program uses port ${now.port}. It can be this try in another terminal. The practice relay needs the port, because browsers were added for that address. Stop that program first.`);
   } else {
     let found: number | null = null;
     for (let i = 0; i < 20 && (found === null || taken.includes(found)); i++) found = await free(0);
@@ -213,6 +217,54 @@ function selfOf(stateDirectory: string) {
     const db = new DatabaseSync(file);
     try { return String(db.prepare("SELECT machine FROM dash_device_self").get()!.machine); } finally { db.close(); }
   } catch { throw Error(`The database of this practice cannot be read, so its entries cannot be shown to be its own. Their names are in ${entriesName}, if you want to delete them by hand.`); }
+}
+// Where the stored page and the stored relay are, when that is not on this computer. Only under the lock.
+type Elsewhere = { page?: URL; relay?: URL };
+function elsewhereOf(stateDirectory: string): Elsewhere {
+  const file = join(stateDirectory, "tasks.sqlite");
+  if (!existsSync(file)) return {};
+  const db = new DatabaseSync(file);
+  try {
+    // A first start that failed early has no such table.
+    if (!db.prepare("SELECT name FROM sqlite_master WHERE name = 'dash_remote_self'").get()) return {};
+    const row = db.prepare("SELECT page, relayAddress FROM dash_remote_self").get();
+    // Whatever is no address opens nothing, and it may not reach a terminal.
+    const away = (text: unknown) => {
+      const url = typeof text === "string" && URL.canParse(text) ? new URL(text) : null;
+      return url && url.hostname !== "localhost" && /^[a-z0-9.:-]+$/.test(url.host) ? url : undefined;
+    };
+    const page = away(row?.page), relay = away(row?.relayAddress);
+    return { ...page && { page }, ...relay && { relay } };
+  } finally { db.close(); }
+}
+// The host of the stored relay, when it is not the practice relay of this port. It only reads, so it can also be asked while
+// the service of this process runs. Null: it is that one, or none is stored.
+export function otherRelay(stateDirectory: string, port: number): string | null {
+  const db = new DatabaseSync(join(stateDirectory, "tasks.sqlite"), { readOnly: true });
+  try {
+    const stored = db.prepare("SELECT relayAddress FROM dash_remote_self").get()?.relayAddress;
+    return typeof stored !== "string" || stored === `ws://localhost:${port}` ? null : new URL(stored).host;
+  } finally { db.close(); }
+}
+export const runsAlready = "This try is already running in another terminal. Use it there, or stop it there first.";
+// The service connects by itself to the relay that is stored. The usual start speaks only of the one on this
+// computer, and "relay off" ends only that one, so it takes no practice that has another one.
+function onlyHere(state: string) {
+  if (!existsSync(join(state, "tasks.sqlite"))) return;
+  let release: () => void;
+  try { release = acquireLock(state); } catch (error) {
+    throw error instanceof Error && error.message.includes("already running") ? Error(runsAlready) : error;
+  }
+  try {
+    const { page, relay } = elsewhereOf(state);
+    if (page || relay) throw Error("This practice was set up with a relay somewhere else. Start it with the word own-relay. For a try on this computer alone, choose another folder, or remove this practice first with the word remove. Nothing was started.");
+  } finally { release(); }
+}
+// What a removal here cannot reach.
+function staysOf({ page, relay }: Elsewhere): string[] {
+  const apps = [...new Set([page?.host, relay?.host])].filter(host => host !== undefined).map(host => `“${host}”`);
+  return [...page ? [`The passkey for “${page.hostname}” on your phone, or wherever you saved it.`] : [],
+    ...apps.length ? [`What you run at ${apps.join(" and at ")}. If it runs, it goes on, and it still knows the id of this\n  workspace until you change or remove it there.`] : []];
 }
 const inUse = "This practice is running. Stop it there with Ctrl+C first. Nothing was removed.";
 // Why the lock was not given. A crash can leave one whose process number another program has by now, and only the
@@ -278,9 +330,13 @@ export async function removePractice(path: string, { credentials, sure, say, rea
     if (locked) throw new Refused(await whyLocked(state, locked));
     names = entries();
     const others = foreign(folder);
+    // It is only for a sentence, so whatever cannot be read gives none.
+    let stays: string[] = [];
+    try { stays = staysOf(elsewhereOf(state)); } catch { /* the removal goes on */ }
     say([`This removes the practice in\n  ${folder}`,
       names.length ? `and what it keeps in the credential store of this computer:\n${list(names)}` : "It keeps nothing in the credential store of this computer.",
-      ...others.length ? [`These are not of the practice, so they stay, and the folder with them:\n${list(others.map(shown))}`] : []].join("\n"));
+      ...others.length ? [`These are not of the practice, so they stay, and the folder with them:\n${list(others.map(shown))}`] : [],
+      ...stays.length ? [`It cannot remove these. Do that yourself:\n${list(stays)}`] : []].join("\n"));
     if (!await sure()) {
       say("Nothing was removed.");
       return false;
@@ -315,6 +371,7 @@ export async function removePractice(path: string, { credentials, sure, say, rea
     if (stay.length) say(`The folder stays with what is not of the practice:\n${list(stay.map(shown))}`);
     else try { rmdirSync(folder); } catch { say("The folder could not be deleted. Nothing of the practice is in it, so you can delete it by hand."); }
     say("The practice is removed.\nA passkey for “localhost” is not touched. Remove it where you saved it.");
+    if (stays.length) say(`These are not touched either:\n${list(stays)}`);
     return true;
   } catch (error) {
     if (error instanceof Refused) throw error;
