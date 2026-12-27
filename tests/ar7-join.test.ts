@@ -10,7 +10,7 @@ import type { WorkspaceView } from "../dashboard/src/contracts.js";
 import { removal } from "../dashboard/src/shared/removal.js";
 import { askLimits } from "../dashboard/src/shared/transfer.js";
 import { named } from "../src/dashboard/state/fit.js";
-import { noTransfers, type TransferPort } from "../src/dashboard/transfer/desk.js";
+import type { TransferPort } from "../src/dashboard/transfer/desk.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -211,8 +211,9 @@ test("a waiting question holds both chats, and it ends with the session, so then
   assert.deepEqual([host.view().transferQuestions!.length, host.agent("Sable"), host.agent("Iris").transfersOpen], [0, undefined, undefined]);
 });
 
-test("the program holds nobody for a transfer, because nothing is connected", () => {
-  assert.deepEqual(noTransfers.chats!(), []);
+test("the program itself holds nobody as long as no transfer goes on", long, async t => {
+  const f = await own(t), { host } = f;
+  assert.deepEqual([host.app.transferParts.running.port.chats(), host.agent("Sable").transfersOpen, host.agent("Iris").transfersOpen], [[], undefined, undefined]);
 });
 
 // What is left of a removed chat ---------------------------------------------------------------------------

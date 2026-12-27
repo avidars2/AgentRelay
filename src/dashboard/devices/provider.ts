@@ -31,6 +31,8 @@ export type DeviceOptions = {
   log?: (entry: DeviceLog) => void;
   // How long a link may be quiet before the other end must answer.
   idleMs?: number;
+  // Connections for files are offered, also before somebody takes them. Until then each one is closed unread.
+  files?: boolean;
 };
 export type Settle = (version: string) => string;
 // The approval is undone, and the operator gets the message.
@@ -56,7 +58,8 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // Text transport for a connected paired machine. True is not a receipt.
   send(machineId: string, body: unknown): boolean;
   onMessage(listener: (machineId: string, body: unknown) => void): () => void;
-  // Connections for files (AR7), each for one transfer. Set before start(), or this computer offers none.
+  // Connections for files (AR7), each for one transfer. Whoever takes them says so once: before start(), or at any time when
+  // the option files is set. With neither, this computer offers none.
   takeFiles(take: TakeFiles): void;
   // dial: this side made the present link, so it can make such a connection as well. wait: the other side has to.
   filesRoute(machineId: string): "dial" | "wait" | null;
@@ -282,7 +285,7 @@ class Devices implements DeviceService {
       down: machine => this.linked(machine, false),
       message: (machine, body) => this.received(machine, body),
       replay: machine => this.log({ event: "replay", machine })
-    }, this.options.idleMs, this.files);
+    }, this.options.idleMs, this.options.files || this.files ? opened => { if (this.files) this.files(opened); else opened.socket.destroy(); } : undefined);
     let port: number;
     try {
       // Peers remember the port, so use the same one again when it is free.
@@ -475,7 +478,8 @@ class Devices implements DeviceService {
   }
 
   takeFiles(take: TakeFiles) {
-    if (this.state !== "idle") throw Error("Before the start");
+    if (this.files) throw Error("Somebody takes them already");
+    if (this.state !== "idle" && !this.options.files) throw Error("Before the start");
     this.files = take;
   }
 

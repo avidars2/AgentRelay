@@ -25,6 +25,9 @@ const minute = 60_000;
 export const runLimits = {
   // Transfers with one computer at a time, in both directions. The other two of its four wait.
   running: 2,
+  // Transfers that go to one computer and are not over, whatever they wait for. The next one is not made before one of them ends, or a
+  // computer that takes back each yes could let them pile up without end.
+  outgoing: 20,
   // A transfer that was not offered in this time is over, like a yes that nothing started on.
   start: 10 * minute,
   // After a break: half the time to the first new try, which doubles each time, and the longest time between two.
@@ -34,7 +37,9 @@ export const runLimits = {
   // A word that a transfer is over and that nobody answered: when it goes once more, and how often at most on one link.
   word: 5 * minute, words: 12,
   // For the page: how long one that is over stays among those that go on, and how many.
-  shown: 10 * minute, mostShown: 20
+  shown: 10 * minute, mostShown: 20,
+  // How long a stop of the service waits for the work. Whatever a child process does, it goes on after that.
+  stop: 5_000
 };
 export type RunningOptions = {
   db: DatabaseSync; tasks: Pick<TaskService, "batch">; clock: () => number; machine: () => string;
@@ -415,7 +420,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       moved(files, bytes) { if (files > mine.done) store.set(line, { there: files }); moves(line, mine, files, bytes); },
       sent(at, sha256) { tasks.batch(() => { store.setDigest(line, at, sha256); ways().fileDone(key(line), numbers[at]!, sha256); }); },
       // Once it was said that everything went, the folder of now does not matter any more.
-      again: async () => line.checking ? null : sameFolder(line),
+      again: async () => line.checking ? null : sameFolder(line, signal),
       all() { tasks.batch(tx => { store.set(line, { checking: true, state: "checking" }); ways().move(key(line), "checking", tx.now); }); changed(); }
     });
     const after = store.get(line), more = { bytes: mine.bytes, again: mine.done > was };
@@ -447,9 +452,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     if (why === "ask") question(store.get(row)!);
   }
   const linkedNow = (other: string) => devices.filesRoute(other) !== null && counts(other);
-  async function sameFolder(row: Running): Promise<TransferRefusal | null> {
+  async function sameFolder(row: Running, signal: AbortSignal): Promise<TransferRefusal | null> {
     if (row.root === null) return null;
-    const listed = await disk.list(row.root, false);
+    const listed = await disk.list(row.root, false, signal);
     return !listed.ok ? listed : transferPrint(listed.rows, listed.left) === row.print ? null : refusal("changed");
   }
   // How it ended there. True: it did not, so it goes on.
@@ -709,7 +714,9 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       const said = await talk.size(to.machine, chat, size);
       return said.ok || said.code === "limit" && "limit";
     },
-    ready: to => opened && linkedNow(to.machine) && devices.keyOf(to.machine) !== null && !connecting.has(to.machine) && talk.busy(to.machine) < most.running &&
+    ready: (to, id) => opened &&
+      // One that is there already and got a new yes takes no new place.
+      (id !== undefined && store.get({ machine: machine(), id }) !== null || store.live().filter(row => row.out && row.other === to.machine).length < most.outgoing) && linkedNow(to.machine) && devices.keyOf(to.machine) !== null && !connecting.has(to.machine) && talk.busy(to.machine) < most.running &&
       // One that the limit of this computer keeps back takes no turn, so one that was counted passes it.
       !store.live().some(row => row.out && row.other === to.machine && !row.opened && !(row.reason === "limit_here" && ways().limited(key(row)))),
     make({ id, from, to, files, rows, left, print, asked, root }) {
@@ -794,7 +801,11 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
       talk.close();
       const all = [...working.values()];
       for (const mine of all) mine.stop.abort();
-      await Promise.all(all.map(mine => mine.over));
+      // The signal ends each child process that it can reach, and that takes a moment. One that the system holds may never end, and what
+      // comes of such work later is not stored any more, because the store is closed by then.
+      let late: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.all(all.map(mine => mine.over)), new Promise(done => { late = setTimeout(done, most.stop); })]);
+      clearTimeout(late);
     }
   };
 }

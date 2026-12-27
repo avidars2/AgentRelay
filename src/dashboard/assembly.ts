@@ -34,7 +34,9 @@ import { openTransferLimit } from "./transfer/limit.js";
 import { createReceived, type ReceivedOptions } from "./transfer/received.js";
 import { createReceivedDesk } from "./transfer/received-desk.js";
 import { createReceives } from "./transfer/receives.js";
-import { createReader } from "./transfer/reader.js";
+import { createReader, type Reader } from "./transfer/reader.js";
+import { createTransferRules } from "./transfer/rules.js";
+import { createRunning, type RunningOptions } from "./transfer/running.js";
 import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
 import type { FindCodex } from "./wake/programs.js";
 
@@ -58,8 +60,8 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   runsFrom?: WorkspaceView["runsFrom"];
   clock?: () => number;
   timers?: Timers;
-  // Only for tests: other closed places, and stand-ins for what later slices of AR7 bring.
-  files?: Partial<Pick<DeskOptions, "places" | "port" | "tell">> & { received?: Partial<Pick<ReceivedOptions, "program" | "limits">> };
+  // Only for tests: other closed places, stand-ins, other limits, and somebody who stands between a transfer and the disk.
+  files?: Partial<Pick<DeskOptions, "places" | "port" | "tell">> & { received?: Partial<Pick<ReceivedOptions, "program" | "limits">>; running?: Pick<RunningOptions, "limits" | "talk" | "pieces" | "wire">; reader?(real: Reader): Reader };
   // Shows a new sign-in link to the operator, where the service was started.
   // Called when somebody asked for one. Absent: nobody can ask.
   showLink?: (link: string) => void;
@@ -126,6 +128,9 @@ export async function assemble(options: AssemblyOptions) {
       db, self: options.machine, address: pairing?.address ?? loopback,
       credentials: pairing?.credentials ?? removalStore(pairingOff, unpairing),
       clock, discover: pairing?.discover, log: pairing?.log,
+      // Whoever takes them comes later. This computer offers them also while it receives from nobody, because the one that made the link
+      // makes these connections too, whichever way the files go.
+      files: true,
       schedule(run, ms) { const timer = timers.set(run, ms); return () => timers.clear(timer); }
     });
     started.push(() => devices.close());
@@ -234,7 +239,7 @@ export async function assemble(options: AssemblyOptions) {
     });
     started.push(wakes.close);
 
-    // Files for another computer. Until slice 7 nothing here calls ask(), so no chat can raise a question.
+    // Files between this computer and others of the operator. Nothing here calls ask(), so no chat can start one or raise a question yet.
     const keyOf = db.prepare("SELECT fingerprint FROM task_grants WHERE session=?");
     const places = options.files?.places ?? placesHere();
     const runningGrant = (session: string) => isActive(session) ? rules.grantOf(session) : null;
@@ -258,8 +263,21 @@ export async function assemble(options: AssemblyOptions) {
         return !one || !other || rules.denial(one, other.role, to)?.code === "no_route" ? null : rules.limit(one, other);
       }
     };
+    // Files from another computer. Nothing here touches the disk before the operator did something.
+    const receives = createReceives({ db, devices, own });
+    // Where chats work now, and where they said before that they do. The wakes keep those.
+    const workedIn = db.prepare("SELECT folder FROM dash_wake_folders");
+    const chatFolders = () => [...new Set([...calls?.workplaces() ?? [], ...workedIn.all()].map(({ folder }) => String(folder)))];
+    const folder = createReceived({ db, places, clock, nearby: () => ({ approved: desk.view().approvedFolders.map(({ path }) => path), chats: chatFolders() }), ...options.files?.received });
+    // One limit, one received folder and one reader for all that has to do with files, so nobody counts or decides beside them.
+    const disk = createReader({ places }), reader = options.files?.reader?.(disk) ?? disk;
+    const transferRules = createTransferRules({ devices, own, chats, rules, people, receives, limit: transferLimit, frozen: isFrozen, clock });
+    const transfers = createRunning({
+      db, tasks, clock, timers, machine: () => self!, devices, received: folder, disk: reader, ways: () => desk.ways, ...transferRules, limit: transferLimit,
+      changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }, free: () => desk.goOn(), ...options.files?.running
+    });
     const desk = createDesk({
-      db, tasks, clock, timers, people, machine: () => self, places, disk: createReader({ places }), port: options.files?.port, tell: options.files?.tell, limit: transferLimit,
+      db, tasks, clock, timers, people, machine: () => self, places, disk: reader, port: options.files?.port ?? transfers.port, tell: options.files?.tell, limit: transferLimit,
       heard(session, message) {
         // It comes from the chat. One that is no number of a message was handed to nobody.
         try { return messages.wasHanded(message, session) ? messages.read(message)?.sender ?? null : null; } catch { return null; }
@@ -268,19 +286,13 @@ export async function assemble(options: AssemblyOptions) {
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(() => desk.close());
-    // Files from another computer. Nothing here touches the disk before the operator did something.
-    const receives = createReceives({ db, devices, own });
-    // Where chats work now, and where they said before that they do. The wakes keep those.
-    const workedIn = db.prepare("SELECT folder FROM dash_wake_folders");
-    const chatFolders = () => [...new Set([...calls?.workplaces() ?? [], ...workedIn.all()].map(({ folder }) => String(folder)))];
-    const folder = createReceived({ db, places, clock, nearby: () => ({ approved: desk.view().approvedFolders.map(({ path }) => path), chats: chatFolders() }), ...options.files?.received });
     const received = createReceivedDesk({
-      received: folder, places, clock, accepted: desk.accepted, changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
+      received: folder, places, clock, accepted: desk.accepted, transfers: transfers.unnamed, changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(() => received.close());
 
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts, folders: desk.actions,
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts, folders: desk.actions, transfers: transfers.cancel,
       receiving: { folder: received.actions, from: receives, limit: transferLimit, nameOf: id => devices.list().find(item => item.id === id)?.name ?? null },
       // A crash can leave a chat without its kind until its computer lists it again. One that
       // is connected has a kind or is a guest.
@@ -304,6 +316,9 @@ export async function assemble(options: AssemblyOptions) {
       desk.review();
       // Also in the middle of a step: what is undone with it was off by itself.
       receives.sweep();
+      // What goes or comes stops now when something of the above ended it, and what only waited starts.
+      transfers.review();
+      desk.goOn();
     }
     // Commits that no operator action made. The state provider hears them too.
     // Trust can also change without one, and text to that machine follows it.
@@ -327,7 +342,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      noEnd: sessions.noEnd, wakes, own, holding: desk.holding, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      noEnd: sessions.noEnd, wakes, own, holding: desk.holding, files: () => ({ ...desk.view(), received: received.view(), receives: receives.view(), transferLimit: transferLimit.view(), transfers: transfers.view(), recordVersion: desk.recordVersion() }), rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
@@ -382,6 +397,10 @@ export async function assemble(options: AssemblyOptions) {
     for (const agent of messages.waiting().keys()) if (kinds.of(agent) === "client") clients.open(agent);
     wakes.review();
     receives.sweep();
+    // Its stop is the first after that of the host, while everything that the end of its work writes to is still there.
+    started.push(transfers.close);
+    // Nobody waits for it, because macOS can hold the folder. No other computer counts for a transfer until it is done.
+    void transfers.open().catch(() => { /* The page shows what stands still, and the next start tries again. */ });
     void received.open();
     void desk.open().catch(() => { /* The page says that a folder was not looked at. */ });
 
@@ -405,9 +424,8 @@ export async function assemble(options: AssemblyOptions) {
       // The same parts for the channels to agents, which are no operator input.
       state, actions, tasks, sessions, devices, messages,
       attachText, files: desk, receives,
-      // For the tests and for the step that connects transfers between computers. Nothing that ships reads it. The very objects
-      // that are used here, and none of them holds a secret.
-      transferParts: { own, chats, kinds, rules, people, limit: transferLimit, received: folder },
+      // For the tests. Nothing that ships reads it. The very objects that are used here, and none of them holds a secret.
+      transferParts: { own, chats, kinds, rules, people, limit: transferLimit, received: folder, transferRules, running: transfers },
       // When a text waits for a client, and what that client said about itself.
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // Repeated calls share one stop.

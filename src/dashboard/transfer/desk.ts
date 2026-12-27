@@ -48,19 +48,14 @@ export type TransferPort = {
   // Whether the other computer can take so much. This is all that it learns before the yes (M27).
   // chat: who asks, so that one does not use up the questions of all. limit: its limit of transfers in a row is reached.
   offer(to: Reader, size: TransferSize, chat: string): Promise<boolean | "limit">;
-  // Whether a transfer to it can start now.
-  ready(to: Reader): boolean;
+  // Whether this transfer to it can start now.
+  ready(to: Reader, id?: string): boolean;
   // Runs in the database step that uses up the yes, so it writes to the database only.
   make(transfer: DecidedTransfer): void;
   // The numbers of those that were made and are not over.
   going?(): string[];
   // The chats of each one that was made or came in and is not over, by their working sessions here. Only for reading.
   chats?(): (TransferKey & { chats: string[] })[];
-};
-// Until slice 4: nothing can go anywhere, so no question is ever asked.
-export const noTransfers: TransferPort = {
-  offer: async () => false, ready: () => false, chats: () => [],
-  make() { throw new Error("There are no transfers yet"); }
 };
 export type Refused = { ok: false; code: AskRefusalCode; words: string } | TransferRefusal;
 export type Asked = { ok: true; id: string; state: "asked" | "started" | "waiting" } | Refused;
@@ -71,7 +66,7 @@ export type DeskOptions = {
   // The number of this computer, as the other ones know it.
   machine: () => string;
   places: Places; disk: Pick<Disk, "look" | "list" | "survey">; people: People;
-  port?: TransferPort;
+  port: TransferPort;
   // Hands a fixed text to the chat. False when it has to be tried again. Slice 7 fills it.
   tell?(session: string, id: string, words: string): boolean;
   // The limit of transfers in a row. The messages of the operator start the same one again.
@@ -95,7 +90,7 @@ const lookHolds = 600_000;
 // When the disk did not answer at a start. The yes holds for longer.
 const diskAgain = 15_000;
 
-export function createDesk({ db, tasks, clock, machine, places, disk, people, port = noTransfers, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, names, changed: announce, timers }: DeskOptions) {
+export function createDesk({ db, tasks, clock, machine, places, disk, people, port, tell = () => true, limit = openTransferLimit(db), heard = () => null, received, names, changed: announce, timers }: DeskOptions) {
   const { system } = places, folders = openFolders(db, system), requests = openRequests(db, system, covering), record = openRecord(db, machine), gate = createGate(clock);
   // Which record the page was told of last.
   let toldOf = record.version();
@@ -333,7 +328,7 @@ export function createDesk({ db, tasks, clock, machine, places, disk, people, po
     review();
     const row = requests.get(id);
     if (!row || !isStarting(row)) return row?.state === "open" ? "waiting" : "over";
-    const free = () => ![row.session, row.to.session].some(session => people.held(session)) && !limited({ machine: machine(), id }) && port.ready(row.to);
+    const free = () => ![row.session, row.to.session].some(session => people.held(session)) && !limited({ machine: machine(), id }) && port.ready(row.to, id);
     if (!free()) return "waiting";
     const chat = people.chat(row.session)!, paths = row.places.map(place => place.real);
     const result = await examine(chat, row.kind === "files" ? { kind: "files", paths } : { kind: row.kind, path: paths[0]! }, () => {},

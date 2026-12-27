@@ -83,9 +83,14 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
   // Every commit must have reached the view by itself. Asking for a rebuild
   // now may show nothing new, or some commit path forgot to announce itself.
   function settled(what: string) {
-    const { version } = app.state.snapshot();
+    const before = app.state.snapshot();
     app.state.invalidate();
-    assert.equal(app.state.snapshot().version, version, `${what} did not reach the view`);
+    const after = app.state.snapshot();
+    if (after.version === before.version) return;
+    // How far a transfer is reaches the view some times in a second only. Everything else about it has to be there.
+    const still = ({ version: _, now: __, transfers, ...view }: WorkspaceView) => ({ ...view, transfers: transfers?.map(({ files, bytes, carried: ___, movedAt: ____, ...item }) => ({ ...item, files: files.all, bytes: bytes.all })) });
+    assert.ok(before.transfers?.some(({ state }) => state === "running"), `${what} did not reach the view`);
+    assert.deepEqual(still(after), still(before), `${what} did not reach the view`);
   }
 
   let counter = 0;
