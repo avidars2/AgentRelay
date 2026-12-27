@@ -406,7 +406,9 @@ for (const side of ["host", "away"] as const) test(`${side === "host" ? "the sen
     const f = await between(t, both), path = await f.folder(6), read: string[] = [];
     await f.receive(true);
     let stopped = false;
-    f.sides.host.control.before = async (piece, at) => { read.push(String(piece)); if (at === 3 && !stopped) { stopped = true; void restarted.then(() => f.restart(f[side])).then(done, done); go(); await new Promise(() => {}); } };
+    // The sender is held at its fourth piece. The receiver can still be writing the pieces before it, and only a file that it has is not read again.
+    const has = () => until(() => (store(f.away).parts()[0]?.done ?? 0) >= 2, "the first two files on the receiver");
+    f.sides.host.control.before = async (piece, at) => { read.push(String(piece)); if (at === 3 && !stopped) { stopped = true; void restarted.then(has).then(() => f.restart(f[side])).then(done, done); go(); await new Promise(() => {}); } };
     let go = () => {}, done = (_?: unknown) => {};
     const restarted = new Promise<void>(next => { go = next; }), over = new Promise<unknown>(next => { done = next; });
     // What is stored when the store closes. The work of the receiver ends at once, so its end has to be there by then.
