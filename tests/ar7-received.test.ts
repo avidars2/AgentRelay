@@ -6,12 +6,15 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { receivedLimits, receivedRefusal, receivedTold } from "../dashboard/src/shared/received.js";
 import { transferLimits, type TransferRow } from "../dashboard/src/shared/transfer.js";
 import { markPart } from "../src/dashboard/transfer/arrival-mark.js";
 import { markArrivals } from "../src/dashboard/transfer/place.js";
 import type { Source } from "../src/dashboard/transfer/received.js";
+import { openReceivedStore } from "../src/dashboard/transfer/received-store.js";
+import { ownFolder } from "./ar7-kit.js";
 import { code, content, file, folder, honest, mac, need, offer, ready, receiver, service } from "./ar7-received-kit.js";
 
 const slow = { timeout: 120_000 };
@@ -42,6 +45,32 @@ test("a place is chosen by its real path, made, tried and stored", slow, async t
   const state = await again().check();
   assert.deepEqual([state.path, state.problem === null || state.problem.code === "space", state.reserve], [place, true, 5_000_000_000]);
   await noneLeft();
+});
+
+test("another program reads the store while a place is stored: no transaction stays open, and the next choice works", t => {
+  const path = join(ownFolder(t), "store.sqlite"), db = new DatabaseSync(path), store = openReceivedStore(db), reader = new DatabaseSync(path);
+  t.after(() => { reader.close(); db.close(); });
+  db.exec("PRAGMA busy_timeout=20");
+  store.choose("/Users/me/one");
+  reader.exec("BEGIN");
+  reader.prepare("SELECT count(*) FROM dash_received").get();
+  assert.throws(() => store.choose("/Users/me/two"), /locked/);
+  assert.deepEqual([db.isTransaction, store.setting().path, store.shown().setting.path], [false, "/Users/me/one", "/Users/me/one"]);
+  // An error of the way back hides neither the first one nor leaves anything open.
+  const { exec } = db;
+  db.exec = sql => { exec.call(db, sql); if (sql === "ROLLBACK") throw new Error("disk"); };
+  assert.throws(() => store.choose("/Users/me/two"), /locked/);
+  db.exec = exec;
+  reader.exec("COMMIT");
+  assert.equal(db.isTransaction, false);
+  store.choose("/Users/me/two");
+  assert.deepEqual([db.isTransaction, store.setting().path], [false, "/Users/me/two"]);
+  // In a step only the choice is undone.
+  db.exec("CREATE TABLE beside (n INTEGER); CREATE TRIGGER full BEFORE UPDATE OF path ON dash_received BEGIN SELECT RAISE(ABORT, 'full'); END; BEGIN; INSERT INTO beside VALUES (1)");
+  assert.throws(() => store.choose("/Users/me/three"), /full/);
+  assert.equal(db.isTransaction, true);
+  db.exec("COMMIT");
+  assert.deepEqual([store.setting().path, db.prepare("SELECT n FROM beside").get()!.n], ["/Users/me/two", 1]);
 });
 
 test("a folder that is not empty needs a yes, and a refused place stays unused", slow, async t => {

@@ -14,6 +14,7 @@ import { byParts, holdsGit, listDigest, refusal, sentRows, transferPrint } from 
 import type { TransferLimits } from "./limit.js";
 import type { Denied, TransferPort, TransferWays } from "./desk.js";
 import { contentsDigest, sendFiles, takeFiles, busily, pieceLimits, type PieceLimits } from "./pieces.js";
+import type { News } from "./news.js";
 import type { Reader } from "./reader.js";
 import type { Received } from "./received.js";
 import type { UnnamedTransfers } from "./received-desk.js";
@@ -56,6 +57,8 @@ export type RunningOptions = {
   names: { there(session: string, machine: string): string | null; mine(name: string, machine: string): string | null; theirs(name: string, machine: string): string | null };
   // Whether the mark that the operator gave that computer here is still stored, also while it is away and while nothing confirms its key.
   isOwn?(machine: string): boolean;
+  // What the chats of this computer are to hear. Absent: nothing is stored for them.
+  news?: Pick<News, "add" | "sweep">;
   // Something that the page shows is another one now. progress: only how far it is.
   changed(): void; progress?(): void;
   // A place is free or a link is there, so what the desk has allowed can start.
@@ -71,7 +74,7 @@ const nameOf = ({ machine, id }: RunningKey) => `${machine} ${id}`;
 const passing = ["slow", "busy", "stopped", "failed", "away"];
 const deny = (code: DenialCode, words: string): Denied => ({ code, words });
 
-export function createRunning({ db, tasks, clock, machine, devices, received, disk, ways, rules, limit, names: chats, isOwn = () => true, changed, progress = changed, free = () => {}, timers, ...given }: RunningOptions) {
+export function createRunning({ db, tasks, clock, machine, devices, received, disk, ways, rules, limit, names: chats, isOwn = () => true, news, changed, progress = changed, free = () => {}, timers, ...given }: RunningOptions) {
   const store = openRunning(db), most = { ...runLimits, ...given.limits }, pieces = { ...pieceLimits, ...given.pieces };
   const working = new Map<string, Work>();
   // Computers to which a connection is being made, with the transfer that waits for it, and those whose link was there at the last look.
@@ -230,6 +233,11 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     // A line that never ran cannot say that it is being checked or unknown.
     ways().move(line, state, now, { ...reason && { reason }, ...by && { saidBy: by }, done, ...path !== undefined && { path } });
     if (by === "other_computer") ways().claim(line, { state, files: done.files, bytes: done.bytes, digest }, now);
+    // In the same step, and only for the chat of this computer. When it cannot be stored, the end is stored all the same. The list goes with
+    // the end, so its names are looked at now. What was offered and never ran had not begun for the one that gets it.
+    news?.add({ ...line, chat: stored.out ? stored.from : stored.to, direction: stored.out ? "out" : "in", state: reason === "refused" ? "refused" : state as "arrived" | "cancelled" | "failed" | "outcome_unknown", reason,
+      begun: stored.state !== "offered", path, files: stored.offered.files, bytes: stored.offered.bytes,
+      names: () => [...stored.offered.kind === "folder" ? [[stored.offered.first]] : [], ...store.lists(line)?.rows.map(({ parts }) => parts) ?? []] }, now);
     store.end(line, { over: now, state, reason, space, saidBy: by, digest, doneFiles: done.files, doneBytes: done.bytes, carried: stored.carried + (mine?.bytes ?? 0), nextTry: null, checking: false, asking: false });
     // The other computer is told when it cannot know.
     if (stored.opened && by === "this_computer" && state !== "arrived") store.tell(row.other, row.id, now, state !== "cancelled");
@@ -726,6 +734,7 @@ export function createRunning({ db, tasks, clock, machine, devices, received, di
     if (db.isTransaction) return queueMicrotask(look);
     talk.review();
     const now = clock(), live = store.live();
+    news?.sweep(now);
     for (const other of new Set([...linked, ...live.map(row => row.other), ...store.others(), ...spoken.keys(), ...rooms.keys()])) {
       if (!linkedNow(other)) { linked.delete(other); spoken.delete(other); continue; }
       if (linked.has(other)) { say(other); tellRoom(other); continue; }

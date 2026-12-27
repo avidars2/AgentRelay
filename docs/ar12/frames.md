@@ -213,7 +213,7 @@ Answer:
 | `fingerprint` | As in the join |
 | `agent` | `null` while the key has no running working session. Otherwise `{"id","name","role","tier","expires"}`. `name` may be `null`. `role` is `orchestrator`, `builder` or `reviewer`. `tier` is `A`, `B` or `C`. `expires` is a time in milliseconds, or `null` for a working session without an end |
 | `held` | `"frozen"` while everything is frozen, `"held"` while the agent is paused, has used up its usage or is on a machine without trust, otherwise `null` |
-| `waiting` | How many messages the agent could get now. 0 while `held` says something, and without a running working session |
+| `waiting` | How many messages the agent could get now, with the [loud news](#news-of-transfers-in-the-answer) of its transfers. 0 while `held` says something, and without a running working session |
 | `limits` | `{"text":1600,"waitMs":45000,"texts":10}`: characters of one message, longest `wait`, most messages in one answer |
 
 The service does not tell a connector when the operator starts its working session.
@@ -364,15 +364,40 @@ Answer:
 | --- | --- |
 | `texts` | 0 to 10 [messages](#a-message). Fewer when their JSON would pass 25,000 bytes, or the room that is left [beside a long role prompt](#role-the-role-prompt-of-this-agent) |
 | `role` | Only when it is [due](#role-the-role-prompt-of-this-agent): the role prompt or the reminder |
-| `waiting` | How many more messages wait for this agent |
+| `waiting` | How many more messages wait for this agent, with loud news of transfers |
+| `transfers` | Only when there is [news of transfers](#news-of-transfers-in-the-answer) |
 | `unacknowledged` | How many messages were handed over and not acknowledged, with those of this answer. Absent when a `repeat` brings the role prompt and had no room for a message |
-| `reason` | A sentence for the chat. When a limit on wake-ups held messages back: the time of day at which a look gets them. When the role prompt left no room for them: that it should call `inbox` now. After a `repeat` it says that these messages were handed over before, and to call `inbox` with `repeat` again, with the same `after` |
+| `reason` | A sentence for the chat. When a limit on wake-ups held messages back: the time of day at which a look gets them. When the role prompt left no room for them, or for the news when no message waits: that it should call `inbox` now. The sentence speaks of messages in both cases. After a `repeat` it says that these messages were handed over before, and to call `inbox` with `repeat` again, with the same `after` |
 
 **A wake-up that ended an open `listen` or left a notice pays for the first `inbox` after it that hands messages over. A `wait` pays for none. Another `inbox` that hands over a message which no wake-up was asked for
 counts like a wake-up,** once for each call. When a limit is reached, messages for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Messages that the chat was
 woken for, all that waits at the first call after a wake-up, and all that waits together with a message of the operator, are handed over at any time. With `"repeat":true` nothing
 is counted or held back. `reason` names no number and does not say which limit it is. A chat that is held back should not
 call again before that time.
+
+### News of transfers in the answer
+
+An `inbox` without `repeat` also hands over what the chat has not heard of its own [transfers](../ar7/transfer.md#news-for-the-chats). This is no message: it has no id,
+cannot be answered or acknowledged, does not count among the ten or among the messages that may wait, and no orchestrator gets a copy.
+
+| Field in `transfers` | Meaning |
+| --- | --- |
+| `lines` | 0 to 10 lines, oldest first, as far as there is room beside the messages and the role prompt |
+| `left` | How many more lines wait, also those that a limit on wake-ups holds back |
+| `missing` | How many lines gave way because more than 50 waited. Told once |
+
+| Field in a line | Meaning |
+| --- | --- |
+| `transfer`, `direction` | The number of the transfer, as in `transfers`, and `out` or `in` |
+| `state`, `at` | `arrived`, `refused`, `cancelled`, `failed`, `outcome_unknown`, `asked` or `allowed`, and when |
+| `words` | A fixed sentence of the service. Never a word of the other computer |
+| `files`, `bytes` | Only when the files arrived |
+| `path` | Only for the chat that got the files: where they are on this computer. The name of the folder can come from the other computer. In its place `"pathTooLong":true` when it has more than 6,000 bytes in JSON |
+| `holds` | Only for that chat, when AGENTS.md, CLAUDE.md, GEMINI.md or a name that begins with a dot came along. `words` is fixed. `data` has up to ten of the names with a dot, which the other computer chose, and `more` says how many are left out |
+
+A line counts as told when the same connection sends its next call, of any kind. A command for tasks is no such call. When the connection ends before that, the line comes again with the next `inbox`, so a chat can hear it twice. Then it
+counts as waiting in the answers to `hello` and `inbox`, but it ends no `wait`, and no wake-up is counted for it. `repeat` brings none: what became of a transfer is
+in `transfers`. News that cannot be read now keeps no message back.
 
 ## `wait`: hold the call open until a message arrives
 
@@ -393,7 +418,7 @@ the call and spends nothing until it ends. It ends exactly once:
 | `"held"` | The agent was paused, its usage is used up or its machine lost its trust |
 | `"expired"` | The working session ended |
 | `"stopped"` | The connector sent `stop` |
-| `"waiting"` | A message waits and was not handed over. With `"handover":false`, or because the role prompt left no room for it |
+| `"waiting"` | A message waits and was not handed over. With `"handover":false`, or because the role prompt left no room for it. Or only news of a transfer waits, which `inbox` alone hands over |
 
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting`,
 `unacknowledged` and at times `role`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in

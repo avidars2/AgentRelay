@@ -571,7 +571,7 @@ test("one that came whole and gets no name: he deletes it on the page, and both 
   assert.deepEqual([f.line(host, id)!.state, f.arrived(), parts(away)], ["cancelled", [], []]);
 });
 
-test("what the other computer, the chats and the audit list get holds no path, and no name of a file but the first before the yes there", long, async t => {
+test("what the other computer, the chats and the audit list get holds no path but the one that the receiving chat is told, and no name of a file but the first before the yes there", long, async t => {
   const f = await between(t), { host, away } = f, heard: string[] = [], { devices } = host.app, { send } = devices, it = way(f);
   devices.send = (machine, body) => { heard.push(JSON.stringify(body)); return send.call(devices, machine, body); };
   await f.receive(true);
@@ -585,6 +585,11 @@ test("what the other computer, the chats and the audit list get holds no path, a
   assert.ok(heard.some(text => text.includes("files_told") || text.includes("files_size")) && heard.every(text => !/zebra|giraffe/.test(text) && !text.includes(it.made.root)));
   assert.equal(all(away.view()).includes(it.made.root), false);
   assert.equal(f.line(away, id)!.path!.includes(it.made.root), false);
+  // On purpose one path reaches one chat: that of the folder in the received folder of its own computer, to the chat that the files are for, once they
+  // arrived. Its last part is a name from the other computer. The chat that asked hears no path and no name.
+  const [told, asked] = [await f.iris.call("inbox"), await f.sable.call("inbox")].map(answer => (answer as unknown as { transfers: { lines: { path?: string }[] } }).transfers.lines);
+  assert.deepEqual(told!.map(({ path }) => path), [join(away.view().received!.path!, it.came()!.name)]);
+  assert.deepEqual([JSON.stringify(told).includes(it.made.root), JSON.stringify(told).includes("giraffe"), /zebra|giraffe|path/.test(JSON.stringify(asked)), asked!.length], [false, false, false, 1]);
   for (const one of f.both) assert.doesNotMatch(JSON.stringify([one.app.actions.audit(null, 200), one.view().messages, one.view().tasks]), /zebra|giraffe/);
 });
 

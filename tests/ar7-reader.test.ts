@@ -284,6 +284,7 @@ test("the code of chats reaches only the words and shapes of a transfer, and not
   assert.ok(all.length > 50);
   // Any mention of the path counts, so no form of an import gets by.
   const users = all.filter(file => /transfer\/|shared\/transfer/.test(source(join("src", file)).replace(/\/\/.*/g, "")));
+  // assembly.ts connects the news, client-frames.ts and clients.ts know its shape.
   assert.deepEqual(users.sort(), ["dashboard/actions/receiving.ts", "dashboard/actions/transfers.ts", "dashboard/assembly.ts",
     "dashboard/text/client-frames.ts", "dashboard/text/clients.ts"]);
   // What chats, other computers and the page's own server run, with all that it loads.
@@ -301,12 +302,30 @@ test("the code of chats reaches only the words and shapes of a transfer, and not
   const reached = () => [...seen].filter(file => /dashboard\/transfer\/|shared\/transfer\.js|actions\/transfers\.js/.test(file));
   // The words, the shapes and the text of paths. A new one has to be named here on purpose.
   assert.deepEqual(reached().map(file => relative("dist", file)).sort(), ["dashboard/src/shared/transfer.js", "src/dashboard/transfer/contract.js", "src/dashboard/transfer/names.js", "src/dashboard/transfer/places.js"]);
-  for (const name of ["desk", "record", "requests", "reader", "disk", "running", "talk", "received"]) {
+  for (const name of ["desk", "record", "requests", "reader", "disk", "running", "running-store", "talk", "received", "news", "news-wake", "none"]) {
     assert.ok(existsSync(join("dist/src/dashboard/transfer", `${name}.js`)) && !seen.has(resolve("dist/src/dashboard/transfer", `${name}.js`)), name);
   }
   // The assembly does, so this would be seen.
   follow(resolve("dist/src/dashboard/assembly.js"));
   assert.ok(reached().length > 10);
+});
+
+test("only the inbox call of a joined chat reads the news, and only the next frame of that connection marks it as told, each in one place", () => {
+  const all = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")), uses: string[] = [];
+  for (const file of all) uses.push(...(source(join("src", file)).replace(/\/\/.*/g, "").match(/\bnews!?\??\.(?:untold|handed|told|loud|waking|waitingFor)\b(?:\([\w.]*)?/g) ?? []).map(found => `${file} ${found}`));
+  assert.deepEqual(uses.sort(), ["dashboard/assembly.ts news.handed", "dashboard/assembly.ts news.told", "dashboard/assembly.ts news.untold", "dashboard/text/clients.ts news!.handed(agent", "dashboard/text/clients.ts news!.told(heard.agent", "dashboard/text/clients.ts news.untold(agent",
+    "dashboard/text/clients.ts news.waitingFor(agent", "dashboard/transfer/news-wake.ts news.waking(clock"]);
+  // newsBeside() is called once, and agent is the session of the connection there.
+  const calls = source(join("src", "dashboard/text/clients.ts")).replace(/\/\/.*/g, "");
+  // Every place that names it, so it cannot get another name and be asked for another chat. The first ones are an import, a parameter, its type and three questions whether it is there.
+  assert.deepEqual((calls.match(/[\w$.]*\bnews\b\S*/g) ?? []).sort(), ["news.js\";", "news,", "news?:", "news", "news", "news)", "news.waitingFor(agent,", "news.untold(agent,", "news!.handed(agent,", "news!.told(heard.agent,"].sort());
+  assert.match(calls, /=>\s+news \? news\.waitingFor\(agent, [^\n]*\n\s+const newsWaits = \(agent: string\) => !!news && [^\n]*/);
+  // What the next frame marks comes from the inbox call of this connection, and goes with it.
+  assert.deepEqual(calls.match(/connection\.heard = .*/g), ["connection.heard = { agent, ids: told.heard };", "connection.heard = null;"]);
+  assert.match(calls, /const \{ heard \} = connection;\s+connection\.heard = null;\s+if \(heard\) storeAfter\(true, \(\) => news!\.told\(heard\.agent, heard\.ids, clock\(\)\)\);/);
+  assert.deepEqual(calls.match(/newsBeside\([^)]*\)?/g), ["newsBeside(connection: Connection, agent: string, texts: HandedText[], takes: (id: string)", "newsBeside(connection, agent, open.texts, look.takes)"]);
+  assert.match(calls, /function inbox\([^)]*\{ id, repeat, after \}[^)]*\) \{\s+const agent = self\.session;\s+goesOn\(agent\);/);
+  assert.match(calls, /case "inbox": return inbox\(caller, connection, self, call, alone\);/);
 });
 
 test("only the calls of joined chats ask for a transfer, in one place", () => {

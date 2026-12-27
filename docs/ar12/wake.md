@@ -64,6 +64,9 @@ last route and follows the same rules, but the dashboard promises nothing for it
 - **A `wait` that hands messages over counts like a wake-up.** See [below](#a-message-for-a-chat-that-waits).
 - **A notice also pays for the first look at the inbox after it.** Any other look that gets a new message counts like a wake-up. At a limit it gets such messages
   once in ten minutes. See [below](#a-look-at-the-inbox).
+- **News of a transfer wakes like a message of an agent,** within the same limits, and one wake-up covers both. Only [loud news](../ar7/transfer.md#news-for-the-chats)
+  does, and not when it is older than 48 hours. It never counts as a message of the operator, so it passes no limit. The notice stays the same sentence.
+  A line that was in an answer already wakes nobody again, also when the answer may not have reached the chat.
 - **None** while everything is frozen, or the agent is paused, has used up its
   usage, is on a machine without trust, or has no running working session.
 - **An open `listen` lasts through all of that but the end of the working session, and through a
@@ -350,7 +353,7 @@ outcome and stays counted, and the page and the history say that the program fai
 
 An `inbox` answer holds ten messages at most, and `waiting` in it says how many still
 wait. Those may not be announced again, so the chat has to call `inbox` until
-nothing waits.
+nothing waits. Ten lines of news go with it at most, and `transfers.left` says how many more there are.
 
 ## Whose chat it is
 

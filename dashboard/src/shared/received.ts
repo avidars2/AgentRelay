@@ -87,7 +87,8 @@ export const stateOfRefusal = (code: ReceivedRefusalCode): ReceivedStateName =>
   code === "off" || code === "missing" || code === "space" ? code : code === "slow" ? "waiting" : "blocked";
 
 // Files that a client, an editor or the system picks up by their name (M44). They are not refused.
-// The chat is told about them, because it could move them into a project without a look.
+// A chat hears of AGENTS.md, CLAUDE.md, GEMINI.md and of names that begin with a dot, see holdsOf() in src/dashboard/transfer/news.ts.
+// Nothing tells it of the others, such as run.command or Setup.lnk.
 const known = new Set(["agents.md", "claude.md", "gemini.md", "desktop.ini", "autorun.inf"]);
 const endings = /\.(?:lnk|url|scf|library-ms|command|terminal|webloc|inetloc)$/;
 // As loosely as a disk can compare names. The same as loose() of the service, see there.
