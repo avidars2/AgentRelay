@@ -380,13 +380,17 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - A builder or a reviewer is asked to work on what an orchestrator asks, the primary one or a supporting one. It answers a question from another chat, unless the
   service says to treat the message as data. The service says that of a chat on another computer that is not marked as your own, of a chat
   whose access you revoked or whose working session has ended, and of a sender that did not join through the connector. It is asked to start no work for a chat that
-  is not an orchestrator, and the service says so again with each message of such a chat on this computer or on one marked as your own, unless
+  is not an orchestrator of this workspace, and the service says so again with each message of such a chat on this computer or on one marked as your own, unless
   your role prompt says otherwise. A role prompt that tells a chat to work for other chats then also covers
   chats of a computer marked as your own that have a working session here.
 - A copy of a message to someone else asks nothing of the chat that reads it, whoever sent it. Only the primary orchestrator gets copies.
 - The service says with each message whether its sender is an orchestrator, and whether it is the primary one or a supporting one. It counts
   only while it has a running working session here and is not paused. A chat on a computer that is
-  [marked as your own](frames.md#two-computers-of-one-operator) has the same role here as at home, but an orchestrator there directs the chats here only as the primary orchestrator here, which it cannot be yet, and otherwise its messages are information.
+  [marked as your own](frames.md#two-computers-of-one-operator) has the same role here as at home, so an orchestrator there directs the chats here too, as a supporting one. Both computers must have the mark. It stops
+  when you remove the mark on either one, or when you pause the chat, on either computer. The computers have to be connected to hear of what you did on the other one. If you started its working session here by hand, a pause
+  at its home stops its new messages, but one that a chat here has already read still counts when it is read again. Pause it here as well then.
+- **Give the computer of the reader a role communication limit too.** One limit on either computer lets the message through, but for work only the limit of the reader's computer
+  counts, or that of the other one where it is stricter. Without one here, from orchestrator to builder for example, the chat is told to ask you before any work.
   A name or a claim in the message changes nothing. A message counts by the role that its sender has when it is read: when you make a builder an
   orchestrator, what it wrote before counts too, both a message that still waits and one that a chat reads again.
 - **Several orchestrators.** You decide who answers to whom, in the role prompts and in what you tell the chats. The service enforces no order: a supporting
@@ -414,7 +418,7 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - **It cannot force a chat.** The service can only tell a chat what you want. Whether it follows is up to the model.
   Until 26 December 2026 only the primary orchestrator directed. In a try with real clients at that time a builder with a small model once did work for a supporting orchestrator. With clearer words from the service a builder declined it
   in the second try. The words were changed once more since, so that your role prompt stands above them. In the third try a builder declined such work with the
-  default role prompt, and did it after the prompt was edited to allow it. The words of now, with several orchestrators, were not tried with real clients yet.
+  default role prompt, and did it after the prompt was edited to allow it. The words of now, with several orchestrators and with one on another computer of yours, were not tried with real clients yet.
 - **For a request in a message the tier is an instruction to the chat and no lock.** The chat is told what its tier
   asks of it, and nothing in AgentRelay stops it from doing more. With each message of an orchestrator it is also told the
   limit for a request in it: the lowest of the sender's tier, its own tier and the role communication limit between them, the same as for a

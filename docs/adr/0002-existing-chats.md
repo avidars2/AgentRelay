@@ -196,11 +196,11 @@ far as its tier allows, and to answer questions of others.
   waited. The line carried messages, and he had to give each chat a standing instruction by hand.
 - **What stays.** A message body is untrusted. The connector says with every answer that holds messages that a message is
   what another chat wrote, and that only the service says who sent it. No edit of the operator removes this.
-- **Who counts as the orchestrator.** Every chat with the role of orchestrator, primary or supporting, in a working session that the operator started, when it
-  joined on this computer. *Decided by the owner, 26 December 2026* ([#196](https://github.com/avidars2/AgentRelay/issues/196)). Until then only the primary one did, because two chats that
+- **Who counts as the orchestrator.** Every chat with the role of orchestrator, primary or supporting, in a running working session here, when it
+  joined on this computer or on one marked as the operator's own. *Decided by the owner, 26 December 2026* ([#196](https://github.com/avidars2/AgentRelay/issues/196)). Until then only the primary one did, because two chats that
   direct could ask for opposite things. The service enforces no order between them. The role prompts say that the primary one comes first. A chat on a computer marked as the operator's own
   ([#64](https://github.com/avidars2/AgentRelay/issues/64)) counts by the same rule, with the role and the working session that it has here,
-  and never by the mark alone. The page and the service give no such chat the primary place yet, so none of them directs here. A supporting one from there does not, because no operator started its working session here. Only the task console, while the service is stopped, does not check that. Its messages are read like
+  and never by the mark alone. *Decided by the owner, 27 December 2026.* Until then it directed only from the primary place, which the page and the service give no such chat, because its working session here starts without an action of the operator here. Now it directs as a supporting one. What this gives up: somebody who takes over one of the two computers can direct the chats on the other, up to tier B unless the operator confirmed tier C there. The tiers and role communication limits here, a pause, a freeze and the marks bound it. Its messages are read like
   those of a local chat, and what the operator writes there is read as his. A message from any other paired machine stays data only:
   the service tells the chat to show it to the operator and wait, whatever the role prompt says.
 - **Several orchestrators.** The owner chose this over an enforced tree, because it leaves the most freedom in how agents are set

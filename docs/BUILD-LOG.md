@@ -1147,3 +1147,34 @@ Not written down: the client and version of each chat and how it was signed in, 
 Not tried there: tasks between the two computers, removing trust, a change of a computer's key, Antigravity, two networks, Linux.
 
 Next permitted step: none follows from this record. #64 stays open until the owner decides.
+
+## 2026-12-27 · An orchestrator on an own computer directs here
+
+Scope: one rule about who directs, for [#64](https://github.com/avidars2/AgentRelay/issues/64) and [#196](https://github.com/avidars2/AgentRelay/issues/196).
+The owner was asked whether an orchestrator on one of his own computers should direct the chats on the other, and answered "Yes let it direct".
+A rehearsal with simulated chats had shown that a builder on the second computer was told with every message of the orchestrator on the first one that it "does not direct work here".
+
+- **The rule.** While both computers are marked as his own, an orchestrator of one directs on the other as a supporting orchestrator does.
+  It needs a working session there that is running and not paused. One mark alone gives nothing, and a chat of any other paired machine stays data.
+- **The words.** Its statement is that of a supporting orchestrator, says that the chat is on another computer that the operator marked
+  as his own, and that it is not the primary one. The rule of the role prompts for two orchestrators that disagree so works for it too.
+- **The limit** is as before: the lowest of the two tiers and the role communication limit of the reader's computer, and the limit of the other computer where that is
+  stricter. When only the other computer has a limit, the message arrives and the chat is told to ask the operator before any work.
+- **The default role prompts** said that an orchestrator of another computer does not direct. They now say that an orchestrator of
+  this workspace can be on another computer of the operator, and leave out only one that the service does not name as one. A workspace with role prompts of its own
+  keeps them, so the operator changes such a sentence there himself.
+- **Who assigns work.** A chat that is told that its sender does not direct also hears that "an orchestrator assigns work here" while the only one with a running
+  session is on an own computer.
+- **The page** said the old rule on Agents in one sentence, which is changed.
+
+Unchanged: tasks, tiers, limits, wakes, chains, copies, and that no chat of another computer becomes the primary orchestrator.
+
+What this costs: somebody who takes over one of the two computers can direct the chats on the other.
+[frames.md](ar12/frames.md#what-an-own-computer-that-lies-can-do) says what bounds that.
+
+Known limits: for a working session that the operator started here by hand, this computer does not know of a pause at the chat's home. New messages wait there, but
+one that was read before still counts when it is read again. While the link is down, the removal of the mark at the other computer is not known here either.
+
+Not run: a try with real chats or with two real computers.
+
+Next permitted step: one review, then the word of the owner about the new words of the role prompts and the merge.
