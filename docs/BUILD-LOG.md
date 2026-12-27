@@ -3732,9 +3732,10 @@ end as a number. In JavaScript `null` compares as 0, so a working session withou
 
 - **What the rule reads.** The service and the page now ask the helpers of `session-end.ts`. A chat without an end runs, holds its role
   and gets the messages for it. Any length is an earlier end for it, so to choose one from a remote browser is free, as every earlier end is.
-- **With a proof.** The owner decided that a remote browser can take the end of a working session away and start one again without an end, also at
-  tier C. The move is `no_end`. It always needs a proof of its own, like a later end. The service decides as before which chats may have none.
-- **Only at the machine.** A new client gets no working session from a remote browser, with any length. A change of tier that carries
+- **With a proof.** The owner decided on 27 December 2026 that a remote browser can take the end of a working session away and start one
+  again without an end, also at tier C, see [decision 22](adr/0004-remote-browser-moves.md#22-a-working-session-can-lose-its-end-for-one-proof). The move is `no_end`. It always needs a proof of its own, like a later end. The service decides as before which chats may have none.
+- **Only at the machine.** A new client gets no working session from a remote browser, with any length
+  ([decision 23](adr/0004-remote-browser-moves.md#23-a-new-client-is-let-in-only-at-the-machine-with-any-length)). A change of tier that carries
   `noEndConfirmed` counts as a raise, also when the tier goes down. That word beside a length is the move `no_end_mixed`, which no page
   sends. The door refuses these, and the action layer refuses them again.
 - **Copies.** A copy from the operator's other computer arrives with no end and with what its home says. Its home alone gives it a length.
@@ -3783,15 +3784,24 @@ Next permitted step: a short check of the fixes, then the word of the owner abou
 
 Scope: `main` at `a84902c` is merged into the join of AR11, as a second merge commit, so one review covers both.
 
-- **With a proof.** The owner decided that a remote browser can remove an old chat from the list. The move is `remove`. A proof for something
+- **With a proof.** The owner decided on 27 December 2026 that a remote browser can remove an old chat from the list, see
+  [decision 24](adr/0004-remote-browser-moves.md#24-an-old-chat-is-removed-from-the-list-with-one-proof). The move is `remove`. A proof for something
   else, given within the set minutes, is enough. The action checks every rule itself, as for a removal at the machine, and the dialog on the
   phone names every task that closes.
 - **Names of chats that are gone.** The view and a page of History send them like the name of any other agent: as they are in the full
   view, masked in the stricter one. Their ids and the id of their computer are sent as they are.
 - **A page of History** has a list of its fields now, like the view. A new field in the contract stops the build until somebody decides about it.
 
-After both joins the rule has 74 moves: 24 are free, 16 cost a proof and 34 are only at the machine. Before them it had 71, 24, 14 and 33. The
-orchestrator agreed to each existing expectation that changed.
+One more decision of the same day came with the join, as a commit of its own. A remote browser can raise an agent from tier A to B with a proof of
+its own, see [decision 25](adr/0004-remote-browser-moves.md#25-an-agent-is-raised-from-tier-a-to-b-with-one-proof). The move is `tier_to_b`,
+decided from the stored tier. A raise to tier C stays at the machine, and a lower tier stays free.
+
+The rule now has 75 moves: 24 are free, 17 cost a proof and 34 are only at the machine. Before the joins it had 71, 24, 14 and 33. The
+orchestrator was told of each existing expectation that changed. Which of the new moves an earlier proof covers is a ruling of the
+orchestrator that the owner has not confirmed. For `no_end`, `remove` and `tier_to_b` the door is the only guard against a remote browser.
+
+The owner also tried remote access at the machine that day with a second browser and a passkey, said that it passed, and opened 11.6 to 11.8.
+The records of AR11 say so now.
 
 Not run: a phone, Safari, a real passkey, the real credential store, Windows, the starter, and real chats without an end.
 

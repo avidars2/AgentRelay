@@ -51,9 +51,10 @@ there, and so are these parts of the next three:
   minutes in which one proof covers other actions is there as well. No page uses it.
 
 Nothing of this is joined into the shipped program, nothing is deployed, and no code of
-AR11 is in main. Items 11.6 to 11.8 are not open. They wait for the first stage of
-[user guidance checkpoint 2](0004-remote-browser-moves.md#open), in which the owner
-tries a remote browser at the machine.
+AR11 is in main. On 27 December 2026 the owner tried remote access at the machine with a
+second browser and a passkey, the first stage of
+[user guidance checkpoint 2](0004-remote-browser-moves.md#open). He said that it passed and
+opened items 11.6 to 11.8.
 
 ## In short
 
@@ -64,7 +65,9 @@ From there the operator sees everything and does the everyday work. Approving a
 request, resuming after a freeze or a pause and extending a working session need
 a passkey or a password. One such proof is to cover most actions for five minutes, by a
 [later decision](0004-remote-browser-moves.md#16-after-one-proof-most-actions-need-no-other-for-five-minutes).
-Other raising of authority stays at the
+The owner has since allowed
+[some more](0004-remote-browser-moves.md#what-each-action-needs) with a proof, such as raising
+an agent from tier A to B. Other raising of authority stays at the
 machine. Remote access is off by default, and the local dashboard works without
 it.
 
@@ -111,6 +114,11 @@ its tier. All other raising of authority stays at the machine.
   A message of the operator to an agent also lets stopped chains go on and wakes
   a chat past the limits on wakes.
 - **Turned down.** The brief names no alternative.
+- **Changed by the owner, 27 December 2026.** Two kinds of raising authority are
+  possible from a remote browser too, with one proof each:
+  [a working session without an end](0004-remote-browser-moves.md#22-a-working-session-can-lose-its-end-for-one-proof)
+  for an agent that is here already, and
+  [a raise from tier A to B](0004-remote-browser-moves.md#25-an-agent-is-raised-from-tier-a-to-b-with-one-proof).
 
 [What this says about each action](#the-remote-role-for-each-action) is below.
 The [record on what a remote browser may do](0004-remote-browser-moves.md) sets this
@@ -215,6 +223,10 @@ asks for no confirmation, as before. The limit was built as a follow-up to AR4.
 - **Turned down.** Working sessions that renew by themselves.
 - **Not said.** Whether "no confirmation" also means no proof when a remote browser
   extends such a session, see [point 11](#open).
+- **Changed by the owner.** Since 26 December 2026 a working session can also have no end, at
+  every tier, when the operator says so. Seven days is still the longest length. On 27 December
+  2026 he allowed this from a remote browser too, see
+  [decision 22 of the later record](0004-remote-browser-moves.md#22-a-working-session-can-lose-its-end-for-one-proof).
 
 ### 8. AR11 comes before AR7
 
@@ -291,9 +303,9 @@ can:
 - use the browser's key for all that the remote role allows without a proof,
   such as new tasks, messages, corrections, cancelling and revoking;
 - take the password when it is typed, and with it give the proofs for approving,
-  resuming and extending in a browser without a passkey;
-- ask for a passkey touch as if for a sign-in and use it to approve, resume or
-  extend. The proof names its action to the service, but the prompt of the device
+  resuming, extending and every other action that costs one, in a browser without a passkey;
+- ask for a passkey touch as if for a sign-in and use it to approve, resume, extend or
+  do anything else that costs a proof. The proof names its action to the service, but the prompt of the device
   does not show it to the operator;
 - once it is built, use the five minutes after a proof for every action that they cover;
 - show "Revoke all remote access" as done when it was not;
@@ -458,6 +470,8 @@ issue it has to be answered before.
    together or for each by itself: in AR12 before its gate, back in item 11.6, or
    not at all. Not building the life and turns would change decision 12. *Before the
    AR12 gate*, because one option builds it there, and before #52, which needs #51.
+   On 27 December 2026 the owner opened item 11.6. He has not said which parts of this rest
+   it is to hold.
 9. **What returns after a revoke** (new). Decision 6 says that access returns at the
    machine. The threat list spoke of restoring one browser. Three things are not
    said. *Before #49.*

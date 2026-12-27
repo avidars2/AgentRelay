@@ -27,12 +27,16 @@ decision:
 - "View everything" includes full folder paths, which was an open point there, and
   the search in the history. The first build left both out
   ([decision 8](#8-a-remote-browser-shows-what-the-page-at-the-machine-shows)).
+- A working session can go on or start again without an end, and an agent can be raised
+  from tier A to B, for one proof each. Decision 3 there kept both at the machine
+  ([decisions 22](#22-a-working-session-can-lose-its-end-for-one-proof) and
+  [25](#25-an-agent-is-raised-from-tier-a-to-b-with-one-proof)).
 
-**Status.** The owner made decisions 1 to 12 on 25 December 2026 and decisions 13
-to 23 on 26 December 2026. They are being built on the branch `epic/ar11` only. The
-rule for each action is there. So are the two views of decisions 8 and 14, the switch
+**Status.** The owner made decisions 1 to 12 on 25 December 2026, decisions 13
+to 21 on 26 December 2026 and decisions 22 to 25 on 27 December 2026. They are being
+built on the branch `epic/ar11` only. The rule for each action is there. So are the two views of decisions 8 and 14, the switch
 between them, the parts of decisions 17 and 18, the search of decision 20, decisions 15
-and 21 to 23, and the number of decision 19. The service's side of decision 16 is there too:
+and 21 to 25, and the number of decision 19. The service's side of decision 16 is there too:
 one proof covers the listed actions in the same browser for up to the set minutes. It is
 not joined to the stored minutes yet, and no page uses it. The page at the machine has
 controls for the switch and for the two numbers. Decision 10 is not built, and neither is
@@ -47,11 +51,12 @@ From a remote browser the operator sees what the page at the machine shows. He w
 messages, makes tasks and sends them to builders of tier A or B, stops things and turns
 limits down without a proof. He gives a proof to send a task to a builder of tier C or
 to change the instruction of one that such an agent has, to send a message that looks
-like a secret, to approve, to confirm a result, to resume or extend, to take an old chat off the list, and to let agents
-go on that a limit has stopped. Two kinds of handoff and taking away the trust in a
+like a secret, to approve, to confirm a result, to resume or extend, to take the end of a
+working session away, to raise an agent from tier A to B, to take an old chat off the list,
+and to let agents go on that a limit has stopped. Two kinds of handoff and taking away the trust in a
 paired machine cost one too. One proof covers most of these for a set time, which starts
-at five minutes. Raising a permission tier or a limit, starting a new working session,
-changing roles and trusting a computer are possible only at the machine.
+at five minutes. Raising an agent to tier C, raising a limit, starting a working session for a
+new client, changing roles and trusting a computer are possible only at the machine.
 
 ## Decisions
 
@@ -151,6 +156,8 @@ the limit, but tasks between the two roles then get more room.
   at the machine. The brief contradicted itself here, and its threat list refused
   both directions.
 - **Turned down.** Allowing both directions only at the machine.
+- **Changed by the owner, 27 December 2026.** An agent can be raised from tier A to B with
+  one proof, see [decision 25](#25-an-agent-is-raised-from-tier-a-to-b-with-one-proof).
 
 ### 7. Turning a limit down is free
 
@@ -374,26 +381,62 @@ orchestrator, under which it was possible only at the machine.
   [ruling](#rulings-of-the-orchestrator-for-the-owner-to-confirm).
 - **Turned down.** Only at the machine. Free, as at the machine.
 
-### 22. A working session without an end costs one proof
+### 22. A working session can lose its end for one proof
 
-*Answered by the owner, 26 December 2026.* From a remote browser he can take the end of a
-working session away, and start one that has ended again without an end. That holds at
-tier C as well. This replaces a ruling of the orchestrator, under which it was possible
-only at the machine.
+*Answered by the owner, 27 December 2026.* From a remote browser he can take the end away
+from a working session that is running. He can also start one again without an end for a chat
+that is an agent here already and whose working session is over. Both hold at tier C as well.
+This replaces a ruling of the orchestrator, under which both were possible only at the
+machine.
 
-- **As built.** Which chats may have such a working session is decided as at the machine:
-  chats of this computer, and of computers marked as the owner's own on both sides. At
-  tier C the page asks for the same extra confirmation.
-- **Still at the machine.** A new client is let in only there, with any length. A chat that
-  has no end is raised to tier C only there, like every other chat.
+- **Reason.** None is recorded.
+- **As built.** Both are one action in the rule. Which chats may have such a working session
+  is decided as at the machine: chats of this computer, and of computers marked as the
+  owner's own on both sides. At tier C the page asks for the same extra confirmation, besides
+  the proof.
+- **Accepted cost.** Somebody with the unlocked phone and the passkey can keep an agent at
+  work with no end in sight. With a later end it was seven days at most, and then another
+  proof. The tier stays what it is. Freezing, pausing, revoking and choosing a length are
+  free, so any browser that is signed in can stop it.
 
-### 23. An old chat is removed from the list with one proof
+### 23. A new client is let in only at the machine, with any length
 
-*Answered by the owner, 26 December 2026.* This replaces a ruling of the orchestrator, under
+*Answered by the owner, 27 December 2026.* The brief had excluded it already. It now also
+holds for a working session without an end.
+
+- **Reason.** None is recorded.
+- **As built.** The rule for a remote browser refuses it. Without an end, the action refuses
+  it a second time.
+- **What it keeps out.** Somebody with the unlocked phone and the passkey can add no agent of
+  his own to the workspace. He has only those that the owner has let in.
+
+### 24. An old chat is removed from the list with one proof
+
+*Answered by the owner, 27 December 2026.* This replaces a ruling of the orchestrator, under
 which it was possible only at the machine.
 
+- **Reason.** None is recorded.
 - **As built.** The dialog names every task that closes, and the service checks the same
-  rules as for a removal at the machine.
+  rules as for a removal at the machine. It refuses a chat that is connected or whose
+  working session runs.
+- **Accepted cost.** Somebody with the unlocked phone and the passkey can close the open tasks
+  of old chats, and that cannot be undone. Within the set minutes after a proof the
+  unlocked phone is enough. The history and the messages stay.
+
+### 25. An agent is raised from tier A to B with one proof
+
+*Answered by the owner, 27 December 2026.* This changes
+[decision 6](#6-making-the-rules-between-agents-stricter-is-free), which kept every raise at
+the machine. A raise to tier C is still possible only there, and a lower tier is still free.
+
+- **Reason.** None is recorded.
+- **As built.** The service goes by the tier that it has stored. As at the machine, the raise
+  ends the approvals given before. A task that waits for one, or needed one when it was
+  sent, still asks.
+- **Accepted cost.** Somebody with the unlocked phone and the passkey can let an agent work
+  that asked before any work until then. From then on they can send it tasks without a proof,
+  and it does them without asking. It still asks before it pushes, merges, uploads, spends,
+  deploys or does destructive work, and each approval costs a proof.
 
 ## Rulings of the orchestrator, for the owner to confirm
 
@@ -410,8 +453,11 @@ These are no decisions of the owner. He can change each of them.
 - **A confirmed secret stays at the machine** when it would go to another computer or to a
   role that nobody holds, and when the browser did not get the name of a reader whole.
 - **What one proof covers**, see [below](#what-one-proof-covers), but for the entries that
-  decision 16 names. A working session without an end always needs a proof of its own, like
-  a later end. An earlier proof is enough to remove an old chat from the list.
+  decision 16 names. The owner has not confirmed what the orchestrator chose for decisions 22,
+  24 and 25. Taking the end of a working session away, starting one again without an end and
+  raising an agent to tier B need a proof of their own each time. An earlier proof is enough
+  to remove an old chat from the list.
+- **Any length is an earlier end** for a working session that has none, so to choose one is free.
 - **A kind of work that is not known counts as a deploy**, so no other proof covers it.
 - **"Something changed in the meantime".** A refused action normally says only that
   it needs a proof, that it is possible only at the machine, or that it was refused.
@@ -421,7 +467,7 @@ These are no decisions of the owner. He can change each of them.
 ## What each action needs
 
 This follows the rule in `dashboard/src/shared/remote-role.ts` as it stood on
-`epic/ar11` on 26 December 2026. It has 74 kinds of action, of which 24 are free, 16
+`epic/ar11` on 27 December 2026. It has 75 kinds of action, of which 24 are free, 17
 need one proof and 34 are only at the machine. The code is the authority where it and
 this table differ, except in the cells marked "not built". Those say what the owner
 decided on 26 December 2026, and the code does not follow them yet. An action that no
@@ -436,7 +482,7 @@ most of the third column for up to the set minutes. The table after this one say
 | Tasks | Create, cancel, interrupt, close, send to a builder of tier A or B, correct one that such an agent or nobody has | Send to a builder of tier C or while nobody is the primary builder. Correct one whose owner has tier C or is not known. Confirm a result, take back a hold, settle the outcome of stopped work | Confirm a result or take back a hold when a part is hidden |
 | Handoffs | To a builder that may do no more, from one that is not stopped | To a builder that may do more, or from one that is stopped | When the task or the new owner is not known |
 | Messages | To chats on this machine | One that looks like a secret | To a chat on another computer or whose place is not known. One that looks like a secret, when the name of a reader is hidden |
-| Tiers and role communication limits | Lower a tier, tighten a limit | | Raise a tier, loosen a limit |
+| Tiers and role communication limits | Lower a tier, tighten a limit | Raise an agent from tier A to B | Raise an agent to tier C, loosen a limit |
 | Roles | | | Give a chat a role as primary or support, replace a chat, change a role prompt or its reminder |
 | Limits on waking and writing | Turn down the wake-ups of one chat, the total, the length of a chain, the messages of one agent, or how often messages from the operator's other computers lift a limit here. Turn waking off for all. End work without the chain limit | | The same limits upwards. Turn waking on for all. Let agents work without the chain limit |
 | Settings for remote browsers | Lower the minutes that a proof covers or the places for waiting messages | | Raise either |
@@ -462,6 +508,7 @@ set minutes, is enough. The service goes by this list.
 | Take away the trust in a paired machine | Yes |
 | Set a later end of a working session | No |
 | Take the end of a working session away, or start one again without an end | No |
+| Raise an agent from tier A to B | No |
 | Remove an old chat from the list | Yes |
 | Let stopped agents go on | No |
 | Send a message that looks like a secret | No |
@@ -478,7 +525,8 @@ is treated as an edit.
   stages. The first is at the machine with a second browser, before items 11.6 to
   11.8 open. The second is on the phone with the relay deployed, before AR11 is
   accepted. A checkpoint normally blocks no other work. He made both stages of this
-  one gates.
+  one gates. On 27 December 2026 he did the first stage, with a second browser and a
+  passkey, said that it passed, and opened items 11.6 to 11.8. The second is still to come.
 
 ## Consequences
 
