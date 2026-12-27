@@ -27,7 +27,8 @@ import { cloudMark, inCloud, isPartId, isTestFile, markArrivals, partFolder, par
 export type DiskRules = { places: Places; mounts: string[] };
 // Only for tests: what happens between two steps, and what a look at a file shows.
 // resolved: between following a path and walking the real one. folder: before a folder is listed. entries: another limit for a list. keys: other limits than keyLimits.
-export type Hooks = { beforeOpen?: () => void; afterOpen?: () => void; resolved?: () => void; folder?: (path: string) => void; entries?: number; keys?: Partial<typeof keyLimits>; stat?: (stats: BigIntStats, path: string | null) => BigIntStats };
+// likeWindows: takes the steps that only Windows needs, for a test that gives this process a cwd(), short names and numbers as Windows has them.
+export type Hooks = { likeWindows?: boolean; beforeOpen?: () => void; afterOpen?: () => void; resolved?: () => void; folder?: (path: string) => void; entries?: number; keys?: Partial<typeof keyLimits>; stat?: (stats: BigIntStats, path: string | null) => BigIntStats };
 export type Piece = { ok: true; piece: Buffer } | { ok: true; end: SentFile };
 export type Disk = ReturnType<typeof openDisk>;
 
@@ -73,8 +74,11 @@ export function endOf(system: System, at: string, mark: string, name: string | n
 export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   const { system } = places, windows = system === "win32";
   if (system !== process.platform) throw new Error("The rules of another system");
-  const look = (path: string) => { const stats = lstatSync(path, { bigint: true }); return hooks.stat?.(stats, path) ?? stats; };
-  const lookAt = (file: number) => { const stats = fstatSync(file, { bigint: true }); return hooks.stat?.(stats, null) ?? stats; };
+  const asWindows = windows || hooks.likeWindows === true;
+  // Some drives on Windows give every file the number 0. There no number tells one from another, so nothing there is taken.
+  const numbered = (stats: BigIntStats) => { if (asWindows && stats.ino === 0n) throw Object.assign(new Error("A drive without numbers"), { code: "ENOTSUP" }); return stats; };
+  const look = (path: string) => { const stats = lstatSync(path, { bigint: true }); return numbered(hooks.stat?.(stats, path) ?? stats); };
+  const lookAt = (file: number) => { const stats = fstatSync(file, { bigint: true }); return numbered(hooks.stat?.(stats, null) ?? stats); };
   const guard = system !== "darwin" || provesNoLinks(noLinkAnywhere);
 
   // The closed places once more as the disk writes them, and by the numbers of their
@@ -134,10 +138,22 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
 
   // This process stands in each folder on the way and looks at the next name from there. By a
   // whole path a folder can be another one for a moment, when somebody swaps a folder above it. From
-  // inside, such a swap changes nothing. chdir() opens no file. Node keeps the answer of cwd() until the next chdir().
-  const lookHere = (name: string, full: string) => { const stats = lstatSync("./" + name, { bigint: true }); return hooks.stat?.(stats, full) ?? stats; };
-  const standing = () => { process.chdir("."); return process.cwd(); };
+  // inside, such a swap changes nothing on macOS and Linux. On Windows Node probably puts the text of cwd() in front of "./name", so
+  // it is a whole path again. What helps there is that Windows does not rename a folder that a process stands in, nor one above it,
+  // and that standing() asks the disk. chdir() opens no file. Node keeps the answer of cwd() until the next chdir().
+  const lookHere = (name: string, full: string) => { const stats = lstatSync("./" + name, { bigint: true }); return numbered(hooks.stat?.(stats, full) ?? stats); };
   const changed = () => Object.assign(new Error("A folder changed"), { code: "ESTALE" });
+  // Where this process stands. On Windows cwd() only repeats the text of chdir(). It says nothing when the folder there was moved away or
+  // became a link, and an empty folder that is made a link keeps its number. So the disk is asked where that text leads, and the folder
+  // there has to be the one that "./" is.
+  function standing(): string {
+    process.chdir(".");
+    const text = process.cwd();
+    if (!asWindows) return text;
+    const place = attempt(() => { const path = real(text); return number(lstatSync(path, { bigint: true })) === number(lstatSync("./", { bigint: true })) ? path : null; });
+    if (!place) throw changed();
+    return place;
+  }
   // It was looked at a moment ago. So whatever stops the step counts as a change. The real reason would
   // tell what a link in its place leads to. A folder that is really locked says "changed" too.
   const goTo = (path: string) => { try { process.chdir(path); } catch { throw changed(); } };
@@ -145,6 +161,13 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   function enter(name: string, full: string, mark: string) {
     goTo("./" + name);
     if (number(lookHere("", full)) !== mark) throw changed();
+    if (asWindows) standing();
+  }
+  // The name as the folder lists it, when this one is only its short form on Windows, such as GIT~1 for .git. Null: it is one, and the
+  // long name is not known, as for a link. All short names that Windows makes have this sign.
+  function longName(name: string, stats: BigIntStats): string | null {
+    if (!asWindows || !name.includes("~") || inside(".").some(entry => loose(entry) === loose(name))) return name;
+    return stats.isSymbolicLink() ? null : attempt(() => basename(real("./" + name))) || null;
   }
 
   const within = (folders: readonly string[], path: string) => folders.some(folder => folder === path || holds(folder, path, system));
@@ -154,7 +177,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   // approved: with them, no link leads out of these folders. That is decided by the text of the way that is left,
   // before anything there is looked at, so the answer is the same whether something is there.
   function trail(given: string, approved: readonly string[] | null): { real: string; mark: string } | TransferRefusalCode {
-    const leadsOut = (path: string) => approved !== null && links > 0 && !within(approved, path);
+    const outOf = (path: string) => approved !== null && !within(approved, path), leadsOut = (path: string) => links > 0 && outOf(path);
     const parts = (path: string) => path.split(windows ? /[\\/]/ : "/").filter(Boolean);
     const todo = parts(given.slice(parse(given).root.length));
     // here: the number of the folder it stands in. last: what it looked at there and did not enter.
@@ -183,27 +206,33 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
         here = number(lookHere("", at));
         continue;
       }
-      const next = join(at, name), back = todo.indexOf("..");
-      const way = join(next, ...back < 0 ? todo : todo.slice(0, back));
+      const back = todo.indexOf(".."), rest = back < 0 ? todo : todo.slice(0, back), way = join(at, name, ...rest);
+      let next = join(at, name);
       if (leadsOut(way)) return "leads_out";
       if (closedText(way)) return "closed";
       if (badPath(next, system)) return "path";
-      const stats = lookHere(name, next), mark = number(stats);
+      const stats = lookHere(name, next), mark = number(stats), long = longName(name, stats);
+      if (long !== name) {
+        // The text of a short name does not say that it is closed. So the answer is the one for a name that is not there.
+        if (long === null || closedText(join(at, long, ...rest)) || closedNumber(here, long, mark)) return "missing";
+        next = join(at, long);
+      }
       if (closedNumber(here, name, mark)) return "closed";
       if (!stats.isSymbolicLink()) { at = next; last = { name, mark, folder: stats.isDirectory() }; continue; }
       if (++links > 40) return "unreadable";
-      const target = readlinkSync("./" + name), { root } = parse(target), rest = parts(target.slice(root.length)), up = rest.indexOf("..");
+      const target = readlinkSync("./" + name), { root } = parse(target), behind = parts(target.slice(root.length)), up = behind.indexOf("..");
       // Before a drive is asked for, because that tells whether it is there.
-      if (root && leadsOut(join(root, ...up < 0 ? [...rest, ...todo] : rest.slice(0, up)))) return "leads_out";
+      if (root && leadsOut(join(root, ...up < 0 ? [...behind, ...todo] : behind.slice(0, up)))) return "leads_out";
       if (windows && root && !/^[a-z]:[\\/]$/i.test(root)) return "not_local";
-      todo.unshift(...rest);
+      todo.unshift(...behind);
       const no = root ? begin(root) : null;
       if (no) return no;
     }
     hooks.resolved?.();
     const folder = standing(), path = attempt(() => endOf(system, folder, here, last && last.name, { real, number: path => number(look(path)) }));
     if (!path) throw changed();
-    return leadsOut(path) ? "leads_out" : { real: path, mark: last ? last.mark : here };
+    // Also without a link: a folder on the way can have been moved out of the approved ones meanwhile.
+    return outOf(path) ? "leads_out" : { real: path, mark: last ? last.mark : here };
   }
   // Each folder of a real path and the path itself. Each has to be where the path says, so a
   // link on the way shows. It ends in the folder that holds the last one.
@@ -219,7 +248,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
       seen.push(stats);
       if (index === names.length - 1) break;
       process.chdir("./" + name);
-      if (process.cwd() !== at || number(lookHere("", at)) !== number(stats)) return null;
+      if (standing() !== at || number(lookHere("", at)) !== number(stats)) return null;
     }
     return seen;
   }
@@ -237,7 +266,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
   }
 
   // The facts about one path. It opens nothing, because the operator may not have said yes yet.
-  // approved: a path in one of these folders may not lead out of them by a link.
+  // approved: a path in one of these folders may not lead out of them, by a link or because a folder on it was moved.
   function see(given: string, approved: readonly string[] = []): Seen | TransferRefusal {
     if (!guard) return refusal("no_guard");
     if (badPath(given, system)) return refusal("path");
@@ -264,7 +293,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     hooks.folder?.(path);
     goTo(path);
     const before = lookHere("", path);
-    if (process.cwd() !== path || number(before) !== mark) return null;
+    if (standing() !== path || number(before) !== mark) return null;
     const open = opendirSync(".");
     let end: T | undefined;
     try {
@@ -476,7 +505,7 @@ export function openDisk({ places, mounts }: DiskRules, hooks: Hooks = {}) {
     try { return work(...given); } finally { process.chdir(start); }
   };
   // For openReceived(), which goes the same ways.
-  const ways = { all, forms, found, changed, lookHere, standing, closedText, closedNumber };
+  const ways = { asWindows, all, forms, found, changed, lookHere, standing, closedText, closedNumber };
   return { ways, andBack, guard, see: andBack(see), list: andBack(list), survey: andBack(survey), open: andBack(open), fetch: andBack(fetch), hand, next: andBack(next), close };
 }
 
@@ -497,12 +526,13 @@ class Stop extends Error { constructor(readonly code: ReceivedRefusalCode) { sup
 
 export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
   const { system } = rules.places, windows = system === "win32", { ways, ...disk } = openDisk({ ...rules, places: { ...rules.places, keys: [] } }, hooks);
-  const { all, forms, found, changed, lookHere, standing, closedText, closedNumber } = ways;
+  const { asWindows, all, forms, found, changed, lookHere, standing, closedText, closedNumber } = ways;
   // Like enter() above, but a folder that is locked says so. Only the operator of this computer reads it here,
   // and no chat. One that is gone was there a moment ago, so it was changed.
   function enter(name: string, full: string, mark: string) {
     try { process.chdir("./" + name); } catch (error) { throw ["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "") ? changed() : error; }
     if (number(lookHere("", full)) !== mark) throw changed();
+    if (asWindows) standing();
   }
   const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
   const there = (name: string, full: string) => { try { return lookHere(name, full); } catch (error) { if (missing(error)) return null; throw error; } };
@@ -541,7 +571,7 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
     const stats = seen.at(-1)!;
     if (!stats.isDirectory()) throw new Stop("kind");
     enter(basename(path), path, number(stats));
-    if (process.cwd() !== path) throw new Stop("changed");
+    if (standing() !== path) throw new Stop("changed");
     return stats;
   }
   function standPlace(place: string): BigIntStats {
@@ -615,6 +645,7 @@ export function openReceived(rules: DiskRules, hooks: ReceivedHooks = {}) {
     if (typeof seen === "string") throw new Stop(asReceived(seen));
     if (closedText(path)) throw new Stop("closed");
     if (seen.length > 1) enter(basename(dirname(path)), dirname(path), number(seen.at(-1)!)); else process.chdir(dirname(path));
+    if (asWindows) stay(dirname(path));
     if (!there(name, path)) mkdirSync("./" + name, 0o700);
     if (!own(stand(path))) throw new Stop("not_own");
     return { ok: true };
