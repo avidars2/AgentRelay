@@ -186,14 +186,14 @@ test("a remote browser is told what each move needs, and a kind that is only at 
   const nothing: Facts = { ...known, agentOf: () => null, taskOf: () => null, primaryOf: () => null, readersShown: () => false, stoppedOf: () => null, limitOf: () => null, elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
   const found = new Set<Move>();
   for (const kind of kinds) for (const facts of [known, nothing, { ...known, readersShown: () => false }, { ...known, endOf: () => 0, stoppedOf: () => true }, { ...known, agentOf: (agent: string) => ({ role: "builder" as const, tier: agent === "new" ? "C" as const : "A" as const }) }]) {
-    for (const enabled of [true, false]) for (const tier of ["A", "C"]) for (const action of ["revoke", "trust", "forget", "accept_change", "own", "disown"]) for (const extra of [{}, { secretConfirmedFor: [] }, { durationMs: null }, { noEndConfirmed: true }]) {
+    for (const enabled of [true, false]) for (const tier of ["A", "B", "C"]) for (const action of ["revoke", "trust", "forget", "accept_change", "own", "disown"]) for (const extra of [{}, { secretConfirmedFor: [] }, { durationMs: null }, { noEndConfirmed: true }]) {
       const move = moveOf({ kind, enabled, paused: enabled, approved: enabled, primary: enabled, tier, action, target: "new", agentId: "x", taskId: "t", durationMs: 1,
         perHour: enabled ? 9 : 1, limit: enabled ? 9 : 1, minutes: enabled ? 9 : 1, hours: enabled ? 1 : null, from: "builder", to: { kind: "agent", id: "x" }, ...extra } as unknown as IntentBody, facts);
       assert.ok((movesOf[kind] as readonly Move[]).includes(move), `${kind} ${move}`);
       found.add(move);
     }
   }
-  assert.equal(found.size, 74);
+  assert.equal(found.size, 75);
 });
 
 test("every text that the rule reads of a task is one that is masked, and the other way round", slow, async t => {

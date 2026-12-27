@@ -167,11 +167,11 @@ const nothingKnown: Facts = { now: 1_000, endOf: () => null, agentOf: () => null
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined };
 const judged = (body: object, facts: Partial<Facts> = {}) => moveOf(body as IntentBody, { ...nothingKnown, ...facts });
 
-test("there are 74 moves, and each one has the need that was decided", () => {
-  assert.equal(moves.length, 74);
+test("there are 75 moves, and each one has the need that was decided", () => {
+  assert.equal(moves.length, 75);
   assert.deepEqual(needing("nothing").sort(), ["cancel", "chain_shorter", "correct", "create", "deliver", "deny", "earlier_end", "freeze_on", "handoff_same", "interrupt", "message",
     "own_restarts_less", "pause_on", "remote_minutes_less", "remote_places_less", "retire", "revoke", "route_stricter", "tier_lower", "unattended_off", "wake_all_off", "wake_less", "wake_total_less", "write_limit_less"]);
-  assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "correct_looser", "deliver_looser", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "message_secret", "no_end", "pause_off", "reconcile", "remove", "resolve", "verify"]);
+  assert.deepEqual(needing("proof").sort(), ["approve", "chain_resume", "correct_looser", "deliver_looser", "device_revoke", "freeze_off", "handoff_looser", "handoff_stopped", "later_end", "message_secret", "no_end", "pause_off", "reconcile", "remove", "resolve", "tier_to_b", "verify"]);
   assert.equal(needing("machine").length, 34);
   assert.deepEqual(needing("machine").filter(move => !whyMachine[move]), []);
   assert.deepEqual(Object.keys(whyMachine).filter(move => remoteNeeds[move as Move] !== "machine"), []);
@@ -204,7 +204,7 @@ async function busy(t: TestContext) {
   const sable = await f.start(one, "Sable", "builder");
   const moss = await f.start(await f.peer(), "Moss", "builder"), flint = await f.start(await f.peer(), "Flint", "builder");
   const teal = await f.start(await f.peer(), "Teal", "builder", { tier: "C", confirmed: true }), shy = (await joins(f, hiddenName, "reviewer")).id;
-  const extra = await f.start(await f.peer(), "Extra", "reviewer");
+  const extra = await f.start(await f.peer(), "Extra", "reviewer"), ada = await f.start(await f.peer(), "Ada", "reviewer", { tier: "A" });
   const iris = (await joins(f, "Iris", "reviewer")).id, waiting = (await f.peer()).fingerprint;
   const accepted = async (more: object = {}) => {
     const taskId = await f.delivered({ work: "push", ...more });
@@ -242,6 +242,7 @@ async function busy(t: TestContext) {
     message_secret_hidden: () => message(shy, { text: hiddenText, secretConfirmedFor: [shy] }),
     grant: () => ({ kind: "grant", clientId: waiting, name: "New", role: "builder", tier: "A", confirmed: false, durationMs: sessionPresets[0] }),
     tier_higher: () => ({ kind: "tier", agentId: sable, tier: "C", confirmed: true }), tier_lower: () => ({ kind: "tier", agentId: sable, tier: "A", confirmed: false }),
+    tier_to_b: () => ({ kind: "tier", agentId: ada, tier: "B", confirmed: false }),
     route_looser: () => ({ kind: "route", from: "builder", to: "reviewer", tier: "B" }), route_stricter: () => ({ kind: "route", from: "builder", to: "reviewer", tier: "A" }),
     role_primary: () => ({ kind: "role", agentId: moss, role: "builder", primary: true }), role_other: () => ({ kind: "role", agentId: moss, role: "reviewer", primary: false }),
     replace: () => ({ kind: "replace", agentId: sable, replacementId: moss, evidence, tasks: [] }),
@@ -268,7 +269,7 @@ async function busy(t: TestContext) {
   return { f, one, bodies, ids: { sable, moss, flint, teal, extra, iris, approving, denying, secret, going, stuck, running, reported, fresh, old, loose, next } };
 }
 
-test("each of the 74 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
+test("each of the 75 moves passes the door only in its own way, and nothing else is stored", slow, async t => {
   const { f, bodies, ids } = await busy(t), far = await remote(t, f);
   // The kinds as the action layer has them.
   const kinds = [...readFileSync("src/dashboard/actions/schema.ts", "utf8").matchAll(/^ {2}intent\("(\w+)"/gm)].map(match => match[1]!);
@@ -309,7 +310,7 @@ test("each of the 74 moves passes the door only in its own way, and nothing else
   assert.deepEqual([f.row(ids.going).owner, f.row(ids.denying).hold, f.row(ids.old).phase], [ids.moss, "blocked", "cancelled"]);
   // Moss is paused now and has tier B. The looser target counts first.
   assert.equal(far.move(bodies.handoff_looser()), "handoff_looser");
-  for (const move of ["handoff_looser", "handoff_stopped", "pause_off", "approve", "later_end", "no_end", "correct_looser", "message_secret"] as const) await costly(move);
+  for (const move of ["handoff_looser", "handoff_stopped", "pause_off", "approve", "later_end", "no_end", "tier_to_b", "correct_looser", "message_secret"] as const) await costly(move);
   assert.deepEqual([f.row(ids.going).owner, f.row(ids.stuck).owner, f.agent("Flint").session!.paused], [ids.teal, ids.sable, false]);
   await free("freeze_on");
   assert.equal(f.view().frozen, true);
@@ -387,7 +388,7 @@ test("a tier, a limit and each setting are the looser move whenever one directio
   const tiers: Tier[] = ["A", "B", "C"];
   for (const held of tiers) for (const asked of tiers) {
     const agentOf = () => ({ role: "builder" as const, tier: held });
-    assert.equal(judged({ kind: "tier", agentId: "a", tier: asked }, { agentOf }), tiers.indexOf(asked) <= tiers.indexOf(held) ? "tier_lower" : "tier_higher");
+    assert.equal(judged({ kind: "tier", agentId: "a", tier: asked }, { agentOf }), tiers.indexOf(asked) <= tiers.indexOf(held) ? "tier_lower" : asked === "B" ? "tier_to_b" : "tier_higher");
   }
   const cases: [string, object, Partial<Facts>, Move][] = [];
   const numbers = [["wake_total", "perHour", "wake_total_less", "wake_total_more"], ["chain", "limit", "chain_shorter", "chain_longer"],
@@ -643,7 +644,7 @@ test("whatever only turns down is free, also with the value of now, and whatever
   const wake = (enabled: boolean, perHour: number): Body => ({ kind: "wake", agentId: iris, enabled, perHour });
   // What reads the value, what makes it less and which value that gives, and what would give more.
   const cases: [string, () => unknown, [Body, unknown][], Body[]][] = [
-    ["tier", () => agent("Sable").tier, [[tier("B"), "B"], [tier("A"), "A"]], [tier("B"), tier("C")]],
+    ["tier", () => agent("Sable").tier, [[tier("B"), "B"], [tier("A"), "A"]], [tier("C")]],
     ["route", () => limitOf("builder", "reviewer"), [[route("B"), "B"], [route("A"), "A"]], [route(null), route("B"), route("C")]],
     // Without a limit, no message passes and tasks have as much room as with tier C.
     ["a limit of tier C that goes", () => limitOf("reviewer", "builder"), [[route(null, "reviewer", "builder"), null]], [route("B", "reviewer", "builder"), route("C", "reviewer", "builder")]],
@@ -1548,6 +1549,58 @@ test("what a remote browser sees and may do of a copy without an end, whose home
   ran(await far.plain(far.text({ kind: "revoke", agentId: sableThere })), "a revoke");
   assert.equal(away.agent("Sable")?.session ?? null, null);
   assert.equal(host.agent("Sable").session!.expires, null);
+});
+
+test("from a remote browser an agent goes from tier A to B with a proof of its own, back for free, and never to C", slow, async t => {
+  const f = await assembled(t), { builder, builderId, leadId } = await f.team();
+  const set = async (agentId: string, tier: Tier) => { confirmed(await f.submit({ kind: "tier", agentId, tier, confirmed: tier === "C" })); };
+  const tierOf = (id: string) => f.view().agents.find(item => item.id === id)!, to = (tier: Tier, agentId = builderId): Body => ({ kind: "tier", agentId, tier, confirmed: tier === "C" });
+  await set(leadId, "B");
+  await set(builderId, "A");
+  // It asks now, and goes on asking after the raise.
+  const taskId = await f.delivered({ work: "commit" });
+  assert.equal((await f.step(builder, "accept", taskId)).phase, "accepted");
+  assert.equal(f.row(taskId).pending, "work_approval");
+  const gone = await f.start(await f.peer(), "Gone", "builder", { tier: "A" });
+  confirmed(await f.submit({ kind: "revoke", agentId: gone }));
+  const far = await remote(t, f), before = far.dump();
+  assert.deepEqual([far.move(to("B")), far.moveOfPage(to("B"))], ["tier_to_b", "tier_to_b"]);
+  assert.equal(ruleOf(to("B") as unknown as IntentBody, far.facts()).covered, false);
+  assert.deepEqual(await far.plain(far.text(to("B"))), refusal);
+  // Given for something else, also for the way down of the same agent.
+  assert.equal(far.begin(far.text(to("A"))).ok, false);
+  for (const other of [{ kind: "freeze", enabled: false }, to("B", leadId)]) {
+    const text = far.text(other), begun = far.begin(text), given = begun.ok ? (await far.touch(begun, text))?.given ?? null : null;
+    assert.equal(given !== null, other.kind === "freeze");
+    assert.deepEqual(await far.act(JSON.parse(far.text(to("B"))), given), refusal);
+  }
+  // Tier C, with and without the word that belongs to no end, and any body with that word.
+  for (const body of [to("C"), { ...to("C"), noEndConfirmed: true }, { ...to("B"), noEndConfirmed: true }, { ...to("A"), noEndConfirmed: true }, to("C", leadId), to("B", gone), to("B", "nobody")]) {
+    assert.equal(far.move(body), "tier_higher", JSON.stringify(body));
+    await closed(far, body, JSON.stringify(body));
+    assert.deepEqual(await far.act(JSON.parse(far.text(body)), (await far.proven(far.text({ kind: "freeze", enabled: false }))).given), refusal);
+  }
+  assert.equal(far.dump(), before);
+  const lost = await f.submit(to("B", gone));
+  assert.equal(lost.status, "denied");
+
+  // Once a rule changed after the touch began, the raise does nothing.
+  const text = far.text(to("B")), begun = far.begin(text);
+  confirmed(await f.submit({ kind: "route", from: "reviewer", to: "builder", tier: "A" }));
+  assert.equal(await far.touch(begun, text), null);
+  assert.equal(tierOf(builderId).tier, "A");
+
+  const later = far.text(to("B")), { action, given } = await far.proven(later), done = await far.act(action, given);
+  ran(done, "a raise to B");
+  assert.equal((done.body as { summary: string }).summary, "The agent now works at tier B. A task that waits for your approval, or needed it when it was sent, still asks. Earlier approvals must be given again.");
+  assert.deepEqual(recorded(f), [JSON.parse(later).operationId, "tier", builderId, "relay", "passkey"]);
+  assert.deepEqual([tierOf(builderId).tier, tierOf(builderId).tierFromAfar, f.row(taskId).pending], ["B", true, "work_approval"]);
+  for (const sent of [plainSent, stricterSent]) assert.ok(!JSON.stringify(sent.view(f.view())).includes("tierFromAfar"));
+  assert.equal(far.move(to("C")), "tier_higher");
+  // Down again as before.
+  assert.equal(far.move(to("A")), "tier_lower");
+  ran(await far.plain(far.text(to("A"))), "a lower tier");
+  assert.equal(tierOf(builderId).tier, "A");
 });
 
 test("a remote browser removes an old chat from the list with a proof, by the rules of the machine", slow, async t => {

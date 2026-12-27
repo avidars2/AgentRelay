@@ -76,7 +76,7 @@ const listWith = (paths: typeof shortPaths | typeof fullPaths) => {
       provider: "masked", model: "masked", usage: { fields: { used: "send", limit: "send", unit: "masked", resetsAt: "send" } }, reportsTo: "as it is",
       session: { fields: { expires: "send", paused: "send" } }, messaging: { fields: { available: "send", reason: "masked" } },
       textsWaiting: "send", textsFromOwn: "send", textsEnding: "send", textsLapsed: "send", claims,
-      // For whoever raises a tier, and that is only at the machine.
+      // For whoever raises a tier at the machine. What a remote browser set, he may have set himself.
       tierFromAfar: "leave out",
       // yours: that a message of the operator passes a limit on wakes. One from afar does not.
       reach: { fields: { way: "send", reason: "masked", yours: "leave out" } },
@@ -181,7 +181,7 @@ export const movesOf = {
   freeze: ["freeze_on", "freeze_off"], decide: ["deny", "approve", "approve_hidden"], message: ["message", "message_elsewhere", "message_secret", "message_secret_hidden"],
   create: ["create"], deliver: ["deliver", "deliver_looser"], correct: ["correct", "correct_looser"], cancel: ["cancel"], interrupt: ["interrupt"], verify: ["verify", "verify_hidden"],
   resolve: ["resolve", "resolve_hidden"], reconcile: ["reconcile"], handoff: ["handoff_same", "handoff_stopped", "handoff_looser", "handoff_unknown"], retire: ["retire"],
-  grant: ["grant"], role: ["role_primary", "role_other"], replace: ["replace"], tier: ["tier_higher", "tier_lower"],
+  grant: ["grant"], role: ["role_primary", "role_other"], replace: ["replace"], tier: ["tier_higher", "tier_to_b", "tier_lower"],
   route: ["route_looser", "route_stricter"], pause: ["pause_on", "pause_off"], session: ["later_end", "earlier_end", "session_unknown", "no_end", "no_end_mixed"],
   revoke: ["revoke"], remove: ["remove"], wake: ["wake_less", "wake_more"], wake_all: ["wake_all_off", "wake_all_on"], wake_total: ["wake_total_less", "wake_total_more"],
   inbox_hold: ["inbox_hold"], forget_folder: ["forget_folder"], chain: ["chain_shorter", "chain_longer"], chain_resume: ["chain_resume"],

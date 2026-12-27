@@ -7,6 +7,7 @@ import { ActionDialog } from "../../components/action-dialog";
 import { AtMachine } from "../../components/at-machine";
 import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
 import { clockOn, left, tierText } from "../../shared/format";
+import { proofName } from "../../shared/from-afar";
 import { elsewhere } from "../../shared/elsewhere";
 import { textRule } from "../../shared/limits";
 import { tierThere } from "../../shared/own";
@@ -83,7 +84,8 @@ function AgentTiers() {
     <p className="text-muted">A tier decides when an agent must ask you before it acts. Changing a tier
       applies to each next operation. Work in flight is not interrupted.</p>
     <TierGuide />
-    <AtMachine what="A looser tier" gates={view.agents.flatMap(agent => tiers.map(tierGate(agent)))} />
+    <AtMachine what="Tier C" gates={view.agents.flatMap(agent => tiers.map(tierGate(agent)))} />
+    {view.remote && <p className="text-muted">To raise an agent from tier A to tier B, you need {proofName(null)} each time.</p>}
     {view.agents.length === 0 ? <Empty>No agent has a working session in this workspace.</Empty>
       : <table className="ap-table">
         <thead><tr><th scope="col">Agent</th><th scope="col">Role</th><th scope="col">Status</th>

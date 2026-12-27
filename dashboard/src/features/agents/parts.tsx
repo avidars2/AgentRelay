@@ -77,7 +77,7 @@ export function Outdated({ seen, policy = true, tasks = [] }: {
   </p>;
 }
 
-// Only the page at the machine is told, because a tier is raised only there. Whatever is no plain
+// Only the page at the machine is told, because tier C is given only there. Whatever is no plain
 // answer is not known, and that is said.
 export function TierOrigin({ agent }: { agent: Agent }) {
   const { view } = useWorkspace();

@@ -64,7 +64,7 @@ export const remoteNeeds = {
   // The operator has confirmed who may read a text that looks like a secret. He has to be able to
   // read their names where he does it.
   message_secret: "proof", message_secret_hidden: "machine",
-  grant: "machine", tier_higher: "machine", tier_lower: "nothing", route_looser: "machine", route_stricter: "nothing",
+  grant: "machine", tier_higher: "machine", tier_to_b: "proof", tier_lower: "nothing", route_looser: "machine", route_stricter: "nothing",
   role_primary: "machine", role_other: "machine", replace: "machine",
   interrupt: "nothing", retire: "nothing",
   // verify must never be free. It runs the command that confirms the operator's own check, which
@@ -108,7 +108,7 @@ export const coveredMoves = {
   device_revoke: true,
   // It ends work that nobody goes on with, and gives no agent more.
   remove: true,
-  later_end: false, no_end: false,
+  later_end: false, no_end: false, tier_to_b: false,
   // The owner decided this one. With it covered, whoever has the open phone could write and lift the limits in turn.
   chain_resume: false,
   // What was sent cannot be taken back.
@@ -173,7 +173,9 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
       // The word belongs to tier C without an end. With it, whatever it says, no change counts as a lower tier.
       if (body.noEndConfirmed !== undefined) return "tier_higher";
       const held = facts.agentOf(body.agentId);
-      return held && body.tier <= held.tier ? "tier_lower" : "tier_higher";
+      if (!held) return "tier_higher";
+      // The one raise from afar, by the tier that is stored. To tier C none goes.
+      return body.tier <= held.tier ? "tier_lower" : held.tier === "A" && body.tier === "B" ? "tier_to_b" : "tier_higher";
     }
     case "route": {
       // Without a limit no message passes, as if it were stricter than A. For tasks it is the

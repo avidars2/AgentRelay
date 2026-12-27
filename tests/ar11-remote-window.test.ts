@@ -49,6 +49,7 @@ const costly: Record<ProofMove, Body> = {
   message_secret: { kind: "message", to: { kind: "agent", id: "a" }, text: "A text", taskId: null, replyTo: null, ackRequested: false, secretConfirmedFor: ["a"] },
   device_revoke: { kind: "device", machineId: "m", action: "revoke", fingerprint: "abcd" },
   no_end: { kind: "session", agentId: "a", confirmed: true, durationMs: null, noEndConfirmed: true },
+  tier_to_b: { kind: "tier", agentId: "asking", tier: "B", confirmed: false },
   remove: { kind: "remove", agentId: "a", tasks: [{ taskId: "t", taskVersion: 1 }], failing: 0 }
 };
 
@@ -64,7 +65,7 @@ async function windowKit(t: TestContext, options: { minutes?: number; now?: (() 
   const kit = await signInKit(t, { ...options.doorHas && { doorHas: options.doorHas }, more: {
     ...options.now !== null && { covering: { minutes: options.now ?? (() => set), onFreeze: options.onFreeze ?? (run => { freeze = run; }) } }, policy: () => known.policy,
     shown: { sent: stricterSent, onChange(end) { viewSwitched = end; } },
-    facts: () => ({ now: kit.of.clock.now, endOf: () => 0, agentOf: agent => ({ role: "builder", tier: agent === "looser" ? "C" : "B" }), stoppedOf: () => true, limitOf: () => "B",
+    facts: () => ({ now: kit.of.clock.now, endOf: () => 0, agentOf: agent => ({ role: "builder", tier: agent === "looser" ? "C" : agent === "asking" ? "A" : "B" }), stoppedOf: () => true, limitOf: () => "B",
       taskOf: task => ({ version: known.version, owner: task === "loose" ? "looser" : "old", hidden: false, work: known.work }), primaryOf: () => "looser", readersShown: () => true,
       elsewhere: () => "no", wakeOf: () => null, numberOf: () => null, restarts: () => undefined, ...known.facts })
   } });
@@ -162,7 +163,7 @@ test("a sign-in, an action with its own touch, 0 minutes, damaged minutes and no
   await kit.prove(locked);
   await none(kit, locked, "a sign-in again");
   const page = kit.at(1);
-  for (const move of ["later_end", "no_end", "chain_resume", "message_secret"] as const) {
+  for (const move of ["later_end", "no_end", "tier_to_b", "chain_resume", "message_secret"] as const) {
     await kit.opened(page, costly[move]);
     assert.deepEqual([page.last("prove_with")!.minutes, kit.origins.at(-1)!.proven?.method], [0, "passkey"], move);
     await none(kit, page, move);
@@ -268,7 +269,7 @@ const [yes, no] = [true, false];
 const cells: Record<ProofMove, boolean | "work"> = {
   freeze_off: yes, pause_off: yes, approve: "work", verify: "work", later_end: no, handoff_stopped: yes, handoff_looser: yes,
   correct_looser: yes, deliver_looser: yes, message_secret: no, resolve: yes, reconcile: yes, chain_resume: no, device_revoke: yes,
-  no_end: no, remove: yes
+  no_end: no, tier_to_b: no, remove: yes
 };
 const byWork: Record<Work, boolean> = {
   research: yes, documentation: yes, edit: yes, build: yes, commit: yes, assign: yes, push: yes, merge: yes, security: yes,

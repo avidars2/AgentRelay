@@ -3,7 +3,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { IntentBody, Scenario, Section, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
 import { closeSources, open } from "../features/machines/harness.test-support";
@@ -72,7 +72,7 @@ test("a stricter tier or limit can be set, and a looser one is off", async () =>
   const { sent, workspace } = await at("Joined chats", "Approvals");
   const tiers = screen.getByRole("group", { name: "Tier of Flint" });
   expect(isOff(within(tiers).getByRole("button", { name: "Tier C" }))).toBe(true);
-  expect(tiers).toHaveTextContent("Looser only at the machine");
+  expect(tiers).toHaveTextContent("Tier C only at the machine");
   expect(says(/It decides how much agents may do without asking you\./)).toBe(true);
   // Nothing is looser than what holds, so nothing is said there.
   await user.click(within(tiers).getByRole("button", { name: "Tier A" }));
@@ -89,6 +89,24 @@ test("a stricter tier or limit can be set, and a looser one is off", async () =>
   await user.selectOptions(screen.getByLabelText("Limit"), "B");
   expect(isOff(button("Add limit"))).toBe(true);
   expect(sent).toHaveLength(1);
+});
+
+test("an agent of tier A is raised to B with a proof, and tier C stays off", async () => {
+  const { sent, workspace } = await at("Joined chats", "Approvals");
+  const tiers = screen.getByRole("group", { name: "Tier of Flint" });
+  const tier = () => workspace().view.agents.find(agent => agent.id === "flint")!.tier;
+  expect(says(/To raise an agent from tier A to tier B, you need your passkey or password each time\./)).toBe(true);
+  await user.click(within(tiers).getByRole("button", { name: "Tier A" }));
+  await user.click(within(dialog()).getByRole("button", { name: "Set tier A" }));
+  expect(tier()).toBe("A");
+  expect(isOff(within(tiers).getByRole("button", { name: "Tier C" }))).toBe(true);
+  expect(tiers).toHaveTextContent("Tier C only at the machine");
+  await user.click(within(tiers).getByRole("button", { name: "Tier B" }));
+  expect(dialog()).toHaveTextContent("This needs your passkey. The agent would ask you less often.");
+  await vi.waitFor(() => expect(isOff(within(dialog()).getByRole("button", { name: "Set tier B" }))).toBe(false));
+  await user.click(within(dialog()).getByRole("button", { name: "Set tier B" }));
+  await vi.waitFor(() => expect(tier()).toBe("B"));
+  expect(sent).toHaveLength(2);
 });
 
 test("roles, grants and role prompts are off with their reason, and nothing can be dragged", async () => {

@@ -54,13 +54,13 @@ const [yes, no] = [true, false];
 const cells: Record<ProofMove, boolean | "work"> = {
   freeze_off: yes, pause_off: yes, approve: "work", verify: "work", later_end: no, handoff_stopped: yes, handoff_looser: yes,
   correct_looser: yes, deliver_looser: yes, message_secret: no, resolve: yes, reconcile: yes, chain_resume: no, device_revoke: yes,
-  no_end: no, remove: yes
+  no_end: no, tier_to_b: no, remove: yes
 };
 const byWork: Record<Work, boolean> = {
   research: yes, documentation: yes, edit: yes, build: yes, commit: yes, assign: yes, push: yes, merge: yes, security: yes,
   upload: no, spend: no, deploy: no, destructive: no
 };
-const known = (work: Work | null): Facts => ({ now: 1, endOf: () => 0, agentOf: id => ({ role: "builder", tier: id === "looser" ? "C" : "B" }), stoppedOf: () => true, limitOf: () => "B",
+const known = (work: Work | null): Facts => ({ now: 1, endOf: () => 0, agentOf: id => ({ role: "builder", tier: id === "looser" ? "C" : id === "asking" ? "A" : "B" }), stoppedOf: () => true, limitOf: () => "B",
   taskOf: id => id === "nowhere" ? null : { version: 1, owner: id === "loose" ? "looser" : "old", hidden: false, work }, primaryOf: () => "looser", readersShown: () => true,
   elsewhere: () => "no", wakeOf: () => null, numberOf: () => null, restarts: () => undefined });
 const costly: Record<ProofMove, object> = {
@@ -69,7 +69,7 @@ const costly: Record<ProofMove, object> = {
   handoff_looser: { kind: "handoff", taskId: "t", target: "looser" }, correct_looser: { kind: "correct", taskId: "loose" }, deliver_looser: { kind: "deliver", taskId: "t" },
   message_secret: { kind: "message", to: toAgent("a"), taskId: "t", secretConfirmedFor: ["a"] }, resolve: { kind: "resolve", taskId: "t" }, reconcile: { kind: "reconcile", taskId: "t" },
   chain_resume: { kind: "chain_resume" }, device_revoke: { kind: "device", action: "revoke" },
-  no_end: { kind: "session", agentId: "a", durationMs: null, noEndConfirmed: true }, remove: { kind: "remove", agentId: "a", tasks: [] }
+  no_end: { kind: "session", agentId: "a", durationMs: null, noEndConfirmed: true }, tier_to_b: { kind: "tier", agentId: "asking", tier: "B" }, remove: { kind: "remove", agentId: "a", tasks: [] }
 };
 
 test("each move that costs a proof has its entry, for every kind of work", () => {
