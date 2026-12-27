@@ -36,11 +36,18 @@ export function openReceivedStore(db: DatabaseSync) {
     // Another place, or the same one again. With another one the transfers of the old place are not known any more. One step.
     choose(path: string) {
       const same = setting().path === path;
+      const inStep = db.isTransaction;
       db.exec("SAVEPOINT received_choose");
       try {
         if (!same) change("DELETE FROM dash_received_parts");
         change("UPDATE dash_received SET path=?", path);
-      } catch (error) { db.exec("ROLLBACK TO received_choose"); throw error; } finally { db.exec("RELEASE received_choose"); shown.drop(); }
+        db.exec("RELEASE received_choose");
+      } catch (error) {
+        if (inStep) db.exec("ROLLBACK TO received_choose; RELEASE received_choose");
+        // Outside a step the savepoint is the whole transaction, and a RELEASE would commit it. See add() in news.ts.
+        else if (db.isTransaction) try { db.exec("ROLLBACK"); } catch { /* It has ended by itself. */ }
+        throw error;
+      } finally { shown.drop(); }
     },
     setReserve: (bytes: number) => { change("UPDATE dash_received SET reserve=?", bytes); },
     // A new one each time, also when the name was not used in the end.

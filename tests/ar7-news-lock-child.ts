@@ -1,4 +1,4 @@
-// Another program reads the store of an assembled service at the moment when the news of a transfer is stored. ar7-news-told.test.ts starts
+// Another program reads the store of an assembled service at the moment when the news of a transfer, or the received folder, is stored. ar7-news-told.test.ts starts
 // this in a process of its own with a time limit, because the fault that it looks for keeps the whole process busy for ever, and then no
 // time limit in here would work. No client, no model.
 import "./no-client.js";
@@ -46,4 +46,30 @@ test("the service goes on, and the notice of the desk is told later", async t =>
   await until(() => rows() === 1, "the line of the notice");
   const { transfers } = await f.sable.call("inbox") as Reply & { transfers?: { lines: { transfer: string; words: string }[] } };
   assert.deepEqual([transfers!.lines.map(({ transfer, words }) => [transfer, words]), said.length], [[[id, transferNotices.refused]], 1]);
+});
+
+test("the received folder: the choice is refused, the service goes on, and the next choice works", async t => {
+  shortLockWait(t);
+  const f = await between(t), away = f.away as Service, db = f.store(away), { exec } = db;
+  let reader: DatabaseSync | undefined;
+  t.after(() => { if (reader?.isOpen) reader.close(); });
+  db.exec = sql => {
+    if (!reader && !db.isTransaction && sql === "SAVEPOINT received_choose") {
+      reader = new DatabaseSync(join(away.stateDirectory, "tasks.sqlite"));
+      reader.exec("BEGIN");
+      reader.prepare("SELECT count(*) FROM sqlite_master").get();
+    }
+    return exec.call(db, sql);
+  };
+  await assert.rejects(f.receive(true));
+  away.app.sessions.changed();
+  await settle(100);
+  assert.deepEqual([reader!.isOpen, db.isTransaction, away.view().received!.path], [true, false, null]);
+  assert.equal((await f.iris.call("agents")).error, undefined);
+  reader!.close();
+  away.app.sessions.changed();
+  await settle(100);
+  assert.equal(db.isTransaction, false);
+  await f.receive(true);
+  assert.notEqual(away.view().received!.path, null);
 });

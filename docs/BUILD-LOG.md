@@ -1636,6 +1636,7 @@ On the branch `feat/ar7-news`, from `aa9c03e`. A chat is now told what became of
 - **Open.** The owner has not read the fixed words of the lines yet. They reach a chat with this change.
 - **The security review found one fault that had to go.** When another program read the store while a line was stored outside a step, a transaction stayed open and the service hung. Now it is
   undone, the terminal says so once, and the line is stored later. The review also led to the rule about lost answers, and to a sentence for a chat whose role prompt leaves no room for news.
-- **Open.** Choosing the received folder has the same fault with such a program. It is older and not changed here. A chat whose transfers fail before they run can wake itself again and again within its wake limit.
+- **Choosing the received folder** had the same fault, which is older, and it is fixed too.
+- **Open.** A chat whose transfers fail before they run can wake itself again and again within its wake limit.
 - **Not run.** The whole root suite, two real computers, a try with real chats, and Windows.
 - **Next.** The check of these fixes, before both parts join `epic/ar7`.
