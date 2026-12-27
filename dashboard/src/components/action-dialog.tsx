@@ -26,7 +26,8 @@ type Props = {
   // Uses the versions in seen, so a later change is refused, not overwritten.
   body: (seen: WorkspaceView, values: ActionValues) => IntentBody | null;
   // Evidence or a reason, recorded with the action.
-  note?: { label: string; required: boolean; hint?: string };
+  // initial: what the field holds when the dialog opens. The operator can change or clear it.
+  note?: { label: string; required: boolean; hint?: string; initial?: string };
   // Explicit second acknowledgment, for example for tier C.
   acknowledge?: string | ((seen: WorkspaceView) => string | undefined);
   // One more, for something that the first does not say. A tick holds for exactly this
@@ -102,7 +103,7 @@ export function ActionDialog(props: Props) {
 function Form(props: Props & { close: () => void }) {
   const { view, submit, can, tell } = useWorkspace();
   const [seen, setSeen] = useState(view);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(props.note?.initial ?? "");
   const [confirmed, setConfirmed] = useState(false);
   const [also, setAlso] = useState<string>();
   const [sending, setSending] = useState(false);

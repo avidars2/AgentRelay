@@ -49,7 +49,8 @@ function intent<K extends string, S extends z.ZodRawShape>(kind: K, shape: S) {
 const schema = z.discriminatedUnion("kind", [
   intent("freeze", { enabled: z.boolean(), ...policy }),
   intent("decide", { approvalId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/),
-    approved: z.boolean(), note, ...task, ...policy }),
+    // decide() says which decision needs one, in words for the operator.
+    approved: z.boolean(), note: z.string().trim().max(240).optional(), ...task, ...policy }),
   intent("message", { to: address, text: z.string().trim().min(1).max(1600),
     taskId: key.nullable(), replyTo: token.nullable(), ackRequested: z.boolean(),
     secretConfirmedFor: z.array(key).min(1).max(16).refine(distinct).optional() }),

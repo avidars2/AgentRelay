@@ -22,6 +22,8 @@ export const matrix: { label: string; work: Work[]; noProfile?: true }[] = [
   { label: "Destructive work", work: ["destructive"] }
 ];
 
+// Stands in the reason of every rejection until the operator writes another one.
+export const rejectedForNow = "Rejected for now.";
 export const kindText: Record<Approval["kind"], string> = {
   assignment: "Assignment", work: "Start of work", human_check: "Result check"
 };

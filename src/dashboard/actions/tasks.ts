@@ -1,4 +1,5 @@
 import type { Intent, IntentKind, Role } from "../../../dashboard/src/contracts.js";
+import { noteMissing } from "../../../dashboard/src/shared/decision.js";
 import { isTerminal, type Task } from "../../task-lifecycle.js";
 import type { OperatorConsole } from "../../task-service.js";
 import type { Committed } from "./ledger.js";
@@ -61,9 +62,11 @@ export function decide({ tx, name }: Step, intent: Body<"decide">): Committed {
     : seen.pending === "work_approval" ? "work" : seen.pending === "human_check" ? "check" : null;
   need(gate && intent.approvalId === approvalId(id, version), "unknown_target",
     "That approval is not waiting any more.");
+  need(evidence || (intent.approved && gate !== "check"), "invalid", intent.approved ? noteMissing.check : noteMissing.rejection);
   // A rejection stops the work, so it is allowed while everything is frozen.
   const op = !intent.approved ? "block" : gate === "check" ? "verify" : "approve";
-  const result = command(tx, { op, opId: name(), id, version, evidence }, code =>
+  // An empty note counts as none, so nothing empty is stored.
+  const result = command(tx, { op, opId: name(), id, version, ...evidence && { evidence } }, code =>
     code === "frozen" ? ["frozen", "Everything is frozen. Resume before you approve new work."] : undefined);
   return {
     target: id, result: { ...stored(result), decision: op },
