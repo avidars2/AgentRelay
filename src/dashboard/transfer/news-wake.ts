@@ -8,15 +8,16 @@ export type WakeSource = Pick<MessageService, "waiting" | "waitingFor" | "waitin
 // isHeld: something stops this chat now, as a pause or a freeze does. Its messages do not wait for it then, and neither does its news.
 export function joinNews({ messages, news, clock, isHeld }: {
   messages: WakeSource & Pick<MessageService, "read">; news: Pick<News, "waking" | "onChange">; clock: () => number; isHeld(agent: string): boolean;
-}): WakeSource {
+}): Omit<WakeSource, "waitingFor"> & { waitingFor(agent: string, lost?: boolean): string[] } {
   // The wakes forget after this time that they woke a chat for something, so older news would wake it again. It stays for the inbox.
   // News that cannot be read now waits, and the messages do not wait for it.
-  const newsOf = (agent: string | null) => { try { return news.waking(clock() - longestHoldMs, agent); } catch { return []; } };
+  const newsOf = (agent: string | null, lost = false) => { try { return news.waking(clock() - longestHoldMs, agent, lost); } catch { return []; } };
   const timeOf = (message: string | undefined) => message === undefined ? Infinity : messages.read(message)?.at ?? -Infinity;
   return {
     // Oldest first over both, because the wakes take what is behind the last one that was paid for as newer. Each of the two keeps its own order.
-    waitingFor(agent) {
-      const texts = messages.waitingFor(agent), lines = newsOf(agent);
+    // lost: also the lines of an answer that the chat may not have got. The wakes do not ask for them, so none of these wakes or counts twice.
+    waitingFor(agent: string, lost = false) {
+      const texts = messages.waitingFor(agent), lines = newsOf(agent, lost);
       if (!lines.length || isHeld(agent)) return texts;
       const all: string[] = [];
       for (const text of texts) {

@@ -8,8 +8,9 @@
 // For the call that hands them over:
 // - untold(chat, limit): the oldest lines that this chat has not heard, how many are left after these, and in missing the ids of
 //   those that gave way because more than 50 waited. Only the number of the missing ones can be told.
-// - told(chat, ids, at): call it once the answer has left, with the ids of the lines and of the missing ones that were in it. An answer that
-//   was lost leaves them untold, so they come again. A line that was replaced meanwhile has a new id and stays untold.
+// - handed(chat, ids, at): call it once the answer has left, with the ids of its lines. They stay untold, and no wake-up is about them any more.
+// - told(chat, ids, at): call it once the chat has the answer, with the ids of the lines and of the missing ones that were in it. An answer that
+//   was lost leaves them untold, so they come again. A line that was replaced meanwhile has a new id, and is neither handed nor told.
 // - loud(chat): how many loud lines this chat has not heard.
 // chat has to be the session of the proven connection. Whether something stops this chat is not looked at here.
 // For the wakes there is waking(), see news-wake.ts.
@@ -54,7 +55,9 @@ function holdsOf(names: Iterable<NameParts>): Pick<TransferNews, "holds"> {
   for (const parts of names) for (const part of parts) if (hidden(part)) dots.add(part); else seen.add(loose(part));
   const found = instructionFiles.filter(name => seen.has(loose(name)));
   if (!found.length && !dots.size) return {};
-  const data = [...dots].slice(0, newsLimits.dots).map(name => [...shownPath(name)].slice(0, newsLimits.dotLength).join(""));
+  // Not cut in the middle of a character that shownPath() has written as its number.
+  const cut = (name: string[]) => name.length <= newsLimits.dotLength ? name.join("") : name.slice(0, newsLimits.dotLength).join("").replace(/\\u?\{?[0-9a-f]*$/, "");
+  const data = [...dots].slice(0, newsLimits.dots).map(name => cut([...shownPath(name)]));
   return { holds: { words: holdsWords(found, dots.size > 0), data, more: dots.size - data.length } };
 }
 // Fields are named one by one, so a new one of an event does not reach a chat by itself. The asking chat never hears of a path.
@@ -74,7 +77,7 @@ export function openNews(db: DatabaseSync) {
   // seq is never used twice, so a wake-up that was asked for one line never counts for the next one. facts: null when the line gave way.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_transfer_news (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, machine TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL,
-      kind TEXT NOT NULL, loud INTEGER NOT NULL, told INTEGER, facts TEXT, UNIQUE (chat, machine, id)
+      kind TEXT NOT NULL, loud INTEGER NOT NULL, handed INTEGER, told INTEGER, facts TEXT, UNIQUE (chat, machine, id)
     );
     CREATE INDEX IF NOT EXISTS dash_transfer_news_at ON dash_transfer_news (at);
     CREATE INDEX IF NOT EXISTS dash_transfer_news_untold ON dash_transfer_news (chat, seq) WHERE told IS NULL`);
@@ -112,11 +115,14 @@ export function openNews(db: DatabaseSync) {
         write(event, loud, at, facts);
         db.exec("RELEASE dash_transfer_news");
         failing = false;
-        announce();
+        if (loud) announce();
         return true;
       } catch (error) {
         if (inStep && !db.isTransaction) throw error;
-        if (saved && db.isTransaction) db.exec("ROLLBACK TO dash_transfer_news; RELEASE dash_transfer_news");
+        if (inStep) { if (saved) db.exec("ROLLBACK TO dash_transfer_news; RELEASE dash_transfer_news"); }
+        // Outside a step the savepoint is the whole transaction. A RELEASE would commit it, and fail again while another program reads the store.
+        // Whoever waits for the end of an open transaction would then ask for ever.
+        else if (db.isTransaction) try { db.exec("ROLLBACK"); } catch { /* It has ended by itself. */ }
         // One line for the operator until it works again. Only the code of the error, because its words can name a file.
         const { code } = Object(error) as { code?: unknown };
         if (!failing) console.error(`AgentRelay could not store the news of a transfer for its chat (${typeof code === "string" && /^\w{1,40}$/.test(code) ? code : "unknown"}).`);
@@ -130,13 +136,17 @@ export function openNews(db: DatabaseSync) {
       return { lines: lines.slice(0, most).map(row => ({ id: idOf(row.seq), facts: JSON.parse(String(row.facts)) as TransferNews })), left: Math.max(0, lines.length - most),
         missing: all.filter(row => row.facts === null).map(row => idOf(row.seq)) };
     },
+    handed(chat: string, ids: readonly string[], at: number) {
+      if (!known.none && ids.length) db.prepare("UPDATE dash_transfer_news SET handed=? WHERE chat=? AND handed IS NULL AND seq IN (SELECT value FROM json_each(?))").run(at, chat, seqsOf(ids));
+    },
     told(chat: string, ids: readonly string[], at: number) {
       if (!known.none && ids.length) db.prepare("UPDATE dash_transfer_news SET told=? WHERE chat=? AND told IS NULL AND seq IN (SELECT value FROM json_each(?))").run(at, chat, seqsOf(ids));
     },
     loud: (chat: string): number => known.none ? 0 : Number(db.prepare(`SELECT COUNT(*) AS n FROM dash_transfer_news WHERE chat=? AND ${waits} AND loud=1`).get(chat)!.n),
-    // The loud lines that nobody has heard and that came after this time, oldest first, for one chat or for all.
-    waking: (since: number, chat: string | null = null): { chat: string; id: string; at: number }[] => known.none ? []
-      : db.prepare(`SELECT chat, seq, at FROM dash_transfer_news WHERE ${waits} AND loud=1 AND at>?1 AND (?2 IS NULL OR chat=?2) ORDER BY seq`).all(since, chat).map(row => ({ chat: String(row.chat), id: idOf(row.seq), at: Number(row.at) })),
+    // The loud lines that nobody has heard and that came after this time, oldest first, for one chat or for all. lost: also those that were
+    // in an answer already, which the chat may not have got.
+    waking: (since: number, chat: string | null = null, lost = false): { chat: string; id: string; at: number }[] => known.none ? []
+      : db.prepare(`SELECT chat, seq, at FROM dash_transfer_news WHERE ${waits} AND loud=1 AND at>?1 AND (?2 IS NULL OR chat=?2) AND (?3 OR handed IS NULL) ORDER BY seq`).all(since, chat, Number(lost)).map(row => ({ chat: String(row.chat), id: idOf(row.seq), at: Number(row.at) })),
     // Called after each commit. Lines of a chat whose access was revoked go, and those that are too old. One whose working session only
     // reached its end keeps them, because the operator can extend it. Nothing is written when nothing goes, and an error waits for the next call.
     sweep(now: number) {

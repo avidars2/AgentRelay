@@ -113,6 +113,9 @@ type Connection = {
   // The last answer brought the role prompt and had no room for a text. A repeat that comes
   // right after it brings the texts without the prompt, or it would bring that alone each time.
   alone: boolean;
+  // The news of the last answer, until this connection sends its next frame. That shows that the chat was still there. When it ends
+  // before that, they stay untold and come again.
+  heard: { agent: string; ids: readonly string[] } | null;
 };
 // What waking needs to know about the chat of an agent, connected now.
 export type ChatNow = {
@@ -180,8 +183,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     // Whether this agent may ask to send files to that one. It says nothing about receiving there.
     takes(from: string, to: string): boolean; isOut(line: ChatLine): boolean };
   // What this chat has not heard of its transfers. waitingFor: the messages and the loud news that wait for it, and nothing while something
-  // stops it. Absent: there is no news. The agent always comes from the connection.
-  news?: Pick<News, "untold" | "told"> & { waitingFor(agent: string): readonly string[] };
+  // stops it. lost: also news of an answer that it may not have got. Absent: there is no news. The agent always comes from the connection.
+  news?: Pick<News, "untold" | "handed" | "told"> & { waitingFor(agent: string, lost: boolean): readonly string[] };
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
@@ -363,16 +366,16 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         texts.push(text);
       } };
   }
-  // Messages, and news that may wake the chat. beside: lines of news in this answer.
-  const waitingCount = (agent: string, beside: readonly string[] = []) =>
-    news ? news.waitingFor(agent).filter(id => !beside.includes(id)).length : messages.waitingFor(agent).length;
+  // Messages, and news that may wake the chat. beside: lines of news in this answer. Without it news that was in an answer does not count.
+  const waitingCount = (agent: string, beside?: readonly string[]) =>
+    news ? news.waitingFor(agent, !!beside).filter(id => !beside?.includes(id)).length : messages.waitingFor(agent).length;
   const newsWaits = (agent: string) => !!news && waitingCount(agent) > messages.waitingFor(agent).length;
   // Texts and lines of this answer count as handed over, although it has not left yet.
   const answered = (agent: string, texts: HandedText[], lines?: readonly string[]) =>
     ({ texts, waiting: waitingCount(agent, lines), unacknowledged: messages.unconfirmedCount(agent) + texts.length });
 
   // The oldest news of its transfers for an answer that has these texts already, as far as there is room beside them and the role prompt.
-  // heard: what the chat has heard once the answer has left. crowded: there is news, and the role prompt left no room for any.
+  // heard: what the chat has heard once it got the answer. crowded: there is news, and the role prompt left no room for any.
   type Beside = { transfers?: ToldTransfers; ids: string[]; heard: string[]; crowded: boolean };
   const nothing: Beside = { ids: [], heard: [], crowded: false };
   function newsBeside(connection: Connection, agent: string, texts: HandedText[], takes: (id: string) => boolean): Beside {
@@ -441,7 +444,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const stop = agent === null ? null : stopOf(agent);
     // As for an open wait: an agent that something stops does not learn how many texts wait.
     return { fingerprint: caller.fingerprint, limits: callLimits, held: stop && (stop.code === "frozen" ? "frozen" : "held"),
-      waiting: agent === null || stop ? 0 : waitingCount(agent), agent: grant && { id: grant.session, name: nameOf(grant.session),
+      waiting: agent === null || stop ? 0 : waitingCount(agent, []), agent: grant && { id: grant.session, name: nameOf(grant.session),
       role: grant.role, tier: grant.tier, expires: grant.expires } };
   }
 
@@ -604,7 +607,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         if (!open.has(text)) break;
         open.add(text);
       }
-      const { waiting, unacknowledged } = answered(agent, []);
+      const { waiting, unacknowledged } = answered(agent, [], []);
       // Texts that were handed over before do not count for the reminder.
       if (answerWithRole(caller, id, connection, agent, { handed: 0, crowded: open.crowded && !texts.length, repeat: again }, beside => ({ texts, waiting,
         ...beside && unacknowledged > 0 ? { reason: againBesidePrompt(unacknowledged, after) } : { unacknowledged } }))) {
@@ -624,15 +627,19 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       open.close(() => {
         if (!looked) return false;
         const now = answered(agent, open.texts, told.ids);
-        return sent = answerWithRole(caller, id, connection, agent, { handed: open.texts.length, crowded: open.crowded }, beside => {
+        return sent = answerWithRole(caller, id, connection, agent, { handed: open.texts.length, crowded: open.crowded || told.crowded }, beside => {
           const messagesLeft = beside ? messages.waitingFor(agent).length : 0;
-          const reason = messagesLeft > 0 ? besidePrompt(messagesLeft) : look.until !== null ? limitedLook(look.until) : null;
+          const reason = open.crowded && messagesLeft > 0 ? besidePrompt(messagesLeft) : beside && told.crowded ? besidePrompt(told.transfers!.left) : look.until !== null ? limitedLook(look.until) : null;
           return { ...now, ...told.transfers && { transfers: told.transfers }, ...reason !== null && { reason } };
         });
       });
     }
-    // Only now, so an answer that did not leave whole leaves its lines untold. One that is told twice is better than one that is lost.
-    if (sent && told.heard.length) storeAfter(true, () => news!.told(agent, told.heard, clock()));
+    // An answer that did not leave whole leaves its lines as they were. After one that left no wake-up is about them any more, and they count as
+    // told with the next frame, see receive(). One that is told twice is better than one that is lost.
+    if (sent && told.heard.length) {
+      connection.heard = { agent, ids: told.heard };
+      storeAfter(true, () => news!.handed(agent, told.ids, clock()));
+    }
     // With the prompt alone the chat has yet to look. The wake-up that brought it pays for that,
     // and a program that listens for it must not tell of the same texts again.
     if (sent && (open.texts.length || told.ids.length || !(open.crowded || told.crowded))) storeAfter(true, () => wakes.read(agent));
@@ -857,9 +864,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       let connection = connections.get(caller);
       if (!connection) {
         connection = { fingerprint: caller.fingerprint, claims: null, place: null, agent: null, waits: [], listening: false, calledAt: null,
-          told: nothingTold(), alone: false };
+          told: nothingTold(), alone: false, heard: null };
         connections.set(caller, connection);
       }
+      const { heard } = connection;
+      connection.heard = null;
+      if (heard) storeAfter(true, () => news!.told(heard.agent, heard.ids, clock()));
       let result: Result | void;
       try {
         if (!admitFrame(caller.fingerprint)) refuse("rate");

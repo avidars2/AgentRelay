@@ -66,6 +66,7 @@ last route and follows the same rules, but the dashboard promises nothing for it
   once in ten minutes. See [below](#a-look-at-the-inbox).
 - **News of a transfer wakes like a message of an agent,** within the same limits, and one wake-up covers both. Only [loud news](../ar7/transfer.md#news-for-the-chats)
   does, and not when it is older than 48 hours. It never counts as a message of the operator, so it passes no limit. The notice stays the same sentence.
+  A line that was in an answer already wakes nobody again, also when the answer may not have reached the chat.
 - **None** while everything is frozen, or the agent is paused, has used up its
   usage, is on a machine without trust, or has no running working session.
 - **An open `listen` lasts through all of that but the end of the working session, and through a

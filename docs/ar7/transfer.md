@@ -293,15 +293,17 @@ stores news for its own chats only.
 - **One line for each chat and transfer.** Newer news takes the place of the older, and nothing takes the place of an end. A wish that waited for its turn and then has
   to be asked about is loud too.
 - **What a line holds.** The number of the transfer, the time, what happened and fixed words of AgentRelay. When files arrived it also holds how many and how large they are. The chat that
-  gets them reads the path, and whether they hold AGENTS.md, CLAUDE.md, GEMINI.md or names that begin with a dot. Names with a dot are the only text of the other
-  computer in a line. At most ten are named, each cut to 60 characters, in a field for data.
+  gets them reads the path, and whether they hold AGENTS.md, CLAUDE.md, GEMINI.md or names that begin with a dot. These names with a dot and the
+  last name in the path are the only text of the other computer in a line. At most ten names with a dot are given, each cut to 60 characters, in a field for data.
 - **Stored with the end,** in the same database step. So a crash leaves both or none, and "Clear the record" takes no news away.
 - **The end counts more than its line.** If the line cannot be stored, the transfer ends all the same, the terminal of the service says so once, and the chat still finds the end with
   `transfer_list`. An answer of the operator is noted again later, until its line is stored.
 - **At most 50 lines wait for one chat.** After that the oldest quiet one goes, then the oldest loud one, and the store knows how many are missing. Lines go after seven
   days, and with a chat that is revoked. A new working session under the same name or in the same role gets none of the old ones.
-- **Handed over once.** At most ten lines go with one answer. They count as told once the answer has left, so after a lost answer they come again. While something stops the chat nothing
-  is handed over, and it comes afterwards. A `wait` ends when only news waits, and the chat then calls `inbox`.
+- **Handed over once.** At most ten lines go with one answer. They count as told when the same connection sends its next call. If the connection or the service ends before that,
+  nobody knows whether the answer arrived, so they come again with the next `inbox`. A chat can hear a line twice. One can still be lost when the chat
+  had sent another call before the answer came, and the connection ended right then. A line that comes again wakes nobody and counts for no limit, and `hello` counts it as
+  waiting. While something stops the chat nothing is handed over, and it comes afterwards. A `wait` ends when only news waits, and the chat then calls `inbox`.
 - **Wake-ups.** One wake-up covers all that waits, within the same limits as for messages. News never
   counts as a message of the operator, so it passes no limit. At a limit it waits, and the files arrive all the same. While a chat is frozen, paused or over its usage its news is stored and wakes nobody, and afterwards it wakes the chat once.
   News older than 48 hours wakes nobody and stays for the inbox.

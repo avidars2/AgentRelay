@@ -367,7 +367,7 @@ Answer:
 | `waiting` | How many more messages wait for this agent, with loud news of transfers |
 | `transfers` | Only when there is [news of transfers](#news-of-transfers-in-the-answer) |
 | `unacknowledged` | How many messages were handed over and not acknowledged, with those of this answer. Absent when a `repeat` brings the role prompt and had no room for a message |
-| `reason` | A sentence for the chat. When a limit on wake-ups held messages back: the time of day at which a look gets them. When the role prompt left no room for them: that it should call `inbox` now. After a `repeat` it says that these messages were handed over before, and to call `inbox` with `repeat` again, with the same `after` |
+| `reason` | A sentence for the chat. When a limit on wake-ups held messages back: the time of day at which a look gets them. When the role prompt left no room for them, or for the news when no message waits: that it should call `inbox` now. The sentence speaks of messages in both cases. After a `repeat` it says that these messages were handed over before, and to call `inbox` with `repeat` again, with the same `after` |
 
 **A wake-up that ended an open `listen` or left a notice pays for the first `inbox` after it that hands messages over. A `wait` pays for none. Another `inbox` that hands over a message which no wake-up was asked for
 counts like a wake-up,** once for each call. When a limit is reached, messages for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Messages that the chat was
@@ -395,7 +395,8 @@ cannot be answered or acknowledged, does not count among the ten or among the me
 | `path` | Only for the chat that got the files: where they are on this computer. The name of the folder can come from the other computer. In its place `"pathTooLong":true` when it has more than 6,000 bytes in JSON |
 | `holds` | Only for that chat, when AGENTS.md, CLAUDE.md, GEMINI.md or a name that begins with a dot came along. `words` is fixed. `data` has up to ten of the names with a dot, which the other computer chose, and `more` says how many are left out |
 
-A line counts as told once the answer has left. After an answer that did not leave it comes again, so a chat can hear it twice. `repeat` brings none: what became of a transfer is
+A line counts as told when the same connection sends its next call, of any kind. A command for tasks is no such call. When the connection ends before that, the line comes again with the next `inbox`, so a chat can hear it twice. Then it
+counts as waiting in the answers to `hello` and `inbox`, but it ends no `wait`, and no wake-up is counted for it. `repeat` brings none: what became of a transfer is
 in `transfers`. News that cannot be read now keeps no message back.
 
 ## `wait`: hold the call open until a message arrives

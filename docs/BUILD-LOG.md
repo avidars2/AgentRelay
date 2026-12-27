@@ -1626,13 +1626,16 @@ On the branch `feat/ar7-tool`, from `52742f8`. A chat can now ask to send files 
 On the branch `feat/ar7-news`, from `aa9c03e`. A chat is now told what became of its transfers, and loud news can wake it.
 
 - **A store of news** with one line for each chat and transfer. The owner decided who hears what, and what may wake a chat. The table is in [transfer.md](ar7/transfer.md#news-for-the-chats).
-- **Written in the same database step as the end,** and for the answers of the operator by the part that already notices them. Words of the other computer never reach a line. Only
-  the path of files that arrived and names that begin with a dot do, as data, and only for the chat that got the files.
+- **Written in the same database step as the end,** and for the answers of the operator by the part that already notices them. The only words of the other
+  computer in a line are the last name in the path of files that arrived and names that begin with a dot. They are marked as data, and only the chat that got the files reads them.
 - **The end counts more than its line.** A line that cannot be stored does not keep a transfer from its end. That line is lost, and `transfer_list` still shows the end.
-- **`inbox` hands the lines over** beside the messages, ten at most. They count as told once the answer has left. News that cannot be read keeps no message back.
+- **`inbox` hands the lines over** beside the messages, ten at most. They count as told with the next call of the same connection, so they come again when the connection ends before that. News that cannot be read keeps no message back.
 - **One source for the wake-ups** puts news beside messages, under the same limits and stopped by the same check. Nothing in the wakes themselves changed, and the notice has the same words.
 - **The memory "none"** of the store of running transfers is a small file of its own now, because both stores use it.
 - **Tests that changed on purpose:** the guard of what the code of chats may reach names the new files, and the test of what chats get now states the one path that the receiving chat is told.
 - **Open.** The owner has not read the fixed words of the lines yet. They reach a chat with this change.
+- **The security review found one fault that had to go.** When another program read the store while a line was stored outside a step, a transaction stayed open and the service hung. Now it is
+  undone, the terminal says so once, and the line is stored later. The review also led to the rule about lost answers, and to a sentence for a chat whose role prompt leaves no room for news.
+- **Open.** Choosing the received folder has the same fault with such a program. It is older and not changed here. A chat whose transfers fail before they run can wake itself again and again within its wake limit.
 - **Not run.** The whole root suite, two real computers, a try with real chats, and Windows.
-- **Next.** The security review of both parts, before they join `epic/ar7`.
+- **Next.** The check of these fixes, before both parts join `epic/ar7`.

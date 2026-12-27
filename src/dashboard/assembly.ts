@@ -390,7 +390,7 @@ export async function assemble(options: AssemblyOptions) {
         // role communication limit. A freeze or a pause is left out, because it passes. Receiving there is known only to that computer.
         takes: (from, to) => people.chat(from) !== null && !own.isKept(from) && people.reader(to) !== null && people.limit(from, to) !== null
       },
-      news: { untold: news.untold, told: news.told, waitingFor: waiting.waitingFor },
+      news: { untold: news.untold, handed: news.handed, told: news.told, waitingFor: waiting.waitingFor },
       machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });

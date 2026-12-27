@@ -170,7 +170,7 @@ export const transferNotices = {
 } as const;
 export type TransferNotice = keyof typeof transferNotices;
 
-// News of a transfer for a chat of this computer. It is stored, and no chat gets it yet. asked: it waits for the operator, because a tier
+// News of a transfer for a chat of this computer. The inbox call of that chat hands it over. asked: it waits for the operator, because a tier
 // fell to A. holds: what looks like instructions for an AI client, or begins with a dot, in what arrived. data: names that the other
 // computer chose, cleaned and cut, so nothing in them is a word of AgentRelay. more: how many of these names are left out.
 export type TransferNewsState = "arrived" | "refused" | "cancelled" | "failed" | "outcome_unknown" | "asked" | "allowed";

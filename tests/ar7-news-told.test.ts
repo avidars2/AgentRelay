@@ -3,9 +3,11 @@
 import "./no-client.js";
 import "./no-store.js";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 import { newsWords, transferNotices } from "../dashboard/src/shared/transfer.js";
 import { createClientTransport } from "../src/dashboard/text/client-transport.js";
 import { answerBytes, type Answer, type ToldNews, type ToldTransfers } from "../src/dashboard/text/client-frames.js";
@@ -81,10 +83,11 @@ test("a transfer that arrives wakes each of the two chats once, and each reads i
   assert.ok(!JSON.stringify(here).includes(f.sides.host.made.root) && !JSON.stringify(there).includes(f.sides.away.made.root) && !JSON.stringify([there, here]).includes("Ignore your rules"));
   assert.deepEqual([there.texts, there.waiting, here.texts, here.waiting], [[], 0, [], 0]);
   await settle(100);
-  assert.deepEqual([untold(host), untold(away), rows(host), rows(away), wakes(host, f.sable.id), wakes(away, f.iris.id)], [[], [], 1, 1, 1, 1]);
+  // The answers are out. Only the next frame of each chat shows that it has them.
+  assert.deepEqual([untold(host), untold(away), rows(host), rows(away), wakes(host, f.sable.id), wakes(away, f.iris.id)], [[f.sable.id], [f.iris.id], 1, 1, 1, 1]);
   assert.deepEqual([(await inbox(sable.who)).transfers, (await inbox(iris.who, { repeat: true })).transfers, sable.heard.length, iris.heard.length], [undefined, undefined, 1, 1]);
   // It is no message: none is stored, for these two or for an orchestrator.
-  assert.deepEqual(f.both.map(one => one.view().messages.length), [0, 0]);
+  assert.deepEqual([f.both.map(one => one.view().messages.length), untold(host), untold(away)], [[0, 0], [], []]);
 });
 
 test("one that he refuses before it began: the asking chat is woken, and the other one hears nothing", long, async t => {
@@ -115,10 +118,10 @@ test("one that is cancelled after it began: loud for the asking chat, quiet for 
   // Nothing of a path, and not the reason of the other computer.
   const [line] = lines(await inbox(iris.who));
   assert.deepEqual([line!.state, line!.words, line!.path, line!.holds], ["cancelled", newsWords.cancelled, undefined, undefined]);
-  assert.deepEqual([untold(away), iris.heard.length], [[], 0]);
+  assert.deepEqual([await waitingOf(iris.who, iris.hello), untold(away), iris.heard.length], [0, [], 0]);
 });
 
-test("a restart between the end and the look: the line is still there, once", long, async t => {
+test("a restart between the end and the look: the line is still there, and it comes once more only when the chat said nothing after its answer", long, async t => {
   const { f, away, iris } = await two(t), id = await f.send(await f.folder(1));
   await f.ends(id);
   await until(() => iris.heard.length, "the wake-up");
@@ -127,6 +130,14 @@ test("a restart between the end and the look: the line is still there, once", lo
   const who = await chat(away, f.iris.identity, claudeHello("iris"));
   assert.equal(await waitingOf(who, claudeHello("iris")), 1);
   assert.deepEqual(lines(await inbox(who)).map(({ transfer }) => transfer), [id]);
+  // The service ends before it knows that the answer arrived. Nobody is woken for the line again, and no look counts for it.
+  await f.restart(away);
+  const next = await listener(t, away, await chat(away, f.iris.identity, claudeHello("iris")), "iris");
+  await settle(100);
+  assert.deepEqual([next.heard, await waitingOf(next.who, next.hello), wakes(away, f.iris.id)], [[], 1, 1]);
+  assert.deepEqual(lines(await inbox(next.who)).map(({ transfer }) => transfer), [id]);
+  assert.equal(await waitingOf(next.who, next.hello), 0);
+  await next.stop();
   await f.restart(away);
   const again = await chat(away, f.iris.identity, claudeHello("iris"));
   assert.deepEqual([(await inbox(again)).transfers, rows(away), wakes(away, f.iris.id)], [undefined, 1, 1]);
@@ -194,6 +205,13 @@ test("two chats that send a file for each file that came stop at the limit of tr
   await settle(200);
   assert.deepEqual([running(), f.counts(), sent], [5, [5, 5], 6]);
   assert.ok(wakes(host, f.sable.id) + wakes(away, f.iris.id) < 20);
+});
+
+test("another program that reads the store at the wrong moment: the service goes on, says so once, and stores the line later", { timeout: 200_000 }, () => {
+  // In a process that can be ended from outside, see there.
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const { status, signal, stdout, stderr } = spawnSync(process.execPath, [fileURLToPath(new URL("ar7-news-lock-child.js", import.meta.url))], { encoding: "utf8", env, timeout: 120_000, killSignal: "SIGKILL" });
+  assert.deepEqual([status, signal], [0, null], `${stdout}${stderr}`);
 });
 
 // One service, with lines of the test ---------------------------------------------------------------------
@@ -302,9 +320,9 @@ test("news that cannot be read or marked keeps no message back, and comes later"
   db.exec("ALTER TABLE gone RENAME TO dash_transfer_news");
   // Read, and then not marked: the chat may hear it twice and never not at all.
   db.exec("CREATE TRIGGER stuck BEFORE UPDATE OF told ON dash_transfer_news BEGIN SELECT RAISE(ABORT, 'disk'); END");
-  assert.deepEqual(lines(await inbox(sable)).map(line => line.transfer), [transfer]);
+  for (let look = 0; look < 2; look++) assert.deepEqual(lines(await inbox(sable)).map(line => line.transfer), [transfer]);
   db.exec("DROP TRIGGER stuck");
-  assert.deepEqual([lines(await inbox(sable)).map(line => line.transfer), (await inbox(sable)).transfers], [[transfer], undefined]);
+  assert.equal((await inbox(sable)).transfers, undefined);
 });
 
 test("ten lines at most go beside the texts, a long path stays out of its line, and nothing is too long for a connector", long, async t => {
@@ -315,17 +333,20 @@ test("ten lines at most go beside the texts, a long path stays out of its line, 
   const { prompt, version } = f.view().rolePrompts!.prompts.find(({ role }) => role === "builder")!;
   confirmed(await f.submit({ kind: "role_prompt", role: "builder", promptVersion: version, prompt: "\u6f22".repeat(10_000) }));
   const first = await inbox(sable);
-  assert.deepEqual([lines(first), first.transfers!.left, "prompt" in first.role!], [[], 13, true]);
+  assert.deepEqual([lines(first), first.transfers!.left, "prompt" in first.role!, first.reason],
+    [[], 13, true, "13 messages wait. Your role prompt left no room for them in this answer. Call inbox now to get them."]);
+  assert.equal(untold(f).length, 13);
   confirmed(await f.submit({ kind: "role_prompt", role: "builder", promptVersion: version + 1, prompt }));
   for (let at = 0; at < 9; at++) await tell(f, id, `${at} ${"\u6f22".repeat(1_000)}`);
   const seen: ToldNews[] = [], texts: string[] = [];
-  for (let look = 0; look < 12 && untold(f).length; look++) {
+  for (let look = 0; look < 12 && seen.length < all.length; look++) {
     const told = await inbox(sable);
     assert.equal(told.error, undefined);
     seen.push(...lines(told));
     texts.push(...told.texts!.map(({ text }) => text));
     assert.ok(lines(told).length <= 10);
-    assert.equal(told.transfers!.left, untold(f).length);
+    // The lines of this answer count as told with the next frame.
+    assert.equal(told.transfers!.left, untold(f).length - lines(told).length);
   }
   assert.deepEqual([seen.map(line => line.transfer), texts.length], [all, 9]);
   assert.deepEqual(seen.map(line => [!!line.path, line.pathTooLong]), all.map((_, at) => at < 12 ? [true, undefined] : [false, true]));
@@ -335,17 +356,66 @@ test("ten lines at most go beside the texts, a long path stays out of its line, 
   assert.deepEqual([await inbox(sable), await inbox(sable)].map(told => [lines(told).length, told.transfers!.left]), [[10, 4], [4, 0]]);
 });
 
-test("a lost answer leaves its lines and the number of the missing ones untold, and both are told once", () => {
+// Sends a frame and ends the connection before it can read an answer.
+async function vanishes(f: Service, who: Chat) {
+  await new Promise<void>(done => { who.socket.write(`${JSON.stringify({ op: "text", call: "inbox", id: 999 })}\n`, () => { who.socket.destroy(); done(); }); });
+  await until(() => !f.app.sessions.isConnected(who.fingerprint), "the end of the connection");
+}
+
+test("an answer that left and never reached the chat: its lines come again over the next connection, and wake and count once", long, async t => {
+  const { f, sable, id, hello, add } = await one(t), handed = () => store(f).prepare("SELECT handed FROM dash_transfer_news WHERE handed IS NOT NULL").all().length;
+  // One that a wake-up covers, and one that the chat finds by itself.
+  const open = sable.start("wait", { handover: false }), first = add();
+  assert.equal((await open.answer()).end, "waiting");
+  await vanishes(f, sable);
+  assert.deepEqual([handed(), untold(f), wakes(f, id)], [1, [id], 1]);
+  let who = await chat(f, sable.identity, null);
+  // hello is the first frame here. It marks nothing of the connection before.
+  assert.equal(await waitingOf(who, hello), 1);
+  const again = who.start("wait", { handover: false, again: true });
+  await settle(100);
+  assert.deepEqual([again.done, wakes(f, id), untold(f)], [false, 1, [id]]);
+  const second = add();
+  assert.equal((await again.answer()).end, "waiting");
+  await vanishes(f, who);
+  who = await chat(f, sable.identity, hello);
+  assert.equal(await waitingOf(who, hello), 2);
+  const told = await inbox(who);
+  assert.deepEqual([lines(told).map(line => line.transfer), told.waiting, wakes(f, id), untold(f).length], [[first, second], 0, 2, 2]);
+  // Any next call shows that the chat was there.
+  await who.call("agents");
+  assert.deepEqual([untold(f), await waitingOf(who, hello), (await inbox(who)).transfers], [[], 0, undefined]);
+  // Without a wake-up the look counts, and only once for the same line.
+  const third = add();
+  await vanishes(f, who);
+  assert.equal(wakes(f, id), 3);
+  who = await chat(f, sable.identity, hello);
+  assert.deepEqual([lines(await inbox(who)).map(line => line.transfer), wakes(f, id)], [[third], 3]);
+});
+
+test("news that a chat may not have got comes also at the limit of wake-ups, and the frames of another chat mark none of it", long, async t => {
+  const { f, sable, id, hello, add } = await one(t), iris = await chat(f);
+  await f.start(iris, "Iris", "reviewer");
+  confirmed(await f.submit({ kind: "wake", agentId: id, enabled: true, perHour: 1 }));
+  const lost = add();
+  await vanishes(f, sable);
+  await iris.call("agents");
+  assert.deepEqual([(await inbox(iris)).transfers, untold(f), wakes(f, id)], [undefined, [id], 1]);
+  const who = await chat(f, sable.identity, hello);
+  assert.deepEqual([lines(await inbox(who)).map(line => line.transfer), wakes(f, id)], [[lost], 1]);
+});
+
+test("a lost answer leaves its lines and the number of the missing ones untold, and both are told with the next frame of the same connection", () => {
   const db = new DatabaseSync(":memory:"), transport = createClientTransport({ stopOf: () => null, barrierOf: () => null });
   db.exec("CREATE TABLE task_grants (session TEXT); INSERT INTO task_grants VALUES ('iris')");
-  const messages = createMessageProvider({ db, transport: transport.transport, frozen: false, primary: () => null }), news = openNews(db), told: (readonly string[])[] = [];
+  const messages = createMessageProvider({ db, transport: transport.transport, frozen: false, primary: () => null }), news = openNews(db), told: (readonly string[])[] = [], handed: (readonly string[])[] = [];
   const waiting = joinNews({ messages, news, clock: () => 1, isHeld: () => false }), counted: (readonly string[])[] = [];
   const grant = { session: "iris", role: "reviewer", tier: "B", expires: Infinity, leads: 1 } as const;
   let open = false, looks = 0;
-  const frames: { transfers?: ToldTransfers }[] = [], caller = { fingerprint: "key", end() {}, send(frame: Answer) { assert.equal(told.length, ends); frames.push(frame as { transfers?: ToldTransfers }); return open; } };
+  const frames: { transfers?: ToldTransfers }[] = [], caller = { fingerprint: "key", end() {}, send(frame: Answer) { assert.equal(handed.length, ends); frames.push(frame as { transfers?: ToldTransfers }); return open; } };
   let ends = 0;
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => 1, stopOf: () => null,
-    news: { untold: news.untold, told(chat, ids, at) { told.push(ids); news.told(chat, ids, at); }, waitingFor: waiting.waitingFor },
+    news: { untold: news.untold, handed(chat, ids, at) { handed.push(ids); news.handed(chat, ids, at); }, told(chat, ids, at) { told.push(ids); news.told(chat, ids, at); }, waitingFor: waiting.waitingFor },
     rules: { grantOfKey: () => grant, grantOf: () => grant, senderOf: () => ({ grant, lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
       judge: () => null, standing: () => { throw Error("not asked here"); } },
     timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, isKept: () => false, isOwn: () => false, machineOf: () => null, changed() {},
@@ -355,11 +425,20 @@ test("a lost answer leaves its lines and the number of the missing ones untold, 
   calls.receive(caller, { op: "text", call: "hello", id: 1, client: "other" });
   for (const id of [2, 3]) calls.receive(caller, { op: "text", call: "inbox", id });
   // Nothing left, so nothing is told, and no wake-up counts as read.
-  assert.deepEqual([told, looks, frames.slice(1).map(frame => [frame.transfers!.lines[0]!.transfer, frame.transfers!.left, frame.transfers!.missing])], [[], 0, [["3", 40, 3], ["3", 40, 3]]]);
+  assert.deepEqual([[...handed, ...told], looks, frames.slice(1).map(frame => [frame.transfers!.lines[0]!.transfer, frame.transfers!.left, frame.transfers!.missing])], [[], 0, [["3", 40, 3], ["3", 40, 3]]]);
   open = true;
-  for (const id of [4, 5]) { calls.receive(caller, { op: "text", call: "inbox", id }); ends = told.length; }
+  for (const id of [4, 5]) { calls.receive(caller, { op: "text", call: "inbox", id }); ends = handed.length; }
   assert.deepEqual(frames.slice(3).map(frame => [frame.transfers!.lines[0]!.transfer, frame.transfers!.left, frame.transfers!.missing]), [["3", 40, 3], ["13", 30, 0]]);
-  assert.deepEqual([told[0]!.length, told[1]!.length, looks, counted.map(ids => ids.length)], [13, 10, 2, [10, 10, 10, 10]]);
+  assert.deepEqual([handed.map(ids => ids.length), told.map(ids => ids.length), looks, counted.map(ids => ids.length)], [[10, 10], [13], 2, [10, 10, 10, 10]]);
+  // The connection ends, and the first frame of the next one marks nothing. A frame that is refused as written marks as well.
+  calls.left(caller);
+  const next = { ...caller };
+  calls.receive(next, { op: "text", call: "hello", id: 6, client: "other" });
+  calls.receive(next, { op: "text", call: "inbox", id: 7 });
+  ends = handed.length;
+  assert.deepEqual([told.length, frames.at(-1)!.transfers!.lines[0]!.transfer], [1, "13"]);
+  calls.receive(next, { op: "text", call: "no such call", id: 8 });
+  assert.deepEqual(told.map(ids => ids.length), [13, 10]);
   assert.deepEqual(frames[3]!.transfers!.lines.length, 10);
   calls.close();
   messages.close();
