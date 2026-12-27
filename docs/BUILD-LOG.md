@@ -1403,3 +1403,14 @@ On the same branch. The program still does not connect any of it.
 - **The parts of the assembly** have a name of their own, `transferParts`, so one search finds each use.
 - **Named, not solved.** If the credential store does not answer at a start, the switch for receiving goes off for good.
 - **Not run.** The same as above.
+
+## 2026-12-26 · AR7, a change of the rules while a transfer gets its final name
+
+On the branch `feat/ar7-5c-naming`, from `a8ba264`. The program still does not connect any of it.
+
+- **Receiving switched off, a role communication limit or a mark taken away** while a transfer is compared, marked or waits for its turn now stops
+  that work. The transfer ends there and gets no name. Before, it could still arrive.
+- **The change of the name itself** is stopped too, and the disk is asked at once. A folder that has its name has arrived.
+- **The test that nothing uses these parts yet** also finds a star import from inside `transfer/`.
+- **Open.** The page cannot set tier A for a chat that shows tier A from its home already.
+- **Not run.** Two real computers, a slow drive, and Windows.
