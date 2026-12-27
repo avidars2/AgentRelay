@@ -42,6 +42,7 @@
     padding: .375rem .875rem; background: #17191c; color: #e9eaec;
     font: .8125rem/1.4 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
   }
+  .bar-first { display: contents; }
   .synthetic { display: flex; align-items: center; gap: .4rem; color: #f2c14e; }
   .synthetic[data-live] { color: #e9eaec; font-weight: 600; }
   .designs { display: flex; border: 1px solid #4b5057; border-radius: 6px; overflow: hidden; }

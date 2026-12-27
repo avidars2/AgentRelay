@@ -17,6 +17,12 @@ const simulate = async (page: Page, name: string) => {
   await page.getByRole("button", { name: "Simulate" }).click();
   await page.getByRole("menuitem", { name }).click();
 };
+// Only the page of the service names the workspace, so the preview is told here to draw that line too.
+const asLive = (page: Page) => page.route(/\/src\/(compact\/frame|shell\/bar)\.tsx/, async route => {
+  const answer = await route.fetch(), text = await answer.text();
+  await route.fulfill({ response: answer, body: text.replace("!preview && ", "").replace(/isLive\(source\) && source\.remote \?/, "true ?") });
+});
+const where = (page: Page) => view(page).getByText(/ · live through your relay$/);
 // The bar is as on the page of the service: without what only the preview has, and with the button that only the service's page has.
 async function asOnTheService(page: Page) {
   await page.addStyleTag({ content: ".compact-bar > :is(.synthetic, .synthetic ~ .bar-button) { display: none !important; }" });
@@ -34,6 +40,7 @@ for (const size of sizes) for (const letters of ["usual", "twice as large"] as c
   test(`${sizeName(size)}, letters ${letters}: “Freeze all” and “This browser” are always in the window`,
     size.height === 560 ? { tag: "@smoke" } : {}, async ({ page }) => {
       const seen = watch(page);
+      await asLive(page);
       await page.setViewportSize(size);
       for (const state of ["connected", "frozen", "not connected"] as const) await test.step(state, async () => {
         await show(page, "B", "Approvals pending");
@@ -48,6 +55,7 @@ for (const size of sizes) for (const letters of ["usual", "twice as large"] as c
         }
         await asOnTheService(page);
         if (letters !== "usual") await larger(page);
+        await isFree(where(page));
         await staysFree(page, [inBar(page, state === "frozen" ? "Resume work" : "Freeze all"), inBar(page, "This browser")]);
         expect.soft(await view(page).evaluate(item => item.clientHeight), "the height of the view").toBeGreaterThanOrEqual(180);
         expect.soft(await wide(page), "something scrolls sideways").toBeLessThanOrEqual(0);
@@ -128,5 +136,34 @@ test("rejecting straight from the list: the dialog fits, and no notice lies over
     await expect(page.locator(".notice")).toHaveCount(1);
     await fits(page, "with a notice");
   }
+  expect(seen).toEqual({ problems: [], outside: [] });
+});
+
+test("a phone starts in the view, a link and a turn keep the page, and the button leads back", { tag: "@smoke" }, async ({ page }) => {
+  const seen = watch(page), main = (name: string) => page.getByRole("main", { name, exact: true }), back = page.locator(".shell-bar").getByRole("button", { name: /^Needs you/ });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?remote");
+  await expect(view(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/A\/needs-you\/normal-day$/);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(view(page)).toBeVisible();
+  await isFree(inBar(page, "Freeze all"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Tasks" }).click();
+  await expect(main("Tasks")).toBeVisible();
+  await expect(back).toHaveAccessibleName(/^Needs you: One decision waits for you/);
+  await isFree(back);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(main("Tasks")).toBeVisible();
+  await expect(back).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await back.click();
+  await expect(view(page)).toBeFocused();
+  for (const [address, name] of [["/?remote#/B/approvals", "Approvals"], ["/", "Overview"]] as const) {
+    await page.goto("about:blank");
+    await page.goto(address);
+    await expect(main(name)).toBeVisible();
+  }
+  await expect(back).toHaveCount(0);
   expect(seen).toEqual({ problems: [], outside: [] });
 });

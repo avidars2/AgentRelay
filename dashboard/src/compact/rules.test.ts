@@ -11,9 +11,10 @@ const read = (name: string) => readFileSync(`${folder}/${name}`, "utf8");
 // What the files of the view may take from elsewhere. Compared exactly, so whoever needs more adds it here on
 // purpose. Nothing may stand here that sends an action or draws a dialog of its own, under whatever name.
 const allowed: Record<string, string[]> = {
+  "button.tsx": ["./model: compactTitle", "./view: useCompact", "../shared/workspace: useNarrow, useWorkspace"],
   "frame.tsx": [
     "./compact.css", "./model: compactTitle", "./view: NeedsYou", "../components/ui: Button", "../shared/workspace: useWorkspace",
-    "../shell/bar: Stale", "../shell/boundary: Boundary", "../shell/cover-time: CoverStrip"
+    "../shell/bar: Stale, Where", "../shell/boundary: Boundary", "../shell/cover-time: CoverStrip"
   ],
   "item.tsx": [
     "react: ReactNode", "./model: Item", "../components/ui: Button, Chip", "../contracts: Agent, Capability", "../features/agents/actions: useAgentMenu",

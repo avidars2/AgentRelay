@@ -2,6 +2,7 @@ import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useId, useReducer, useRef, useState } from "react";
 import { scenarios, variations, type Agent, type Connection, type Scenario } from "../contracts";
+import { CompactButton } from "../compact/button";
 import { useCover } from "../components/use-cover";
 import { useOverlay } from "../components/overlay";
 import { FreezeControl } from "../features/approvals";
@@ -42,10 +43,14 @@ export function ShellBar() {
   const { view, source, preview, variation, setVariation, scenario } = workspace;
   const live = isLive(source) ? source : null;
   return <header className="shell-bar">
-    {preview
-      ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
-          <span>Preview with synthetic data{view.remote ? ", as in a remote browser" : ""}.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
-      : <p className="synthetic" data-live>{view.name} · {live?.remote ? "live through your relay" : "live on this computer"}</p>}
+    {/* On one row, so that the way back to "Needs you" takes no row of its own from the page. */}
+    <div className="bar-first">
+      {preview
+        ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
+            <span>Preview with synthetic data{view.remote ? ", as in a remote browser" : ""}.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
+        : <Where />}
+      <Boundary fallback={controlFailed}><CompactButton /></Boundary>
+    </div>
     <fieldset className="designs">
       <legend className="sr-only">Design</legend>
       {variations.map(item => <label key={item} title={findDesign(item)?.summary}>
@@ -75,6 +80,12 @@ export function ShellBar() {
     <RemoteLine />
     <CoverStrip />
   </header>;
+}
+
+// Which workspace this is and how the page reaches it.
+export function Where() {
+  const { view, source } = useWorkspace();
+  return <p className="synthetic" data-live>{view.name} · {isLive(source) && source.remote ? "live through your relay" : "live on this computer"}</p>;
 }
 
 const controlFailed = (retry: () => void) => <span role="alert" className="control-failed">A control here failed to draw.

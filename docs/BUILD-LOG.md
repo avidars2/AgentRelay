@@ -4101,3 +4101,29 @@ approves straight from its list, with the same dialog and the same passkey as on
 Not run: a phone, Safari, a real passkey and real chats.
 
 Next permitted step: a review of these two steps, then the address and the frame of the view.
+
+## 2026-12-27 · AR11.8: the compact view "Needs you", steps three to five of six
+
+Scope: for [#54](https://github.com/avidars2/AgentRelay/issues/54), the view itself: its address and frame, what stands on it, and the ways in and
+out. Only the page of a remote browser has it. At the machine its address opens the Overview, and nothing leads to it.
+
+- **Start.** A remote browser whose window is at most 768 px wide starts in the view, unless the address names a page. Only the start asks for the
+  width, so turning the phone switches nothing. After a sign-out and a sign-in the operator is where he was.
+- **The way back.** In a narrow window the bar of the full pages has the button "Needs you". Its number comes from the model of the view. When nothing
+  waits, or when a count is not known, there is no number.
+- **"Freeze all" stays in the window**, also at 360 by 560 and with letters twice as large. The bar holds the state of the connection, the freeze and
+  "This browser". The name of the workspace and the lines about old data and about the time of a proof come first in what scrolls.
+- **The buttons open the dialogs of the full pages.** A test compares the gate of each button that opens a dialog with the one on the full page: with a
+  view of now, while updating, without a connection, frozen, and with a hidden part. A dialog stays open when its row goes away.
+- **The rule that the view does not act by itself** is a test of its source text. It compares the files and their imports with a list and looks for the
+  words of an action. A name that is put together from parts would get past it.
+- **What is not known.** The service always tells a remote browser which chains a limit has stopped. When that is missing, the view says that it does not
+  know. When the connection goes, a failure that had folded can stand in full again, because its age counts up to when the page last heard.
+
+A phone in the test of the whole path now starts in the view. One test there goes to the Overview first, and its expectation is the same as before.
+
+9 planted faults, one at a time in a copy, were each caught by a failed assertion.
+
+Not run: a phone, Safari, a real passkey and real chats.
+
+Next permitted step: a review of these three steps, then the sixth: the view in the tests of all widths and of the whole path.

@@ -816,6 +816,7 @@ test("after a restart the phone is back by itself and only its minutes are over,
   await freezeAndResume(at);
   await expect(strip(page)).toBeVisible();
   const before = await machine.read(), keys = async () => (await passkey.list()).map(({ credentialId, signCount }) => [credentialId, signCount]), had = await keys();
+  await goTo(page, "Overview");
   const titles = await wordsIn(page, "h1");
   await programs.restart(async () => {
     await expect(connection(page)).not.toHaveText("Connected");

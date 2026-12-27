@@ -139,6 +139,19 @@ const placeOf = (hash: string, remote: boolean) => {
   return { variation, section, compact: remote && pageIn(hash) === compactName };
 };
 const pageIn = (hash: string) => hash.replace(/^#\/?/, "").split("/")[1];
+// A remote browser with a narrow window starts in the view "Needs you", unless its address names a page. Only
+// here: a window that gets wider or narrower later, and an address that is typed in then, change nothing by it.
+const startOf = (hash: string, remote: boolean) => {
+  const place = placeOf(hash, remote), named = pageIn(hash);
+  return remote && isNarrow() && !sections.some(item => slug(item) === named) ? { ...place, compact: true } : place;
+};
+// The same width as in styles/narrow.css.
+const isNarrow = () => innerWidth <= 768;
+const watchWidth = (call: () => void) => {
+  addEventListener("resize", call);
+  return () => removeEventListener("resize", call);
+};
+export const useNarrow = () => useSyncExternalStore(watchWidth, isNarrow);
 
 // A session from before the rule for names can still have one that reads like him.
 // And a name can hold the words that mark one that left.
@@ -157,7 +170,7 @@ export function WorkspaceProvider({ source, view, connection, actions: given, ch
   actions?: Actions;
 }) {
   const preview = isPreview(source) ? source : null;
-  const [place, setPlace] = useState(() => placeOf(location.hash, !!view.remote));
+  const [place, setPlace] = useState(() => startOf(location.hash, !!view.remote));
   // Only the preview changes from one to the other while the page is open.
   if (place.compact && !view.remote) setPlace({ ...place, compact: false });
   const [selection, setSelection] = useState(nothing);
