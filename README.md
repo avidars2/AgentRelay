@@ -42,6 +42,9 @@ woke each other, and none spent a turn without a message. An earlier run found f
 in the panel** or on Linux. On Windows the owner tried [some of the steps](docs/ar12/guide.md#on-windows), and on 2026-12-26 he tried
 [messages between a Mac and a Windows laptop](docs/ar12/evidence.md#the-owners-try-with-two-real-computers). The further checks in the VS Code panel follow separately.
 
+To set it up, run `node agentrelay.mjs setup` in the checkout, with Node 24.19.x. It installs the packages, builds AgentRelay and writes a file that you
+double-click to start it. This was tried on one Mac and one Windows computer, and **not yet on Linux**. The [guide](docs/ar12/guide.md#with-one-command) has the details and the same steps by hand.
+
 [Install, recovery and rollback](docs/ar12/guide.md) ·
 [What is proven and what is not](docs/ar12/evidence.md) ·
 [Decisions](docs/adr/0002-existing-chats.md)

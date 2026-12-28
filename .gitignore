@@ -16,3 +16,7 @@
 /dashboard/test-results/
 /dashboard/playwright-report/
 /dashboard/.vite/
+
+# Written by node agentrelay.mjs setup, with the paths of this computer
+/Start AgentRelay.command
+/Start AgentRelay.cmd
