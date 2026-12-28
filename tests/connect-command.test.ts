@@ -134,15 +134,15 @@ test("other servers and settings stay byte for byte, and their values are not sh
     assert.match((await place.connect("antigravity")).printed, /Nothing was written/);
   }
 
+  // Codex: a blank line and the block at the end, and every byte before it stays.
   const block = tomlOf(place.entry("codex"));
-  for (const before of ["", "\n", "# mine", `model = "x" # note\r\n`, `[mcp_servers]\n[mcp_servers.other]\ncommand = 'C:\\x'\nargs = [\n  "a", # "one\n  '${secret}',\n]\nenv = { KEY = "${secret}", "b.c" = '#' }\n`,
-    `notes = """\n[mcp_servers.agentrelay]\n"two" \\\n"""\n[projects."/a/b"]\ntrust_level = "trusted"\n\n`, `[[hooks]]\nwhen = 2026-12-28T10:00:00Z\n[[hooks]]\nwhen = 1_000.5\n[mcp_servers.agentrelays]\nurl = "x"`]) {
+  for (const before of ["", "\n", "# mine", `model = "x" # note\r\n`, `[mcp_servers]\n[mcp_servers.other]\ncommand = 'C:\\Users\\x'\nargs = [\n  "a", # "one\n  '${secret}',\n]\nenv = { KEY = "${secret}" }\n`,
+    `[projects."/a/b"]\ntrust_level = "trusted"\n\n`, `[[hooks]]\nwhen = 1\n[ mcp_servers . "x" ]\nurl = "${secret}"`]) {
     place.put(files.codex, before);
     const { code, printed } = await place.connect("codex");
     assert.equal(code, 0, printed);
-    const now = place.text(files.codex);
-    assert.ok(now.startsWith(before) && now.replaceAll("\r\n", "\n").endsWith(block), now);
-    if (before.includes("\r\n")) assert.doesNotMatch(now, /[^\r]\n/);
+    const eol = before.includes("\r\n") ? "\r\n" : "\n";
+    assert.equal(place.text(files.codex), before + (!before ? "" : before.endsWith("\n") ? eol : eol + eol) + block.replaceAll("\n", eol));
     assert.match((await place.connect("codex")).printed, /Nothing was written/);
   }
 });
@@ -151,16 +151,19 @@ test("an earlier setup that differs is replaced only with --replace, and only th
   const place = made(t);
   const old = { command: secret, args: [secret, "--name", "x"], env: { TOKEN_NAME: secret }, [`odd\u001b]\u202e`]: 1 };
   const jsonBefore = `{"mcpServers": {"a": {"url": "${secret}"}, "agentrelay": ${JSON.stringify(old)}, "z": 1}, "k": 1}`;
-  const tomlBefore = `# top\n[mcp_servers.agentrelay] # old\ncommand = "${secret}"\n# in it\nargs = ["${secret}", "b"]\nenabled = true\n\n# of the next\n[x]\ny = 1\n[mcp_servers."agentrelay".env]\nTOKEN_NAME = "${secret}"\n\n[z]\n`;
+  // Between other parts, with notes around it and the line ends of Windows.
+  const [top, end] = ["# top\r\n[x]\r\ny = 1\r\n", `\r\n# in it\r\n\r\n# of the next\r\n[mcp_servers.other]\r\nenv = { K = "${secret}" }`];
+  const tomlBefore = top + tomlOf({ command: secret, args: [`/old/AgentRelay "x"/${secret}`] }).trimEnd().replaceAll("\n", "\r\n") + end;
   for (const [client, before, after] of [
     ["antigravity", jsonBefore, null],
-    ["codex", tomlBefore, `# top\n${tomlOf(place.entry("codex"))}\n# of the next\n[x]\ny = 1\n\n[z]\n`]
+    ["codex", tomlBefore, top + tomlOf(place.entry("codex")).trimEnd().replaceAll("\n", "\r\n") + end]
   ] as const) {
     place.put(files[client], before);
     chmodSync(place.at(files[client]), 0o600);
     const asked = await place.connect(client);
     assert.equal(asked.code, 20);
-    assert.match(asked.printed, /command: another value\n {2}- args: another value[^]*env: only in the earlier one, with TOKEN_NAME[^]*Ask the person[^]*--replace/);
+    assert.match(asked.printed, /command: another value\n {2}- args: another value\n[^]*Ask the person[^]*--replace/);
+    if (!after) assert.match(asked.printed, /env: only in the earlier one, with TOKEN_NAME\n/);
     assert.doesNotMatch(asked.printed, /[\u001b\u202e]|Next step/);
     assert.equal(place.text(files[client]), before);
     const replaced = await place.connect(client, ["--replace"]);
@@ -175,12 +178,14 @@ test("an earlier setup that differs is replaced only with --replace, and only th
     assert.equal(statSync(place.at(files[client])).mode & 0o777, 0o600);
     assert.equal(readdirSync(dirname(place.at(files[client]))).length, 1);
   }
-  // An env in one line, and values that only look different.
-  place.put(files.codex, tomlOf(place.entry("codex")) + `env = { TOKEN_NAME = "${secret} = 1", b = 'x' }\n`);
-  assert.match((await place.connect("codex")).printed, /env: only in the earlier one, with TOKEN_NAME, b\n/);
-  const { command, args } = place.entry("codex");
-  place.put(files.codex, `[ mcp_servers . 'agentrelay' ]\nargs = [\n '${args[0]}',\n]\ncommand = '${command}'\n`);
-  assert.match((await place.connect("codex")).printed, /Nothing was written/);
+  // At the start and at the end of a file, and with only one value that differs.
+  const right = tomlOf(place.entry("codex")), wrong = right.replace(/args = .*/, `args = ["${secret}"]`);
+  for (const text of [wrong, wrong.trimEnd(), `${wrong}[z]\n`, `a = 1\n${wrong}`]) {
+    place.put(files.codex, text);
+    assert.match((await place.connect("codex")).printed, /:\n {2}- args: another value\nWhat only/);
+    assert.equal((await place.connect("codex", ["--replace"])).code, 0);
+    assert.equal(place.text(files.codex), text.replace(wrong.trimEnd(), () => right.trimEnd()));
+  }
 });
 
 test("Claude Code: the plugin, a server beside it, and both", async t => {
@@ -227,9 +232,12 @@ test("a file that is not valid, or is strange, stays and is not quoted", async t
   const connector = "/elsewhere/dist/src/connector/main.js";
   const invalid = [`{"mcpServers": ${secret}}`, `[]`, `null`, `{"mcpServers": []}`, `{"mcpServers": {}, "mcpServers": {}}`, `{"mcpServers": {"agentrelay": {}, "agentrel\\u0061y": {}}}`,
     `{"mcpServers": {"other": {"command": "${secret}", "args": ["${connector}"]}}}`, `\ufeff{}`, `// note\n{}`, ""];
-  const unsure = [`model = ${secret}`, `mcp_servers = { a = { command = "${secret}" } }`, `mcp_servers.agentrelay.command = "${secret}"`, `[mcp_servers]\nagentrelay = { command = "${secret}" }`,
-    `[[mcp_servers]]\na = 1`, `[a]\nb = 1\n[a]\nc = 1`, `a = 1\na = 2`, `a = """\nopen`, `a = [1,\n`, `a = "C:\\work"`, `[a\nb = 1`, `[[a]\nb = 1`, `\ufeffa = 1`, `a = 1\rb = 2`, `a = "\u0007"`, `{"json": 1}`,
-    `[mcp_servers.other]\ncommand = "node"\nargs = ["${connector.replaceAll("/", "\\\\")}"]`];
+  const right = tomlOf(place.entry("codex"));
+  // Forms of the servers, of our own one, and places where our lines could mean something else.
+  const unsure = [`mcp_servers = { a = { command = "${secret}" } }`, `mcp_servers.other.command = "${secret}"`, `[[mcp_servers]]\na = 1`, `["mcp_servers".x]\na = 1`, `[a]\nb = """\n${secret}\n"""`, `a = '''\n${right}'''`,
+    `[mcp_servers]\nagentrelay = { command = "${secret}" }`, `[mcp_servers."agent\\u0072elay"]\na = 1`, `[mcp_servers.AgentRelay]\nurl = "${secret}"`, `[projects."/w/AgentRelay"]\ntrust_level = "trusted"`,
+    `[mcp_servers.other]\nargs = ["${connector}"]`, `[mcp_servers.other]\nargs = ["${connector.replaceAll("/", "\\\\")}"]`, `${right}env = { K = "${secret}" }\n`, `${right}# note\n\n  enabled = true\n`,
+    `${right}[mcp_servers.agentrelay.env]\nK = "${secret}"\n`, right + right, right.replace("]\ncommand", "]\n\ncommand"), right.replace("args = [", `args = ["${secret}", `), ` ${right}`, `# \u2028${right}`, `# \r${right}`];
   for (const [client, path, texts] of [["claude-code", ".mcp.json", invalid], ["antigravity", files.antigravity, invalid], ["codex", files.codex, unsure]] as const) {
     for (const text of texts) for (const more of [[], ["--replace"]]) {
       place.put(path, text);
@@ -249,7 +257,7 @@ test("a file that is not valid, or is strange, stays and is not quoted", async t
     rmSync(place.at(path), { recursive: true });
   }
   // By hand it is then this.
-  place.put(files.codex, "a = b");
+  place.put(files.codex, "# AgentRelay");
   assert.ok((await place.connect("codex")).printed.includes(tomlOf(place.entry("codex")).trimEnd()));
   // A folder with the name of the plugin that holds something else, and a file in the place of a folder.
   place.put(`${plugin}/notes`, "mine");
@@ -258,15 +266,6 @@ test("a file that is not valid, or is strange, stays and is not quoted", async t
   const flat = made(t);
   for (const name of [".claude", ".codex", ".agents"]) flat.put(name, "mine");
   for (const client of clients) assert.match((await flat.connect(client)).printed, /is not a folder/);
-});
-
-test("a file of TOML that is made to be slow is given up on soon", { timeout: 20_000 }, async t => {
-  const place = made(t);
-  for (const text of ["a = [" + "# ".repeat(5_000) + "\n" + "#\n".repeat(5_000) + "!", "a = [" + "1, ".repeat(20_000) + "!", "a = {" + " b = [ ] ,".repeat(5_000) + "!", "a" + " . a".repeat(20_000)]) {
-    place.put(files.codex, text);
-    assert.equal((await place.connect("codex")).code, 1);
-    assert.equal(place.text(files.codex), text);
-  }
 });
 
 test("no link is followed, on the way or at the end", async t => {

@@ -1241,14 +1241,15 @@ Nothing under `src/` or on the page has changed. The program checks and writes f
 
 - **`connect`** sets one folder up for one client, with the same checks as the setup prompts on the page: never the home folder, no link, and nothing from a file is shown but the names of its settings. When an earlier
   setup differs it changes nothing and ends with code 20. Only `--replace` goes on. The values are those of the page, and a test compares the two.
-- **TOML.** There is no TOML parser. The program knows the plain forms of a line, and changes a file of Codex only when it knows every line in it. Otherwise it shows the lines to add by hand.
+- **TOML.** There is no TOML parser. In a file of Codex the program looks for its own three lines and swaps only those, or adds them at the end of a file that does not name AgentRelay. With any doubt, such as
+  `mcp_servers` in another form or a text over several lines, it changes nothing and shows the lines to add by hand. It does not notice that a file was invalid before.
 - **The skill** `agentrelay-connect` is one text for Claude Code and one that Codex and Antigravity share. It is written for the user, after a yes in a terminal or with `--skill`. A folder with that name
   that this program did not write stays as it is. A later setup brings the paths in it up to date without a question.
 - **The skill refuses a checkout with `$` or a backtick in its path,** because a client could read them as a command. `connect` alone takes such a path, but not one with `${` or a hidden character.
 - **The plugin folder** now has a `.gitignore`, so Git does not list it.
 - **The end of `setup`** has a link that opens the folder of the start file in iTerm, WezTerm, Ghostty, Kitty and Windows Terminal. Other terminals get a line to type. That includes VS Code, which is expected to open a folder in itself.
 
-Run on one Mac, with made-up homes, folders and checkouts: the new test file with 19 tests, the tests of the setup and of the plugin, and the type check. One test of the setup now looks for the words of its
+Run on one Mac, with made-up homes, folders and checkouts: the new test file with 18 tests, the tests of the setup and of the plugin, and the type check. One test of the setup now looks for the words of its
 own question, because there are two. Both questions and Ctrl+C at each were tried in a pseudo-terminal with a stand-in for npm. The connector started from the files written for Claude Code and Antigravity and listed its 13 tools.
 
 Not run: a real chat of Claude Code, Codex or Antigravity, so nobody has seen a client load the skill, follow it or load a plugin folder with the `.gitignore`. Nothing was run on Windows or Linux, and no

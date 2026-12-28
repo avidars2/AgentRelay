@@ -61,8 +61,8 @@ The skill `agentrelay-connect` does steps 3, 5 and 6 below from inside the chat,
 
 - **An earlier setup.** If the folder has one that differs, nothing is changed. The chat shows you what differs, with the names of settings and never their values, and asks. Only
   after your yes does it replace that setup.
-- **What it leaves alone.** It never sets up your home folder, follows no link, and keeps the other servers in a file as they are. A file that is not valid, or that it does
-  not surely understand, stays as it is, and you get the lines to add by hand.
+- **What it leaves alone.** It never sets up your home folder, follows no link, and keeps the other servers in a file as they are. A JSON file that is not valid stays as
+  it is. So does a file of Codex that names AgentRelay in a form other than its own three lines, or that has a text over several lines. For Codex you then get the lines to add by hand.
 - **If the tools are there already,** for example from a setup for all your folders, the skill sets nothing up and goes straight to the join.
 - **Without the skill,** run `node <checkout>/agentrelay.mjs connect --client claude-code` in the folder, or with `codex` or `antigravity`. It ends with code 20 when an
   earlier setup differs. `--replace` then replaces it.

@@ -666,128 +666,31 @@ function planJson(file, text, entry, windows) {
 
 // ---- TOML
 
-// This does not read TOML in general. It knows the plain forms of a line, and gives up on a
-// file with anything else in it. Then nothing is changed, and a person adds the entry.
-const toml = (() => {
-  const note = "#[^\\n]*(?=\\n|$)", blank = `(?:[ \\t]|\\r?\\n|${note})*`;
-  const escape = '\\\\(?:[btnfr"\\\\]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})';
-  const string = `"(?:[^"\\\\\\n]|${escape})*"`, literal = "'[^'\\n]*'";
-  const key = `(?:[A-Za-z0-9_-]+|"(?:[^"\\\\\\n]|\\\\["\\\\])*"|${literal})`;
-  const path = `${key}(?:[ \\t]*\\.[ \\t]*${key})*`;
-  const scalar = `(?:"""(?:[^"\\\\]|${escape}|\\\\[ \\t]*\\r?\\n|"{1,2}(?!"))*"""|'''(?:[^']|'{1,2}(?!'))*'''|${string}|${literal}|true|false|` +
-    "\\d{4}-\\d\\d-\\d\\d(?:[T ]\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:\\d\\d)?)?|0x[0-9A-Fa-f]+|[+-]?(?:inf|nan|(?:0|[1-9](?:_?\\d)*)(?:\\.\\d(?:_?\\d)*)?(?:[eE][+-]?\\d+)?))";
-  const list = item => `\\[${blank}(?:${item}${blank}(?:,${blank}${item}${blank})*(?:,${blank})?)?\\]`;
-  const simple = `(?:${scalar}|${list(scalar)})`, pair = `${path}[ \\t]*=[ \\t]*${simple}`;
-  const inline = `\\{[ \\t]*(?:${pair}(?:[ \\t]*,[ \\t]*${pair})*)?[ \\t]*\\}`;
-  const value = `(?:${simple}|${inline}|${list(inline)})`;
-  return {
-    line: `[ \\t]*(?:(\\[\\[?)[ \\t]*(${path})[ \\t]*(\\]\\]?)|(${path})[ \\t]*=[ \\t]*(${value}))?[ \\t]*(?:${note})?(?:\\r?\\n|$)`,
-    key, pair: `(${path})[ \\t]*=[ \\t]*${simple}`, one: `^(?:${string}|${literal})$`, list: `^\\[\\s*(${string}|${literal})\\s*,?\\s*\\]$`
-  };
-})();
-const unknown = Symbol("a value that is not looked at");
-const namesOf = path => path.match(new RegExp(toml.key, "g")).map(name => name[0] === '"' ? JSON.parse(name) : name[0] === "'" ? name.slice(1, -1) : name);
-
-// The lines with something in them, each with its full name and its place. null for a text
-// that is not surely understood.
-function linesOf(text) {
-  if (/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff]|\r(?!\n)/.test(text)) return null;
-  const line = new RegExp(toml.line, "y"), found = [], seen = new Set();
-  let table = [];
-  for (let at = 0; at < text.length; at = line.lastIndex) {
-    line.lastIndex = at;
-    const match = line.exec(text);
-    if (!match) return null;
-    const [, open, header, close, path, value] = match, place = { from: at, to: line.lastIndex };
-    if (open) {
-      if (open.length !== close.length) return null;
-      table = namesOf(header);
-      found.push({ ...place, kind: open === "[" ? "table" : "tables", name: table });
-    } else if (path) found.push({ ...place, kind: "value", table, name: [...table, ...namesOf(path)], value });
-  }
-  // The same name twice is no valid TOML. In a list of tables it can be.
-  if (!found.some(({ kind }) => kind === "tables")) for (const { kind, name } of found) {
-    const all = JSON.stringify([kind, name]);
-    if (seen.has(all)) return null;
-    seen.add(all);
-  }
-  return found;
-}
-
-const isOwn = ({ name }) => name[0] === "mcp_servers" && name[1] === server;
-
-function tomlValue(text) {
-  const one = part => part[0] === "'" ? part.slice(1, -1) : JSON.parse(part);
-  try {
-    if (new RegExp(toml.one).test(text)) return one(text);
-    const list = new RegExp(toml.list).exec(text);
-    if (list) return [one(list[1])];
-  } catch { return unknown; }
-  if (text[0] !== "{") return unknown;
-  return Object.fromEntries([...text.slice(1).matchAll(new RegExp(toml.pair, "g"))].map(([, path]) => [namesOf(path)[0], unknown]));
-}
-
-// The earlier entry of our server, undefined when there is none, or null for a file that is
-// not surely understood.
-function readToml(file, text) {
-  const lines = linesOf(text);
-  if (!lines) return null;
-  const servers = lines.filter(({ name }) => name[0] === "mcp_servers");
-  if (servers.some(({ kind, name, value }) => kind === "value" && name[1] !== server && startsConnector(value))) {
-    throw Error(`${file} has a server with another name that starts the connector of AgentRelay. It stays as it is.`);
-  }
-  // Forms of the list, or of our server, beside which a table of its own may not stand.
-  if (servers.some(({ kind, name, table }) => kind === "value" ? table.length === 0 || (table.length === 1 && name[1] === server)
-    : kind === "tables" && (name.length === 1 || name[1] === server))) return null;
-  const own = lines.filter(isOwn);
-  if (!own.length) return { lines, own };
-  const entry = {};
-  for (const { kind, name: [, , name, more], value } of own) {
-    if (name === undefined) continue;
-    if (kind === "value" && more === undefined) entry[name] = tomlValue(value);
-    else { if (!isMap(entry[name])) entry[name] = {}; if (more !== undefined) entry[name][more] = unknown; }
-  }
-  return { lines, own, entry };
-}
-
 // A string of JSON is a string of TOML too, also with the backslashes of Windows.
-const blockFor = ({ command, args }) => `[mcp_servers.${server}]\ncommand = ${JSON.stringify(command)}\nargs = [${args.map(part => JSON.stringify(part)).join(", ")}]`;
+const blockFor = ({ command, args }) => `[mcp_servers.${server}]\ncommand = ${JSON.stringify(command)}\nargs = [${JSON.stringify(args[0])}]`;
+// The three lines of blockFor() with any values.
+const tomlBlock = /(^|\n)(\[mcp_servers\.agentrelay\]\r?\ncommand = ("(?:[^"\\\0-\x1f]|\\["\\])*")\r?\nargs = \[("(?:[^"\\\0-\x1f]|\\["\\])*")\])(?=\r?(?:\n|$))/;
+// What keeps this program from a file, looked for in everything but our own three lines.
+const tomlDoubts = [
+  [/"""|'''/, "it has a text over several lines"],
+  [/\\(u[0-9a-f]{4}|U[0-9a-f]{8})/i, "it has letters that are written as codes"],
+  [/(^|\n)(?![ \t]*\[[ \t]*mcp_servers[ \t]*[.\]])[^\n]*mcp_servers/, "it has mcp_servers in a form that this program does not change"],
+  [/agentrelay/i, "it names AgentRelay in another place or form"]
+];
 
-function changeToml(file, text, entry) {
-  const { lines, own } = readToml(file, text);
-  const eol = text.includes("\r\n") ? "\r\n" : "\n", block = blockFor(entry).replace(/\n/g, eol);
-  let changed;
-  if (!own.length) {
-    const gap = !text ? "" : /\n$/.test(text) ? (/(^|\n)\r?\n$/.test(text) ? "" : eol) : eol + eol;
-    changed = text + gap + block + eol;
-  } else {
-    // From each of our headers to the last value below it. Notes after that belong to the next part.
-    const parts = own.reduce((all, { kind, from, to }) => {
-      if (kind === "table") all.push({ from, to }); else all[all.length - 1].to = to;
-      return all;
-    }, []);
-    changed = parts.reduceRight((all, { from, to }, index) => all.slice(0, from) + (index ? "" : block + (/\n$/.test(all.slice(from, to)) ? eol : "")) + all.slice(to), text);
-  }
-  const after = readToml(file, changed);
-  const others = (all, from) => all.filter(line => !isOwn(line)).map(line => from.slice(line.from, line.to).trim());
-  if (!after || !isDeepStrictEqual(after.entry, entry) || !isDeepStrictEqual(others(after.lines, changed), others(lines, text))) {
-    throw Error(`${file} could not be changed safely. It stays as it is.`);
-  }
-  return changed;
-}
-
+// This does not read TOML. It finds our own lines, or adds them at the end of a file that names
+// neither AgentRelay nor anything doubtful. A person changes any other file.
 function planToml(file, text, entry, windows) {
-  const found = readToml(file, text || "");
-  if (!found) {
-    throw Error(`${file} is not valid TOML, or it has a form that this program does not change.
-It stays as it is. Add this by hand, in place of an earlier ${server} there:
-
-${blockFor(entry)}`);
-  }
-  return {
-    old: found.entry !== undefined, differs: found.entry ? differences(found.entry, entry, windows) : [],
-    changed: () => changeToml(file, text || "", entry)
-  };
+  const eol = text && text.includes("\r\n") ? "\r\n" : "\n", block = blockFor(entry).replace(/\n/g, eol);
+  if (!text) return { old: false, differs: [], changed: () => block + eol };
+  const found = tomlBlock.exec(text), [, start, lines, command, argument] = found || [], from = found ? found.index + start.length : text.length;
+  const before = text.slice(0, from), after = lines ? text.slice(from + lines.length) : "";
+  const doubt = tomlDoubts.find(([form]) => form.test(before + after)) || (startsConnector(before + after) && [, "it has another server that starts the connector"]) ||
+    // Only notes may stand between our lines and the next header.
+    (!/^\r?(\n[ \t\r]*(#[^\n]*)?)*(\n[ \t]*\[|$)/.test(after) && [, `its server ${server} has more settings`]);
+  if (doubt) throw Error(`${file} stays as it is, because ${doubt[1]}.\nAdd this by hand, in place of an earlier ${server} there:\n\n${blockFor(entry)}`);
+  if (lines) return { old: true, differs: differences({ command: JSON.parse(command), args: [JSON.parse(argument)] }, entry, windows), changed: () => before + block + after };
+  return { old: false, differs: [], changed: () => text + (text.endsWith("\n") ? "" : eol) + eol + block + eol };
 }
 
 // ---- The verb connect
