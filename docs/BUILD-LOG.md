@@ -1228,4 +1228,8 @@ An independent review found nothing that had to be repaired and five points that
 of Windows ran `chcp` by its name, which a file beside it could have taken. The setup said that all was ready when the address was in doubt. The question did not say in which networks it holds. One test could
 have run the real npm of a Linux computer.
 
-Next permitted step: the word of the owner about the merge, and a try on his Windows computer.
+On 28 December the owner tried it on one Windows computer, at `3252f75`, with an older Node as the usual one. The setup showed a line for an address, and he ran it. The start file ran from the folder of the
+checkout, once by a double-click, and his agents and machines were there. A setup beside it was refused, Ctrl+C ended it, and it started again. Two sentences did not help him: he was not sure whose address
+the line names, and after the window was closed he did not know where the start file was. Both are clearer now. Not tried there: a start file on the desktop, and a path with letters outside ASCII.
+
+Next permitted step: the word of the owner about the merge.

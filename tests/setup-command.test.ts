@@ -249,7 +249,8 @@ test("with a doubt about the address, setup ends with the one step that is left"
     assert.equal(started.code, 1);
     assert.ok(started.printed.indexOf(" setup --lan") < started.printed.indexOf(" start\n"));
     for (const { printed } of [asked, named, started]) {
-      assert.doesNotMatch(printed, /ready|Double-click|<address>/);
+      assert.doesNotMatch(printed, /ready|double-click|<address>/i);
+      if (addresses[0]) assert.match(printed, /belong to this computer, not to the other one/);
       for (const address of addresses) assert.ok(printed.includes(line(address)), printed);
     }
     assert.equal(existsSync(join(place.checkout, startName)), false);

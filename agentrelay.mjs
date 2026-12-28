@@ -171,7 +171,7 @@ function explain(world, node, { found, problem }, verb) {
   const setups = found.length ? found.map(({ address, name }) => `  ${address} (${name}):\n    ${lineFor(world, node, "setup", address)}`)
     : [`    ${lineFor(world, node, "setup", "")}`];
   return `${problem}
-${found.length ? "Run the line of the address in the network of the other computer" : "Connect it to your network, then run this"}, in ${shellOf(world)}${names[world.platform] ? ". It also writes the start file" : ""}:
+${found.length ? "The addresses below belong to this computer, not to the other one. Run the line of the one in the network that both computers use" : "Connect it to your network, then run this"}, in ${shellOf(world)}${names[world.platform] ? ". It also writes the start file" : ""}:
 ${setups.join("\n")}${verb === "start" ? `\nTo start for this computer only:\n    ${lineFor(world, node, "start")}` : ""}`;
 }
 
@@ -368,7 +368,7 @@ async function setup(world, options) {
   say(world, `\nAgentRelay is ready, ${lan === undefined ? "for this computer only" : "and pairing with other computers is on when it runs"}.`);
   if (file) {
     writeStart(file, startFile({ platform: world.platform, node: found.node, checkout: world.checkout, lan }));
-    say(world, `Double-click "${names[world.platform]}" to start it. You can move that file to the desktop. It is here:\n  ${file}`);
+    say(world, `To start it, now and later, double-click "${names[world.platform]}" in the folder of AgentRelay. Move it to the desktop if you want to find it easily. It is here:\n  ${file}`);
   } else {
     say(world, `Start it with this line:\n  ${lineFor(world, found.node, "start", lan)}`);
   }
