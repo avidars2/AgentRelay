@@ -47,6 +47,30 @@ to start the dashboard, in place of step 2. Then go on with step 3.
 owner tried it on one Windows computer: the setup with a line for an address, the start file in the folder of the checkout, a setup while AgentRelay ran, which was refused, and Ctrl+C.
 All of that worked. A start file on the desktop was not tried there. On Linux only the tests ran.*
 
+### Connect a chat with the skill
+
+The skill `agentrelay-connect` does steps 3, 5 and 6 below from inside the chat, one step each time you name it.
+
+1. Say yes when the setup asks about the skill, or run `node agentrelay.mjs skill add`. That writes `~/.claude/skills/agentrelay-connect` for Claude Code and
+   `~/.agents/skills/agentrelay-connect` for Codex and Antigravity. Restart a chat that was open before, if it does not know the skill.
+2. In the folder of your project, type `/agentrelay-connect` in Claude Code or Antigravity, or `$agentrelay-connect` in Codex. The chat runs
+   `node agentrelay.mjs connect` with the full paths, which sets up this one folder for this one client.
+3. Do what the chat tells you, which is to open a new chat in the folder or to reload. A reload in VS Code restarts every chat of the window: one that joined
+   without a name needs a new join and a new working session. Check the model after it, because a reload can change it.
+4. Name the skill again. The chat joins and shows its fingerprint. Go on with step 7 below: you compare the fingerprint and start the working session.
+
+- **An earlier setup.** If the folder has one that differs, nothing is changed. The chat shows you what differs, with the names of settings and never their values, and asks. Only
+  after your yes does it replace that setup.
+- **What it leaves alone.** It never sets up your home folder, follows no link, and keeps the other servers in a file as they are. A file that is not valid, or that it does
+  not surely understand, stays as it is, and you get the lines to add by hand.
+- **If the tools are there already,** for example from a setup for all your folders, the skill sets nothing up and goes straight to the join.
+- **Without the skill,** run `node <checkout>/agentrelay.mjs connect --client claude-code` in the folder, or with `codex` or `antigravity`. It ends with code 20 when an
+  earlier setup differs. `--replace` then replaces it.
+- **To remove the skill:** `node agentrelay.mjs skill remove`. A new setup brings the paths in an installed skill up to date, unless you give `--no-skill`.
+- **Do not commit** what `connect` writes, because it holds paths of your computer. Git leaves the plugin folder of Claude Code out by itself.
+
+*Not tried with a real chat of any of the three clients, nor on Windows. The program was tested with made-up folders on one Mac.*
+
 ### By hand
 
 Do the first four steps once. They are the same for every client. On Windows read [this part](#on-windows) first.

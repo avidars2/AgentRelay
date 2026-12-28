@@ -31,7 +31,7 @@ const project = out.toLowerCase().endsWith(sep + usual) ? resolve(out, "../../..
 const steps = relative(project, out).split(sep);
 const way = steps.map((_, index) => join(project, ...steps.slice(0, index + 1)));
 const sources = [".claude-plugin", "hooks"];
-const parts = [".mcp.json", ...sources.flatMap(name =>
+const parts = [".mcp.json", ".gitignore", ...sources.flatMap(name =>
   [name, ...readdirSync(join(here, "agentrelay", name), { recursive: true }).map(file => join(name, file))])];
 if ([...way, ...parts.map(part => join(out, part))].some(isLink)) refuse("Refused. That folder, a folder on the way to it, or a file in it is a link to another place.");
 if (!within(real(out), real(project))) refuse("Refused. That folder is really outside the project folder.");
@@ -45,4 +45,6 @@ if (existsSync(out) && readdirSync(out).length) {
 mkdirSync(out, { recursive: true });
 for (const part of sources) cpSync(join(here, "agentrelay", part), join(out, part), { recursive: true });
 writeFileSync(join(out, ".mcp.json"), JSON.stringify({ mcpServers: { agentrelay: { command: process.execPath, args: [connector] } } }, null, 2) + "\n");
+// Git then leaves the folder out, this file too. One that is there already stays as it is.
+if (!existsSync(join(out, ".gitignore"))) writeFileSync(join(out, ".gitignore"), "*\n");
 console.log("The plugin was written. It holds paths of this computer, so do not commit it. To undo, delete the folder:\n  " + out);

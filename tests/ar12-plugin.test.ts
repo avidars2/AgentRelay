@@ -442,6 +442,11 @@ test("the plugin can be written into a folder, and never over something else", t
   const { mcpServers } = JSON.parse(readFileSync(join(out, ".mcp.json"), "utf8"));
   assert.deepEqual(mcpServers.agentrelay, { command: process.execPath, args: [join(root, "dist/src/connector/main.js")] });
   assert.equal(readFileSync(join(out, "hooks/register.js"), "utf8"), readFileSync(join(plugin, "hooks/register.js"), "utf8"));
+  // Git leaves the folder out, and a file of the user with that name stays.
+  assert.equal(readFileSync(join(out, ".gitignore"), "utf8"), "*\n");
+  writeFileSync(join(out, ".gitignore"), "mine\n");
+  assert.equal(install(out).status, 0);
+  assert.equal(readFileSync(join(out, ".gitignore"), "utf8"), "mine\n");
   const other = join(home, "other");
   mkdirSync(other);
   writeFileSync(join(other, "notes"), "mine");
@@ -473,11 +478,12 @@ test("the plugin is not written through a link on the way to its folder, or in i
     { cwd: project, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } });
   // Each project has one link, to a folder or a file that is not part of it.
   for (const [name, at] of [["first", ".claude"], ["second", ".claude/skills"], ["third", ".claude/skills/agentrelay"],
-    ["fourth", ".claude/skills/agentrelay/hooks"], ["fifth", ".claude/skills/agentrelay/hooks/register.js"], ["sixth", ".claude/skills/agentrelay/.mcp.json"]] as const) {
+    ["fourth", ".claude/skills/agentrelay/hooks"], ["fifth", ".claude/skills/agentrelay/hooks/register.js"], ["sixth", ".claude/skills/agentrelay/.mcp.json"],
+    ["ignored", ".claude/skills/agentrelay/.gitignore"]] as const) {
     const project = join(home, name);
     rmSync(other, { recursive: true, force: true });
     mkdirSync(other);
-    const file = /\.js(on)?$/.test(at);
+    const file = /\.js(on)?$|ignore$/.test(at);
     if (file) writeFileSync(join(other, "mine"), "mine");
     mkdirSync(join(project, at, ".."), { recursive: true });
     symlinkSync(file ? join(other, "mine") : other, join(project, at));
