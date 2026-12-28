@@ -22,6 +22,27 @@ On Windows the owner tried [some of the steps](#on-windows). On 2026-12-26 he [t
 
 ## Install
 
+### With one command
+
+In the checkout of AgentRelay: `node agentrelay.mjs setup`. It does step 1 below and writes a start file into the checkout. Double-click that file
+to start the dashboard, in place of step 2. Then go on with step 3.
+
+- **Node.** It needs Node 24.19.x. If you run it with another version, it looks for a fitting one in the usual places, such as nvm or Homebrew, and
+  uses that. If there is none, it says where to get it and installs nothing.
+- **The start file** is `Start AgentRelay.command` on macOS and `Start AgentRelay.cmd` on Windows. It holds the full paths of Node and the checkout, so
+  you can move it to the desktop. If you move the checkout or change Node, run the setup again. On Linux the setup shows a line to type instead. After Ctrl+C, Windows can ask
+  whether to end the batch job. Either answer is fine.
+- **Another computer of yours.** The setup asks whether this one should connect with it. If you say yes, the start file starts AgentRelay with `--lan`, and
+  the private address is looked up at each start. If there is more than one, or a VPN seems to be on, it lists them and does not start. Run
+  `node agentrelay.mjs setup --lan <address>` to write the right one into the file. Trust between the computers is still [yours to give](#connect-them).
+- **An update.** Stop the dashboard first. The setup refuses while it runs. If you moved the start file, replace it with the new one.
+- **In a terminal** the same start is `node agentrelay.mjs start`. It takes `--lan`, with or without an address, and `--codex "<absolute path>"`.
+
+*On one Mac the setup, the start file and Ctrl+C were run in a terminal with an empty home folder. The double-click in Finder and a start with `--lan` were not tried. On Windows
+**nobody has tried any of this**: the program was only read for it, and tests check the text of its start file and use stand-ins for the rest. On Linux it was not tried either.*
+
+### By hand
+
 Do the first four steps once. They are the same for every client. On Windows read [this part](#on-windows) first.
 
 1. In the checkout of AgentRelay, with Node 24.19.0: `npm ci`, `npm run build`,

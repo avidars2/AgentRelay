@@ -1203,3 +1203,23 @@ and not how to name it.
 Not run: a try with real chats or two real computers. The words of the default role prompts wait for the owner's reading.
 
 An independent review found no fault in the code, and its points on the words are in. Next permitted step: the word of the owner about the merge, after he has read the new sentences of the default role prompts.
+
+## 2026-12-27 · One command that sets AgentRelay up and starts it
+
+Scope: `agentrelay.mjs` in the root of the repository, with `setup` and `start`. The owner had set AgentRelay up on two computers by hand, found the steps simple to follow
+but tedious, and asked for one command for each computer. Nothing under `src/`, in the plugin or on the page has changed.
+
+- **`setup`** finds a Node 24.19.x, refuses while AgentRelay runs, runs the four build steps of the [guide](ar12/guide.md#with-one-command), asks whether this computer should connect
+  with another one, and writes a start file for macOS or Windows. On Linux it shows the line to type.
+- **`start`** starts the dashboard that was built. It turns pairing on only with `--lan`. The dashboard has the terminal itself, so the sign-in link does not pass through this program.
+- **Whether AgentRelay runs** is found out by connecting to the places where it listens and closing again. Nothing is sent, so no sign-in link is made. The program works out these places itself, because nothing is
+  built on a first setup. A test holds that they are the same as those of the service, on macOS and Linux and on Windows.
+- **The address** is taken only when this computer has exactly one private IPv4 address and no VPN seems to be on. Otherwise the program lists what it found and asks for `--lan <address>`.
+- **A file with the name of the start file** that this program did not write is never replaced.
+
+Run on one Mac: the new test file, with 16 tests, and the type check. A real setup in a second clone with an empty home folder took 15 seconds. The start file there started the real
+dashboard in a terminal, a second setup beside it was refused and made no new link, and Ctrl+C ended it with code 0. Setup under Node 22 went on with the Node 24.19.0 of nvm.
+
+Not run: anything on Windows or Linux, a double-click in Finder, a start with `--lan`, and Node 18. The start file for Windows was checked by its text only, and a stop with Ctrl+C there only by reading.
+
+Next permitted step: an independent review, and a try on the owner's Windows computer.
