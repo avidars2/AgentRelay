@@ -376,7 +376,8 @@ begin at the last try that brought a byte.
 - Packing, and going on inside a file.
 - The number that the system gives a drive can change at a restart of the computer. A transfer that is paused over one can then end as "changed".
 - The least speed counts all of one transfer, so it also pauses one that waits long for its own disk.
-- Two real computers, a firewall, wireless and sleep. The tests use two services on one Mac.
-- A transfer to or from a Windows computer. Only [the check of the paths](checks.md#windows) ran on Windows, on one
-  computer. It skipped the file whose content is only in the cloud: whether a look fetches it, whether it is listed as a
+- Sleep, a break of the network and a large file between two real computers. The tests use two services on one Mac, and
+  [the first real try](checks.md#the-first-transfer-between-two-real-computers) sent only small files.
+- More than three small transfers to and from one Windows computer. [The check of the paths](checks.md#windows)
+  skipped the file whose content is only in the cloud: whether a look fetches it, whether it is listed as a
   file and not left out as a link, and whether reading it ends in time is not known on Windows.

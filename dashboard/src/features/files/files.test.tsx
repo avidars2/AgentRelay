@@ -456,7 +456,7 @@ test("a held key, or two presses, neither removes a folder nor changes who may s
 test.each(["A", "B", "C", "D"])("design %s: below the approved folders stands where the guide to two outside programs is, and nothing to press", async design => {
   const view = own(), { sent, user } = await open(view, design);
   const pointer = screen.getByRole("region", { name: "Moving files without a chat" });
-  expect(pointer.textContent).toBe("Moving files without a chatChats can send files between two computers of yours. Nobody has tried that between two real computers yet. " +
+  expect(pointer.textContent).toBe("Moving files without a chatChats can send files between two computers of yours. " +
     "If you want no chat in between, two other programs can move files: Syncthing and Magic Wormhole. The guide is in your checkout of AgentRelay: docs/guides/file-transfer-tools.md" +
     "None of AgentRelay's rules apply to these programs: there are no approved folders, nobody asks you before a file leaves, and nothing is recorded.");
   expect(pointer.querySelectorAll("a, button, input, select, textarea, summary, form, iframe, img, [role=button], [role=link], [tabindex], [onclick]")).toHaveLength(0);

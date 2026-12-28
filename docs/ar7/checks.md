@@ -270,5 +270,28 @@ are not known there:
 The owner accepted this on 27 December 2026 and allowed Windows with this gap. `passedOnWindows` in
 `src/dashboard/transfer/reader.ts` is `true` with this record.
 
-What ran was the check on one Windows computer. No transfer between two real computers was tried. On Windows the page
+What ran there was the check on one Windows computer. The first real transfers came after it, see below. On Windows the page
 proposes no received folder; the operator types one.
+
+## The first transfer between two real computers
+
+The owner tried it on 28 December 2026, at about 02:20 to 02:35 UTC, on revision `b0b2384f538a76b090b1939644ec45f3068a184a`, between a Mac and a Windows laptop
+in one private network. The two were paired before. One new chat on each computer took part, an orchestrator on
+the Mac and a builder on the laptop, both at tier B, with role communication limits of tier B in both directions. Both chats were Claude Code 2.1.358 in
+the VS Code panel, signed in with a Claude subscription. No API credits were used.
+
+| What was sent | Asked | Result |
+| --- | --- | --- |
+| A text file of 72 bytes, Mac to laptop | Yes, allowed once | It arrived. |
+| A text file of 69 bytes, laptop to Mac | Yes, allowed once | It arrived. |
+| A folder with three text files, Mac to laptop, out of a folder approved for this chat | No | It arrived. |
+| A text file beside the approved folder, Mac to laptop | Yes, refused | Nothing arrived. |
+
+- The SHA-256 of all five files that arrived is that of the originals. The received folders held no unfinished parts.
+- For the first two transfers the owner saw the receiving chat start by itself, without a text of his. The one on the laptop said what had arrived and
+  where, had not opened the file, and offered to show it as data. For the folder this was not written down.
+- "Allow once" has to be pressed twice, on the page and in the window that opens. At the first transfer the chat still read "asked" after the
+  owner thought he had allowed it. The second press is the likely reason. This was not looked into further.
+
+Not tried: a large file, "Freeze all" during a transfer, a pause and going on, sleep, a break of the network, two networks, a file whose
+content is only in the cloud, a picture, another client than Claude Code, and Linux.

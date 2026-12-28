@@ -1699,3 +1699,16 @@ On the branch `feat/ar7-windows-on`, from `4706c32`.
 - **Known.** A path typed in other capitals, also with a small drive letter, counts as a place outside the approved folders until it was looked at. After ten in an hour the chat has to wait.
 - **Next.** The join into `epic/ar7`, and the owner's first real transfer.
 - **One sentence, decided by the owner.** The refusal `leads_out` begins "This path leads out of its approved folder." now, because a folder that was moved gives it too, without a link.
+
+## 2026-12-28 · AR7, the first transfer between two real computers
+
+On revision `b0b2384`, by the owner, between his Mac and his Windows laptop. The record is in
+[checks.md](ar7/checks.md#the-first-transfer-between-two-real-computers). It is written on the branch `docs/ar7-first-transfer`.
+
+- **It worked in both directions.** One file each way after "Allow once", and a folder out of an approved folder without a question. All five files that arrived are identical to the originals.
+- **A refusal held.** The file that the owner refused did not arrive.
+- **Both chats started by themselves** when the first two transfers arrived. Both were Claude Code 2.1.358 in the VS Code panel, signed in with a Claude subscription.
+- **A question of words.** The owner thought he had allowed the first transfer while it still waited, most likely for the second press of "Allow once" in the window. Nothing was changed for it.
+- **Words.** The page Files, the guide to outside programs and the guide of the connector no longer say that no transfer ran between two real computers.
+- **Not run.** A large file, freezing during a transfer, sleep, a break of the network, two networks, other clients, and Linux.
+- **Next.** A pause. After it, the count of turns and time of a guest by the service, and for AR7 the changes of `main`, packing, going on inside a file, and the review of the whole branch.
