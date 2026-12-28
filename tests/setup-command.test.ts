@@ -19,7 +19,7 @@ import { cleanupChild, disposable } from "./helpers.js";
 // a stand-in for npm and one for the dashboard. The copy finds only what is beside it, so no
 // real build, workspace or dashboard is in reach. No PATH is given either.
 const program = resolve("agentrelay.mjs");
-const { chooseAddress, endpoints, isPrivate, nodePlaces, run, startFile } = await import(pathToFileURL(program).href);
+const { chooseAddress, endpoints, isPrivate, lineFor, nodePlaces, route, run, startFile } = await import(pathToFileURL(program).href);
 
 // No backslash: Node itself loads no module from such a folder on macOS and Linux.
 const hostile = "it's \"a\" $HOME `id` $(id) 100% %PATH% & ^ ! ; * ünï 漢字";
@@ -118,8 +118,9 @@ test("without a fitting Node setup and start say so and run nothing", async t =>
     assert.equal(code, 1);
     assert.match(printed, /needs Node 24\.19\.x.*v18\.20\.0[^]*https:\/\/nodejs\.org\//);
   }
-  // One without its npm cannot build.
-  const bare = await place.inside(["setup"], { home: place.root, versionOf: (file: string) => file === "/usr/bin/node" ? "v24.19.0" : null,
+  // One without its npm cannot build. Both that it can find here are stand-ins.
+  const home = join(place.root, "other home"), other = fakeNode(join(home, ".nvm/versions/node/v24.19.3"));
+  const bare = await place.inside(["setup"], { home, versionOf: (file: string) => file === other ? "v24.19.3" : null,
     version: "v24.19.0", execPath: fakeNode(join(place.root, "bare")) });
   assert.equal(bare.code, 1, bare.printed);
   assert.match(bare.printed, /with its npm/);
@@ -147,6 +148,11 @@ test("a step that fails stops the rest, and only then its output is shown", t =>
   assert.equal(status, 1);
   assert.deepEqual(place.calls(), four.slice(0, 2));
   assert.match(stderr, /noise of npm\nthe reason\n[^]*npm run build/);
+  // The page of an earlier build is gone too, so the new service does not start with it.
+  place.build();
+  assert.equal(place.run("setup").status, 1);
+  assert.equal(place.run("start").status, 1);
+  assert.equal(place.text("started"), "");
   assert.equal(existsSync(join(place.checkout, startName)), false);
 });
 
@@ -197,10 +203,12 @@ test("setup refuses while a dashboard runs, asks it for no link and creates noth
 
 test("the one question, and the options that answer it", async t => {
   const place = made(t);
+  const entry = { family: "IPv4", internal: false, netmask: "255.255.255.0" };
+  const interfaces = () => ({ en0: [{ ...entry, address: "192.168.1.5" }] });
   const lan = async (args: string[], typed?: string) => {
     const input = new PassThrough();
     input.end(typed ?? "");
-    const { code, printed } = await place.inside(["setup", ...args], { platform: "darwin", input, terminal: typed !== undefined });
+    const { code, printed } = await place.inside(["setup", ...args], { platform: "darwin", input, terminal: typed !== undefined, interfaces });
     assert.equal(code, 0, printed);
     return { asked: /\[y\/N\]/.test(printed), on: / start --lan\n/.test(place.text(startName)) };
   };
@@ -212,12 +220,47 @@ test("the one question, and the options that answer it", async t => {
   assert.deepEqual(await lan([]), { asked: false, on: false });
 
   // An address that was named goes into the file. One that this computer does not have is refused first.
-  const interfaces = () => ({ en0: [{ family: "IPv4", internal: false, address: "192.168.1.5", netmask: "255.255.255.0" }] });
   assert.equal((await place.inside(["setup", "--lan", "192.168.1.5"], { platform: "darwin", interfaces })).code, 0);
   assert.match(place.text(startName), / start --lan 192\.168\.1\.5\n/);
   const calls = place.calls().length;
   assert.equal((await place.inside(["setup", "--lan", "192.168.1.6"], { platform: "darwin", interfaces })).code, 1);
   assert.equal(place.calls().length, calls);
+});
+
+test("with a doubt about the address, setup ends with the one step that is left", async t => {
+  const place = made(t), entry = { family: "IPv4", internal: false, netmask: "255.255.255.0" };
+  const two = () => ({ en0: [{ ...entry, address: "192.168.1.5" }], bridge100: [{ ...entry, address: "192.168.64.1" }] });
+  const line = (address: string) => `\n    ${quote(place.node)} ${quote(join(place.checkout, "agentrelay.mjs"))} setup --lan${address}\n`;
+  const yes = () => { const input = new PassThrough(); input.end("y\n"); return { input, terminal: true, platform: "darwin" }; };
+  for (const [interfaces, addresses] of [[two, [" 192.168.1.5", " 192.168.64.1"]], [() => ({}), [""]]] as const) {
+    // After the question it is built, and there is no start file that cannot start.
+    const before = place.calls().length;
+    const asked = await place.inside(["setup"], { ...yes(), interfaces });
+    assert.equal(asked.code, 1);
+    assert.match(asked.printed, /one step is left\. No start file/);
+    assert.equal(place.calls().length, before + 4);
+    // With the option it is known before the build.
+    const named = await place.inside(["setup", "--lan"], { platform: "darwin", interfaces });
+    assert.equal(named.code, 1);
+    assert.equal(place.calls().length, before + 4);
+    // A start says the line that lasts first, and then how to go on without the other computers.
+    place.build();
+    const started = await place.inside(["start", "--lan"], { interfaces });
+    assert.equal(started.code, 1);
+    assert.ok(started.printed.indexOf(" setup --lan") < started.printed.indexOf(" start\n"));
+    for (const { printed } of [asked, named, started]) {
+      assert.doesNotMatch(printed, /ready|Double-click|<address>/);
+      for (const address of addresses) assert.ok(printed.includes(line(address)), printed);
+    }
+    assert.equal(existsSync(join(place.checkout, startName)), false);
+  }
+  assert.equal(place.text("started"), "");
+});
+
+test("a line to paste holds the full paths, for the usual shell of the system", () => {
+  assert.equal(lineFor({ platform: "darwin", checkout: "/it's $a" }, "/n b/node", "start"), "'/n b/node' '/it'\\''s $a/agentrelay.mjs' start");
+  assert.equal(lineFor({ platform: "win32", checkout: "D:\\it's ‘a’ $b" }, "C:\\P F\\node.exe", "setup", "10.0.0.2"),
+    "& 'C:\\P F\\node.exe' 'D:\\it''s ‘‘a’’ $b\\agentrelay.mjs' setup --lan 10.0.0.2");
 });
 
 test("options that do not fit show the usage and do nothing", t => {
@@ -251,7 +294,10 @@ test("a file with the name of the start file that somebody else wrote stays", as
 
   // Its own file it writes again.
   const own = made(t);
-  for (const args of [["setup", "--lan"], ["setup", "--no-lan"]]) assert.equal((await own.inside(args, { platform: "darwin" })).code, 0);
+  const interfaces = () => ({ en0: [{ family: "IPv4", internal: false, address: "10.1.2.3", netmask: "255.255.255.0" }] });
+  assert.equal((await own.inside(["setup", "--lan"], { platform: "darwin", interfaces })).code, 0);
+  assert.match(own.text(startName), /start --lan\n/);
+  assert.equal((await own.inside(["setup", "--no-lan"], { platform: "darwin" })).code, 0);
   assert.doesNotMatch(own.text(startName), /start --lan/);
   assert.equal(lstatSync(join(own.checkout, startName)).mode & 0o777, 0o700);
 });
@@ -313,12 +359,15 @@ test("the start file of Windows, by its text", () => {
   const at = (line: string) => { const index = lines.indexOf(line); assert.ok(index >= 0, line); return index; };
   // Between double quotes, with nothing but % doubled, and only after the console reads UTF-8.
   const paths = [at(`set "node=${node.replaceAll("%", "%%")}"`), at(`set "checkout=${checkout.replaceAll("%", "%%")}"`)];
-  assert.ok(at("setlocal EnableExtensions DisableDelayedExpansion") < paths[0]! && at("chcp 65001 >nul") < paths[0]!);
+  assert.ok(at("setlocal EnableExtensions DisableDelayedExpansion") < paths[0]! && at('"%SystemRoot%\\System32\\chcp.com" 65001 >nul') < paths[0]!);
   for (const [index, line] of lines.entries()) if (!paths.includes(index)) assert.match(line, /^[\x20-\x7e]*$/);
   const started = at('"%node%" "%checkout%\\agentrelay.mjs" start --lan');
   assert.equal(lines[started + 1], 'set "code=%errorlevel%"');
   // Only a good end goes past the pause.
-  assert.ok(at("goto failed") < at(":failed") && at(":failed") < at("pause") && at("pause") < at(":end"));
+  assert.equal(lines[started + 2], 'if "%code%"=="0" exit /b 0');
+  assert.ok(at("goto failed") < at(":moved") && at(":moved") < at(":failed") && at(":failed") < at("pause & exit /b %code%"));
+  // Every line is one of cmd's own commands or a full path. A name alone could be a program beside this file.
+  for (const line of lines) assert.match(line, /^(@rem |@echo off$|setlocal |set "|if |goto |echo[ .]|pause |exit |:|"%(node|SystemRoot)%|$)/);
   assert.doesNotMatch(startFile({ platform: "win32", node, checkout }), /--lan/);
 });
 
@@ -326,7 +375,7 @@ test("start needs a build, passes the exit code on and never adds --lan by itsel
   const place = made(t);
   const early = place.run("start");
   assert.equal(early.status, 1);
-  assert.match(early.stderr, /agentrelay\.mjs setup/);
+  assert.match(early.stderr, /agentrelay\.mjs' setup\n/);
   place.build();
   const interfaces = () => ({ en0: [{ family: "IPv4", internal: false, address: "10.1.2.3", netmask: "255.255.255.0" }] });
   const started = async (...args: string[]) => {
@@ -345,6 +394,12 @@ test("start needs a build, passes the exit code on and never adds --lan by itsel
   assert.equal((await place.inside(["start", "--lan"])).code, 1);
   assert.equal((await place.inside(["start", "--lan", "10.1.2.4"], { interfaces })).code, 1);
   assert.equal(place.text("started"), "");
+});
+
+test("without a way out there is no address of it, and no VPN is suspected", async () => {
+  // An address of IPv6 does not fit the socket, so this fails without any network.
+  assert.equal(await route("::1"), null);
+  assert.notEqual(await route(), "0.0.0.0");
 });
 
 test("the address for other computers: one is taken, none or a doubt is not", () => {
@@ -378,7 +433,8 @@ test("the address for other computers: one is taken, none or a doubt is not", ()
 async function stopped(t: TestContext, place: ReturnType<typeof made>, file: string, args: string[], signal: NodeJS.Signals, group: boolean) {
   const options: SpawnOptions = { cwd: "/", env: place.env, stdio: ["pipe", "pipe", "inherit"], detached: true };
   const child = spawn(file, args, options);
-  cleanupChild(t, child);
+  // The whole group, also when the first process of it has ended.
+  t.after(() => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* Nobody is left. */ } });
   const exited = once(child, "exit", { signal: AbortSignal.timeout(20_000) });
   let printed = "";
   await new Promise<void>((done, failed) => {

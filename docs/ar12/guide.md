@@ -28,14 +28,19 @@ In the checkout of AgentRelay: `node agentrelay.mjs setup`. It does step 1 below
 to start the dashboard, in place of step 2. Then go on with step 3.
 
 - **Node.** It needs Node 24.19.x. If you run it with another version, it looks for a fitting one in the usual places, such as nvm or Homebrew, and
-  uses that. If there is none, it says where to get it and installs nothing.
+  uses that. If there is none, it says where to get it and stops.
 - **The start file** is `Start AgentRelay.command` on macOS and `Start AgentRelay.cmd` on Windows. It holds the full paths of Node and the checkout, so
   you can move it to the desktop. If you move the checkout or change Node, run the setup again. On Linux the setup shows a line to type instead. After Ctrl+C, Windows can ask
   whether to end the batch job. Either answer is fine.
 - **Another computer of yours.** The setup asks whether this one should connect with it. If you say yes, the start file starts AgentRelay with `--lan`, and
-  the private address is looked up at each start. If there is more than one, or a VPN seems to be on, it lists them and does not start. Run
-  `node agentrelay.mjs setup --lan <address>` to write the right one into the file. Trust between the computers is still [yours to give](#connect-them).
-- **An update.** Stop the dashboard first. The setup refuses while it runs. If you moved the start file, replace it with the new one.
+  the private address is looked up at each start. So AgentRelay can be reached in every private network that this computer is in when it runs, also in a cafe.
+  To start once without that, use `node agentrelay.mjs start`. For good, run `setup --no-lan`. Trust between the computers is still [yours to give](#connect-them).
+- **Which address.** If there is none, more than one, or a VPN seems to be on, the setup writes no start file and ends with an error code. It shows a line for each address
+  that it found. Run the one for the network of the other computer. The address is then in the start file, and it starts only while this computer has that address.
+- **An update.** Stop the dashboard first. The setup refuses while it runs, but it does not notice one with `--demo`. If you named an address, give `--lan <address>` again. If you moved the
+  start file, replace it with the new one.
+- **The sign-in link** lasts five minutes and works once. For a new one, stop AgentRelay with Ctrl+C and start it again.
+- **On Windows** keep the checkout in a folder without `&` in its path. By reading, the build fails there.
 - **In a terminal** the same start is `node agentrelay.mjs start`. It takes `--lan`, with or without an address, and `--codex "<absolute path>"`.
 
 *On one Mac the setup, the start file and Ctrl+C were run in a terminal with an empty home folder. The double-click in Finder and a start with `--lan` were not tried. On Windows

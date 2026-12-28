@@ -1214,12 +1214,18 @@ but tedious, and asked for one command for each computer. Nothing under `src/`, 
 - **`start`** starts the dashboard that was built. It turns pairing on only with `--lan`. The dashboard has the terminal itself, so the sign-in link does not pass through this program.
 - **Whether AgentRelay runs** is found out by connecting to the places where it listens and closing again. Nothing is sent, so no sign-in link is made. The program works out these places itself, because nothing is
   built on a first setup. A test holds that they are the same as those of the service, on macOS and Linux and on Windows.
-- **The address** is taken only when this computer has exactly one private IPv4 address and no VPN seems to be on. Otherwise the program lists what it found and asks for `--lan <address>`.
+- **The address** is taken only when this computer has exactly one private IPv4 address and no VPN seems to be on. Otherwise the program shows a line to paste for each address that it found.
+  The setup then ends with an error code and writes no start file, because that file could not start.
+- **What a yes to the other computer means.** AgentRelay can then be reached in every private network that the computer is in when it runs. The question and the guide say so, and how to start without it.
 - **A file with the name of the start file** that this program did not write is never replaced.
 
-Run on one Mac: the new test file, with 16 tests, and the type check. A real setup in a second clone with an empty home folder took 15 seconds. The start file there started the real
+Run on one Mac: the new test file, with 19 tests, and the type check. A real setup in a second clone with an empty home folder took 15 seconds. The start file there started the real
 dashboard in a terminal, a second setup beside it was refused and made no new link, and Ctrl+C ended it with code 0. Setup under Node 22 went on with the Node 24.19.0 of nvm.
 
 Not run: anything on Windows or Linux, a double-click in Finder, a start with `--lan`, and Node 18. The start file for Windows was checked by its text only, and a stop with Ctrl+C there only by reading.
 
-Next permitted step: an independent review, and a try on the owner's Windows computer.
+An independent review found nothing that had to be repaired and five points that should be. All five are. Without a way to the internet the program had suspected a VPN and not started. The start file
+of Windows ran `chcp` by its name, which a file beside it could have taken. The setup said that all was ready when the address was in doubt. The question did not say in which networks it holds. One test could
+have run the real npm of a Linux computer.
+
+Next permitted step: the word of the owner about the merge, and a try on his Windows computer.

@@ -90,8 +90,9 @@ function findNode(world, needsNpm) {
     if (node !== own[0]) say(world, `This Node is ${world.version}. AgentRelay goes on with the one at ${node}`);
     return { node, npm };
   }
+  const installer = { darwin: "node-v24.19.0.pkg", win32: "node-v24.19.0-x64.msi" }[world.platform];
   complain(world, `AgentRelay needs Node 24.19.x${needsNpm ? " with its npm" : ""}. This one is ${world.version}, and no fitting one was found in the usual places.
-Get it from https://nodejs.org/dist/v24.19.0/ and run this again. Nothing was installed.`);
+Get it from https://nodejs.org/dist/v24.19.0/ and run this again.${installer ? ` The file to take there is ${installer}.` : ""} This program does not install Node.`);
   return null;
 }
 
@@ -141,12 +142,12 @@ const tunnel = /^(utun|tun|tap|ppp|ipsec|wg|zt|feth|gpd)\d*|vpn|wireguard|tailsc
 
 // The address from which this computer would reach the internet. Connecting a UDP socket
 // sends nothing. 192.0.2.1 is reserved for documentation.
-function route() {
+// null when there is no way out. The callback gets that error. Another address is only for a test.
+export function route(target = "192.0.2.1") {
   return new Promise(done => {
     const socket = createSocket("udp4");
     const end = address => { socket.close(); done(address); };
-    socket.once("error", () => end(null));
-    socket.connect(9, "192.0.2.1", () => end(socket.address().address));
+    socket.connect(9, target, error => end(error ? null : socket.address().address));
   });
 }
 
@@ -157,18 +158,21 @@ export function chooseAddress(interfaces, routed) {
     .filter(entry => (entry.family === "IPv4" || entry.family === 4) && !entry.internal && isPrivate(entry.address))
     .map(entry => ({ name, address: entry.address, tunnel: tunnel.test(name) || entry.netmask === "255.255.255.255" })));
   const [first] = found;
-  if (!first) return { found, problem: "This computer has no private IPv4 address now. Is it connected to your network?" };
+  if (!first) return { found, problem: "This computer has no private IPv4 address now." };
   if (found.length > 1) return { found, problem: "This computer has more than one private address." };
   // The way out leads elsewhere: a VPN has taken it over.
   if (first.tunnel || (routed && routed !== first.address)) return { found, problem: "A VPN seems to be on, so the address may be the wrong one." };
   return { found, address: first.address, name: first.name };
 }
 
-function explain({ found, problem }, verb) {
-  if (!found.length) return problem;
-  return `${problem} Name the one in the network of the other computer:
-${found.map(({ address, name }) => `  ${address}  ${name}`).join("\n")}
-  node agentrelay.mjs ${verb} --lan <address>${verb === "start" ? "\nSetup takes the same option and writes the address into the start file." : ""}`;
+// What is wrong and the line that puts it right for good, one for each address to choose from.
+// After a failed start also the way to start without the other computers.
+function explain(world, node, { found, problem }, verb) {
+  const setups = found.length ? found.map(({ address, name }) => `  ${address} (${name}):\n    ${lineFor(world, node, "setup", address)}`)
+    : [`    ${lineFor(world, node, "setup", "")}`];
+  return `${problem}
+${found.length ? "Run the line of the address in the network of the other computer" : "Connect it to your network, then run this"}, in ${shellOf(world)}${names[world.platform] ? ". It also writes the start file" : ""}:
+${setups.join("\n")}${verb === "start" ? `\nTo start for this computer only:\n    ${lineFor(world, node, "start")}` : ""}`;
 }
 
 // wanted: the address that was named, or "" to look it up.
@@ -185,37 +189,48 @@ async function lanAddress(world, wanted) {
 const marker = "AgentRelay start file. Written by the setup, which replaces it. Changes here are lost.";
 const names = { darwin: "Start AgentRelay.command", win32: "Start AgentRelay.cmd" };
 const quoted = text => `'${text.replace(/'/g, "'\\''")}'`;
+const optionFor = lan => lan === undefined ? "" : lan ? ` --lan ${lan}` : " --lan";
+
+// A line that can be pasted from any folder. PowerShell needs the & to run a quoted path, and
+// it also takes the curly single quotes as quotes. A doubled one stands for itself there.
+const shellOf = ({ platform }) => platform === "win32" ? "PowerShell" : "a terminal";
+export function lineFor({ platform, checkout }, node, verb, lan) {
+  const windows = platform === "win32";
+  const quote = windows ? text => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'` : quoted;
+  return `${windows ? "& " : ""}${quote(node)} ${quote((windows ? win32 : posix).join(checkout, "agentrelay.mjs"))} ${verb}${optionFor(lan)}`;
+}
 
 // lan: undefined for this computer only, "" to look the address up at each start, or the address.
 export function startFile({ platform, node, checkout, lan }) {
-  const options = lan === undefined ? "" : lan ? ` --lan ${lan}` : " --lan";
+  const options = optionFor(lan);
   if (platform === "win32") {
     // %% is one % in a batch file. The other characters mean nothing between double quotes
     // when delayed expansion is off, and a path of Windows has no double quote. cmd.exe reads
-    // the lines after chcp 65001 as UTF-8. Only the two lines with a path need that.
+    // the lines after chcp 65001 as UTF-8. Only the two lines with a path need that. chcp has
+    // its full path, because cmd.exe looks for a program in the folder of this file first.
     const set = (name, path) => `set "${name}=${path.replace(/%/g, "%%")}"`;
     return [
       `@rem ${marker}`,
       "@echo off",
       "setlocal EnableExtensions DisableDelayedExpansion",
-      "chcp 65001 >nul",
+      '"%SystemRoot%\\System32\\chcp.com" 65001 >nul',
       set("node", node),
       set("checkout", checkout),
       'if not exist "%node%" goto moved',
       'if not exist "%checkout%\\agentrelay.mjs" goto moved',
       `"%node%" "%checkout%\\agentrelay.mjs" start${options}`,
       'set "code=%errorlevel%"',
-      'if "%code%"=="0" goto end',
+      'if "%code%"=="0" exit /b 0',
       "goto failed",
       ":moved",
-      "echo AgentRelay or its Node is not where it was. Run the setup again: node agentrelay.mjs setup",
+      "echo AgentRelay or its Node is not where it was. In a terminal, in the folder of AgentRelay, run: node agentrelay.mjs setup",
       'set "code=1"',
       ":failed",
       "echo.",
       "echo AgentRelay did not start, or it ended with an error. The reason is above.",
-      "pause",
-      ":end",
-      "exit /b %code%",
+      // One line, because cmd.exe reads the file again after a pause, and the setup may have
+      // written another one by then.
+      "pause & exit /b %code%",
       ""
     ].join("\r\n");
   }
@@ -229,7 +244,7 @@ if [ -x "$node" ] && [ -f "$checkout/agentrelay.mjs" ]; then
   "$node" "$checkout/agentrelay.mjs" start${options}
   code=$?
 else
-  echo "AgentRelay or its Node is not where it was. Run the setup again: node agentrelay.mjs setup"
+  echo "AgentRelay or its Node is not where it was. In a terminal, in the folder of AgentRelay, run: node agentrelay.mjs setup"
   code=1
 fi
 if [ "$code" -ne 0 ]; then
@@ -270,6 +285,8 @@ const steps = [
   ["Building the page", ["--prefix", "dashboard", "run", "build"]]
 ];
 
+const pageOf = world => join(world.checkout, "dashboard", "dist", "index.html");
+
 function runStep(world, { node, npm }, args) {
   // The scripts that npm runs look Node up in the PATH, so this one comes first there.
   const env = { ...world.env };
@@ -293,8 +310,9 @@ function askToConnect(world) {
     lines.once("SIGINT", () => end(null));
     // The end of the input is no yes.
     lines.once("close", () => done(false));
-    const ask = () => lines.question("Should this computer connect with another computer of yours? AgentRelay is then\n" +
-      "reachable in your private network when it runs. [y/N] ", text => {
+    const ask = () => lines.question("Should this computer connect with another computer of yours? AgentRelay can then be reached\n" +
+      "in every private network that this computer is in when it runs, also in a cafe. To start\n" +
+      "without that, use start without --lan, or run setup --no-lan. [y/N] ", text => {
       const answer = text.trim().toLowerCase();
       if (answer === "y" || answer === "yes") end(true);
       else if (["", "n", "no"].includes(answer)) end(false);
@@ -316,17 +334,20 @@ async function setup(world, options) {
     complain(world, `${file} was not written by this program, so it stays as it is. Move it or give it another name, then run this again.`);
     return 1;
   }
-  if (options.lan) {
+  if (options.lan !== undefined) {
     const choice = await lanAddress(world, options.lan);
-    if (choice.problem) { complain(world, explain(choice, "setup")); return 1; }
+    if (choice.problem) { complain(world, `Nothing was built. ${explain(world, found.node, choice, "setup")}`); return 1; }
   }
+
+  // Without this file start refuses, so a new service never runs with an old page after a step that failed.
+  rmSync(pageOf(world), { force: true });
 
   for (const [index, [title, args]] of steps.entries()) {
     say(world, `${index + 1} of ${steps.length}  ${title} ...`);
     const began = Date.now();
     const { ok, printed } = await runStep(world, found, args);
     if (!ok) {
-      complain(world, `${printed.trimEnd()}\n\nThis step failed: npm ${args.join(" ")}\nThe reason is above. The steps after it were not run.`);
+      complain(world, `${printed.trimEnd()}\n\nThis step failed: npm ${args.join(" ")}\nThe reason is above. The steps after it were not run.\nAgentRelay does not start before a setup has gone through.`);
       return 1;
     }
     say(world, `        done after ${Math.round((Date.now() - began) / 1000)} s`);
@@ -336,20 +357,20 @@ async function setup(world, options) {
   if (lan === undefined && !options.noLan && world.terminal) {
     const answer = await askToConnect(world);
     if (answer === null) { complain(world, "\nStopped. AgentRelay is built, and no start file was written. Run this again."); return 130; }
-    if (answer) lan = "";
-  }
-  if (lan === "") {
-    const choice = await lanAddress(world, "");
-    if (choice.problem) say(world, `\nAs it is now, the start would stop here. ${explain(choice, "setup")}`);
+    if (answer) {
+      lan = "";
+      // A start file that cannot start is no help, so there is none until this is settled.
+      const choice = await lanAddress(world, lan);
+      if (choice.problem) { complain(world, `\nAgentRelay is built, and one step is left. No start file was written now.\n${explain(world, found.node, choice, "setup")}`); return 1; }
+    }
   }
 
-  const start = { platform: world.platform, node: found.node, checkout: world.checkout, lan };
   say(world, `\nAgentRelay is ready, ${lan === undefined ? "for this computer only" : "and pairing with other computers is on when it runs"}.`);
   if (file) {
-    writeStart(file, startFile(start));
+    writeStart(file, startFile({ platform: world.platform, node: found.node, checkout: world.checkout, lan }));
     say(world, `Double-click "${names[world.platform]}" to start it. You can move that file to the desktop. It is here:\n  ${file}`);
   } else {
-    say(world, `Start it with this line:\n  ${quoted(found.node)} ${quoted(join(world.checkout, "agentrelay.mjs"))} start${lan === undefined ? "" : lan ? ` --lan ${lan}` : " --lan"}`);
+    say(world, `Start it with this line:\n  ${lineFor(world, found.node, "start", lan)}`);
   }
   say(world, 'Then open the sign-in link that it shows, and add your chats in the dashboard under Agents, "Add an agent".');
   return 0;
@@ -359,14 +380,14 @@ async function start(world, options) {
   const found = findNode(world, false);
   if (!found) return 1;
   const dashboard = join(world.checkout, "dist", "src", "dashboard.js");
-  if (![dashboard, join(world.checkout, "dashboard", "dist", "index.html"), join(world.checkout, "node_modules")].every(existsSync)) {
-    complain(world, "AgentRelay is not built yet. Run this first: node agentrelay.mjs setup");
+  if (![dashboard, pageOf(world), join(world.checkout, "node_modules")].every(existsSync)) {
+    complain(world, `AgentRelay is not built, or its last setup did not go through. Run this first, in ${shellOf(world)}:\n    ${lineFor(world, found.node, "setup")}`);
     return 1;
   }
   const args = [dashboard];
   if (options.lan !== undefined) {
     const choice = await lanAddress(world, options.lan);
-    if (choice.problem) { complain(world, explain(choice, "start")); return 1; }
+    if (choice.problem) { complain(world, explain(world, found.node, choice, "start")); return 1; }
     say(world, `Pairing with other computers is on, at ${choice.address} (${choice.name}).`);
     args.push("--lan", choice.address);
   }
