@@ -4,7 +4,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { accessSync, chmodSync, constants as access, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants as access, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { constants, homedir, networkInterfaces } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
@@ -318,7 +318,7 @@ const dashboardOf = world => join(world.checkout, "dist", "src", "dashboard.js")
 // Says what to do when it is not.
 function isBuilt(world, node, more = []) {
   if ([dashboardOf(world), pageOf(world), join(world.checkout, "node_modules"), ...more].every(existsSync)) return true;
-  complain(world, `AgentRelay is not built, or its last setup did not go through. Run this first, in ${shellOf(world)}:\n    ${lineFor(world, node, "setup")}`);
+  complain(world, `AgentRelay is not built, or its last setup did not go through. Run this first, in ${shellOf(world)}:\n    ${shown(lineFor(world, node, "setup"))}`);
   return false;
 }
 
@@ -353,6 +353,12 @@ function questions(world) {
         lines.once("SIGINT", () => { over = null; lines.close(); });
         // The end of the input is no yes.
         lines.once("close", () => { if (over === undefined) over = false; give(over); });
+      }
+      if (world.input.isTTY) {
+        // What was typed before the question is no answer to it. The terminal hands it over now.
+        await new Promise(done => setTimeout(done, 100));
+        typed.length = 0;
+        if (over === undefined) { lines.setPrompt(""); lines.write(null, { ctrl: true, name: "u" }); }
       }
       for (;;) {
         // Not write(): the reader has to know the last line, or it draws over it.
@@ -534,6 +540,7 @@ function putFile(file, text) {
   }
 }
 const reason = error => error && error.code ? ` (${error.code})` : "";
+const sandboxed = "The sandbox of a client can be the cause. You can run the same line yourself,\nin a terminal, in the folder of the project.";
 
 // The nearest folder that is there, and the file itself, can be written.
 function mayWrite(file) {
@@ -543,7 +550,7 @@ function mayWrite(file) {
     accessSync(folder, access.W_OK);
     if (statOf(file)) accessSync(file, access.W_OK);
   } catch (error) {
-    throw Error(`${file} cannot be written${reason(error)}. Nothing was changed.\nThe sandbox of a client can be the cause.`);
+    throw Error(`${file} cannot be written${reason(error)}. Nothing was changed.\n${sandboxed}`);
   }
 }
 
@@ -614,6 +621,11 @@ function readJson(file, text) {
   const stop = what => { throw Error(`${file} ${what}. It stays as it is.`); };
   let value;
   try { value = JSON.parse(text === null ? "{}" : text); } catch { stop("is not valid JSON"); }
+  let depth = 0;
+  for (const [part] of (text || "").matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"|[[\]{}]/g)) {
+    if (part === "[" || part === "{") depth++; else if (part === "]" || part === "}") depth--;
+    if (depth > 500) stop("is nested too deep");
+  }
   if (!isMap(value)) stop("holds no object at its top level");
   if (Object.hasOwn(value, "mcpServers") && !isMap(value.mcpServers)) stop("has mcpServers, and that is no object");
   const top = membersOf(text === null ? "{}" : text, 0), lists = top.members.filter(({ name }) => name === "mcpServers");
@@ -670,10 +682,12 @@ function planJson(file, text, entry, windows) {
 const blockFor = ({ command, args }) => `[mcp_servers.${server}]\ncommand = ${JSON.stringify(command)}\nargs = [${JSON.stringify(args[0])}]`;
 // The three lines of blockFor() with any values.
 const tomlBlock = /(^|\n)(\[mcp_servers\.agentrelay\]\r?\ncommand = ("(?:[^"\\\0-\x1f]|\\["\\])*")\r?\nargs = \[("(?:[^"\\\0-\x1f]|\\["\\])*")\])(?=\r?(?:\n|$))/;
-// What keeps this program from a file, looked for in everything but our own three lines.
+// A part of our server below them, such as [mcp_servers.agentrelay.env]. Its values are not looked at.
+const tomlPart = /(^|\n)[ \t]*\[mcp_servers\.agentrelay\.[^\n]*/g;
+// What keeps this program from a file, looked for in everything but our own lines.
 const tomlDoubts = [
   [/"""|'''/, "it has a text over several lines"],
-  [/\\(u[0-9a-f]{4}|U[0-9a-f]{8})/i, "it has letters that are written as codes"],
+  [/\\(x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})/i, "it has letters that are written as codes"],
   [/(^|\n)(?![ \t]*\[[ \t]*mcp_servers[ \t]*[.\]])[^\n]*mcp_servers/, "it has mcp_servers in a form that this program does not change"],
   [/agentrelay/i, "it names AgentRelay in another place or form"]
 ];
@@ -684,12 +698,14 @@ function planToml(file, text, entry, windows) {
   const eol = text && text.includes("\r\n") ? "\r\n" : "\n", block = blockFor(entry).replace(/\n/g, eol);
   if (!text) return { old: false, differs: [], changed: () => block + eol };
   const found = tomlBlock.exec(text), [, start, lines, command, argument] = found || [], from = found ? found.index + start.length : text.length;
-  const before = text.slice(0, from), after = lines ? text.slice(from + lines.length) : "";
-  const doubt = tomlDoubts.find(([form]) => form.test(before + after)) || (startsConnector(before + after) && [, "it has another server that starts the connector"]) ||
-    // Only notes may stand between our lines and the next header.
-    (!/^\r?(\n[ \t\r]*(#[^\n]*)?)*(\n[ \t]*\[|$)/.test(after) && [, `its server ${server} has more settings`]);
-  if (doubt) throw Error(`${file} stays as it is, because ${doubt[1]}.\nAdd this by hand, in place of an earlier ${server} there:\n\n${blockFor(entry)}`);
-  if (lines) return { old: true, differs: differences({ command: JSON.parse(command), args: [JSON.parse(argument)] }, entry, windows), changed: () => before + block + after };
+  const before = text.slice(0, from), after = lines ? text.slice(from + lines.length) : "", others = before + after, rest = lines ? others.replace(tomlPart, "$1") : others;
+  const differs = lines ? differences({ command: JSON.parse(command), args: [JSON.parse(argument)] }, entry, windows) : [];
+  // Only notes may stand between our lines and the next header.
+  const more = rest !== others || !/^\r?(\n[ \t\r]*(#[^\n]*)?)*(\n[ \t]*\[|$)/.test(after);
+  const doubt = tomlDoubts.find(([form]) => form.test(rest)) || (startsConnector(rest) && [, "it has another server that starts the connector"]) ||
+    (more && differs.length && [, `its server ${server} differs and has more settings`]);
+  if (doubt) throw Error(`${file} stays as it is, because ${doubt[1]}.\nChange it by hand. The server ${server} needs these lines there:\n\n${blockFor(entry)}`);
+  if (lines) return { old: true, differs, more, changed: () => before + block + after };
   return { old: false, differs: [], changed: () => text + (text.endsWith("\n") ? "" : eol) + eol + block + eol };
 }
 
@@ -711,7 +727,12 @@ const clients = {
 };
 
 // Where a path really leads, also when its last parts do not exist yet.
-const real = path => existsSync(path) || dirname(path) === path ? realpathSync.native(path) : join(real(dirname(path)), basename(path));
+function real(path) {
+  if (existsSync(path) || dirname(path) === path) return realpathSync.native(path);
+  const folder = real(dirname(path)), stat = statOf(path);
+  // A link to something that is not there yet.
+  return stat && stat.isSymbolicLink() ? real(resolve(folder, readlinkSync(path))) : join(folder, basename(path));
+}
 // Also true for the folder itself. macOS and Windows take small and capital letters as the same.
 const within = (path, folder) => {
   const way = relative(folder.toLowerCase(), path.toLowerCase());
@@ -719,7 +740,7 @@ const within = (path, folder) => {
 };
 
 // The real folder to set up. Never the home folder: the files there are the settings of the user.
-function projectFolder(world, wanted, first) {
+function projectFolder(world, wanted, path) {
   const named = resolve(world.folder(), wanted || ".");
   let folder;
   try { folder = realpathSync.native(named); } catch { throw Error(`There is no folder ${named}`); }
@@ -727,8 +748,10 @@ function projectFolder(world, wanted, first) {
   const [here, home] = [folder, world.home].map(path => statSync(path, { bigint: true, throwIfNoEntry: false }));
   if (within(real(world.home), folder) || (home && here.dev === home.dev && here.ino === home.ino)) throw Error(`${named} is your home folder, or your home folder is in it.\nThe files there are for all your folders. Nothing was changed. Choose the folder of a project.`);
   const { CLAUDE_CONFIG_DIR, CODEX_HOME } = world.env;
-  const users = [".claude", ".codex", ".gemini", ".agents"].map(name => join(world.home, name)).concat([CLAUDE_CONFIG_DIR, CODEX_HOME].filter(Boolean));
-  if (users.some(user => within(join(folder, first), real(resolve(user))))) throw Error(`${named} belongs to the settings of the whole user. Nothing was changed.\nChoose the folder of a project.`);
+  const users = [".claude", ".codex", ".gemini", ".gemini/config", ".agents"].map(name => join(world.home, name)).concat([CLAUDE_CONFIG_DIR, CODEX_HOME].filter(Boolean));
+  // Also when a link in the settings of the user leads into the project, as with dotfiles.
+  const [first, ...rest] = path.split("/");
+  if (users.some(user => within(join(folder, first), real(resolve(user))) || real(join(resolve(user), ...rest)) === join(folder, path))) throw Error(`${named} belongs to the settings of the whole user. Nothing was changed.\nChoose the folder of a project.`);
   return folder;
 }
 
@@ -743,7 +766,7 @@ function pluginIn(world, folder, entry) {
   const inside = inFolder(at);
   for (const { path, entry: found } of inside) if (found.isSymbolicLink()) throw Error(`${join(at, path)} is a link to another place. Nothing was changed.`);
   if (!inside.length) return null;
-  const read = path => { try { return JSON.parse(textOf(at, path)); } catch { return null; } };
+  const read = path => { try { return readJson(path, textOf(at, path)).value; } catch { return null; } };
   const plugin = read(".claude-plugin/plugin.json"), own = read(".mcp.json");
   if (!isMap(plugin) || plugin.name !== server) throw Error(`${at} holds something else. Nothing was changed.`);
   const { type: _, ...start } = entry, from = join(world.checkout, "plugins", "agentrelay");
@@ -795,9 +818,9 @@ server out of the file${fine ? ". The plugin is there and fine" : " and writes t
     let now = null;
     try { now = pluginIn(world, folder, entry); } catch { now = ["not whole"]; }
     if (status !== 0 || !now || now.length) {
-      // Its own words are one line. Anything else could be a trace.
-      const said = /^(Refused|Build)[^\n]*/.exec(stderr || "");
-      throw Error(`The plugin was not written.${said ? ` ${said[0]}` : ""}
+      // Its own words are one line. Of anything else only the code of the system is passed on.
+      const [said] = /^(Refused|Build)[^\n]*/.exec(stderr || "") || [], [, code] = /code: '(E[A-Z]+)'/.exec(stderr || "") || [];
+      throw Error(`The plugin was not written${said ? `. ${said}` : `${reason({ code })}.`}
 ${now ? now.length ? `${at} is there now, but it is not whole or not the new one.` : `${at} is there now.` : `${at} is not there.`}${beside === undefined ? "" : `\n${file} was not changed.`}`);
     }
     done.push(at);
@@ -818,14 +841,15 @@ Both are there now, so a chat would have two connectors. Take ${server} out of t
 
 function connectFile(world, { file: path, plan }, folder, entry, replace) {
   const file = join(folder, path), text = textOf(folder, path);
-  const { old, differs, changed } = plan(file, text, entry, world.platform === "win32");
+  const { old, differs, more, changed } = plan(file, text, entry, world.platform === "win32");
+  if (more) say(world, `The server ${server} has more settings there. They are not looked at.`);
   if (old && !differs.length) return [];
   if (old && !replace) return askPerson(world, [`The server ${server} in ${shown(file)}:\n${listed(differs)}`]);
   const next = changed();
   mayWrite(file);
   if (textOf(folder, path) !== text) throw Error(`${file} has changed meanwhile. It stays as it is. Run this again.`);
   try { putFile(file, next); } catch (error) {
-    throw Error(`${file} could not be written${reason(error)}. ${text === null ? "It is not there" : "It is as it was"}.\nThe sandbox of a client can be the cause.`);
+    throw Error(`${file} could not be written${reason(error)}. ${text === null ? "It is not there" : "It is as it was"}.\n${sandboxed}`);
   }
   return [file];
 }
@@ -839,7 +863,7 @@ async function connectFolder(world, { client, folder: wanted, replace }) {
   if (!found || !isBuilt(world, found.node, [join(world.checkout, connectorPath)])) return 1;
   const from = { node: world.execPathOf(found.node), checkout: world.checkout }, row = clients[client];
   if (unfit(from.node) || unfit(from.checkout)) throw Error("The path of Node or of AgentRelay has characters that a client could misread.\nNothing was changed. Move AgentRelay to a plain folder and run the setup again.");
-  const folder = projectFolder(world, wanted, (row.file || pluginPath).split("/")[0]);
+  const folder = projectFolder(world, wanted, row.file || pluginPath);
   say(world, `Folder: ${shown(folder)}\nClient: ${row.name}`);
   const entry = entryFor(client, from);
   const done = row.file ? connectFile(world, row, folder, entry, replace) : connectClaude(world, found.node, folder, entry, replace);
@@ -905,7 +929,7 @@ missing. Tools of another server do not count.
 ## 2. Without the tools: set this folder up
 
 Run this in the folder that this chat was opened in. Change nothing in the line.
-${several ? `Take the line of the client that you are: ${namesIn(readers)}. If you are
+${claude ? "This text is for Claude Code. If you are another client, say so and stop.\n" : ""}${several ? `Take the line of the client that you are: ${namesIn(readers)}. If you are
 neither, say so and stop.\n` : ""}
 ${readers.map(client => `${several ? `${clients[client].name}:\n\n` : ""}${skillLines(from, client)}`).join("\n\n")}
 
@@ -920,7 +944,12 @@ ${readers.map(client => `${several ? `${clients[client].name}:\n\n` : ""}${skill
   Without a yes, change nothing.
 - It ends in any other way, or it is not allowed: tell the user what happened,
   and stop. Do not look for another way, and do not write the files yourself.
-
+${several ? `- The one exception: your own sandbox stopped the write. Then you may ask once,
+  with your client's own question to its user, to run the very same line outside
+  the sandbox. After a no, show the user the line, which they can run in a
+  terminal in this folder, and stop. Never change a setting of the sandbox or
+  of approvals for this.
+` : ""}
 ## 3. With the tools: join
 
 Call \`status\`.
@@ -932,11 +961,15 @@ Call \`status\`.
   fingerprint, say the sentence below, and stop.
 - \`agent\` is there: the working session is active. Say so, with its name, role
   and tier.${several ? " Then do what step 4 says." : ""}
+- The error is \`conversation_mismatch\`: tell the user that only a restart of the
+  client lets this chat join, and stop.
 - Any other error: tell the user the reason, and stop.
 
 The sentence: "On the AgentRelay page open Agents, 'Connected without a working
 session'. Compare this fingerprint with the one there, and start a working
-session for this chat."
+session for this chat."${several ? `
+If you are Antigravity, add: "Then name this skill again, so that this chat
+listens."` : ""}
 
 ## 4. Listening
 
@@ -963,7 +996,8 @@ function skillIn(world, { folder, files }) {
   if (!stat) return false;
   const foreign = what => Error(`${at} ${what}, so it stays as it is.`);
   if (!stat.isDirectory()) throw foreign("is not a folder");
-  const inside = inFolder(at);
+  // Finder can leave a .DS_Store in any folder that somebody looks at.
+  const inside = inFolder(at).filter(({ entry }) => !(entry.name === ".DS_Store" && entry.isFile()));
   const strange = inside.find(({ path, entry }) => !(files.includes(path) ? entry.isFile() : entry.isDirectory() && files.some(file => file.startsWith(path + "/"))));
   if (strange) throw foreign(`holds ${strange.path}, which this program did not write`);
   const own = inside.filter(({ path }) => files.includes(path));
@@ -984,20 +1018,27 @@ function eachPlace(world, places, act) {
   return { code: good.length === places.length ? 0 : 1, there: good.length ? good.flatMap(({ readers }) => readers) : null };
 }
 
-function writeSkill(world, node, places) {
+// Claude Code then has its skills elsewhere. Nobody has tried that, so nothing is guessed.
+const isMoved = ({ env }, { readers }) => Boolean(env.CLAUDE_CONFIG_DIR) && readers.includes("claude-code");
+const sayMoved = world => complain(world, "The skill for Claude Code was left out: CLAUDE_CONFIG_DIR is set, and that\nplace is not supported.");
+
+function writeSkill(world, node, wanted) {
   const from = { platform: world.platform, node, checkout: world.checkout };
   // A client can put other text in the place of $ and run what stands between backticks.
   if ([node, world.checkout].some(path => unfit(path) || /[$`]/.test(path))) {
     complain(world, "The skill was not written, because the path of Node or of AgentRelay has\ncharacters that a client could misread, such as $. Move AgentRelay to a plain\nfolder and run the setup again.");
     return { code: 1, there: null };
   }
-  return eachPlace(world, places, (place, at) => {
+  const places = wanted.filter(place => !isMoved(world, place));
+  if (places.length < wanted.length) sayMoved(world);
+  const { code, there } = eachPlace(world, places, (place, at) => {
     const old = skillIn(world, place), files = Object.entries(skillFiles(from, place.readers));
     const stale = files.filter(([path, text]) => !old || textOf(at, path) !== text);
     // SKILL.md is the first one, so a folder that is not whole still has our mark.
     for (const [path, text] of stale) putFile(join(at, path), text);
     say(world, `The skill ${skillName} for ${namesIn(place.readers)} ${!old ? "was written" : stale.length ? "was brought up to date" : "is up to date"}:\n  ${shown(at)}`);
   });
+  return { code: places.length < wanted.length ? 1 : code, there };
 }
 
 function addSkill(world, chosen) {
@@ -1013,8 +1054,11 @@ function removeSkill(world, chosen) {
     if (!skillIn(world, place)) { say(world, `The skill is not there:\n  ${shown(at)}`); return; }
     // Only our own files, and a folder only when it is empty then.
     for (const path of [...place.files].reverse()) rmSync(join(at, path), { force: true });
-    for (const folder of new Set(place.files.map(path => dirname(join(at, path))).filter(folder => folder !== at))) if (statOf(folder)) rmdirSync(folder);
-    rmdirSync(at);
+    for (const folder of new Set([...place.files.map(path => dirname(join(at, path))).filter(folder => folder !== at), at])) {
+      if (!statOf(folder)) continue;
+      rmSync(join(folder, ".DS_Store"), { force: true });
+      rmdirSync(folder);
+    }
     const also = place.readers.filter(client => !chosen.includes(client));
     say(world, `The skill was removed:\n  ${shown(at)}${also.length ? `\n${namesIn(also)} had it from the same folder, so it is gone there too.` : ""}`);
   }).code;
@@ -1024,15 +1068,20 @@ function removeSkill(world, chosen) {
 // are brought up to date without a question.
 async function skillAfterSetup(world, node, { skill }, asked) {
   if (skill === false) return { code: 0, there: null };
-  const there = skillPlaces.filter(place => { try { return skillIn(world, place); } catch { return false; } });
-  if (skill === undefined && there.length) return writeSkill(world, node, there);
-  if (skill === undefined && !(world.terminal && await asked.ask(`\nShould your chats get the skill ${skillName}? A chat that is told its name
-connects itself, one step at a time. A yes writes these two folders:
-${skillPlaces.map(({ folder }) => `  ${shown(join(world.home, folder))}`).join("\n")}
-To remove them later, in ${shellOf(world)}:
-    ${lineFor(world, node, "skill remove")}
+  if (skill) return writeSkill(world, node, skillPlaces);
+  const there = [], free = [];
+  for (const place of skillPlaces) {
+    if (isMoved(world, place)) { sayMoved(world); continue; }
+    try { (skillIn(world, place) ? there : free).push(place); } catch (error) { complain(world, shown(error.message)); }
+  }
+  if (there.length) return writeSkill(world, node, there);
+  if (!(free.length && world.terminal && await asked.ask(`\nShould your chats get the skill ${skillName}? A chat that is told its name
+connects itself, one step at a time. A yes writes this:
+${free.map(({ folder }) => `  ${shown(join(world.home, folder))}`).join("\n")}
+To remove it later, in ${shellOf(world)}:
+    ${shown(lineFor(world, node, "skill remove"))}
 Write the skill? [y/N] `))) return { code: 0, there: null };
-  return writeSkill(world, node, skillPlaces);
+  return writeSkill(world, node, free);
 }
 
 // ---- The command line

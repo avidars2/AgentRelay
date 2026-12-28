@@ -1249,10 +1249,20 @@ Nothing under `src/` or on the page has changed. The program checks and writes f
 - **The plugin folder** now has a `.gitignore`, so Git does not list it.
 - **The end of `setup`** has a link that opens the folder of the start file in iTerm, WezTerm, Ghostty, Kitty and Windows Terminal. Other terminals get a line to type. That includes VS Code, which is expected to open a folder in itself.
 
-Run on one Mac, with made-up homes, folders and checkouts: the new test file with 18 tests, the tests of the setup and of the plugin, and the type check. One test of the setup now looks for the words of its
+Run on one Mac, with made-up homes, folders and checkouts: the new test file with 19 tests, the tests of the setup and of the plugin, and the type check. One test of the setup now looks for the words of its
 own question, because there are two. Both questions and Ctrl+C at each were tried in a pseudo-terminal with a stand-in for npm. The connector started from the files written for Claude Code and Antigravity and listed its 13 tools.
 
 Not run: a real chat of Claude Code, Codex or Antigravity, so nobody has seen a client load the skill, follow it or load a plugin folder with the `.gitignore`. Nothing was run on Windows or Linux, and no
 link was clicked in a real terminal.
 
-Next permitted step: an independent review, then a try with a real chat of each client.
+An independent review found nothing that had to be repaired and four points that should be. All four are.
+
+- A project that holds the user's own settings through a link, as with dotfiles, is refused now. `plugins/install.mjs` had the same gap from before.
+- The skill tells an Antigravity user to name it once more after the working session has started. Without that the chat does not listen.
+- When the sandbox of Codex or Antigravity stops the write, the chat may ask its user once to run the same line outside it.
+- Several promises had no test, among them Ctrl+C at the question about the skill.
+
+Of the smaller points, what was typed before a question is shown no longer answers it. That could have turned pairing on. With `CLAUDE_CONFIG_DIR` set, Claude Code does not get the skill, because nobody has tried that
+place. One thing is left as it was: `install.mjs` can change a second name of a file in an earlier plugin folder.
+
+Next permitted step: a try with a real chat of each client.

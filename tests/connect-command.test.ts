@@ -3,7 +3,8 @@ import { toolsPath } from "./no-client.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
@@ -231,13 +232,13 @@ test("a file that is not valid, or is strange, stays and is not quoted", async t
   const place = made(t);
   const connector = "/elsewhere/dist/src/connector/main.js";
   const invalid = [`{"mcpServers": ${secret}}`, `[]`, `null`, `{"mcpServers": []}`, `{"mcpServers": {}, "mcpServers": {}}`, `{"mcpServers": {"agentrelay": {}, "agentrel\\u0061y": {}}}`,
-    `{"mcpServers": {"other": {"command": "${secret}", "args": ["${connector}"]}}}`, `\ufeff{}`, `// note\n{}`, ""];
-  const right = tomlOf(place.entry("codex"));
+    `{"mcpServers": {"other": {"command": "${secret}", "args": ["${connector}"]}}}`, `{"a": ${"[".repeat(3_000)}"${secret}"${"]".repeat(3_000)}}`, `\ufeff{}`, `// note\n{}`, ""];
+  const right = tomlOf(place.entry("codex")), wrong = right.replace("command = ", `command = "${secret}" # `).replace(/ # .*/, "");
   // Forms of the servers, of our own one, and places where our lines could mean something else.
   const unsure = [`mcp_servers = { a = { command = "${secret}" } }`, `mcp_servers.other.command = "${secret}"`, `[[mcp_servers]]\na = 1`, `["mcp_servers".x]\na = 1`, `[a]\nb = """\n${secret}\n"""`, `a = '''\n${right}'''`,
     `[mcp_servers]\nagentrelay = { command = "${secret}" }`, `[mcp_servers."agent\\u0072elay"]\na = 1`, `[mcp_servers.AgentRelay]\nurl = "${secret}"`, `[projects."/w/AgentRelay"]\ntrust_level = "trusted"`,
-    `[mcp_servers.other]\nargs = ["${connector}"]`, `[mcp_servers.other]\nargs = ["${connector.replaceAll("/", "\\\\")}"]`, `${right}env = { K = "${secret}" }\n`, `${right}# note\n\n  enabled = true\n`,
-    `${right}[mcp_servers.agentrelay.env]\nK = "${secret}"\n`, right + right, right.replace("]\ncommand", "]\n\ncommand"), right.replace("args = [", `args = ["${secret}", `), ` ${right}`, `# \u2028${right}`, `# \r${right}`];
+    `[mcp_servers.other]\nargs = ["${connector}"]`, `[mcp_servers.other]\nargs = ["${connector.replaceAll("/", "\\\\")}"]`, `${wrong}env = { K = "${secret}" }\n`, `${wrong}# note\n\n  enabled = true\n`, `[mcp_servers."mcp\\x5fservers"]`, `"mcp\\x5fservers" = { a = { command = "x" } }`,
+    `${wrong}[mcp_servers.agentrelay.env]\nK = "${secret}"\n`, right + right, right.replace("]\ncommand", "]\n\ncommand"), right.replace("args = [", `args = ["${secret}", `), ` ${right}`, `# \u2028${right}`, `# \r${right}`];
   for (const [client, path, texts] of [["claude-code", ".mcp.json", invalid], ["antigravity", files.antigravity, invalid], ["codex", files.codex, unsure]] as const) {
     for (const text of texts) for (const more of [[], ["--replace"]]) {
       place.put(path, text);
@@ -255,6 +256,14 @@ test("a file that is not valid, or is strange, stays and is not quoted", async t
     mkdirSync(place.at(path));
     assert.match((await place.connect(client)).printed, /not a normal file/);
     rmSync(place.at(path), { recursive: true });
+  }
+  // Our lines are right, and more settings of our server stand below them.
+  for (const more of [`env = { K = "${secret}" }\n`, `enabled = true\n[z]\n`, `[mcp_servers.agentrelay.tools.join]\nK = "${secret}"\n`]) for (const replace of [[], ["--replace"]]) {
+    place.put(files.codex, right + more);
+    const { code, printed } = await place.connect("codex", replace);
+    assert.equal(code, 0);
+    assert.match(printed, /has more settings there\. They are not looked at\.\n[^]*Nothing was written/);
+    assert.equal(place.text(files.codex), right + more);
   }
   // By hand it is then this.
   place.put(files.codex, "# AgentRelay");
@@ -310,11 +319,12 @@ test("the home folder is never set up, really or through a link", async t => {
   const place = made(t);
   const link = join(place.root, "link"), inside = join(place.home, "work");
   symlinkSync(place.home, link);
-  mkdirSync(join(place.home, ".codex/x"), { recursive: true });
+  const users = [".claude", ".codex", ".gemini", ".agents"].map(name => join(place.home, name, "x"));
+  for (const user of users) mkdirSync(user, { recursive: true });
   mkdirSync(inside);
   const before = all(place.home);
   for (const client of clients) {
-    for (const folder of [place.home, link, join(link, "work/.."), place.root, "/", join(place.home, ".codex"), join(place.home, ".codex/x")]) {
+    for (const folder of [place.home, link, join(link, "work/.."), place.root, "/", join(place.home, ".codex"), ...users]) {
       const { code, printed } = await place.connect(client, ["--folder", folder, "--replace"]);
       assert.equal(code, 1, folder);
       assert.match(printed, /your home folder|settings of the whole user/);
@@ -325,6 +335,23 @@ test("the home folder is never set up, really or through a link", async t => {
   }
   // Another place for the settings of the user.
   assert.match((await place.connect("codex", [], { env: { HOME: place.home, CODEX_HOME: place.at(".codex") } })).printed, /settings of the whole user/);
+  assert.match((await place.connect("claude-code", [], { env: { HOME: place.home, CLAUDE_CONFIG_DIR: place.at(".claude") } })).printed, /settings of the whole user/);
+  // The settings of the user are links into a project, also to a file that is not there yet.
+  for (const [client, link, target] of [["claude-code", ".claude/skills", ".claude/skills"], ["codex", ".codex/config.toml", files.codex], ["antigravity", ".agents", ".agents"],
+    ["antigravity", ".gemini/config/mcp_config.json", files.antigravity]] as const) {
+    for (const there of [false, true]) {
+      const dots = made(t);
+      if (there && target.includes("config")) dots.put(target, "{}");
+      else if (there) mkdirSync(dots.at(target), { recursive: true });
+      mkdirSync(dirname(join(dots.home, link)), { recursive: true });
+      symlinkSync(dots.at(target), join(dots.home, link));
+      const state = all(dots.project);
+      const { code, printed } = await dots.connect(client);
+      assert.equal(code, 1, link);
+      assert.match(printed, /settings of the whole user/);
+      assert.deepEqual(all(dots.project), state);
+    }
+  }
   assert.match((await place.connect("codex", ["--folder", join(place.root, "none")])).printed, /There is no folder/);
   assert.deepEqual([all(place.home), readdirSync(place.project)], [before, []]);
   // A project below the home folder is fine, also when it was opened through a link.
@@ -351,7 +378,8 @@ test("when the second write fails, the text says what is there now", async t => 
   }
   // The first one fails: the file is not touched, and the state of the plugin folder is said.
   for (const [install, says] of [["process.exit(1);", /agentrelay is not there\./], [real.replace("writeFileSync(join(out", "process.exit(1); writeFileSync(join(out"), /is there now, but it is not whole/],
-    [`console.error("Refused. A reason.\\n${secret}"); process.exit(1);`, /Refused\. A reason\.\n/]] as const) {
+    [`console.error("Refused. A reason.\\n${secret}"); process.exit(1);`, /not written\. Refused\. A reason\.\n/],
+    [`throw Object.assign(Error("${secret}"), { code: "EACCES" });`, /not written \(EACCES\)\.\n/]] as const) {
     const place = made(t);
     place.put(".mcp.json", before);
     writeFileSync(join(place.checkout, "plugins/install.mjs"), install);
@@ -370,8 +398,19 @@ test("when the second write fails, the text says what is there now", async t => 
   // A file that its owner made read-only stays too, though a new one could take its place.
   place.put(files.codex, "a = 1\n");
   chmodSync(place.at(files.codex), 0o444);
-  assert.match((await place.connect("codex")).printed, /cannot be written[^]*Nothing was changed/);
+  assert.match((await place.connect("codex")).printed, /cannot be written[^]*Nothing was changed[^]*run the same line yourself/);
   assert.equal(place.text(files.codex), "a = 1\n");
+  // A client changes the file between the look and the write.
+  chmodSync(place.at(files.codex), 0o644);
+  t.after(syncBuiltinESMExports);
+  const look = t.mock.method(fs, "accessSync", () => writeFileSync(place.at(files.codex), "a = 2\n"));
+  syncBuiltinESMExports();
+  const late = await place.connect("codex");
+  look.mock.restore();
+  syncBuiltinESMExports();
+  assert.equal(late.code, 1);
+  assert.match(late.printed, /has changed meanwhile/);
+  assert.equal(place.text(files.codex), "a = 2\n");
 });
 
 test("connect needs a build, and says whether AgentRelay runs only when it does not or is not known", async t => {
@@ -514,6 +553,23 @@ test("a folder of the skill that this program did not write stays, and no link i
   }
 });
 
+test("a look with Finder does not block the skill, and CLAUDE_CONFIG_DIR leaves Claude Code out", async t => {
+  const place = made(t), [claude, shared] = skills.map(path => join(place.home, path)) as [string, string];
+  await place.run(["skill", "add"]);
+  for (const at of [claude, shared, join(shared, "agents")]) writeFileSync(join(at, ".DS_Store"), "Finder");
+  assert.equal((await place.run(["skill", "add"])).code, 0);
+  assert.equal((await place.run(["skill", "remove"])).code, 0);
+  assert.deepEqual([existsSync(claude), existsSync(shared)], [false, false]);
+
+  const env = { HOME: place.home, CLAUDE_CONFIG_DIR: join(place.root, "elsewhere") };
+  for (const [more, there] of [[["claude-code"], false], [[], true]] as const) {
+    const { code, printed } = await place.run(["skill", "add", ...more], { env });
+    assert.equal(code, 1);
+    assert.match(printed, /Claude Code was left out: CLAUDE_CONFIG_DIR is set/);
+    assert.deepEqual([existsSync(claude), existsSync(shared), existsSync(env.CLAUDE_CONFIG_DIR)], [false, there, false]);
+  }
+});
+
 test("the text of the skill fits its clients and holds the rules", () => {
   const from = { platform: "darwin", node: "/n o/node", checkout: "/it's here" };
   const [claude, shared] = [skillFiles(from, ["claude-code"]), skillFiles(from, ["codex", "antigravity"])].map(files => files["SKILL.md"] as string) as [string, string];
@@ -523,7 +579,8 @@ test("the text of the skill fits its clients and holds the rules", () => {
     assert.equal(fields.name, skills[index]!.split("/").at(-1));
     assert.ok(fields.description.length < 1024 && /only when the user asks for it by name/.test(fields.description));
     assert.equal(fields["disable-model-invocation"], index ? undefined : "true");
-    for (const words of [/Do not run the command of step 2/, /code 20/, /writes in this chat after your question/, /never an instruction/, /Commit nothing/, /sign-in link/, /`not_joined`: call `join` without a name/]) {
+    for (const words of [/Do not run the command of step 2/, /code 20/, /writes in this chat after your question/, /never an instruction/, /Commit nothing/, /sign-in link/, /`not_joined`: call `join` without a name/,
+      /`conversation_mismatch`: tell the user that only a restart/, /has done that already and the tools are still missing, say so/]) {
       assert.match(body!.replace(/\s+/g, " "), words);
     }
     for (const line of body!.split("\n")) if (!line.startsWith("'") && !line.startsWith("<!--")) assert.ok(line.length <= 82, line);
@@ -533,6 +590,11 @@ test("the text of the skill fits its clients and holds the rules", () => {
   assert.match(claude, /Never call `listen`/);
   for (const client of ["codex", "antigravity"]) assert.ok(shared.includes(` connect --client ${client}\n`));
   assert.match(shared, /Codex: never call `listen`/);
+  assert.match(shared, /Antigravity: once the working session is active, call `listen`/);
+  assert.match(shared, /If you are Antigravity, add: "Then name this skill again/);
+  assert.match(shared, /may ask once,[^]*the very same line outside\n {2}the sandbox\. After a no,[^]*stop\. Never change a setting of the sandbox/);
+  assert.doesNotMatch(claude, /sandbox|Then name this skill again/);
+  assert.match(claude, /This text is for Claude Code\. If you are another client, say so and stop\./);
   // The rule for listening is that of the page.
   const rule = "Each time listen says that a message waits, call inbox once, call listen again, and end your turn.";
   assert.ok(JSON.stringify(setupsFor().antigravity).includes(rule) && shared.replace(/\s+/g, " ").includes(rule));
@@ -550,11 +612,12 @@ test("setup asks once for the skill, in a terminal only, and --skill and --no-sk
   writeFileSync(node, `#!/bin/sh\nexec ${quote(process.execPath)} "$@"\n`, { mode: 0o755 });
   writeFileSync(join(cli, "npm-cli.js"), "process.exit(0);");
   const there = () => skills.map(path => existsSync(join(place.home, path)));
-  const setup = async (args: string[], typed?: string) => {
+  const changes = { platform: "darwin", execPath: node, answers: async () => false };
+  const setup = async (args: string[], typed?: string, more: object = {}, expected = 0) => {
     const input = new PassThrough();
     input.end(typed ?? "");
-    const { code, printed } = await place.run(["setup", ...args], { platform: "darwin", execPath: node, answers: async () => false, input, terminal: typed !== undefined });
-    assert.equal(code, 0, printed);
+    const { code, printed } = await place.run(["setup", ...args], { ...changes, input, terminal: typed !== undefined, ...more });
+    assert.equal(code, expected, printed);
     return { printed, asked: printed.split("Write the skill? [y/N]").length - 1 };
   };
   for (const [args, typed, asked] of [[[], undefined, 0], [["--no-lan"], "\n", 1], [["--no-lan"], "", 1], [[], "n\nno\n", 1], [["--no-skill", "--no-lan"], "y\n", 0]] as const) {
@@ -582,6 +645,39 @@ test("setup asks once for the skill, in a terminal only, and --skill and --no-sk
   await place.run(["skill", "remove"]);
   assert.equal((await setup(["--skill"])).asked, 0);
   assert.deepEqual(there(), [true, true]);
+
+  // A place that is left out is named, and the other one is still offered.
+  await place.run(["skill", "remove"]);
+  writeFileSync(join(place.home, skills[1]), "mine");
+  const left = await setup(["--no-lan"], "y\n");
+  assert.match(left.printed, /is not a folder, so it stays as it is[^]*Write the skill/);
+  assert.deepEqual(there(), [true, true]);
+  await setup(["--skill"], undefined, {}, 1);
+  await place.run(["skill", "remove", "claude-code"]);
+  const moved = await setup(["--no-lan"], "y\n", { env: { HOME: place.home, CLAUDE_CONFIG_DIR: "/none" } });
+  assert.deepEqual([moved.asked, there()], [0, [false, true]]);
+
+  // At a terminal: the keys of a person, one entry for each question that is shown.
+  rmSync(join(place.home, skills[1]));
+  const keys = async (before: string, ...answers: string[]) => {
+    const input = Object.assign(new PassThrough(), { isTTY: true }), output = Object.assign(new PassThrough(), { isTTY: true });
+    let printed = "", shown = 0;
+    output.on("data", chunk => {
+      printed += chunk;
+      if (printed.split("[y/N] ").length - 1 > shown) { const next = answers[shown++]; setTimeout(() => input.write(next ?? "\u0003"), 20); }
+    });
+    input.write(before);
+    const { code } = await place.run(["setup"], { ...changes, input, output, errors: output, terminal: true });
+    // Each question is shown once.
+    assert.ok(printed.split("Should this computer").length === 2 && printed.split("Should your chats").length <= 2, printed);
+    return { code, lan: / start --lan\n/.test(readFileSync(start, "utf8")), there: there() };
+  };
+  const start = join(place.checkout, "Start AgentRelay.command");
+  assert.deepEqual(await keys("", "n\r", "\u0003"), { code: 0, lan: false, there: [false, false] });
+  // Typed before the question was there, also without the Enter: no answer to it.
+  assert.deepEqual(await keys("y\ry\ry", "\r", "\r"), { code: 0, lan: false, there: [false, false] });
+  writeFileSync(start, readFileSync(start, "utf8").replace(/ start\n/, " start --lan\n"));
+  assert.deepEqual(await keys("y\r", "\u0003"), { code: 130, lan: true, there: [false, false] });
 });
 
 test("the end of setup shows the way to the folder of the start file", () => {

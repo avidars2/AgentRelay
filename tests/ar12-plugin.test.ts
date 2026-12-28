@@ -468,6 +468,15 @@ test("the plugin can be written into a folder, and never over something else", t
     assert.deepEqual([status, /settings of the whole user/.test(stderr)], [1, true], to);
   }
   assert.equal(existsSync(join(home, ".claude")), false);
+  // Nor into a project where the settings of the user are kept through a link, also a new one.
+  const dotfiles = join(home, "dotfiles");
+  mkdirSync(join(home, ".claude"));
+  symlinkSync(join(dotfiles, ".claude/skills"), join(home, ".claude/skills"));
+  for (const made of [false, true]) {
+    if (made) mkdirSync(join(dotfiles, ".claude/skills"), { recursive: true });
+    assert.match(install(join(dotfiles, ".claude/skills/agentrelay")).stderr, /settings of the whole user/);
+  }
+  assert.deepEqual(readdirSync(join(dotfiles, ".claude/skills")), []);
   assert.equal(install(join(home, ".claude-site/agentrelay")).status, 0);
 });
 

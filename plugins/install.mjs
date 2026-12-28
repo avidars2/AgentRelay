@@ -1,7 +1,7 @@
 // Writes the Claude Code plugin into one folder, with the absolute paths of
 // this checkout and of the Node that runs this. Changes no setting.
 //   node plugins/install.mjs --out <project>/.claude/skills/agentrelay
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,13 +13,15 @@ if (!values.out) refuse("Give --out and the folder for the plugin, for example <
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(values.out);
 // Where a path really leads, also when its last parts do not exist yet.
-const real = path => existsSync(path) || dirname(path) === path ? realpathSync.native(path) : join(real(dirname(path)), basename(path));
+const real = path => existsSync(path) || dirname(path) === path ? realpathSync.native(path)
+  : isLink(path) ? real(resolve(real(dirname(path)), readlinkSync(path))) : join(real(dirname(path)), basename(path));
 const inside = (path, folder) => { const way = relative(folder.toLowerCase(), path.toLowerCase()); return way !== ".." && !way.startsWith(".." + sep) && resolve(way) !== way; };
 const within = (path, folder) => { const way = relative(folder, path); return way !== "" && way !== ".." && !way.startsWith(".." + sep) && !isAbsolute(way); };
 const isLink = path => { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } };
 for (const name of [".claude", ".codex", ".gemini"]) {
   const folder = join(homedir(), name);
-  if (inside(out, folder) || inside(real(out), real(folder))) refuse("Refused. That folder belongs to the settings of the whole user. Choose one inside a project.");
+  // The last one: a link in the settings of the user leads here, as with dotfiles.
+  if (inside(out, folder) || inside(real(out), real(folder)) || real(join(folder, "skills", basename(out))) === real(out)) refuse("Refused. That folder belongs to the settings of the whole user. Choose one inside a project.");
 }
 if ([process.cwd(), parse(out).root].some(folder => real(out) === real(folder))) refuse("Refused. The plugin needs a folder of its own. Name one inside the project, for example .claude/skills/agentrelay.");
 // The project: the folder that holds .claude/skills/agentrelay, else the folder of this call. Else nobody knows it, and no folder

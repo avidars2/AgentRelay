@@ -57,15 +57,19 @@ The skill `agentrelay-connect` does steps 3, 5 and 6 below from inside the chat,
    `node agentrelay.mjs connect` with the full paths, which sets up this one folder for this one client.
 3. Do what the chat tells you, which is to open a new chat in the folder or to reload. A reload in VS Code restarts every chat of the window: one that joined
    without a name needs a new join and a new working session. Check the model after it, because a reload can change it.
+   If the sandbox of the client stops the write, run the line that the chat shows yourself, in a terminal, in the folder of the project.
 4. Name the skill again. The chat joins and shows its fingerprint. Go on with step 7 below: you compare the fingerprint and start the working session.
+   In Antigravity name the skill once more after that, so that the chat listens.
+5. Allow the tools of step 4 below. Otherwise a chat that is woken stops at a question.
 
 - **An earlier setup.** If the folder has one that differs, nothing is changed. The chat shows you what differs, with the names of settings and never their values, and asks. Only
   after your yes does it replace that setup.
-- **What it leaves alone.** It never sets up your home folder, follows no link, and keeps the other servers in a file as they are. A JSON file that is not valid stays as
-  it is. So does a file of Codex that names AgentRelay in a form other than its own three lines, or that has a text over several lines. For Codex you then get the lines to add by hand.
+- **What it leaves alone.** It never sets up your home folder, or a project where your own settings are kept through a link. It follows no link, and keeps the other servers in a file as they are. A JSON file that is not valid stays as
+  it is. So does a file of Codex that names AgentRelay in a form other than its own lines, or that has a text over several lines. For Codex you then get the lines to add by hand.
 - **If the tools are there already,** for example from a setup for all your folders, the skill sets nothing up and goes straight to the join.
 - **Without the skill,** run `node <checkout>/agentrelay.mjs connect --client claude-code` in the folder, or with `codex` or `antigravity`. It ends with code 20 when an
   earlier setup differs. `--replace` then replaces it.
+- **If you set `CLAUDE_CONFIG_DIR`,** Claude Code does not get the skill, because that place is not supported.
 - **To remove the skill:** `node agentrelay.mjs skill remove`. A new setup brings the paths in an installed skill up to date, unless you give `--no-skill`.
 - **Do not commit** what `connect` writes, because it holds paths of your computer. Git leaves the plugin folder of Claude Code out by itself.
 
