@@ -156,8 +156,8 @@ transfer is removed only when it is empty. **A finished file is never removed.**
 - A look for a project reads the names in each folder from the place up to the top of the drive.
 - A test file, `.incoming-test-<id>`, can stay in the received folder if the service is killed at that moment. The next cleaning removes it. Something else with such a name, or a larger file, is reported and stays.
 - Receiving is allowed on Windows, like sending. The check of one Windows computer passed on 27 December 2026, with its
-  lines for the received folder ([the record](checks.md#windows)). No transfer between two real computers was tried. On
-  Windows the page proposes no received folder; the operator types one.
+  lines for the received folder ([the record](checks.md#windows)). [Two small transfers](checks.md#the-first-transfer-between-two-real-computers)
+  arrived there from a Mac on 28 December 2026 (UTC). On Windows the page proposes no received folder; the operator types one.
 - The check skipped the file whose content is only in the cloud, because it ran without `--cloud`. So it is not known on
   Windows whether a look at such a file fetches it, whether it is listed as a file and not left out as a link, and
   whether reading it ends in time.

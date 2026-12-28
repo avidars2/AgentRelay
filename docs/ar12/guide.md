@@ -310,8 +310,8 @@ read its inbox. The button does not help there.
 ### A limit stopped transfers
 
 A transfer sends files from a chat on one of your computers to a chat on another one. Each computer counts the transfers of its own
-chats, sent and received together. At its limit it starts no new one until you take part. *So far
-transfers ran only in tests between two services on one computer, not between two real computers.*
+chats, sent and received together. At its limit it starts no new one until you take part. *The limit
+ran only in tests between two services on one computer. [Three small transfers](../ar7/checks.md#the-first-transfer-between-two-real-computers) ran between two real computers.*
 
 A new workspace stops after 100 transfers in a row, and you can set 1 to 1,000. The number stands under Agents, "Waking and chains",
 "Transfers". A transfer counts when it first runs, or when it ends without having run. One that you
