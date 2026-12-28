@@ -210,7 +210,7 @@ test("the one question, and the options that answer it", async t => {
     input.end(typed ?? "");
     const { code, printed } = await place.inside(["setup", ...args], { platform: "darwin", input, terminal: typed !== undefined, interfaces });
     assert.equal(code, 0, printed);
-    return { asked: /\[y\/N\]/.test(printed), on: / start --lan\n/.test(place.text(startName)) };
+    return { asked: /Should this computer connect[^]*\[y\/N\]/.test(printed), on: / start --lan\n/.test(place.text(startName)) };
   };
   assert.deepEqual(await lan([], "y\n"), { asked: true, on: true });
   assert.deepEqual(await lan([], "perhaps\nYES\n"), { asked: true, on: true });

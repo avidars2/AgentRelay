@@ -102,7 +102,7 @@ node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"
 ```
 
 This writes the plugin with the absolute paths of this computer into that folder.
-Do not commit it. Reload the window and trust the folder. After an update of AgentRelay,
+Do not commit it. A `.gitignore` in it keeps Git from listing the folder. Reload the window and trust the folder. After an update of AgentRelay,
 run it again. Undo: delete the folder `agentrelay` there. Installing it for the
 user, or from a marketplace, is not tried.
 
